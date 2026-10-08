@@ -1,0 +1,106 @@
+# MaktabCRM — majburiy maxfiylik va xavfsizlik siyosati
+
+**Tasdiqlangan talab:** foydalanuvchining 2026-10-08 dagi ko‘rsatmasi.
+
+**Qamrov:** har bir kod o‘zgarishi, API, ma’lumotlar bazasi, fayl, eksport, audit, ishlab chiqish muhiti va production infratuzilmasi.
+
+**Holat:** ishlab chiqish va chiqarish mezonlari; hujjatning mavjudligi bu himoyalar allaqachon amalga oshirilganini anglatmaydi.
+
+## 1. Asosiy qoida
+
+Maktab o‘quvchilari, ota-onalari, xodimlari va moliyaviy ma’lumotlar faqat vakolatli foydalanuvchiga, uning vazifasi uchun zarur qamrovda beriladi. Maxfiylik va xavfsizlik qo‘shimcha imkoniyat emas, har bir vazifaning majburiy qabul mezonidir.
+
+Har bir o‘zgarishdan oldin [AGENTS.md](../AGENTS.md) va ushbu hujjat o‘qiladi. Har bir o‘zgarish yakunida tegishli xavfsizlik tekshiruvlari bajariladi va natijasi qayd etiladi. Mutlaq xavfsizlik kafolatlanmaydi; aniqlangan jiddiy zaifliklar yashirilmaydi va chiqarishdan oldin bartaraf qilinadi.
+
+## 2. Autentifikatsiya va sessiyalar
+
+- Parollar faqat Argon2id xeshi sifatida saqlanadi; tiklab olinadigan parol saqlanmaydi.
+- Direktor va buxgalter uchun TOTP autentifikatori talab qilinadi. TOTP siri shifrlanadi; tiklash kodlari himoyalanadi va bir marta ishlatiladi.
+- Login, MFA va parolni tiklash urinishlari cheklanadi. Akkaunt mavjudligini oshkor qiladigan javoblardan saqlaniladi.
+- Sessiyalar muddati, bekor qilish va huquq o‘zgarganda sessiyani qayta tekshirish mexanizmi bo‘ladi.
+- Sessiya cookie’lari `Secure`, `HttpOnly` va tegishli `SameSite` bilan sozlanadi. Cookie orqali bajariladigan o‘zgartirishlarda CSRF himoyasi bo‘ladi.
+- MFA yoki sessiyani tiklash odatiy himoyani chetlab o‘tish yo‘liga aylanmasligi kerak.
+
+## 3. API va ma’lumotga kirish
+
+- Maxfiy ma’lumotli barcha endpointlar serverda autentifikatsiya va vakolat tekshiradi. Ruxsat aniq belgilanmagan bo‘lsa, so‘rov rad etiladi.
+- Tekshiruv amal, obyekt, maydon va bog‘lanish darajasida bajariladi. Faqat rol tekshirish yetarli emas.
+- O‘qituvchi o‘ziga biriktirilgan sinf/guruh bilan ishlaydi. Ota-ona faqat bog‘langan farzandiga, o‘quvchi faqat ruxsat berilgan o‘z ma’lumotiga kira oladi.
+- Bir foydalanuvchida bitta rol bo‘ladi. Yordamchi huquqlarini faqat vakolatli direktor sozlaydi; foydalanuvchi o‘z huquqini oshira olmaydi.
+- Mijoz yuborgan foydalanuvchi, rol, egasi, tasdiqlovchi va obyekt IDlari serverdagi ishonchli ma’lumot bilan tekshiriladi.
+- Ro‘yxat, qidiruv, hisoblagich, dashboard, diagramma, eksport, fon vazifalari va jonli yangilanishlar ham ayni qamrov bilan cheklanadi.
+- Javoblar ruxsat berilgan maydonlardan tuziladi. ORM obyektini barcha ichki maydonlari bilan qaytarish mumkin emas.
+- Kesh kalitlari tegishli foydalanuvchi/ruxsat qamrovini hisobga oladi; bir foydalanuvchining ma’lumoti boshqasiga berilmaydi.
+- Login va minimal health kabi zarur ochiq endpointlar shaxsiy/moliyaviy ma’lumot, sir yoki infratuzilma tafsilotini oshkor qilmaydi.
+- CORS, menyuni yashirish yoki manzilni bilmaslik autentifikatsiya/vakolat tekshiruvini almashtirmaydi.
+
+## 4. Kiritiladigan ma’lumot va xatolar
+
+- Kiruvchi ma’lumotlar turi, chegarasi, formati va hajmi tekshiriladi; boshqariladigan maydonlarni mijoz erkin o‘zgartira olmaydi.
+- SQL parametrli so‘rovlar yoki xavfsiz Prisma amallari bilan bajariladi. Tekshirilmagan qiymat SQL satriga qo‘shilmaydi.
+- XSS, CSRF, xavfli URL, yo‘l bo‘ylab chiqish va ortiqcha resurs sarflashga qarshi tegishli himoyalar bo‘ladi.
+- Production javoblari stack trace, SQL, baza manzili, token yoki konfiguratsiyani oshkor qilmaydi.
+- Oddiy loglar sezgir so‘rov/javob tanasi, hujjat, parol, sessiya yoki MFA qiymatlarini yozmaydi.
+
+## 5. Fayllar va eksport
+
+- O‘quvchi hujjatlari, moliyaviy fayllar va eksportlar ommaviy statik katalogda saqlanmaydi.
+- Fayl olish/yaratish/yuklab olishda foydalanuvchi va obyektga ruxsat tekshiriladi.
+- Fayl mazmuni, haqiqiy turi, hajmi va nomi tekshiriladi; nom bajariladigan yo‘l sifatida ishlatilmaydi. Ishonchsiz fayllar xavfga mos zararli mazmun tekshiruvidan o‘tadi.
+- Vaqtli havolalar zarur bo‘lsa, qamrovi cheklangan va qisqa muddatli bo‘ladi; doimiy ommaviy havola berilmaydi.
+- CSV va boshqa eksportlarda ruxsatdan tashqari maydonlar chiqarilmaydi; formula injection kabi format xavflari hisobga olinadi.
+
+## 6. Sirlar, ma’lumotlarni saqlash va infratuzilma
+
+- Sirlar Git, brauzer kodi, konfiguratsiya namunasi, chat yoki oddiy logga yozilmaydi. Faqat tegishli maxfiy saqlash mexanizmi ishlatiladi.
+- Ishlab chiqish, test va dizayn namunalarida sun’iy ma’lumotlar ishlatiladi. Haqiqiy maktab ma’lumotlari sinov uchun ko‘chirib olinmaydi.
+- Faqat zarur ma’lumot yig‘iladi; saqlash muddati, o‘chirish va arxivlash qoidalari productiondan oldin belgilanadi. Auditda ham keraksiz sezgir ma’lumot saqlanmaydi.
+- Tashqi trafik HTTPS orqali bo‘ladi. Baza, boshqaruv, debug va maxfiy API hujjatlari ommaga ochilmaydi.
+- Baza va servis akkauntlari eng kam zarur vakolat bilan ishlaydi.
+- Sezgir saqlangan ma’lumot va zaxiralar tegishli shifrlash bilan himoyalanadi; kalitlar ma’lumotdan alohida saqlanadi. Kalit almashinuvi va kirish nazorati rejalashtiriladi.
+- Zaxira nusxalari cheklangan kirish bilan saqlanadi; zaxiradan tiklash amalda tekshiriladi.
+- TLS, paket imzosi yoki checksum tekshiruvi muammoni chetlab o‘tish uchun o‘chirilmaydi.
+- Deploy dalilisiz ushbu infratuzilma himoyalari ishlayapti deb aytilmaydi.
+
+## 7. Moliyaviy operatsiyalar va audit
+
+- Pul PostgreSQL `NUMERIC` va Prisma `Decimal` bilan saqlanadi; suzuvchi nuqtali sonlar moliyaviy hisob uchun ishlatilmaydi.
+- Tegishli moliyaviy yozuvlar va zarur audit bitta tranzaksiyada saqlanadi. Qisman bajarilgan operatsiya muvaffaqiyatli hisoblanmaydi.
+- Idempotentlik, noyob cheklovlar va tegishli parallel ishlash nazorati bir operatsiyaning takror bajarilishini oldini oladi.
+- Chegirma, qaytarish, qayta hisoblash va boshqa tasdiqlanadigan amallar serverdagi vakolat va tasdiq qoidalariga bo‘ysunadi.
+- Audit barcha rollarning muhim o‘zgarishlarini, jumladan baho, davomat, moliya, huquq, jadval va maktab sozlamalarini qamrab oladi.
+- Audit aktyori va vaqti serverda aniqlanadi. Amal, obyekt, tegishli oldingi/yangi qiymatlar va zarur sabab saqlanadi.
+- Parol, token, MFA siri, tiklash kodi va boshqa sirlar auditdagi oldingi/yangi qiymatlarga ham tushmaydi.
+- Ilova foydalanuvchilari, shu jumladan direktor, audit yozuvlarini UI/API orqali tahrirlay yoki o‘chira olmaydi. Auditni ko‘rish va eksport qilish vakolat bilan cheklanadi.
+- Bosh sahifa so‘nggi yozuvlarni, alohida jurnal esa vakolatli foydalanuvchiga filtrlangan tarixni beradi.
+- Autentifikatsiya va ruxsat rad etilishi kabi xavfsizlik hodisalari sirlarni oshkor qilmasdan qayd etiladi.
+- Cheklanmagan infratuzilma administratori qarshisida texnik jihatdan mutlaq o‘zgarmaslik va’da qilinmaydi.
+
+## 8. Vaqt va jurnalni qayta ochish
+
+- Baholash/davomatning 20:00 cheklovi serverda `Asia/Tashkent` bo‘yicha tekshiriladi; mijoz soati yoki yopiq maydon yetarli emas.
+- Qayta ochish ruxsati vakolatli direktor/yordamchi tomonidan beriladi va qamrov, sabab, boshlanish/tugash va auditni talab qiladi.
+- Ruxsat tugashi serverda har bir tegishli amal uchun tekshiriladi; ruxsat boshqa foydalanuvchi yoki darsga tarqalmasligi kerak.
+
+## 9. Har bir o‘zgarish uchun tekshiruv
+
+O‘zgarish ta’sir qilgan qismlar bo‘yicha quyidagilar ko‘rib chiqiladi:
+
+- Tizimga kirmagan foydalanuvchi maxfiy endpointga kira olmasligi.
+- Noto‘g‘ri rol yoki boshqa sinf/farzand/obyekt IDsi orqali ma’lumot olish/o‘zgartirish rad etilishi.
+- Maydon, qidiruv, statistika, kesh, fayl va eksport orqali ortiqcha ma’lumot chiqmasligi.
+- Kiruvchi so‘rov huquq, egasi yoki tasdiqlovchini yashirincha almashtira olmasligi.
+- Sessiya, CSRF, login/MFA cheklovi va tiklashdagi tegishli salbiy holatlar.
+- Takroriy/parallel moliyaviy so‘rovning ikkinchi to‘lovni yaratmasligi, xatoda tranzaksiya qaytishi va auditning mosligi.
+- 20:00, vakolatsiz qayta ochish va muddati tugagan ruxsat holatlari.
+- Bog‘liq dependency zaifliklari hamda mavjud build, typecheck va funksional tekshiruvlar.
+
+Tekshiruvlar o‘zgarishga mos tanlanadi. Kosmetik o‘zgarish uchun keraksiz takroriy test yozilmaydi, ammo maxfiy ma’lumotning ko‘rinishi tekshiriladi. Natijada bajarilgan, muvaffaqiyatsiz, o‘tkazib yuborilgan va to‘siq sababli bajarilmagan tekshiruvlar ajratiladi. Nol test yoki bajarilmagan buyruq muvaffaqiyat deb ko‘rsatilmaydi.
+
+## 10. Chiqarish va keyingi xizmat
+
+- O‘zgartirilgan qismdagi jiddiy xavfsizlik kamchiligi tuzatilmaguncha productionga chiqarilmaydi.
+- Xavfsizlik tekshiruvlari o‘chirib qo‘yilmaydi va sun’iy muvaffaqiyat bilan almashtirilmaydi.
+- Productiondan oldin infratuzilma, kalitlar, zaxira/tiklash, ma’lumot saqlash muddati va monitoring alohida tekshiriladi.
+- Ishga tushgandan keyin yangilanishlar, zaifliklarni kuzatish, sessiya/kalitlarni bekor qilish va hodisaga javob jarayoni davom etadi.
+- Har bir ish yakunida nima o‘zgargani, qanday xavfsizlik tekshiruvlari bajarilgani va nimalar hali tasdiqlanmagani ochiq yoziladi.
