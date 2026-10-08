@@ -1,7 +1,9 @@
 # MaktabCRM — majburiy maxfiylik va xavfsizlik siyosati
 
-**Tasdiqlangan talab:** foydalanuvchining 2026-10-08 dagi ko‘rsatmasi.  
-**Qamrov:** har bir kod o‘zgarishi, API, ma’lumotlar bazasi, fayl, eksport, audit, ishlab chiqish muhiti va production infratuzilmasi.  
+**Tasdiqlangan talab:** foydalanuvchining 2026-10-08 dagi ko‘rsatmasi.
+
+**Qamrov:** har bir kod o‘zgarishi, API, ma’lumotlar bazasi, fayl, eksport, audit, ishlab chiqish muhiti va production infratuzilmasi.
+
 **Holat:** ishlab chiqish va chiqarish mezonlari; hujjatning mavjudligi bu himoyalar allaqachon amalga oshirilganini anglatmaydi.
 
 ## 1. Asosiy qoida
