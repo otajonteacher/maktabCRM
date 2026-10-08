@@ -1,0 +1,76 @@
+# Windows CMD — direktor modulini lokal ishga tushirish
+
+Node.js 24, npm 11+, Git va PostgreSQL 18 kerak. `maktabcrm`, `maktabcrm_migrator`, `maktabcrm_app` pgAdmin orqali yaratilgan bo‘lishi kerak. Bu yo‘riqnoma build va xavfsizlik sinovlari o‘tgach lokal tekshirish uchun; production deploy emas.
+
+## 1. Loyihani yuklash
+
+CMD’da buyruqlarni bittadan bajaring:
+
+```cmd
+if not exist C:\Projects mkdir C:\Projects
+cd /d C:\Projects
+git clone --branch codex/director-foundation https://github.com/otajonteacher/maktabCRM.git
+cd maktabCRM
+```
+
+GitHub kirishni so‘rasa, Git Credential Manager ochgan ishonchli brauzer oynasidan kiring. Token/parolni chatga yubormang. Shu papka oldin mavjud bo‘lsa, uning fayllarini o‘chirmang; mavjud checkoutni tekshiring.
+
+## 2. Paketlarni o‘rnatish
+
+```cmd
+npm ci
+```
+
+Prisma o‘z rasmiy fayllarini `binaries.prisma.sh`dan oladi. TLS yoki checksum tekshiruvini o‘chirmang. Xato chiqsa, maxfiy qiymatlarsiz xato matnini yuboring.
+
+## 3. Maxfiy lokal konfiguratsiya
+
+```cmd
+npm run setup
+```
+
+Savollarga javoblar:
+
+| Savol | Javob |
+|---|---|
+| PostgreSQL manzili | O‘zgartirmagan bo‘lsangiz Enter — `localhost` |
+| PostgreSQL porti | O‘zgartirmagan bo‘lsangiz Enter — `5432` |
+| maktabcrm_migrator paroli | pgAdmin’da shu rol uchun belgilagan parol |
+| maktabcrm_app paroli | pgAdmin’da shu rol uchun belgilagan boshqa parol |
+
+Parol yozilganda ekranda ko‘rinmaydi. Bu normal holat. Sozlash `.env`ni yaratadi; bu fayl Gitga kiritilmaydi. Uni chatga yubormang. Skript mavjud konfiguratsiyani qayta yozmaydi.
+
+## 4. Baza jadvallarini yaratish
+
+```cmd
+npm run db:generate
+npm run db:migrate
+```
+
+Migratsiya `maktabcrm_migrator` orqali ishlaydi. Kundalik API esa `maktabcrm_app`dan foydalanadi. Prisma `migrate deploy` tayyor migratsiyani qo‘llaydi; bu bosqichda shadow database yoki rolga `Create databases` vakolati kerak emas.
+
+## 5. Birinchi direktor
+
+```cmd
+npm run director:create
+```
+
+Login, ko‘rinadigan ism va kamida 12 belgili kuchli parolni kiriting. Parolni takrorlang. Bazada faol direktor mavjud bo‘lsa, skript yangi direktor yaratmaydi. Umumiy standart admin paroli yo‘q.
+
+## 6. Lokal dasturni ishga tushirish
+
+```cmd
+npm run dev
+```
+
+CMD oynasi ochiq qolsin. Brauzer manziliga `http://localhost:3000` kiriting. Dastur faqat lokal interfeysda tinglaydi; baza portini internetga ochish kerak emas.
+
+Direktor logini/paroli bilan kiring. Birinchi kirishda Authenticator ilovasi bilan QRni skanerlang, 6 xonali kodni tasdiqlang. Bir martalik zaxira kodlarini xavfsiz joyda saqlang; ular qayta ko‘rsatilmaydi. QR, TOTP siri va zaxira kodlarini ulashmang.
+
+Shundan keyin maktab nomi, qisqa nomi, shiori va rangini saqlab ko‘ring; o‘zgarish auditda ko‘rinadi.
+
+## To‘xtatish va qayta ishga tushirish
+
+To‘xtatish: CMD’da `Ctrl + C`. Keyingi ishga tushirishda shu loyiha papkasida `npm run dev` yetarli; `.env` va direktor qayta yaratilmaydi.
+
+Logo/fayl yuklash, akkauntlarni boshqarish, akademik/moliya modullari va to‘liq production infratuzilmasi keyingi ishlar. Hali ulanmagan modullarning kartalari son o‘rniga `—` ko‘rsatadi.

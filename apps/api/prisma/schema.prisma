@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "client"
+}
+datasource db {
+  provider = "postgresql"
+}
+enum Role {
+  DIRECTOR
+  ASSISTANT
+  TEACHER
+  ACCOUNTANT
+  PARENT
+  STUDENT
+}
+model School {
+  id String @id @default("school")
+  name String @default("MaktabCRM")
+  shortName String @default("")
+  slogan String @default("")
+  color String @default("#7049df")
+  version Int @default(0)
+  users User[]
+}
+model User {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  login String @unique
+  name String
+  role Role
+  active Boolean @default(true)
+  passwordHash String
+  totpEncrypted String?
+  totpCounter BigInt?
+  securityVersion Int @default(0)
+  sessions Session[]
+  challenges Challenge[]
+  recoveryCodes RecoveryCode[]
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model Session {
+  id String @id @default(uuid()) @db.Uuid
+  tokenHash String @unique
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  securityVersion Int
+  expiresAt DateTime @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([userId])
+}
+model Challenge {
+  id String @id @default(uuid()) @db.Uuid
+  tokenHash String @unique
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  pendingEncrypted String?
+  securityVersion Int
+  expiresAt DateTime @db.Timestamptz(3)
+  attempts Int @default(0)
+}
+model RecoveryCode {
+  id String @id @default(uuid()) @db.Uuid
+  hash String @unique
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  usedAt DateTime? @db.Timestamptz(3)
+}
+model RateLimit {
+  key String @id
+  hits Int
+  expiresAt DateTime @db.Timestamptz(3)
+}
+model AuditEvent {
+  sequence BigInt @id @default(autoincrement())
+  id String @unique @default(uuid()) @db.Uuid
+  actorId String? @db.Uuid
+  actorName String
+  actorRole String
+  action String
+  entityId String
+  before Json?
+  after Json?
+  reason String?
+  correlationId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  previousHash String
+  hash String
+  @@index([createdAt])
+}

@@ -1,0 +1,13 @@
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.method && !['GET', 'HEAD'].includes(options.method)) {
+    const csrfResponse = await fetch('/api/auth/csrf', {cache: 'no-store', credentials: 'same-origin'});
+    if (!csrfResponse.ok) throw new Error('Ulanish amalga oshmadi.');
+    const csrf = await csrfResponse.json();
+    headers.set('x-csrf-token', csrf.token); headers.set('content-type', 'application/json');
+  }
+  const response = await fetch('/api' + path, {...options, headers, credentials: 'same-origin', cache: 'no-store'});
+  if (response.status === 401 && !path.startsWith('/auth/')) {window.location.assign('/login'); throw new Error('Qayta kiring.');}
+  if (!response.ok) {const data = await response.json().catch(() => ({})); throw new Error(data.message || 'Amal bajarilmadi.');}
+  return response.json() as Promise<T>;
+}
