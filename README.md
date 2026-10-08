@@ -8,7 +8,7 @@ Tasdiqlangan [TZ v1.1](docs/TZ-v1.1.md), [navigatsiya](docs/NAVIGATSIYA-v1.1.md)
 
 Direktor uchun boshlang‘ich modul ishlaydi: login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit. Akademik, o‘quvchi va moliyaviy modullar hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
 
-Build, TypeScript, 14 ta xavfsizlik testi va brauzerda real API bilan direktor workflow tekshirildi. Bu boshlang‘ich modul lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da ajratiladi.
+Build, TypeScript, 16 ta xavfsizlik testi va brauzerda real API bilan direktor workflow tekshirildi. Bu boshlang‘ich modul lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da ajratiladi.
 
 ## Lokal ishga tushirish
 

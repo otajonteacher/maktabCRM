@@ -17,14 +17,15 @@
 
 - Node.js 24.19.0, npm 11.9.0 va Docker PostgreSQL 18da `npm ci`, Prisma validate/generate, migrate deploy, API/web build va typecheck.
 - Migratsiyani takrorlash mavjud jadvallar/ma’lumotlarni o‘zgartirmasdan “No pending migrations” bilan yakunlandi.
-- 14 ta test: 4 ta kriptografik/CLI maxfiylik testi va 10 ta HTTP/DB integratsion test. Nol test yoki mocks bilan almashtirilmagan.
+- 16 ta test: 4 ta kriptografik/CLI maxfiylik, 2 ta startup konfiguratsiya maxfiyligi va 10 ta HTTP/DB integratsion test. Nol test yoki mocks bilan almashtirilmagan.
 - Integratsion sinovlar: tizimga kirmasdan ma’lumot olish, noto‘g‘ri rol, ortiqcha maydon, noto‘g‘ri origin/CSRF, login/MFA cheklovi, TOTP takrori, zaxira kodini qayta ishlatish, sessiya muddati/bekor qilish, eskirgan sozlama versiyasi, audit xatosida biznes o‘zgarishini bekor qilish, audit HMAC zanjiri va chiqish.
 - Baza ruxsatlari: audit UPDATE/DELETE/TRUNCATE, User.role UPDATE va CREATE TABLE — 5 ta taqiqlangan amal rad etildi. Bitta faol direktor va Asia/Tashkent DB vaqt zonasi tekshirildi.
+- Noto‘g‘ri baza URLidagi parol xato matniga chiqmasligi va production startup stack/URL o‘rniga umumiy xabar bilan to‘xtashi tekshirildi.
 - Haqiqiy CLI birinchi sun’iy direktor yaratdi, parolni chiqarmadi. `setup` mavjud `.env`ni, direktor skripti mavjud direktor akkauntini saqlab qoldi.
 - Brauzerda real lokal API bilan parol/TOTP ulash, 8 ta zaxira kodi, maktab nomi/rangi va auditni saqlash, qayta yuklashda qiymatlarning saqlanishi, mobil navigatsiya va chiqish tekshirildi.
 - Next production web bundle bilan CSP nonce, zaxira kodi orqali kirish, o‘zbekcha sana va 320 px ekran ham tekshirildi; JavaScript xatolari yo‘q. Bu API production deploy sinovi emas.
 - Brauzer JavaScript fayllari va Gitga tayyorlangan fayllar lokal private baza URLlari, parollar va maxfiy kalitlar bo‘yicha tekshirildi; private `.env`, `.local`, build va node_modules Gitdan chiqarilgan.
-- CI yordamchisi alohida bazalar, cheklangan akkauntlar va 0600 konfiguratsiya yaratdi; mavjud faylni qayta yozishni rad etdi. Workflow YAML tekshirildi. To‘liq CI buyruqlari alohida lokal CI bazasida bajarildi: migratsiya, build, typecheck, 14 test va dependency audit.
+- CI yordamchisi alohida bazalar, cheklangan akkauntlar va 0600 konfiguratsiya yaratdi; mavjud faylni qayta yozishni rad etdi. Workflow YAML tekshirildi. To‘liq CI buyruqlari alohida lokal CI bazasida bajarildi: migratsiya, build, typecheck, 16 test va dependency audit.
 - Paketlar auditida runtime va to‘liq dependency daraxti uchun 0 ta ma’lum zaiflik. Prisma CLI transitive paketlari `deepmerge-ts` 8.0.2 va `mysql2` 3.24.5ga mahkamlangan; validate/generate/migrate ishladi.
 
 ## Chegaralar va keyingi tekshiruvlar
