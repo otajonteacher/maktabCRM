@@ -44,13 +44,10 @@ import {
   TEMPLATE_VERSION,
   XLSX_LIMIT,
 } from "./teacher-xlsx";
-import { scanXlsx, scannerReady } from "./import-scanner";
 const messages = {
   IMPORT_TYPE: "Faqat .xlsx formatidagi Excel faylini yuklash mumkin.",
   IMPORT_STRUCTURE:
     "Excel tuzilishi qo‘llab-quvvatlanmaydi. Yangi namuna oling; formula, makros, tashqi bog‘lanish va yashirin qatorlarni olib tashlang. Barcha kataklar matn bo‘lsin.",
-  IMPORT_SCANNER:
-    "Fayl xavfsizlik tekshiruvi bajarilmadi. Lokal ClamAV va uning yangilangan bazasini tekshiring.",
   IMPORT_EXPIRED: "Oldindan ko‘rish muddati tugagan. Faylni qayta yuklang.",
   IMPORT_INVALID: "Barcha qatorlar to‘g‘ri bo‘lmaguncha saqlash mumkin emas.",
   IMPORT_CHANGED:
@@ -155,9 +152,6 @@ export class TeacherImportService implements OnModuleDestroy {
         { hits: number }[]
       >`INSERT INTO "RateLimit" ("key","hits","expiresAt") VALUES (${hashed},1,NOW()+INTERVAL '15 minutes') ON CONFLICT ("key") DO UPDATE SET "hits"=CASE WHEN "RateLimit"."expiresAt"<=NOW() THEN 1 ELSE "RateLimit"."hits"+1 END,"expiresAt"=CASE WHEN "RateLimit"."expiresAt"<=NOW() THEN NOW()+INTERVAL '15 minutes' ELSE "RateLimit"."expiresAt" END RETURNING "hits"`;
       if (rows[0].hits > 5) throw new HttpException("Limited", 429);
-      await scannerReady().catch(() => {
-        throw new ImportError("IMPORT_SCANNER", 503);
-      });
     } catch (error) {
       this.active.delete(req.actor.id);
       throw error;
@@ -274,15 +268,10 @@ export class TeacherImportService implements OnModuleDestroy {
       file?.buffer.fill(0);
       throw new ImportError("IMPORT_TYPE");
     }
-    // Private in-memory quarantine: at most two 5 MiB files, after guard/rate/scanner readiness; no public file path.
+    // Private in-memory quarantine after authorization/rate limits. Only values
+    // from the bounded, strict OOXML worker survive; the source file is discarded.
     const hash = createHash("sha256").update(file.buffer).digest("hex");
     let rows: string[][];
-    try {
-      await scanXlsx(file.buffer);
-    } catch {
-      file.buffer.fill(0);
-      throw new ImportError("IMPORT_SCANNER", 503);
-    }
     try {
       rows = await parseInWorker(file.buffer);
     } catch {

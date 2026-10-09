@@ -412,62 +412,77 @@ describe('staff profiles: authorization, privacy, qualifications and history',()
  });
 });
 const xlsx=require('../apps/api/dist/teacher-xlsx.js');
-const scanner=require('../apps/api/dist/import-scanner.js');
-function syntheticScanner(){vi.spyOn(scanner,'scannerReady').mockResolvedValue(undefined);vi.spyOn(scanner,'scanXlsx').mockResolvedValue(undefined);}
 async function sendFile(a:Agent,bytes:Buffer,name='teachers.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name);const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 const teacherRow=['00001','O‘rinov','Sinov','','+998901234567','2026-09-01','MATH'];
-describe('teacher import: real XLSX parser and transactional API with isolated scanner adapter',()=>{
+describe('teacher import: strict data-only XLSX worker and transactional API without external services',()=>{
+ it('rejects macros, external relationships and XML entities through the actual HTTP upload',async()=>{
+  const {a}=await enrolled();
+  const macro=xlsx.templateParts([teacherRow]);macro['xl/vbaProject.bin']='unsupported executable payload';
+  const external=xlsx.templateParts([teacherRow]);external['xl/_rels/workbook.xml.rels']=external['xl/_rels/workbook.xml.rels'].replace('Target="worksheets/sheet1.xml"','TargetMode="External" Target="https://evil.invalid/worksheet"');
+  const entity=xlsx.templateParts([teacherRow]);entity['xl/workbook.xml']=entity['xl/workbook.xml'].replace('<workbook','<!DOCTYPE workbook [<!ENTITY x SYSTEM "file:///private">]><workbook');
+  for(const parts of [macro,external,entity]){const result=await sendFile(a,await xlsx.zipParts(parts));expect(result.status).toBe(400);expect(result.data.code).toBe('IMPORT_STRUCTURE');expect(result.data.message).not.toContain('ClamAV');}
+  expect(await db.staffProfile.count()).toBe(0);expect(await db.teacherImport.count()).toBe(0);
+ });
+ it('clears uploaded buffers after both successful parsing and rejected content',async()=>{
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);
+  const service=app.get(require('../apps/api/dist/teacher-import').TeacherImportService),upload=service.upload.bind(service);let cleared=0;
+  vi.spyOn(service,'upload').mockImplementation(async(req:unknown,file:any)=>{try{return await upload(req,file);}finally{expect(file.buffer.every((byte:number)=>byte===0)).toBe(true);cleared++;}});
+  expect((await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])))).status).toBe(201);
+  expect((await sendFile(a,Buffer.from('%PDF-private-test'),'renamed.xlsx')).status).toBe(400);
+  expect(cleared).toBe(2);
+ });
  it('denies all import routes to anonymous and every non-director role',async()=>{
   const anon=new Agent();await anon.prepare();const id=randomUUID();const reads=['/imports/teachers/template','/imports/teachers/current','/imports/teachers/'+id];for(const path of reads)expect((await anon.send(path)).status).toBe(401);expect((await sendFile(anon,Buffer.from('PDF'))).status).toBe(401);
   for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){const a=await otherRole(role);for(const path of reads)expect((await a.send(path)).status).toBe(403);expect((await sendFile(a,Buffer.from('PDF'))).status).toBe(403);for(const suffix of ['confirm','cancel'])expect((await a.send('/imports/teachers/'+id+'/'+suffix,'POST',{version:1})).status).toBe(403);}
  });
- it('fails closed when scanner is unavailable and applies exact Origin/CSRF before parsing',async()=>{
-  const {a}=await enrolled();vi.spyOn(scanner,'scannerReady').mockRejectedValue(Error('Unavailable'));expect((await sendFile(a,Buffer.from('PDF'))).status).toBe(503);expect(await db.teacherImport.count()).toBe(0);
+ it('applies exact Origin/CSRF before calling the XLSX worker',async()=>{
+  const {a}=await enrolled();const parser=vi.spyOn(xlsx,'parseInWorker');
   expect((await sendFile(a,Buffer.from('PDF'),'file.xlsx',{'x-csrf-token':''})).status).toBe(403);expect((await sendFile(a,Buffer.from('PDF'),'file.xlsx',{origin:'https://evil.invalid'})).status).toBe(403);
+  expect(parser).not.toHaveBeenCalled();expect(await db.teacherImport.count()).toBe(0);
  });
  it('rejects wrong extensions, disguised files, formulas, excessive bytes and extra multipart fields',async()=>{
-  const {a}=await enrolled();syntheticScanner();const valid=await xlsx.zipParts(xlsx.templateParts([teacherRow]));expect((await sendFile(a,valid,'file.xlsm')).status).toBe(400);expect((await sendFile(a,Buffer.from('%PDF-fake'),'fake.xlsx')).status).toBe(400);
+  const {a}=await enrolled();const valid=await xlsx.zipParts(xlsx.templateParts([teacherRow]));expect((await sendFile(a,valid,'file.xlsm')).status).toBe(400);expect((await sendFile(a,Buffer.from('%PDF-fake'),'fake.xlsx')).status).toBe(400);
   const parts=xlsx.templateParts([teacherRow]);parts['xl/worksheets/sheet2.xml']=parts['xl/worksheets/sheet2.xml'].replace('<is>','<f>HYPERLINK("https://evil.invalid")</f><is>');expect((await sendFile(a,await xlsx.zipParts(parts))).status).toBe(400);
   expect((await sendFile(a,Buffer.alloc(5*1024*1024+1))).status).toBe(413);expect(await db.staffProfile.count()).toBe(0);
  });
  it('previews encrypted, session-owned rows without writes and commits exactly once under concurrency',async()=>{
-  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');expect(await db.staffProfile.count()).toBe(0);
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');expect(await db.staffProfile.count()).toBe(0);
   const job=await db.teacherImport.findUnique({where:{id:uploaded.data.id}});expect(job.encryptedPreview).not.toContain(teacherRow[1]);expect(job.encryptedPreview).not.toContain(teacherRow[4]);const preview=await a.send('/imports/teachers/'+job.id);expect(preview.data.rows[0].values[0]).toBe('00001');expect(preview.data.rows[0].values[4]).toBe('+998901234567');expect(preview.data.sourceHash).toBeUndefined();expect(preview.data.encryptedPreview).toBeUndefined();
   expect((await a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1,rows:[]})).status).toBe(400);
   const results=await Promise.all([a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1}),a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1})]);expect(results.map(r=>r.status)).toEqual([201,201]);expect(results[0].data).toEqual(results[1].data);expect(await db.staffProfile.count()).toBe(1);expect(await db.staffSubject.count()).toBe(1);expect(await db.auditEvent.count({where:{action:'TEACHER_IMPORT_COMPLETED',entityId:job.id}})).toBe(1);expect((await db.teacherImport.findUnique({where:{id:job.id}})).encryptedPreview).toBeNull();
   const duplicate=await sendFile(a,bytes);expect(duplicate.data.status).toBe('INVALID');expect((await a.send('/imports/teachers/'+duplicate.data.id+'/confirm','POST',{version:1})).status).toBe(409);
  });
  it('reports precise row errors including blanks, duplicate numbers, bad dates and absent subjects',async()=>{
-  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow,['','','','','','',''],[...teacherRow.slice(0,5),'2026-02-30','ABSENT']]));const response=await sendFile(a,bytes);expect(response.status).toBe(201);expect(response.data.status).toBe('INVALID');const preview=(await a.send('/imports/teachers/'+response.data.id)).data;expect(preview.total).toBe(2);expect(preview.issues.map(i=>i.column)).toEqual(expect.arrayContaining(['xodim_raqami','ish_boshlash_sana','fan_kodlari']));expect(preview.issues.every(i=>i.row===4)).toBe(true);expect((await a.send('/imports/teachers/'+response.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow,['','','','','','',''],[...teacherRow.slice(0,5),'2026-02-30','ABSENT']]));const response=await sendFile(a,bytes);expect(response.status).toBe(201);expect(response.data.status).toBe('INVALID');const preview=(await a.send('/imports/teachers/'+response.data.id)).data;expect(preview.total).toBe(2);expect(preview.issues.map(i=>i.column)).toEqual(expect.arrayContaining(['xodim_raqami','ish_boshlash_sana','fan_kodlari']));expect(preview.issues.every(i=>i.row===4)).toBe(true);expect((await a.send('/imports/teachers/'+response.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
  });
  it('binds jobs to the creating session and rejects expired previews and changed references',async()=>{
-  const {a}=await enrolled();syntheticScanner();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);const id=uploaded.data.id;
+  const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);const id=uploaded.data.id;
   const raw=token(),user=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:user.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const b=new Agent();await b.prepare();b.cookies.set('maktab_session',raw);expect((await b.send('/imports/teachers/'+id)).status).toBe(404);expect((await b.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(404);
   await a.send('/academic/subjects/'+subject.id,'PATCH',{...subjectBody,active:false,version:0});expect((await a.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
   await migration.query('UPDATE "TeacherImport" SET "createdAt"=NOW()-INTERVAL \'1 hour\',"expiresAt"=NOW()-INTERVAL \'1 second\' WHERE "id"=$1',[id]);expect((await a.send('/imports/teachers/'+id)).status).toBe(410);expect((await a.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(410);
  });
  it('rolls back all imported profiles/qualifications when the audit fails',async()=>{
-  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_import CHECK ("action" <> \'TEACHER_IMPORT_COMPLETED\') NOT VALID');
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_import CHECK ("action" <> \'TEACHER_IMPORT_COMPLETED\') NOT VALID');
   try{expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.staffProfile.count()).toBe(0);expect(await db.staffSubject.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_reject_import');}
  });
  it('bounds concurrent validations, preserves the active lock after a rejected second request, and cleans cancelled rows',async()=>{
-  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);let release!:()=>void;scanner.scanXlsx.mockImplementationOnce(()=>new Promise<void>(r=>{release=r;}));const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const first=sendFile(a,bytes);for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,5));expect(release).toBeTypeOf('function');expect((await sendFile(a,bytes)).status).toBe(429);expect((await sendFile(a,bytes)).status).toBe(429);release();const result=await first;expect(result.status).toBe(201);
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);let release!:()=>void;const realParser=xlsx.parseInWorker;vi.spyOn(xlsx,'parseInWorker').mockImplementationOnce(async(bytes:Buffer)=>{await new Promise<void>(r=>{release=r;});return realParser(bytes);});const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const first=sendFile(a,bytes);for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,5));expect(release).toBeTypeOf('function');expect((await sendFile(a,bytes)).status).toBe(429);expect((await sendFile(a,bytes)).status).toBe(429);release();const result=await first;expect(result.status).toBe(201);
   expect((await a.send('/imports/teachers/'+result.data.id+'/cancel','POST',{version:1})).status).toBe(201);expect((await db.teacherImport.findUnique({where:{id:result.data.id}})).encryptedPreview).toBeNull();expect((await a.send('/imports/teachers/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(409);
  });
 });
 describe('teacher import reference integrity and volume boundary',()=>{
  it('rejects silently replacing a referenced subject with a new subject using the same code',async()=>{
-  const {a}=await enrolled();syntheticScanner();const old=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);
+  const {a}=await enrolled();const old=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);
   expect((await a.send('/academic/subjects/'+old.id,'DELETE',deletion(old))).status).toBe(200);expect((await a.send('/academic/subjects','POST',subjectBody)).status).toBe(201);
   expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
  });
  it('commits 5000 distinct profiles/qualifications atomically and records only counts in import audit',async()=>{
-  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),...teacherRow.slice(1)]);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts(rows)));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),...teacherRow.slice(1)]);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts(rows)));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
   const result=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(result.status).toBe(201);expect(result.data.accepted).toBe(5000);expect(await db.staffProfile.count({where:{importId:uploaded.data.id}})).toBe(5000);expect(await db.staffSubject.count()).toBe(5000);
   const record=await db.auditEvent.findFirst({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','status']);expect(JSON.stringify(record.after)).not.toContain(teacherRow[1]);
  });
  it('rejects multipart extra fields and checks TTL cleanup without deleting business history',async()=>{
-  const {a}=await enrolled();syntheticScanner();const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const form=new FormData();form.set('file',new Blob([bytes]),'file.xlsx');form.set('role','DIRECTOR');const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});expect(response.status).toBe(400);
+  const {a}=await enrolled();const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const form=new FormData();form.set('file',new Blob([bytes]),'file.xlsx');form.set('role','DIRECTOR');const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});expect(response.status).toBe(400);
   await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);await migration.query('UPDATE "TeacherImport" SET "createdAt"=NOW()-INTERVAL \'1 hour\',"expiresAt"=NOW()-INTERVAL \'1 second\' WHERE "id"=$1',[uploaded.data.id]);await app.get(require('../apps/api/dist/teacher-import').TeacherImportService).cleanup();expect(await db.teacherImport.count({where:{id:uploaded.data.id}})).toBe(0);expect(await db.auditEvent.count({where:{entityId:uploaded.data.id}})).toBe(1);
  });
 });

@@ -130,6 +130,10 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
       await rejects(bytes);
     const bytes = await zipParts(templateParts([row]));
     await rejects(bytes.subarray(0, bytes.length - 20));
+    await rejects(Buffer.concat([bytes, Buffer.from("hidden trailing payload")]));
+    const directory = Buffer.from(bytes);
+    directory.writeUInt32LE(0, directory.length - 22 + 16);
+    await rejects(directory);
     const mismatch = Buffer.from(bytes);
     mismatch[30] ^= 1;
     await rejects(mismatch);
@@ -168,7 +172,7 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
   });
   it("stops compressed expansion, excess entry/row/cell/depth budgets inside the worker", async () => {
     await rejects(
-      await zipParts({ "bomb.xml": Buffer.alloc(50 * 1024 * 1024 + 1, 65) }),
+      await zipParts({ "xl/sharedStrings.xml": Buffer.alloc(50 * 1024 * 1024 + 1, 65) }),
     );
     const parts: Record<string, string> = {};
     for (let i = 0; i < 513; i++) parts[`entry${i}.xml`] = "x";
