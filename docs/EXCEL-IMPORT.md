@@ -1,6 +1,6 @@
 # Excel import — talab va qabul shartnomasi
 
-**Sana:** 2026-10-09. **Holat:** o‘qituvchi v1 endpointlari va himoyalari implementatsiya qilindi; [dalil va jonli skaner cheklovi](XODIMLAR-TEKSHIRUV.md). O‘quvchi/jadval importi hali implementatsiya qilinmagan.
+**Sana:** 2026-10-09. **Holat:** o‘qituvchi v1 endpointlari va himoyalari implementatsiya qilindi; [tekshiruv dalili](XODIMLAR-TEKSHIRUV.md). O‘quvchi/jadval importi hali implementatsiya qilinmagan.
 
 **Asos:** TZ v1.1 24.1; foydalanuvchining o‘quvchi, o‘qituvchi va dars jadvali uchun namuna Excel, faqat Excel qabul qilish va API orqali zararli faylni rad etish ko‘rsatmasi. [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) har bir implementatsiya va sinovda majburiy.
 
@@ -77,7 +77,7 @@ Frontenddagi `accept=".xlsx"` faqat qulaylik. HTTP APIga to‘g‘ridan-to‘g�
 - VBA/XLM, VBA loyihalari, macro sheets, OLE/ActiveX, executable/embedded obyektlar, tashqi relationship, external links, data connection/query va DDE rad etiladi. Importga kerak bo‘lmagan noma’lum paket qismlari jim qabul qilinmaydi. Qo‘llab-quvvatlanadigan qismlar uchun ruxsat ro‘yxati bo‘ladi.
 - Katak formulasi yoki array/shared formula rad etiladi; formula hisoblanmaydi va keshlangan natija oddiy qiymat sifatida olinmaydi. XML DTD/entity va tashqi resurs yechish taqiqlanadi; parser tarmoqqa chiqmaydi va hech qanday `eval`/buyruq bajarmaydi.
 - Arxiv entrylari diskka foydalanuvchi yo‘llari bilan ochilmaydi. Absolyut yo‘l, `..`, backslash orqali chiqish, symlink, takroriy entry va markaziy/lokal header nomi farqi rad etiladi. ZIP hajmi ochishdan oldin va oqim davomida tekshiriladi; faqat e’lon qilingan hajmga ishonilmaydi.
-- OOXML tekshiruvi bilan birga lokal serverdagi zararli fayl tekshiruvi va yangilanadigan parser ishlatiladi. Tekshiruv mavjud bo‘lmasa, vaqt tugasa yoki natija noma’lum bo‘lsa import saqlashga o‘tmaydi. Pullik tashqi xizmat talab qilinmaydi; shaxsiy Excel fayli ommaviy skanerga yuborilmaydi. Antivirusning o‘zi makros/formula/qamrov tekshiruvini almashtirmaydi.
+- 2026-10-09 dagi foydalanuvchi qarori: Excel importi tashqi antivirus xizmatiga bog‘lanmaydi. Qat’iy OOXML tekshiruvi cheklangan workerda bajariladi; faqat shablondagi matn qiymatlari olinadi. Asl fayl saqlanmaydi, qayta tarqatilmaydi yoki bajarilmaydi. Tekshiruv xatosi, worker to‘xtashi yoki vaqt tugashida import rad etiladi; tekshiruvni chetlab o‘tadigan fallback yo‘q. ClamAV, uning bazasi yoki pullik xizmat talab qilinmaydi. Parser paketlari yangilanib, zaifliklar nazorat qilinadi; bu antivirus imzo tekshiruvi yoki barcha zararli fayllarni aniqlash kafolati emas.
 - Server faqat shablondagi tanish maydonlarni qabul qiladi. Ortiqcha ustun, takroriy header, noto‘g‘ri shablon versiyasi, yashirin satr/ustun/varaq yoki qo‘llab-quvvatlanmagan tuzilma tushunarli xato beradi. Faqat Malumotlar varag‘idagi qatorlar import qilinadi.
 - Katakning matni ma’lumot sifatida olinadi, HTML sifatida bajarilmaydi. Har maydon o‘z formatida tekshiriladi; `+998...` telefon matni avtomatik zararli deb belgilanmaydi. Keyingi Excel eksportida foydalanuvchi matni formula emas, matn tipidagi katakka yoziladi; URL avtomatik faol havolaga aylantirilmaydi.
 

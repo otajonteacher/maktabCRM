@@ -25,6 +25,8 @@ const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+const ALLOWED_PART =
+  /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme1\.xml|worksheets\/sheet[1-3]\.xml))$/;
 const esc = (v: string) =>
   v.replace(
     /[&<>"']/g,
@@ -212,6 +214,21 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
     buffer.readUInt32LE(0) !== 0x04034b50
   )
     throw Error("ZIP");
+  // Small XLSX packages need no ZIP64/multi-disk records or trailing payloads.
+  // Validate the complete container, not merely a ZIP embedded in another file.
+  const trailer = buffer.length - 22;
+  if (
+    buffer.readUInt32LE(trailer) !== 0x06054b50 ||
+    buffer.readUInt16LE(trailer + 4) !== 0 ||
+    buffer.readUInt16LE(trailer + 6) !== 0 ||
+    buffer.readUInt16LE(trailer + 8) !== buffer.readUInt16LE(trailer + 10) ||
+    buffer.readUInt16LE(trailer + 10) > 512 ||
+    buffer.readUInt16LE(trailer + 20) !== 0
+  )
+    throw Error("ZIP trailer");
+  const centralStart = buffer.readUInt32LE(trailer + 16);
+  if (centralStart + buffer.readUInt32LE(trailer + 12) !== trailer)
+    throw Error("ZIP directory");
   return new Promise((resolve, reject) => {
     fromBuffer(
       buffer,
@@ -246,6 +263,7 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
             if (entry.fileComment) throw Error("Comment");
             if (
               ++count > 512 ||
+              !ALLOWED_PART.test(name) ||
               parts.has(name) ||
               !/^([\w[\].-]+\/)*[\w[\].-]+$/.test(name) ||
               name.startsWith("/") ||
@@ -266,7 +284,7 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
               extra = buffer.readUInt16LE(offset + 28),
               end = offset + 30 + length + extra + entry.compressedSize;
             if (
-              end > buffer.length ||
+              end > centralStart ||
               buffer.toString("utf8", offset + 30, offset + 30 + length) !==
                 name ||
               buffer.readUInt16LE(offset + 8) !== entry.compressionMethod ||
@@ -407,11 +425,9 @@ function cells(
 }
 export async function parseTeacherXlsx(buffer: Buffer): Promise<string[][]> {
   const parts = await unpack(buffer);
-  const allowed =
-    /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme1\.xml|worksheets\/sheet[1-3]\.xml))$/;
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
-    if (!allowed.test(name)) throw Error("Unsupported part");
+    if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
     const node = xml(data);
     const expected =
       name === "[Content_Types].xml"

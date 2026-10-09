@@ -96,4 +96,4 @@ npm run dev
 
 **Xodimlar** menyusi orqali qo‘shish, tahrirlash, fanlarga biriktirish, arxivlash/tiklash ishlaydi. `.env`, bazani va direktorni qayta yaratmang. Dastur startupda API JavaScriptini ham tayyorlaydi; Excel worker TypeScript yuklovchisini xotira limitida ishga tushirmaydi.
 
-Excel uchun [lokal ClamAV](LOKAL-CLAMAV.md) kerak. Skaner yoki uning yangi bazasi bo‘lmasa import yopiq, qo‘lda xodim kiritish esa ishlaydi.
+Excel importi uchun alohida antivirus o‘rnatish talab qilinmaydi. Server fayl tuzilishi va kataklarni cheklangan workerda tekshiradi. [Excel import yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md).

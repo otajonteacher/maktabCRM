@@ -180,8 +180,8 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
         </Button>
       </div>
       <small className="muted">
-        Fayl lokal ClamAV bilan tekshiriladi. Skaner yoki uning yangilangan
-        bazasi ishlamasa import yopiq qoladi.
+        Fayl tuzilishi va kataklar serverda tekshiriladi. Xatolar bo‘lmasa,
+        ma’lumotlar tasdiqlashingizdan keyin saqlanadi.
       </small>
       {job && preview && (
         <div className="import-preview">
