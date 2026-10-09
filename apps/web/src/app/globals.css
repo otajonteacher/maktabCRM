@@ -146,6 +146,32 @@ td strong {font-size:12px;font-weight:600}
 .settings-card .button {align-self:flex-start;min-width:130px}
 footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .loading {padding:50px;text-align:center}
+.academic-tabs {display:flex;gap:5px;flex-wrap:wrap;background:#eeedf5;border-radius:12px;padding:5px;margin-bottom:20px;width:fit-content}
+.academic-tabs button {border:0;border-radius:8px;padding:10px 17px;color:var(--muted);font-size:13px;font-weight:550}
+.academic-tabs .selected {background:white;color:var(--ink);box-shadow:0 2px 6px #352b580c}
+.inline-actions,.row-actions,.form-actions {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row-actions {gap:15px}
+.row-actions .text-button {font-size:12px;white-space:nowrap}
+.year-selector {max-width:450px;font-size:12px;margin-bottom:12px}
+.academic-note {background:#f7f6fb;color:var(--muted);border-radius:9px;font-size:12px;line-height:1.8;padding:11px 13px;margin:12px 0 18px}
+.academic-note.warning {background:#fff7e8;color:#875812}
+.catalog-filters {display:flex;flex-direction:row;gap:12px;align-items:flex-end;margin:18px 0 22px;flex-wrap:wrap}
+.catalog-filters label {font-size:12px;flex:1;min-width:140px}
+.catalog-filters label:first-child {flex:2}
+.catalog-filters input,.catalog-filters select {margin-bottom:0;font-size:13px}
+.catalog-filters .button {min-height:44px}
+.academic-empty {padding:40px 16px;text-align:center;color:var(--muted);font-size:13px;background:#faf9fd;border:1px dashed var(--line);border-radius:12px}
+.academic-empty .button {margin-top:16px}
+.status-pill {display:inline-block;white-space:nowrap;padding:4px 9px;border-radius:6px;background:#e6f7ed;color:#137653;font-size:11px;font-weight:550}
+.status-pill.quiet {background:#f2f0f9;color:var(--muted)}
+.academic-dialog {border:1px solid var(--line);border-radius:18px;width:min(640px,calc(100% - 32px));max-height:85dvh;margin:auto;padding:26px;color:var(--ink);background:white;box-shadow:0 20px 80px #25233c25;overflow:auto}
+.academic-dialog::backdrop {background:#25233c55;backdrop-filter:blur(3px)}
+.academic-dialog label {font-size:13px}
+.academic-dialog input,.academic-dialog select {font-size:13px}
+.academic-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.academic-dialog .form-actions {padding-top:6px}
+.academic-card td {min-width:100px;overflow-wrap:anywhere}
+.academic-card td:first-child {min-width:150px;max-width:330px}
 .backdrop {display:none}
 .sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:1200px) {
@@ -180,6 +206,10 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
   .card-heading .button {font-size:11px}
   .backdrop {display:block;position:fixed;inset:0;background:#25233c66;border:0;z-index:20}
   .login-card {padding:28px 23px}
+  .academic-tabs {width:100%}
+  .academic-tabs button {flex:1;padding:10px;font-size:12px}
+  .academic-dialog {padding:20px}
+  .academic-fields {grid-template-columns:1fr;gap:12px}
   .audit-filters {padding:12px;gap:12px}
   .pagination {flex-direction:column;align-items:flex-start}
   .change-details section>div {grid-template-columns:1fr}
@@ -190,6 +220,7 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
   .metrics {gap:10px}
   .metric small {font-size:10px}
   .card-heading {flex-wrap:wrap}
+  .catalog-filters label {min-width:100%;flex:1}
   .audit-filters {grid-template-columns:1fr}
   .content {padding:20px 12px}
   .metric>span:not(.metric-icon) {font-size:11px}

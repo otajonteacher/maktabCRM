@@ -895,7 +895,8 @@ Bir fan turli sinflarda turli rejimda bo‘lishi mumkin. Masalan, 7-A ingliz til
 
 ### 24.1. Excel import — MVP
 
-- O‘quvchilar, vasiy bog‘lanishlari va xodimlar uchun versiyalangan shablon.
+- O‘quvchilar, vasiy bog‘lanishlari va xodimlar uchun versiyalangan shablon. 2026-10-09 qo‘shimchasi: o‘qituvchilar va dars jadvali uchun ham alohida Excel shabloni; jadval importi mavjud sinf/guruh, fan, o‘qituvchi va xona bilan tekshiriladi, avval qoralama yaratiladi.
+- Import fayli faqat `.xlsx`; boshqa format uchun foydalanuvchiga tushunarli ogohlantirish. UI va API bir xil cheklovni qo‘llaydi; kengaytma/MIME bilan birga haqiqiy OOXML mazmuni tekshiriladi. Makros, katak formulasi, tashqi manba va ichiga joylangan faol obyekt rad etiladi.
 - Jarayon: shablon yuklash → faylni tekshirish → natijani oldindan ko‘rish → xatolarni tuzatish → tasdiqlash → yakuniy natija.
 - Majburiy ustunlar, sana formati, sinf/fan mavjudligi va takroriy yozuvlar tekshiriladi.
 - MVP uchun 5 000 qatorgacha — taklif; kattaroq hajm alohida kelishiladi.
@@ -905,6 +906,7 @@ Bir fan turli sinflarda turli rejimda bo‘lishi mumkin. Masalan, 7-A ingliz til
 - Bir import ishini qayta bajarish tasodifiy takroriy kartalarni yaratmaydi; import ID va qator natijalari saqlanadi.
 - Mavjud kartaga o‘zgartirish alohida rejim va moslashtirish kaliti bilan; F.I.Sh.ning o‘zi unique kalit emas.
 - Moliya boshlang‘ich qoldig‘i oddiy o‘quvchi importidan alohida, buxgalter va direktor nazoratida.
+- Tafsilotlar, himoya va qabul sinovlari: [EXCEL-IMPORT.md](EXCEL-IMPORT.md). Ushbu qo‘shimcha importga tegishli; 24.2dagi boshqa hujjat/rasm yuklash turlarini bekor qilmaydi.
 
 ### 24.2. Fayllar — taklif etilgan limitlar
 

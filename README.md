@@ -6,9 +6,9 @@ Tasdiqlangan [TZ v1.1](docs/TZ-v1.1.md), [navigatsiya](docs/NAVIGATSIYA-v1.1.md)
 
 ## Ishlab chiqish holati
 
-Direktor uchun boshlang‘ich modul ishlaydi: login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit. Akademik, o‘quvchi va moliyaviy modullar hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
+Direktor uchun login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit ishlaydi. [O‘quv tuzilmasi](docs/OQUV-TUZILMASI.md)da yil, chorak, fan, xona va sinflar boshqariladi. O‘quvchi, jadval, davomat, baholar, moliya va Excel importi hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
 
-Build, TypeScript, 16 ta xavfsizlik testi va brauzerda real API bilan direktor workflow tekshirildi. Bu boshlang‘ich modul lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da ajratiladi.
+Build, TypeScript, 30 ta test va brauzerda real lokal API bilan direktor amallari tekshirildi. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da, yangi modul tekshiruvlari [o‘quv tuzilmasi qaydi](docs/OQUV-TUZILMASI.md)da ajratiladi.
 
 ## Lokal ishga tushirish
 

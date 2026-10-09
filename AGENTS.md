@@ -18,6 +18,7 @@
 6. Pul uchun `NUMERIC` / Prisma `Decimal` ishlating. Moliyaviy operatsiya, zarur audit yozuvi va bog‘liq o‘zgarishlar atomar bo‘lsin. Takroriy so‘rov va parallel operatsiyalardan himoya bo‘lsin.
 7. Audit server aniqlagan foydalanuvchi, vaqt, amal, obyekt, zarur sabab va tegishli oldingi/yangi qiymatlarni saqlaydi. Sirlar auditga yozilmaydi. Ilova foydalanuvchilari auditni tahrirlay yoki o‘chira olmaydi; uni ko‘rish ham cheklanadi.
 8. Jurnalning 20:00 cheklovi serverda `Asia/Tashkent` bo‘yicha tekshiriladi. Qayta ochish vakolat, qamrov, sabab va tugash vaqtini talab qiladi.
+9. O‘quvchi, xodim/o‘qituvchi va jadval importi faqat tekshirilgan `.xlsx` orqali bajariladi. Brauzer cheklovi yetarli emas: API haqiqiy fayl tuzilishi, hajm, ochilgan arxiv hajmi, satr/maydonlar va vakolatni tekshiradi. Makros, katak formulasi, tashqi bog‘lanish va ichiga joylangan bajariladigan obyekt rad etiladi. Fayldan rol, huquq, parol yoki vasiylik kirishi berilmaydi. To‘liq talablar: [Excel import shartnomasi](docs/EXCEL-IMPORT.md).
 
 ## Har bir o‘zgarishni yakunlashdan oldin
 

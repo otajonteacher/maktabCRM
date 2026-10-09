@@ -1,0 +1,127 @@
+# Excel import — talab va qabul shartnomasi
+
+**Sana:** 2026-10-09. **Holat:** foydalanuvchi so‘ragan qo‘shimcha talablar; import endpointi va uning himoyalari hali implementatsiya qilinmagan.
+
+**Asos:** TZ v1.1 24.1; foydalanuvchining o‘quvchi, o‘qituvchi va dars jadvali uchun namuna Excel, faqat Excel qabul qilish va API orqali zararli faylni rad etish ko‘rsatmasi. [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) har bir implementatsiya va sinovda majburiy.
+
+## 1. Qamrov va navbat
+
+O‘quvchi va xodim importi oldingi TZda bor. O‘qituvchi uchun alohida shablon va dars jadvali importi aniqlashtirildi. Qo‘lda kiritish ham ishlaydi. Boshida importni direktor bajaradi; yordamchi admin uchun huquq berish faqat uning server permission modeli tayyor bo‘lganda ulanadi. O‘qituvchi, buxgalter, ota-ona yoki o‘quvchi ushbu boshqaruv importlariga avtomatik ruxsat olmaydi.
+
+Avval o‘quv yili, sinf, fan va xona ma’lumotlari, keyin xodim va o‘quvchi moduli ishlab chiqiladi. O‘quvchi/o‘qituvchi importi tegishli modul bilan birga ulanadi. Jadval importi esa guruh, a’zolik va jadvalning to‘qnashuv tekshiruvlari tayyor bo‘lganda ishlaydi.
+
+## 2. Foydalanuvchi jarayoni
+
+1. Tegishli bo‘limda **«Excel namunasini yuklab olish»** tugmasi.
+2. Fayldagi **Malumotlar** varag‘i to‘ldiriladi; **Yoriqnoma** va **Namuna** yordam beradi. Namuna varag‘idagi sun’iy qatorlar import qilinmaydi.
+3. **«Excel orqali yuklash»**: `.xlsx` tanlash. Boshqa tur uchun: **«Faqat .xlsx formatidagi Excel faylini yuklash mumkin.»**
+4. Server fayl xavfsizligi, shablon versiyasi va ma’lumotlarni tekshiradi. Xato bo‘lsa satr, ustun va tuzatish sababi ko‘rsatiladi; bazaga biznes yozuvi hali kiritilmaydi.
+5. Natijada yangi yozuvlar soni, takrorlar, xatolar va kutilayotgan ta’sir oldindan ko‘rsatiladi.
+6. **«Tasdiqlab saqlash»**: server vakolat, import egasi, muddati, bog‘lanishlar va joriy baza holatini qayta tekshiradi; yozuvlar va audit tranzaksiyada saqlanadi.
+7. Yakuniy natijada qabul/rad soni va import holati ko‘rinadi. Aloqa uzilganda ayni ishning natijasi tekshiriladi; fayl ko‘r-ko‘rona qayta import qilinmaydi.
+
+Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopiq. «Faqat to‘g‘ri qatorlar» va mavjud kartalarni ommaviy yangilash boshlang‘ich rejimga kirmaydi; keyin alohida boshqariladigan imkoniyat bo‘lishi mumkin. Bir xil ishni takror tasdiqlash ayni natijani qaytaradi; bir xil faylni yangi ish sifatida yuklashda ham domenning noyob raqamlari va jadval kalitlari dublikatni to‘sadi.
+
+## 3. Namuna fayllar va maydonlar
+
+[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. Yakuniy model/API bilan maydonlar moslashtirilgach ilova versiyalangan shablonni yaratadi. Bu fayllarni hozirgi tizimga import qilish hali mavjud emas.
+
+### O‘quvchilar — oquvchilar-v0.1.xlsx
+
+| Ustun | Qoidasi |
+|---|---|
+| oquvchi_raqami | Majburiy, maktabda yagona ichki raqam; matn |
+| familiya, ism | Majburiy, har biri 1–100 belgi |
+| ota_ismi | Ixtiyoriy, 100 belgigacha |
+| tugilgan_sana | Faol sinfga qabul uchun majburiy; YYYY-MM-DD; kelajak sana emas |
+| jins | OGIL yoki QIZ; bo‘sh bo‘lsa noma’lum, yashirincha bir jinsga hisoblanmaydi |
+| sinf_kodi | Faol sinfga qabul uchun mavjud sinf kodi; o‘quv yili interfeysdagi ruxsatli tanlovdan |
+| qabul_sana | Sinfga qabul uchun majburiy; YYYY-MM-DD; o‘quv yili va tarixga mos |
+
+F.I.Sh.ning o‘zi dublikat kaliti emas. Mavjud raqam ustidan yozilmaydi. O‘quvchining bir davrda ikki faol sinfga a’zoligi taqiqlanadi. Vasiy kartasi va tasdiqlanadigan bog‘lanish alohida oqim; import ota-onaga yashirin kirish vakolati bermaydi.
+
+### O‘qituvchilar — oqituvchilar-v0.1.xlsx
+
+| Ustun | Qoidasi |
+|---|---|
+| xodim_raqami | Majburiy, maktabda yagona ichki raqam; matn |
+| familiya, ism | Majburiy, har biri 1–100 belgi |
+| ota_ismi | Ixtiyoriy, 100 belgigacha |
+| telefon | Ixtiyoriy, xalqaro format; matn. +998 bilan boshlanishi formula emas |
+| ish_boshlash_sana | Majburiy, YYYY-MM-DD |
+| fan_kodlari | Mavjud fan kodlari, ko‘p bo‘lsa nuqtali vergul bilan; fan biriktirishga tegishli tekshiruv |
+
+Bu o‘qituvchi profili shabloni; foydalanuvchi roli fayldan olinmaydi. Login akkaunti, parol berish va huquqlar alohida nazoratli amal. Fan biriktirish barcha sinflarga kirish huquqini bermaydi. Shablonda maosh, bank rekvizitlari, pasport yoki maxfiy autentifikatsiya maydonlari yo‘q.
+
+### Dars jadvali — dars-jadvali-v0.1.xlsx
+
+| Ustun | Qoidasi |
+|---|---|
+| nishon_turi | SINF yoki GURUH |
+| nishon_kodi | Tanlangan turga mos mavjud sinf yoki guruh kodi |
+| hafta_kuni | 1–7; 1=dushanba, 7=yakshanba; maktab kalendari bilan tekshiriladi |
+| boshlanish_vaqti, tugash_vaqti | HH:MM; boshlanish tugashdan oldin |
+| fan_kodi | Mavjud fan |
+| oqituvchi_raqami | Tegishli fan/darsga biriktirish mumkin bo‘lgan faol xodim |
+| xona_kodi | Mavjud faol xona, sig‘imi mos |
+| amal_boshlanish, amal_tugash | YYYY-MM-DD; davr oxiri shu kunni qo‘shmaydi, o‘quv yiliga mos |
+
+Import qoralama jadval yaratadi. O‘qituvchi, xona, sinf/guruh va qatnashuvchi o‘quvchilar vaqti, fan rejimi, guruh tarkibi va davr to‘qnashuvlari mavjud hamda shu fayldagi boshqa qatorlarga qarshi tekshiriladi. 7–8–9-sinflardan tuzilgan bitta daraja guruhining darsi bir marta kiritiladi. Qoralamani e’lon qilish alohida tekshiruv va tasdiq; fayldan nashr holati berilmaydi. To‘qnashuvni «baribir saqlash» bilan chetlab o‘tish yo‘q.
+
+## 4. Serverdagi fayl himoyasi
+
+Frontenddagi `accept=".xlsx"` faqat qulaylik. HTTP APIga to‘g‘ridan-to‘g‘ri yuborilgan fayl ham ayni tekshiruvdan o‘tadi:
+
+- Faqat `.xlsx`; `.xls`, `.xlsm`, `.xlsb`, `.csv`, `.zip`, PDF, dastur va boshqa turlar rad etiladi. Kengaytma katta/kichik harf bo‘yicha normallashtiriladi; fayl nomi disk yo‘li sifatida ishlatilmaydi.
+- Content-Type va fayl nomi ishonch manbasi emas. ZIP signaturasi, barcha entrylar, haqiqiy OOXML content type, workbook/worksheet va relationship tuzilishi mos bo‘lishi shart. Makrosli workbook `.xlsx` deb nomlanganda ham rad etiladi. Buzilgan yoki shifrlangan/parolli paket ochilmaydi.
+- VBA/XLM, VBA loyihalari, macro sheets, OLE/ActiveX, executable/embedded obyektlar, tashqi relationship, external links, data connection/query va DDE rad etiladi. Importga kerak bo‘lmagan noma’lum paket qismlari jim qabul qilinmaydi. Qo‘llab-quvvatlanadigan qismlar uchun ruxsat ro‘yxati bo‘ladi.
+- Katak formulasi yoki array/shared formula rad etiladi; formula hisoblanmaydi va keshlangan natija oddiy qiymat sifatida olinmaydi. XML DTD/entity va tashqi resurs yechish taqiqlanadi; parser tarmoqqa chiqmaydi va hech qanday `eval`/buyruq bajarmaydi.
+- Arxiv entrylari diskka foydalanuvchi yo‘llari bilan ochilmaydi. Absolyut yo‘l, `..`, backslash orqali chiqish, symlink, takroriy entry va markaziy/lokal header nomi farqi rad etiladi. ZIP hajmi ochishdan oldin va oqim davomida tekshiriladi; faqat e’lon qilingan hajmga ishonilmaydi.
+- OOXML tekshiruvi bilan birga lokal serverdagi zararli fayl tekshiruvi va yangilanadigan parser ishlatiladi. Tekshiruv mavjud bo‘lmasa, vaqt tugasa yoki natija noma’lum bo‘lsa import saqlashga o‘tmaydi. Pullik tashqi xizmat talab qilinmaydi; shaxsiy Excel fayli ommaviy skanerga yuborilmaydi. Antivirusning o‘zi makros/formula/qamrov tekshiruvini almashtirmaydi.
+- Server faqat shablondagi tanish maydonlarni qabul qiladi. Ortiqcha ustun, takroriy header, noto‘g‘ri shablon versiyasi, yashirin satr/ustun/varaq yoki qo‘llab-quvvatlanmagan tuzilma tushunarli xato beradi. Faqat Malumotlar varag‘idagi qatorlar import qilinadi.
+- Katakning matni ma’lumot sifatida olinadi, HTML sifatida bajarilmaydi. Har maydon o‘z formatida tekshiriladi; `+998...` telefon matni avtomatik zararli deb belgilanmaydi. Keyingi Excel eksportida foydalanuvchi matni formula emas, matn tipidagi katakka yoziladi; URL avtomatik faol havolaga aylantirilmaydi.
+
+### Boshlang‘ich texnik limitlar — taklif
+
+| Chegara | Boshlang‘ich qiymat |
+|---|---|
+| Yuklangan fayl | 5 MiBgacha; reverse proxy va serverda, bufferga olishdan oldin ham |
+| ZIP ochilgan jami hajmi | 50 MiBgacha; har bir entry ham cheklangan |
+| ZIP entrylari | 512 tagacha |
+| Malumotlar qatorlari | 5 000gacha — TZdagi taklif bilan mos |
+| Ustunlar | 40gacha; ayni shablonda aniq ruxsatli ustunlar |
+| Katak matni | 2 000gacha; ism kabi maydonning 100 belgilik limiti ham saqlanadi |
+| Parser ishlashi | Alohida cheklangan worker/process, 128 MiB va 5 soniya boshlang‘ich budjet; oqim/chuqurlik chegaralari ham bo‘ladi |
+| Parallel ish | Bir foydalanuvchiga bir faol tekshirish; umumiy navbat va tezlik limiti |
+| Preview muddati | 30 daqiqa; muddati tugasa qayta tekshirish |
+| Vaqtinchalik shaxsiy fayl/natija | Ish tugagach tez tozalanadi; tugamagan fayl uchun 24 soatlik boshlang‘ich TTL; kerakli audit fayl tarkibisiz qoladi |
+
+Bu limitlar xavfsiz real fayllar va chegaraviy sinov bilan tekshiriladi; tekshiruvsiz ishlaydigan limit deb hisoblanmaydi. Kattaroq import alohida limit/navbat bilan, mavjud tekshiruvlarni olib tashlamasdan tashkil qilinadi.
+
+## 5. Vakolat, saqlash va audit
+
+- Shablon olish, upload, preview, progress/xatolar, natija va confirm yo‘llarining har biri autentifikatsiya hamda import vakolatini tekshiradi. Cookie orqali o‘zgartirishlarda CSRF va Origin himoyasi saqlanadi.
+- Import ishini yaratgan shaxs va maktab server sessiyasidan olinadi. Boshqa import IDsi, eski sessiya yoki huquqi bekor qilingan foydalanuvchi orqali preview/confirm/xato hisobotiga kirish taqiqlanadi.
+- Qabul qilingan fayl private karantinga tasodifiy ID bilan saqlanadi; public/static katalog, ommaviy URL yoki mijozga storage yo‘li yo‘q. Vaqtinchalik qator ma’lumotlari ham private; oddiy log va browser localStoragega yozilmaydi.
+- Tasdiqlash server saqlagan, tekshirilgan fayl hashiga, shablon versiyasi va normallashtirilgan natijaga bog‘langan. Browser previewni yoki fayl mazmunini almashtirib yozuv saqlata olmaydi; o‘zgarish qayta tekshiruv talab qiladi.
+- Confirmda joriy vakolat va mavjud baza holati qayta tekshiriladi. Idempotentlik, noyob kalitlar va tranzaksiya parallel dublikat/tarixni buzishga yo‘l qo‘ymaydi.
+- Login/parol, role/permission, securityVersion, actorId, audit, tasdiqlovchi, vasiy kirish doirasi va jadval nashr holati fayldan berilmaydi. Moliya yoki boshlang‘ich qarz bu shablonlarga kirmaydi.
+- Auditda server aniqlagan aktyor, import turi/IDsi, vaqt, holat, qabul/rad soni va biznes o‘zgarishlariga bog‘lanish qayd etiladi. To‘liq Excel, barcha bolalar ro‘yxati, maxfiy qiymat yoki zararli faylning raw mazmuni audit/logga ko‘chirilmaydi.
+- Xato hisoboti shaxsiy ma’lumot berishi mumkin; u ham ruxsatli endpointdan olinadi. SQL, stack, storage yo‘li va sirlar xato javobiga chiqmaydi.
+
+## 6. Implementatsiya qabul sinovlari
+
+Import tayyor deb hisoblanishi uchun quyidagilar bajariladi; bu ro‘yxat hozir o‘tgan testlar ro‘yxati emas:
+
+1. Tizimga kirmagan yoki vakolatsiz rollarning shablon/upload/preview/progress/confirm/natija so‘rovlari rad etiladi; APIga to‘g‘ridan-to‘g‘ri so‘rov ham.
+2. CSRF/Origin xatosi, begona import IDsi, vakolati bekor bo‘lgan sessiya va muddati tugagan preview rad etiladi.
+3. EXE/ZIP/PDFni `.xlsx` deb nomlash, MIME soxtalashtirish, shifrlangan/buzilgan OOXML va makrosli paket rad etiladi.
+4. VBA/XLM, formula/cached formula, DDE, tashqi relationship, OLE/ActiveX, embedded obyekt va XML entity rad etiladi; server tarmoq so‘rovi/buyruq bajarmaydi.
+5. ZIP bomb, path traversal, duplicate entry, declared/actual hajm nomuvofiqligi, ko‘p entry/satr/ustun/katak va timeout resurs cheklovlarida to‘xtaydi.
+6. Oddiy shablon, apostrofli o‘zbek ism, matndagi `+998` telefon, boshlang‘ich nolli ichki raqam va YYYY-MM-DD sana to‘g‘ri qabul qilinadi. Katak HTMLga o‘xshash matni brauzerda bajarilmaydi.
+7. Majburiy/ortiqcha ustun, noto‘g‘ri sana, mavjud bo‘lmagan sinf/fan/xona, fayldagi va bazadagi dublikat aniq satr xatosi beradi; preview biznes bazasini o‘zgartirmaydi.
+8. Student sinf davri hamda o‘qituvchi/xona/o‘quvchi jadval to‘qnashuvi, aralash daraja guruhlari va nusxalangan dars qatorlari serverda tekshiriladi.
+9. Previewdan keyin baza o‘zgarsa confirm yangi holatga qarshi tekshiradi; mijoz yuborgan almashtirilgan qatorlar qabul qilinmaydi.
+10. Bir ishning ikki parallel/takror tasdig‘i bitta natija beradi; tranzaksiya xatosida biznes yozuvlari va zarur audit qisman qolmaydi. Bir faylni qayta upload qilish ham domen kalitlari bilan dublikat yaratmaydi.
+11. Sirlar/shaxsiy qatorlar Git, browser bundle, oddiy log, ochiq fayl URLsi va ruxsatsiz xato/natija hisobotiga chiqmaydi; TTL bo‘yicha private vaqtinchalik ma’lumot tozalanadi.
+12. Zarur build/typecheck, modul funksional sinovlari, parser paketlarining zaifliklari va namuna fayllarning xavfsiz tuzilishi tekshiriladi.

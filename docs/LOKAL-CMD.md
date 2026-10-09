@@ -77,4 +77,6 @@ Shundan keyin maktab nomi, qisqa nomi, shiori va rangini saqlab ko‘ring; o‘z
 
 To‘xtatish: CMD’da `Ctrl + C`. Keyingi ishga tushirishda shu loyiha papkasida `npm run dev` yetarli; `.env` va direktor qayta yaratilmaydi.
 
-Logo/fayl yuklash, akkauntlarni boshqarish, akademik/moliya modullari va to‘liq production infratuzilmasi keyingi ishlar. Hali ulanmagan modullarning kartalari son o‘rniga `—` ko‘rsatadi.
+O‘quv yili, chorak, fan/xona va sinflarni boshqarish ulandi. Mavjud ilovani yangilash va moduldan foydalanish: [O‘quv tuzilmasi](OQUV-TUZILMASI.md). Yangi migratsiya uchun `npm run db:migrate` kerak; bazani, `.env` yoki direktorni qayta yaratmang.
+
+Logo/fayl yuklash, akkauntlarni boshqarish, o‘quvchi/xodim kartalari, jadval/davomat/baholar, moliya va production infratuzilmasi keyingi ishlar. Hali ulanmagan modullarning kartalari son o‘rniga `—` ko‘rsatadi.
