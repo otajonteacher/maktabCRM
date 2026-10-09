@@ -25,6 +25,13 @@ const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const OFFICE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const AC = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac";
+const XR = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
+const X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const X15 = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+const DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const THM = "http://schemas.microsoft.com/office/thememl/2012/main";
 const ALLOWED_PART =
   /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme1\.xml|worksheets\/sheet[1-3]\.xml))$/;
 const esc = (v: string) =>
@@ -48,7 +55,7 @@ export function templateParts(rows: string[][] = []): Record<string, string> {
   return {
     "[Content_Types].xml": `<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${[1, 2, 3].map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OFFICE}officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${OFFICE.slice(0, -1)}"><sheets>${["Yoriqnoma", "Malumotlar", "Namuna"].map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+    "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${OFFICE.slice(0, -1)}"><bookViews><workbookView activeTab="1"/></bookViews><sheets>${["Yoriqnoma", "Malumotlar", "Namuna"].map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId4" Type="${OFFICE}styles" Target="styles.xml"/>${[1, 2, 3].map((i) => `<Relationship Id="rId${i}" Type="${OFFICE}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}</Relationships>`,
     "xl/styles.xml": `<styleSheet xmlns="${SS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     "xl/worksheets/sheet1.xml": worksheet([
@@ -98,7 +105,7 @@ type Node = {
   children: Node[];
   text: string;
 };
-function xml(data: Buffer): Node {
+function xml(data: Buffer, part: string): Node {
   const parser = new SaxesParser({ xmlns: true });
   let root: Node | undefined;
   const stack: Node[] = [];
@@ -125,13 +132,22 @@ function xml(data: Buffer): Node {
         "oleObject",
         "externalReference",
         "connection",
-        "extLst",
         "definedName",
         "ddeLink",
         "oleLink",
         "controls",
         "dataValidations",
-      ].includes(tag.local)
+      ].includes(tag.local) ||
+      (tag.local === "extLst" &&
+        !(
+          stack.length === 1 &&
+          ((part === "xl/styles.xml" &&
+            stack[0].uri === SS &&
+            stack[0].name === "styleSheet") ||
+            (part === "xl/theme/theme1.xml" &&
+              stack[0].uri === DML &&
+              stack[0].name === "theme"))
+        ))
     )
       throw Error("Unsafe XML");
     const attrs: Record<string, string> = Object.create(null);
@@ -168,7 +184,7 @@ function xml(data: Buffer): Node {
     }
     if (
       !tag.uri ||
-      ![
+      (![
         SS,
         REL,
         TYPES,
@@ -178,7 +194,10 @@ function xml(data: Buffer): Node {
         "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
         "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
         "http://schemas.openxmlformats.org/drawingml/2006/main",
-      ].includes(tag.uri)
+      ].includes(tag.uri) &&
+        !(part === "xl/workbook.xml" && [MC, AC, XR].includes(tag.uri)) &&
+        !(part === "xl/styles.xml" && [X14, X15].includes(tag.uri)) &&
+        !(part === "xl/theme/theme1.xml" && tag.uri === THM))
     )
       throw Error("Namespace");
     stack.push(node);
@@ -198,7 +217,144 @@ function xml(data: Buffer): Node {
   });
   parser.write(new TextDecoder("utf-8", { fatal: true }).decode(data)).close();
   if (!root) throw Error("XML");
+  stripOfficeMetadata(root, part);
   return root;
+}
+// Only these inert Office save records are discarded. Unknown extension parts
+// or descendants remain forbidden; no path is opened and no alternative branch
+// is executed. Every node still passes the XML/formula/depth/size checks above.
+function stripOfficeMetadata(root: Node, part: string) {
+  const attributes = (node: Node, allowed: string[]) => {
+    if (Object.keys(node.attrs).some((key) => !allowed.includes(key)))
+      throw Error("Office metadata");
+  };
+  const leaf = (node: Node) => {
+    if (node.children.length || node.text.trim())
+      throw Error("Office metadata");
+  };
+  if (
+    part === "xl/workbook.xml" &&
+    root.name === "workbook" &&
+    root.uri === SS
+  ) {
+    root.children = root.children.filter((node) => {
+      if (node.uri === MC && node.name === "AlternateContent") {
+        attributes(node, []);
+        if (node.text.trim() || node.children.length !== 1)
+          throw Error("Office metadata");
+        const choice = node.children[0];
+        if (
+          choice.uri !== MC ||
+          choice.name !== "Choice" ||
+          choice.children.length !== 1 ||
+          choice.text.trim()
+        )
+          throw Error("Office metadata");
+        attributes(choice, ["Requires"]);
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(choice.attrs.Requires || ""))
+          throw Error("Office metadata");
+        const path = choice.children[0];
+        if (path.uri !== AC || path.name !== "absPath")
+          throw Error("Office metadata");
+        attributes(path, ["url"]);
+        leaf(path);
+        return false;
+      }
+      if (node.uri === XR && node.name === "revisionPtr") {
+        attributes(node, [
+          "revIDLastSave",
+          "documentId",
+          "coauthVersionLast",
+          "coauthVersionMax",
+          "uidLastSave",
+        ]);
+        leaf(node);
+        return false;
+      }
+      return true;
+    });
+  }
+  if (
+    part === "xl/styles.xml" &&
+    root.name === "styleSheet" &&
+    root.uri === SS
+  ) {
+    const allowed = new Map([
+      [
+        "{eb79def2-80b8-43e5-95bd-54cbddf9020c}",
+        { uri: X14, name: "slicerStyles", attr: "defaultSlicerStyle" },
+      ],
+      [
+        "{9260a510-f301-46a8-8635-f512d64be5f5}",
+        { uri: X15, name: "timelineStyles", attr: "defaultTimelineStyle" },
+      ],
+    ]);
+    root.children = root.children.filter((node) => {
+      if (node.uri !== SS || node.name !== "extLst") return true;
+      attributes(node, []);
+      if (node.text.trim()) throw Error("Office metadata");
+      const seen = new Set<string>();
+      for (const extension of node.children) {
+        const id = (extension.attrs.uri || "").toLowerCase(),
+          specification = allowed.get(id);
+        if (
+          extension.uri !== SS ||
+          extension.name !== "ext" ||
+          !specification ||
+          seen.has(id) ||
+          extension.children.length !== 1 ||
+          extension.text.trim()
+        )
+          throw Error("Office metadata");
+        attributes(extension, ["uri"]);
+        seen.add(id);
+        const style = extension.children[0];
+        if (
+          style.uri !== specification.uri ||
+          style.name !== specification.name
+        )
+          throw Error("Office metadata");
+        attributes(style, [specification.attr]);
+        if (
+          !/^[A-Za-z][A-Za-z0-9]{0,79}$/.test(
+            style.attrs[specification.attr] || "",
+          )
+        )
+          throw Error("Office metadata");
+        leaf(style);
+      }
+      return false;
+    });
+  }
+  if (
+    part === "xl/theme/theme1.xml" &&
+    root.name === "theme" &&
+    root.uri === DML
+  ) {
+    root.children = root.children.filter((node) => {
+      if (node.uri !== DML || node.name !== "extLst") return true;
+      attributes(node, []);
+      if (node.children.length !== 1 || node.text.trim())
+        throw Error("Office metadata");
+      const extension = node.children[0];
+      if (
+        extension.uri !== DML ||
+        extension.name !== "ext" ||
+        extension.children.length !== 1 ||
+        extension.text.trim() ||
+        (extension.attrs.uri || "").toLowerCase() !==
+          "{05a4c25c-085e-4340-85a3-a5531e510db2}"
+      )
+        throw Error("Office metadata");
+      attributes(extension, ["uri"]);
+      const family = extension.children[0];
+      if (family.uri !== THM || family.name !== "themeFamily")
+        throw Error("Office metadata");
+      attributes(family, ["name", "id", "vid"]);
+      leaf(family);
+      return false;
+    });
+  }
 }
 const children = (node: Node, name: string) =>
   node.children.filter((n) => n.name === name);
@@ -428,7 +584,7 @@ export async function parseTeacherXlsx(buffer: Buffer): Promise<string[][]> {
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
     if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
-    const node = xml(data);
+    const node = xml(data, name);
     const expected =
       name === "[Content_Types].xml"
         ? TYPES

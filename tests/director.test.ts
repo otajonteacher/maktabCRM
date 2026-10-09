@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
+import {withOfficeMetadata} from './fixtures/office-xlsx';
 const require=createRequire(import.meta.url);
 require('reflect-metadata');
 const argon2=require('argon2');
@@ -415,6 +416,13 @@ const xlsx=require('../apps/api/dist/teacher-xlsx.js');
 async function sendFile(a:Agent,bytes:Buffer,name='teachers.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name);const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 const teacherRow=['00001','O‘rinov','Sinov','','+998901234567','2026-09-01','MATH'];
 describe('teacher import: strict data-only XLSX worker and transactional API without external services',()=>{
+ it('imports Office-saved workbooks and reports empty Malumotlar without importing Namuna',async()=>{
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);
+  const empty=await sendFile(a,await xlsx.zipParts(withOfficeMetadata(xlsx.templateParts())));
+  expect(empty.status).toBe(400);expect(empty.data.code).toBe('IMPORT_EMPTY');expect(empty.data.message).toContain('«Namuna»');expect(await db.staffProfile.count()).toBe(0);expect(await db.teacherImport.count()).toBe(0);
+  const uploaded=await sendFile(a,await xlsx.zipParts(withOfficeMetadata(xlsx.templateParts([teacherRow]))));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
+  expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect(await db.staffProfile.count()).toBe(1);
+ });
  it('rejects macros, external relationships and XML entities through the actual HTTP upload',async()=>{
   const {a}=await enrolled();
   const macro=xlsx.templateParts([teacherRow]);macro['xl/vbaProject.bin']='unsupported executable payload';

@@ -52,7 +52,8 @@ const messages = {
   IMPORT_INVALID: "Barcha qatorlar to‘g‘ri bo‘lmaguncha saqlash mumkin emas.",
   IMPORT_CHANGED:
     "Baza ma’lumotlari o‘zgargan. Faylni qayta tekshirish uchun yuklang.",
-  IMPORT_EMPTY: "Malumotlar varag‘ida kamida bitta qator bo‘lsin.",
+  IMPORT_EMPTY:
+    "«Malumotlar» varag‘i bo‘sh. O‘qituvchi qatorlarini shu varaqning 2-satridan kiriting. «Namuna» varag‘idagi qatorlar import qilinmaydi.",
 } as const;
 export class ImportError extends HttpException {
   constructor(

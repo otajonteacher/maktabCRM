@@ -27,6 +27,8 @@ Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski 
 5. Fan kodlari CRMdagi faol fanlarga mos bo‘lsin. Xodim raqami faylda yoki bazada takrorlanmasin. Sana haqiqiy YYYY-MM-DD bo‘lsin.
 6. Oddiy `.xlsx` sifatida saqlang. `.xls`, `.xlsm`, CSV, formula, makros, tashqi havola, chizma va qo‘shimcha obyektlar qabul qilinmaydi.
 
+Yangi shablon ochilganda **Malumotlar** varag‘i tanlanadi. Ro‘yxatingizni adashib **Namuna**ga yozgan bo‘lsangiz, sarlavhasiz ma’lumot qatorlarini nusxalab, **Malumotlar → A2**ga qiymatlar sifatida joylang. Birinchi satrdagi ustun nomlarini saqlang. Malumotlar bo‘sh bo‘lsa, tizim aynan shu sababni va Namuna import qilinmasligini ko‘rsatadi; undan qatorlarni avtomatik olib saqlamaydi. Excel qo‘shadigan tanish xizmat metama’lumotlari endi tekshiruvni to‘sib qo‘ymaydi; xavfli yoki noma’lum kengaytmalar rad etiladi.
+
 ## Tekshirish va saqlash
 
 1. Faylni tanlang → **Tekshirish**.
