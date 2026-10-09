@@ -61,7 +61,7 @@ export class AuditController {
     // School dates are inclusive in Asia/Tashkent (UTC+05:00), regardless of server timezone.
     const start = query.from ? new Date(`${query.from}T00:00:00+05:00`) : undefined;
     const end = query.to ? new Date(new Date(`${query.to}T00:00:00+05:00`).getTime() + 86400000) : undefined;
-    const rows = await this.db.auditEvent.findMany({where: {...(query.actorId ? {actorId: query.actorId} : {}), ...(query.action ? {action: query.action} : {}), ...(start || end ? {createdAt: {...(start ? {gte: start} : {}), ...(end ? {lt: end} : {})}} : {})}, take: query.limit + 1, ...(query.cursor ? {cursor: {id: query.cursor}, skip: 1} : {}), orderBy: {sequence: 'desc'}, select: {id: true, actorName: true, actorRole: true, action: true, entityId: true, before: true, after: true, createdAt: true}});
+    const rows = await this.db.auditEvent.findMany({where: {...(query.actorId ? {actorId: query.actorId} : {}), ...(query.action ? {action: query.action} : {}), ...(start || end ? {createdAt: {...(start ? {gte: start} : {}), ...(end ? {lt: end} : {})}} : {})}, take: query.limit + 1, ...(query.cursor ? {cursor: {id: query.cursor}, skip: 1} : {}), orderBy: {sequence: 'desc'}, select: {id: true, actorName: true, actorRole: true, action: true, entityId: true, before: true, after: true, reason: true, createdAt: true}});
     const more = rows.length > query.limit; const items = rows.slice(0, query.limit);
     return {items, nextCursor: more ? items.at(-1)!.id : null};
   }

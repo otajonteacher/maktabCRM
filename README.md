@@ -6,9 +6,9 @@ Tasdiqlangan [TZ v1.1](docs/TZ-v1.1.md), [navigatsiya](docs/NAVIGATSIYA-v1.1.md)
 
 ## Ishlab chiqish holati
 
-Direktor uchun login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit ishlaydi. [O‘quv tuzilmasi](docs/OQUV-TUZILMASI.md)da yil, chorak, fan, xona va sinflar boshqariladi. O‘quvchi, jadval, davomat, baholar, moliya va Excel importi hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
+Direktor uchun login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit ishlaydi. [O‘quv tuzilmasi](docs/OQUV-TUZILMASI.md)da yil, chorak, fan, xona va sinflar boshqariladi; foydalanilmagan fan/xona tasdiqlash va audit bilan o‘chiriladi. O‘quvchi, jadval, davomat, baholar, moliya va Excel importi hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
 
-Build, TypeScript, 30 ta test va brauzerda real lokal API bilan direktor amallari tekshirildi. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da, yangi modul tekshiruvlari [o‘quv tuzilmasi qaydi](docs/OQUV-TUZILMASI.md)da ajratiladi.
+Build, TypeScript, jami 37 ta test va brauzerda real lokal API bilan direktor amallari tekshirildi. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da, yangi modul tekshiruvlari [o‘quv tuzilmasi qaydi](docs/OQUV-TUZILMASI.md)da ajratiladi.
 
 ## Lokal ishga tushirish
 

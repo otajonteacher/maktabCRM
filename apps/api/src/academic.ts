@@ -1,4 +1,4 @@
-import {Body, Controller, Get, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req} from '@nestjs/common';
+import {Body, Controller, Delete, Get, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req} from '@nestjs/common';
 import {AcademicYearStatus, ClassShift, Prisma, RoomType, TermStatus} from '@prisma/client';
 import {Transform, Type} from 'class-transformer';
 import {IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength} from 'class-validator';
@@ -21,6 +21,8 @@ const messages = {
   DUPLICATE: 'Shu nom, kod yoki tartibdagi yozuv mavjud. Boshqa qiymat tanlang.',
   STALE: 'Yozuv boshqa oynada o‘zgargan. Yangilab, qayta tahrirlang.',
   REFERENCE: 'Tanlangan o‘quv yili yoki xona topilmadi.',
+  DELETE_IN_USE: 'Yozuv boshqa ma’lumotga biriktirilgan. Uni o‘chirish mumkin emas; tarixni saqlash uchun arxiv holatidan foydalaning.',
+  DELETE_CONFIRMATION: 'O‘chirishni tasdiqlash uchun yozuvning to‘g‘ri kodini kiriting.',
 } as const;
 export class AcademicError extends HttpException {
   constructor(readonly code: keyof typeof messages, status = 400) {super({code, message: messages[code]}, status);}
@@ -64,6 +66,11 @@ class RoomBody extends SubjectBody {
 class RoomUpdate extends RoomBody {
   @IsBoolean() active!: boolean;
   @IsInt() @Min(0) version!: number;
+}
+class CatalogDelete {
+  @IsInt() @Min(0) version!: number;
+  @Code() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,39}$/) confirmation!: string;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
 class ClassFields {
   @Code() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,39}$/) code!: string;
@@ -118,6 +125,30 @@ export class AcademicService {
   async record<T extends {id:string}>(tx:Prisma.TransactionClient, req:AuthRequest, action:string, result:T, before?:unknown):Promise<T> {
     await audit(tx,{actorId:req.actor.id,actorName:req.actor.name,actorRole:req.actor.role,action,entityId:result.id,...(before ? {before:json(before)} : {}),after:json(result)});
     return result;
+  }
+  deleteCatalog(req:AuthRequest, kind:'subject'|'room', id:string, body:CatalogDelete) {
+    return this.write(req,async tx=>{
+      // Also lock the catalog row: its recorded snapshot and reference check must belong to this deletion.
+      if(kind==='subject') await tx.$queryRaw`SELECT "id" FROM "Subject" WHERE "id"=${id}::uuid AND "schoolId"=${req.actor.schoolId} FOR UPDATE`;
+      else await tx.$queryRaw`SELECT "id" FROM "Room" WHERE "id"=${id}::uuid AND "schoolId"=${req.actor.schoolId} FOR UPDATE`;
+      const where={id,schoolId:req.actor.schoolId};
+      const old=kind==='subject'?await tx.subject.findFirst({where,select:subjectSelect}):await tx.room.findFirst({where,select:roomSelect});
+      if(!old)throw new NotFoundException();
+      this.version(old,body.version);
+      if(body.confirmation!==old.code)throw new AcademicError('DELETE_CONFIRMATION');
+      // Historical and archived classes count too; no reference is detached or deleted implicitly.
+      if(kind==='room'&&await tx.schoolClass.count({where:{schoolId:req.actor.schoolId,mainRoomId:id}}))throw new AcademicError('DELETE_IN_USE',409);
+      try {
+        if(kind==='subject')await tx.subject.delete({where:{...where,version:body.version}});
+        else await tx.room.delete({where:{...where,version:body.version}});
+      } catch(error) {
+        if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2003')throw new AcademicError('DELETE_IN_USE',409);
+        if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2025')throw new AcademicError('STALE',409);
+        throw error;
+      }
+      await audit(tx,{actorId:req.actor.id,actorName:req.actor.name,actorRole:req.actor.role,action:kind==='subject'?'SUBJECT_DELETED':'ROOM_DELETED',entityId:old.id,before:json(old),reason:body.reason});
+      return {id:old.id,deleted:true};
+    });
   }
   async year(tx:Prisma.TransactionClient, schoolId:string, id:string) {
     const year=await tx.academicYear.findFirst({where:{id,schoolId},select:yearSelect});
@@ -193,6 +224,8 @@ export class AcademicController {
   updateSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:SubjectUpdate) {
     return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{code:body.code,name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
   }
+  @Delete('subjects/:id')
+  deleteSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'subject',id,body);}
   @Get('rooms')
   async rooms(@Req() req:AuthRequest,@Query() query:CatalogQuery) {
     const where:Prisma.RoomWhereInput={schoolId:req.actor.schoolId,...(query.active?{active:query.active==='true'}:{}),...(query.q?{OR:[{name:{contains:query.q,mode:'insensitive'}},{code:{contains:query.q,mode:'insensitive'}}]}:{})};
@@ -208,6 +241,8 @@ export class AcademicController {
       return this.service.record(tx,req,'ROOM_UPDATED',await tx.room.update({where:{id},data:{code:body.code,name:body.name,capacity:body.capacity,type:body.type,active:body.active,version:{increment:1}},select:roomSelect}),old);
     });
   }
+  @Delete('rooms/:id')
+  deleteRoom(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'room',id,body);}
   @Get('classes')
   async classes(@Req() req:AuthRequest,@Query() query:ClassQuery) {
     const where:Prisma.SchoolClassWhereInput={schoolId:req.actor.schoolId,...(query.yearId?{academicYearId:query.yearId}:{}),...(query.active?{active:query.active==='true'}:{}),...(query.q?{OR:[{label:{contains:query.q,mode:'insensitive'}},{code:{contains:query.q,mode:'insensitive'}}]}:{})};

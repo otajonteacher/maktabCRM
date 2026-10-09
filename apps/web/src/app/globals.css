@@ -172,6 +172,12 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .academic-dialog .form-actions {padding-top:6px}
 .academic-card td {min-width:100px;overflow-wrap:anywhere}
 .academic-card td:first-child {min-width:150px;max-width:330px}
+.text-button.danger-text {color:#ae3454}
+.danger-button:not(:disabled) {background:#ae3454;color:white}
+.delete-warning {color:#8d2b44;background:#fff2f5;border:1px solid #f3d6df;border-radius:10px;font-size:13px;padding:14px;margin-bottom:20px;overflow-wrap:anywhere}
+.delete-dialog textarea {font:inherit;display:block;width:100%;min-width:0;resize:vertical;border:1px solid #dcd9e7;border-radius:9px;padding:11px 12px;margin-top:7px;color:var(--ink);background:white}
+.delete-dialog textarea:focus {outline:2px solid var(--brand);outline-offset:1px}
+.delete-dialog label small {margin-top:7px;font-size:11px;font-weight:400;overflow-wrap:anywhere}
 .backdrop {display:none}
 .sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:1200px) {
