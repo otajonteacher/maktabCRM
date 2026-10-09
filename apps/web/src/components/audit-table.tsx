@@ -24,6 +24,7 @@ export function AuditTable({items, full = false}: {items: Audit[]; full?: boolea
       {selected && <><div className="card-heading"><div><span className="eyebrow">O‘ZGARISH TAFSILOTI</span><h2>{actionNames[selected.action] ?? selected.action}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Tafsilotlarni yopish"><X size={20}/></button></div>
         <p className="muted">{selected.actorName} · {roleNames[selected.actorRole] ?? selected.actorRole} · {auditDate(selected.createdAt)}</p>
         <dl className="event-meta"><dt>Obyekt</dt><dd>{selected.entityId}</dd></dl>
+        {selected.reason&&<dl className="event-meta"><dt>Sabab</dt><dd>{selected.reason}</dd></dl>}
         <div className="change-details">{changes(selected).map(row => <section key={row.key}><h3>{row.label}</h3><div><p><small>Oldingi qiymat</small>{row.before}</p><ArrowRight size={18}/><p><small>Yangi qiymat</small>{row.after}</p></div></section>)}
           {!changes(selected).length && <p className="empty">Ushbu amalda qiymat o‘zgarishi qayd etilmagan.</p>}
         </div>

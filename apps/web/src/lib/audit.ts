@@ -1,4 +1,4 @@
-export type Audit = {id: string; actorName: string; actorRole: string; action: string; entityId: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; createdAt: string};
+export type Audit = {id: string; actorName: string; actorRole: string; action: string; entityId: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; createdAt: string};
 export type AuditPage = {items: Audit[]; nextCursor: string | null};
 export const actionNames: Record<string, string> = {
   DIRECTOR_CREATED: 'Direktor yaratildi', MFA_ENABLED: 'Autentifikator ulandi', LOGIN: 'Tizimga kirdi',
@@ -8,6 +8,7 @@ export const actionNames: Record<string, string> = {
   TERM_CREATED: 'Chorak yaratildi', TERM_UPDATED: 'Chorak o‘zgardi',
   SUBJECT_CREATED: 'Fan yaratildi', SUBJECT_UPDATED: 'Fan o‘zgardi',
   ROOM_CREATED: 'Xona yaratildi', ROOM_UPDATED: 'Xona o‘zgardi',
+  SUBJECT_DELETED: 'Fan o‘chirildi', ROOM_DELETED: 'Xona o‘chirildi',
   CLASS_CREATED: 'Sinf yaratildi', CLASS_UPDATED: 'Sinf o‘zgardi',
 };
 export const roleNames: Record<string, string> = {DIRECTOR: 'Direktor', ASSISTANT: 'Yordamchi admin', TEACHER: 'O‘qituvchi', ACCOUNTANT: 'Buxgalter', PARENT: 'Ota-ona', STUDENT: 'O‘quvchi', ANONYMOUS: 'Kirish urinishi'};
@@ -24,6 +25,7 @@ export function changes(event: Audit) {
     if (['startDate','endDate'].includes(key) && typeof value === 'string') return value.slice(0,10).split('-').reverse().join('.');
     return displayValue(value);
   }
-  return Object.entries(event.after ?? {}).filter(([key, value]) => JSON.stringify(event.before?.[key]) !== JSON.stringify(value)).map(([key, value]) => ({key, label: fieldNames[key] ?? key, before: formatted(key,event.before?.[key]), after: formatted(key,value)}));
+  const keys=new Set([...Object.keys(event.before??{}),...Object.keys(event.after??{})]);
+  return [...keys].filter(key => !['id','version'].includes(key)&&JSON.stringify(event.before?.[key]) !== JSON.stringify(event.after?.[key])).map(key => ({key, label: fieldNames[key] ?? key, before: formatted(key,event.before?.[key]), after: formatted(key,event.after?.[key])}));
 }
 export function changeSummary(event: Audit) {return changes(event).map(row => `${row.label}: ${row.before} → ${row.after}`).join(' · ') || '—';}

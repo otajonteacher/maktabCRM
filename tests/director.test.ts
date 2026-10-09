@@ -146,7 +146,7 @@ describe('director authentication, privacy and audit',()=>{
     for(const query of ['from=2026-02-30','from=2026-10-10&to=2026-10-01','actorId=invalid','action=INVALID%27SQL','cursor=invalid','limit=0','extra=forbidden']) expect((await a.send(`/audit?${query}`)).status).toBe(400);
     const actors=await a.send('/audit/actors');expect(actors.status).toBe(200);expect(actors.data.items.map(row=>row.id)).toContain(teacherId);
     for(const actor of actors.data.items) expect(Object.keys(actor).sort()).toEqual(['id','name']);
-    for(const row of first.data.items) expect(Object.keys(row).sort()).toEqual(['action','actorName','actorRole','after','before','createdAt','entityId','id']);
+    for(const row of first.data.items) expect(Object.keys(row).sort()).toEqual(['action','actorName','actorRole','after','before','createdAt','entityId','id','reason']);
   });
   it('maintains a verifiable audit hash chain and invalidates logout session',async()=>{
     const {a}=await enrolled();expect((await a.send('/auth/logout','POST')).status).toBe(201);expect((await a.send('/school')).status).toBe(401);
@@ -268,5 +268,92 @@ describe('academic configuration authorization, integrity and audit',()=>{
     await expect(db.term.create({data:{academicYearId:year.id,schoolId:'school',name:'Overlap',order:2,startDate:new Date('2026-10-31'),endDate:new Date('2026-12-01')}})).rejects.toBeDefined();
     for(const query of ['DELETE FROM "AcademicYear"','TRUNCATE "Subject"','UPDATE "AcademicYear" SET "schoolId"=\'other\'','UPDATE "Term" SET "academicYearId"=gen_random_uuid()'])await expect(db.$executeRawUnsafe(query)).rejects.toBeDefined();
     const rows=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';for(const {sequence,hash,createdAt,...row}of rows){expect(row.previousHash).toBe(previous);expect(auditHash({...row,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
+  });
+});
+
+function deletion(row:any,reason='Xato kiritilgan yozuv') {return {version:row.version,confirmation:row.code,reason};}
+describe('director catalog deletion authorization, references and audit',()=>{
+  it('denies anonymous users and every non-director role on both deletion routes',async()=>{
+    const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    const anon=new Agent();await anon.prepare();
+    for(const [path,row] of [['subjects',subject],['rooms',room]])expect((await anon.send(`/academic/${path}/${row.id}`,'DELETE',deletion(row))).status).toBe(401);
+    for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']) {
+      const id=randomUUID();
+      await migration.query('INSERT INTO "User" ("id","login","name","role","passwordHash") SELECT $1,$2,$3,$4,"passwordHash" FROM "User" WHERE "id"=$5',[id,'delete_'+id,'Sinov rol',role,directorId]);
+      const user=await db.user.findUnique({where:{id}});const raw=token();await db.session.create({data:{userId:id,tokenHash:digest(raw),securityVersion:user.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
+      const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
+      for(const [path,row] of [['subjects',subject],['rooms',room]])expect((await other.send(`/academic/${path}/${row.id}`,'DELETE',deletion(row))).status).toBe(403);
+    }
+    expect(await db.subject.count()).toBe(1);expect(await db.room.count()).toBe(1);
+    expect(await db.auditEvent.count({where:{entityId:{in:[subject.id,room.id]},action:{in:['SUBJECT_DELETED','ROOM_DELETED']}}})).toBe(0);
+  });
+  it('requires CSRF, origin, valid confirmation/reason/version and rejects overposting and revoked sessions',async()=>{
+    const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    for(const [kind,row] of [['subjects',subject],['rooms',room]]) {
+      const path=`/academic/${kind}/${row.id}`;const body=deletion(row);
+      expect((await a.send(path,'DELETE',body,{'x-csrf-token':''})).status).toBe(403);
+      expect((await a.send(path,'DELETE',body,{origin:'https://evil.invalid'})).status).toBe(403);
+      for(const extra of [{version:-1},{version:'0'},{reason:'    '},{reason:'x'.repeat(301)},{confirmation:'WRONG'},{confirmation:null},{actorId:teacherId},{schoolId:'other'},{role:'DIRECTOR'}])expect((await a.send(path,'DELETE',{...body,...extra})).status).toBe(400);
+      for(const field of ['version','reason','confirmation']) {const missing={...body};delete missing[field];expect((await a.send(path,'DELETE',missing)).status).toBe(400);}
+      expect((await a.send(`/academic/${kind}/not-uuid`,'DELETE',body)).status).toBe(400);
+      expect((await a.send(`/academic/${kind}/${randomUUID()}`,'DELETE',body)).status).toBe(404);
+    }
+    await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);
+    expect((await a.send(`/academic/subjects/${subject.id}`,'DELETE',deletion(subject))).status).toBe(401);
+    expect(await db.subject.count()).toBe(1);expect(await db.room.count()).toBe(1);
+  });
+  it('deletes unused catalogs with server actor, reason and full permitted before snapshot, preserving audit history',async()=>{
+    const {a}=await enrolled();let subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    subject=(await a.send(`/academic/subjects/${subject.id}`,'PATCH',{...subjectBody,active:false,version:subject.version})).data;
+    const count=await db.auditEvent.count();const reason='Xato kiritilgan <img src=x onerror="window.testXss=true">';
+    for(const [kind,row,action] of [['subjects',subject,'SUBJECT_DELETED'],['rooms',room,'ROOM_DELETED']]) {
+      const result=await a.send(`/academic/${kind}/${row.id}`,'DELETE',deletion(row,'  '+reason+'  '));expect(result.status).toBe(200);expect(result.data).toEqual({id:row.id,deleted:true});
+      const event=await db.auditEvent.findFirst({where:{entityId:row.id,action},orderBy:{sequence:'desc'}});
+      expect(event.actorId).toBe(directorId);expect(event.actorRole).toBe('DIRECTOR');expect(event.before).toEqual(row);expect(event.after).toBeNull();expect(event.reason).toBe(reason);
+      expect(JSON.stringify(event.before)).not.toContain('schoolId');expect(JSON.stringify(event.before)).not.toContain('password');
+      const history=await a.send(`/audit?action=${action}`);expect(history.data.items.find(item=>item.id===event.id).reason).toBe(reason);
+      expect((await a.send(`/academic/${kind}/${row.id}`,'DELETE',deletion(row))).status).toBe(404);
+      expect(await db.auditEvent.count({where:{entityId:row.id,action}})).toBe(1);
+      expect(await db.auditEvent.count({where:{entityId:row.id,action:kind==='subjects'?'SUBJECT_CREATED':'ROOM_CREATED'}})).toBe(1);
+    }
+    expect(await db.auditEvent.count()).toBe(count+2);expect(await db.subject.count()).toBe(0);expect(await db.room.count()).toBe(0);
+    const summary=(await a.send('/academic/summary')).data;expect(summary.subjects).toBe(0);expect(summary.rooms).toBe(0);
+    expect((await a.send('/academic/subjects','POST',subjectBody)).status).toBe(201);
+  });
+  it('preserves room references from active, archived and historical classes, including the database constraint',async()=>{
+    const {a}=await enrolled();const year=await setupYear(a);let room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    const classroom=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,mainRoomId:room.id})).data;
+    const remove=()=>a.send(`/academic/rooms/${room.id}`,'DELETE',deletion(room));
+    expect((await remove()).data.code).toBe('DELETE_IN_USE');
+    await expect(db.room.delete({where:{id:room.id}})).rejects.toBeDefined();
+    expect((await a.send(`/academic/classes/${classroom.id}`,'PATCH',{...classUpdate(classroom),active:false})).status).toBe(200);
+    expect((await remove()).status).toBe(409);
+    expect((await a.send(`/academic/years/${year.id}`,'PATCH',yearUpdate(year,'CLOSED'))).status).toBe(200);
+    room=(await a.send(`/academic/rooms/${room.id}`,'PATCH',{...roomBody,active:false,version:room.version})).data;
+    expect((await remove()).status).toBe(409);
+    expect((await db.schoolClass.findUnique({where:{id:classroom.id}})).mainRoomId).toBe(room.id);
+    expect(await db.room.count()).toBe(1);expect(await db.auditEvent.count({where:{entityId:room.id,action:'ROOM_DELETED'}})).toBe(0);
+  });
+  it('rolls both kinds of deletion back when their audit write fails',async()=>{
+    const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    const count=await db.auditEvent.count();
+    await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_catalog_delete CHECK ("action" NOT IN (\'SUBJECT_DELETED\',\'ROOM_DELETED\')) NOT VALID');
+    try {
+      for(const [kind,row] of [['subjects',subject],['rooms',room]]) {const result=await a.send(`/academic/${kind}/${row.id}`,'DELETE',deletion(row));expect(result.status).toBe(500);expect(result.data).toEqual({message:'Amal bajarilmadi.'});}
+      expect(await db.subject.count()).toBe(1);expect(await db.room.count()).toBe(1);expect(await db.auditEvent.count()).toBe(count);
+    } finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_reject_catalog_delete');}
+  });
+  it('rejects stale deletion, audits concurrent deletion once and keeps class/delete races consistent',async()=>{
+    const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;
+    const updated=(await a.send(`/academic/subjects/${subject.id}`,'PATCH',{...subjectBody,name:'Yangi nom',active:true,version:subject.version})).data;
+    const path=`/academic/subjects/${subject.id}`;expect((await a.send(path,'DELETE',deletion(subject))).data.code).toBe('STALE');
+    const double=await Promise.all([a.send(path,'DELETE',deletion(updated)),a.send(path,'DELETE',deletion(updated))]);expect(double.map(r=>r.status).sort()).toEqual([200,404]);
+    expect(await db.auditEvent.count({where:{entityId:subject.id,action:'SUBJECT_DELETED'}})).toBe(1);
+    const year=await setupYear(a);const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    const [create,remove]=await Promise.all([a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,mainRoomId:room.id}),a.send(`/academic/rooms/${room.id}`,'DELETE',deletion(room))]);
+    expect([[201,409],[400,200]]).toContainEqual([create.status,remove.status]);
+    const remains=await db.room.count();expect(await db.schoolClass.count()).toBe(remains);expect(await db.auditEvent.count({where:{entityId:room.id,action:'ROOM_DELETED'}})).toBe(remains?0:1);
+    for(const query of ['DELETE FROM "AcademicYear"','DELETE FROM "Term"','DELETE FROM "SchoolClass"','DELETE FROM "AuditEvent"','TRUNCATE "Subject"','TRUNCATE "Room"'])await expect(db.$executeRawUnsafe(query)).rejects.toBeDefined();
+    const events=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';for(const {sequence,hash,createdAt,...event} of events){expect(event.previousHash).toBe(previous);expect(auditHash({...event,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
   });
 });

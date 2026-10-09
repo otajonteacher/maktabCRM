@@ -29,10 +29,10 @@ Ro‘yxatlarda qidiruv, holat filtri va 25 ta yozuvdan sahifalash bor. Choraklar
 - Tranzaksiya ichida direktorning joriy faolligi/roli, sessiya va xavfsizlik versiyasi qayta tekshiriladi. Maktab yozuvi qulfi konfiguratsiyadagi parallel yozishlarni ketma-ket qiladi. `version` eskirgan tahrirni 409 bilan rad etadi; noyob indekslar takroriy yaratishni ham to‘xtatadi.
 - Har bir muvaffaqiyatli yaratish/tahrirlash server aniqlagan muallif, amal, obyekt, oldingi/yangi qiymatlar bilan HMAC auditga shu tranzaksiyada yoziladi. Audit xatosida biznes yozuvi ham bekor bo‘ladi. Auditdagi kerakli amallar direktorning bosh sahifasi va filtrli tarixida ko‘rinadi.
 - API javoblari belgilangan maydonlargina qaytaradi. SQL, baza URLi, stack, parol va TOTP siri qaytarilmaydi. Domen xabarlari doimiy xavfsiz matn; infratuzilma xatosi umumiy matn bilan beriladi.
-- Runtime bazada yangi jadvallar uchun SELECT/INSERT va faqat tegishli ustunlarga UPDATE oladi. DELETE/TRUNCATE, maktab/yil egasini va identifikatorlarni almashtirish vakolati yo‘q. Sanalar, yopilgan davrlar, ustma-ust choraklar, xona sig‘imi va yagona faol yil uchun qo‘shimcha DB cheklovlari bor.
+- Runtime bazada yangi jadvallar uchun SELECT/INSERT va faqat tegishli ustunlarga UPDATE oladi. Quyidagi yangi migratsiya faqat `Subject` va `Room` uchun DELETE beradi; yil/chorak/sinf/auditni o‘chirish, kataloglarni TRUNCATE qilish, maktab/yil egasini va identifikatorlarni almashtirish vakolati yo‘q. Sanalar, yopilgan davrlar, ustma-ust choraklar, xona sig‘imi va yagona faol yil uchun qo‘shimcha DB cheklovlari bor.
 - Matn React orqali chiqariladi; HTML sifatida bajarilmaydi. Shaxsiy forma ma’lumoti `localStorage`ga yozilmaydi. Font tashqi serverga so‘rov yubormaydi.
 
-Bu modulda o‘chirish va fayl yuklash APIlari yo‘q. Tarix arxiv/holat orqali saqlanadi. Excel uchun kodlar tayyorlandi; haqiqiy import profil/jadval modullari va [Excel xavfsizlik shartnomasi](EXCEL-IMPORT.md) asosida alohida ulanadi.
+Fan va xonalar uchun quyida tavsiflangan nazoratli o‘chirish bor. Yil/chorak/sinflar tarixi arxiv/holat orqali saqlanadi. Fayl yuklash APIlari yo‘q. Excel uchun kodlar tayyorlandi; haqiqiy import profil/jadval modullari va [Excel xavfsizlik shartnomasi](EXCEL-IMPORT.md) asosida alohida ulanadi.
 
 ## Mavjud lokal ilovani yangilash
 
@@ -66,3 +66,19 @@ Brauzerda `http://localhost:3000`dan kiring. Avval yil va choraklarni, keyin fan
 Xodim/o‘quvchi kartalari, sinf tarkibi, yordamchi huquqlari, vasiylik, guruhlar, jadval, davomat, baholar, moliya va Excel importi keyingi modullardir. Yil/chorak holatini yopish hozir konfiguratsiyani qulflaydi; yakuniy baho, moliyaviy hisob yoki attestatsiya mavjudligini tasdiqlamaydi. Ularning to‘liqligi va qayta ochish vakolatlari tegishli modulda qo‘shiladi.
 
 Production infratuzilmasi va masofadagi GitHub Actions natijasi alohida tekshiriladi. Ushbu lokal natijalar mutlaq xavfsizlik yoki tayyor production deploy kafolati emas.
+
+## 2026-10-09: fan va xonalarni o‘chirish
+
+**Fanlar** va **Xonalar** jadvalida tahrirlash yoniga **O‘chirish** qo‘shildi. Foydalanuvchi tasdiqlash oynasida yozuv kodini va 5–300 belgili sababni kiritadi. Bekor qilish yoki Escape yozuvni o‘zgartirmaydi. Sabab va kod brauzerning doimiy xotirasiga saqlanmaydi. Bu amal fizik o‘chirish: foydalanilmagan xato yozuv olib tashlanadi, kodi qayta ishlatilishi mumkin. API orqali qayta tiklash amali yo‘q; o‘chirilgan qiymatlar auditda qoladi.
+
+`DELETE /api/academic/subjects/:id` va `DELETE /api/academic/rooms/:id` faqat direktor uchun. So‘rov `{version, confirmation, reason}`dan iborat; server barcha maydonlar, kodning joriy yozuvga mosligi, CSRF/origin, joriy sessiya/vakolat va maktab qamrovini tekshiradi. Begona maydonlar rad etiladi. Yozuv o‘zgargan bo‘lsa 409, mavjud bo‘lmasa 404 beriladi. Jismoniy o‘chirish va `SUBJECT_DELETED`/`ROOM_DELETED` auditi bitta tranzaksiyada bajariladi; audit xatosi o‘chirishni bekor qiladi. Javob faqat `{id, deleted: true}`.
+
+Sinfga biriktirilgan xona **hech qaysi holatda** o‘chirilmaydi: faol sinf, arxivlangan sinf va yopilgan eski yilning sinfi ham hisobga olinadi. Bog‘lanish uzilmaydi, boshqa yozuvlar kaskad orqali o‘chirilmaydi. PostgreSQL FK `ON DELETE RESTRICT` himoyasi ham qoladi. Fanlar hali boshqa o‘quv moduliga biriktirilmagan; keyingi fan/xona bog‘lanishlarida ham `ON DELETE RESTRICT` saqlanishi kerak. Bog‘langan obyektni o‘chirishdagi FK xatosi xavfsiz 409 xabariga aylantiriladi.
+
+Uchinchi migratsiya — `202610090003_catalog_delete` — faqat ikkita katalogga DELETE vakolatini qo‘shadi. Oldingi migratsiyalar o‘zgartirilmagan. Yangilashda yuqoridagi buyruqlardagi **`npm run db:migrate`ni bajaring**.
+
+Audit tarixi va bosh sahifada “Fan o‘chirildi”/“Xona o‘chirildi” ko‘rinadi. Tafsilotda eski qiymatlar, o‘chirilgan holat va sabab chiqariladi. Texnik ID/versiya qiymatlari qisqa o‘zgarish mazmuniga qo‘shilmaydi; audit obyekt identifikatori saqlanadi. Sabab va nomlar HTML sifatida bajarilmaydi.
+
+Qo‘shimcha tekshiruvlar: barcha beshta boshqa rol va anonim foydalanuvchi; yo‘q/noto‘g‘ri CSRF/origin, kod, sabab va versiya; ortiqcha maydon/ID; bekor qilingan sessiya; arxiv va tarixdagi xona bog‘lanishi; audit xatosida rollback; eskirgan va parallel o‘chirish; sinf yaratish bilan o‘chirish poygasi; qolgan DB DELETE/TRUNCATE cheklovlari va HMAC zanjiri. **36 ta avvalgi/yangi test hamda audit ko‘rinishining 1 ta qo‘shimcha testi — jami 37 ta test — o‘tdi.** Build va TypeScript ham o‘tdi.
+
+Haqiqiy lokal API bilan brauzerda faol/arxiv fan va bo‘sh xonani o‘chirish, bog‘langan xonani rad etish, bekor qilishda so‘rov yuborilmasligi, audit sababi/eski qiymatlar, HTML matnining bajarilmasligi, hisoblagichlarning yangilanishi va 1440/390/320 px ko‘rinishlar tekshirildi. Sinovlar faqat sun’iy ma’lumot bilan bajarildi.
