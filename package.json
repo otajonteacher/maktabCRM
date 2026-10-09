@@ -1,0 +1,21 @@
+{
+  "name": "maktabcrm", "version": "0.1.0", "private": true,
+  "workspaces": ["apps/api", "apps/web"],
+  "engines": {"node": ">=24 <25", "npm": ">=11"},
+  "scripts": {
+    "setup": "node scripts/setup.cjs",
+    "dev": "concurrently --kill-others --names api,web \"npm run dev -w @maktabcrm/api\" \"npm run dev -w @maktabcrm/web\"",
+    "build": "npm run db:generate && npm run build -w @maktabcrm/api && npm run build -w @maktabcrm/web",
+    "typecheck": "npm run db:generate && npm run typecheck --workspaces",
+    "db:generate": "prisma generate --config prisma.config.ts",
+    "db:migrate": "prisma migrate deploy --config prisma.config.ts",
+    "director:create": "npm run build -w @maktabcrm/api && node scripts/director.cjs",
+    "audit:verify": "npm run build -w @maktabcrm/api && node scripts/verify-audit.cjs",
+    "test": "npm run db:generate && npm run build -w @maktabcrm/api && node scripts/test.cjs"
+  },
+  "dependencies": {
+    "@prisma/client": "7.10.0", "@prisma/adapter-pg": "7.10.0", "pg": "8.23.1", "argon2": "0.45.1", "dotenv": "17.2.3"
+  },
+  "devDependencies": {"prisma": "7.10.0", "typescript": "5.9.3", "ts-node": "10.9.2", "concurrently": "10.0.6", "vitest": "5.0.3", "@types/node": "24.10.1", "@types/pg": "8.15.6"},
+  "overrides": {"deepmerge-ts": "8.0.2", "mysql2": "3.24.5"}
+}

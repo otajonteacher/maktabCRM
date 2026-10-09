@@ -1,0 +1,33 @@
+import { ArgumentsHost, Catch, Controller, ExceptionFilter, Get, HttpException, Module, ValidationPipe } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { Response } from 'express';
+import { Database } from './database';
+import { AuthController, AuthService } from './auth';
+import { AuditController, SchoolController } from './school';
+import { Public, SecurityGuard } from './security';
+@Controller('health')
+class HealthController { @Get() @Public() get() {return {status: 'ok'};} }
+@Catch()
+class SafeErrors implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost) {
+    const status = error instanceof HttpException ? error.getStatus() : 500;
+    const messages: Record<number, string> = {400: 'Noto‘g‘ri so‘rov.', 401: 'Kirish ma’lumotlarini tekshiring yoki qayta kiring.', 403: 'Bu amal uchun ruxsat yo‘q.', 404: 'Topilmadi.', 409: 'Ma’lumot yangilangan. Qayta oching.', 429: 'Biroz kutib qayta urinib ko‘ring.'};
+    host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
+  }
+}
+@Module({controllers: [HealthController, AuthController, SchoolController, AuditController], providers: [Database, AuthService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+export class AppModule {}
+export async function createApp() {
+  const app = await NestFactory.create(AppModule, {logger: false});
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  app.setGlobalPrefix('api');
+  app.use(helmet()); app.use(cookieParser());
+  app.use((_req: unknown, res: Response, next: () => void) => {res.setHeader('Cache-Control', 'no-store'); next();});
+  app.useGlobalPipes(new ValidationPipe({whitelist: true, forbidNonWhitelisted: true, transform: true, validationError: {target: false, value: false}, disableErrorMessages: true}));
+  app.useGlobalFilters(new SafeErrors());
+  app.enableShutdownHooks();
+  return app;
+}
