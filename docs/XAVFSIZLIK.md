@@ -49,6 +49,12 @@ Har bir o‘zgarishdan oldin [AGENTS.md](../AGENTS.md) va ushbu hujjat o‘qilad
 - Fayl mazmuni, haqiqiy turi, hajmi va nomi tekshiriladi; nom bajariladigan yo‘l sifatida ishlatilmaydi. Ishonchsiz fayllar xavfga mos zararli mazmun tekshiruvidan o‘tadi.
 - Vaqtli havolalar zarur bo‘lsa, qamrovi cheklangan va qisqa muddatli bo‘ladi; doimiy ommaviy havola berilmaydi.
 - CSV va boshqa eksportlarda ruxsatdan tashqari maydonlar chiqarilmaydi; formula injection kabi format xavflari hisobga olinadi.
+- O‘quvchi, xodim/o‘qituvchi va jadval importida faqat `.xlsx` qabul qilinadi. `.xls`, `.xlsm`, `.xlsb`, CSV, arxiv yoki boshqa fayl `.xlsx` deb nomlanganida ham server haqiqiy mazmunni tekshiradi va rad etadi. Bu cheklov boshqa bo‘limlardagi ruxsatli profil rasmi yoki hujjat turlarini bekor qilmaydi.
+- XLSX ichidagi VBA/XLM makroslari, katak formulalari, DDE, tashqi manbalar/bog‘lanishlar, OLE/ActiveX va ichiga joylangan obyektlar rad etiladi. Formula bajarilmaydi, uning keshlangan natijasi ham oddiy ma’lumot sifatida olinmaydi. Parser tashqi URL, XML entity yoki foydalanuvchi kodini bajarmaydi.
+- ZIP/XML tuzilishi, arxivdagi yo‘llar, yozuvlar soni, ochilgan hajm, satr/ustun/katak va ishlash vaqti cheklanadi. Import fayli private karantinda bo‘ladi; tekshiruv bajarilmasa yoki zararli mazmun aniqlansa saqlashga o‘tilmaydi. Shaxsiy fayl tashqi ommaviy virus tekshiruv xizmatiga yuborilmaydi.
+- Shablon olish, yuklash, oldindan ko‘rish, natija/xatoni olish va tasdiqlashning har biri serverda vakolat va tegishli import ishiga egalikni tekshiradi. To‘g‘ridan-to‘g‘ri API orqali yuborish bu tekshiruvlarni chetlab o‘tmaydi.
+- Tekshirilgan ma’lumotlar qayta tekshirilgach tranzaksiyada saqlanadi; qayta tasdiqlash yoki parallel so‘rov dublikat yaratmaydi. Importda parol, rol/permission, sessiya, server aktyori, audit va vasiy kirish vakolati kabi boshqariladigan maydonlar qabul qilinmaydi.
+- Amaldagi shartnoma va salbiy sinovlar: [EXCEL-IMPORT.md](EXCEL-IMPORT.md). Hujjatdagi talablar implementatsiya va sinov dalilisiz ishlayotgan himoya deb ko‘rsatilmaydi.
 
 ## 6. Sirlar, ma’lumotlarni saqlash va infratuzilma
 
