@@ -24,6 +24,8 @@ model School {
   academicYears AcademicYear[]
   subjects Subject[]
   rooms Room[]
+  staff StaffProfile[]
+  teacherImports TeacherImport[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -41,6 +43,9 @@ model User {
   challenges Challenge[]
   recoveryCodes RecoveryCode[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  staff StaffProfile?
+  teacherImports TeacherImport[]
+  @@unique([id, schoolId])
 }
 model Session {
   id String @id @default(uuid()) @db.Uuid
@@ -154,6 +159,8 @@ model Subject {
   active Boolean @default(true)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  assignments StaffSubject[]
+  @@unique([id, schoolId])
   @@unique([schoolId, code])
 }
 model Room {
@@ -190,4 +197,76 @@ model SchoolClass {
   @@unique([academicYearId, grade, label, shift])
   @@index([schoolId, academicYearId])
   @@index([mainRoomId])
+}
+
+enum StaffKind {
+  TEACHER
+  STAFF
+}
+model StaffProfile {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  userId String? @unique @db.Uuid
+  user User? @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  employeeNo String
+  importId String? @db.Uuid
+  lastName String
+  firstName String
+  middleName String @default("")
+  phone String @default("")
+  kind StaffKind
+  position String
+  startDate DateTime @db.Date
+  endDate DateTime? @db.Date
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  subjects StaffSubject[]
+  @@unique([id, schoolId])
+  @@index([importId])
+  @@unique([schoolId, employeeNo])
+  @@unique([userId, schoolId])
+  @@index([schoolId, active, kind, createdAt, id])
+}
+model StaffSubject {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  staffId String @db.Uuid
+  staff StaffProfile @relation(fields: [staffId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  subjectId String @db.Uuid
+  subject Subject @relation(fields: [subjectId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  active Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  endedAt DateTime? @db.Timestamptz(3)
+  @@index([staffId, active])
+  @@index([subjectId])
+}
+enum TeacherImportStatus {
+  VALIDATING
+  READY
+  INVALID
+  FAILED
+  COMPLETED
+  CANCELLED
+}
+model TeacherImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  sessionId String @db.Uuid
+  status TeacherImportStatus @default(VALIDATING)
+  sourceHash String
+  templateVersion String
+  encryptedPreview String?
+  total Int @default(0)
+  errors Int @default(0)
+  accepted Int @default(0)
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@index([actorId, status])
 }

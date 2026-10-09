@@ -1,0 +1,633 @@
+import { ZipFile } from "yazl";
+import { fromBuffer, Entry } from "yauzl";
+import { SaxesParser } from "saxes";
+import { crc32 } from "node:zlib";
+import { resolve as resolvePath } from "node:path";
+import {
+  isMainThread,
+  parentPort,
+  Worker,
+  workerData,
+} from "node:worker_threads";
+export const TEMPLATE_VERSION = "maktabcrm:teachers:v1";
+export const HEADERS = [
+  "xodim_raqami",
+  "familiya",
+  "ism",
+  "ota_ismi",
+  "telefon",
+  "ish_boshlash_sana",
+  "fan_kodlari",
+];
+export const XLSX_LIMIT = 5 * 1024 * 1024;
+const SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+const OFFICE =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+const esc = (v: string) =>
+  v.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&apos;",
+      })[c]!,
+  );
+const cell = (value: string, index: number, row: number) =>
+  `<c r="${String.fromCharCode(65 + index)}${row}" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
+function worksheet(rows: string[][]) {
+  return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${SS}"><cols><col min="1" max="${rows[0]?.length || 7}" width="25" customWidth="1" style="1"/></cols><sheetData>${rows.map((values, i) => `<row r="${i + 1}">${values.map((v, n) => cell(v, n, i + 1)).join("")}</row>`).join("")}</sheetData></worksheet>`;
+}
+export function templateParts(rows: string[][] = []): Record<string, string> {
+  return {
+    "[Content_Types].xml": `<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${[1, 2, 3].map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
+    "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OFFICE}officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${OFFICE.slice(0, -1)}"><sheets>${["Yoriqnoma", "Malumotlar", "Namuna"].map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId4" Type="${OFFICE}styles" Target="styles.xml"/>${[1, 2, 3].map((i) => `<Relationship Id="rId${i}" Type="${OFFICE}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}</Relationships>`,
+    "xl/styles.xml": `<styleSheet xmlns="${SS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    "xl/worksheets/sheet1.xml": worksheet([
+      [TEMPLATE_VERSION],
+      ["Malumotlar varag‘ini to‘ldiring. Namuna import qilinmaydi."],
+      [
+        "Barcha kataklar matn; sanalar YYYY-MM-DD. Fan kodlari: nuqtali vergul bilan.",
+      ],
+      ["Telefon +998 bilan yozilishi mumkin. Login yoki parol kiritmang."],
+      ["Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."],
+    ]),
+    "xl/worksheets/sheet2.xml": worksheet([HEADERS, ...rows]),
+    "xl/worksheets/sheet3.xml": worksheet([
+      HEADERS,
+      [
+        "00001",
+        "O‘rinov",
+        "Namuna",
+        "",
+        "+998901234567",
+        "2026-09-01",
+        "ENGLISH",
+      ],
+    ]),
+  };
+}
+export async function zipParts(
+  parts: Record<string, string | Buffer>,
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const zip = new ZipFile();
+    const chunks: Buffer[] = [];
+    zip.outputStream
+      .on("data", (chunk) => chunks.push(chunk))
+      .on("error", reject)
+      .on("end", () => resolve(Buffer.concat(chunks)));
+    for (const [name, value] of Object.entries(parts))
+      zip.addBuffer(Buffer.isBuffer(value) ? value : Buffer.from(value), name);
+    zip.end();
+  });
+}
+export const teacherTemplate = () => zipParts(templateParts());
+type Node = {
+  name: string;
+  uri: string;
+  attrs: Record<string, string>;
+  children: Node[];
+  text: string;
+};
+function xml(data: Buffer): Node {
+  const parser = new SaxesParser({ xmlns: true });
+  let root: Node | undefined;
+  const stack: Node[] = [];
+  let count = 0;
+  parser.on("doctype", () => {
+    throw Error("DTD");
+  });
+  parser.on("processinginstruction", () => {
+    throw Error("Processing instruction");
+  });
+  parser.on("error", () => {
+    throw Error("XML");
+  });
+  parser.on("opentag", (tag) => {
+    if (
+      ++count > 200000 ||
+      stack.length >= 24 ||
+      [
+        "f",
+        "formula",
+        "formula1",
+        "formula2",
+        "hyperlink",
+        "oleObject",
+        "externalReference",
+        "connection",
+        "extLst",
+        "definedName",
+        "ddeLink",
+        "oleLink",
+        "controls",
+        "dataValidations",
+      ].includes(tag.local)
+    )
+      throw Error("Unsafe XML");
+    const attrs: Record<string, string> = Object.create(null);
+    for (const a of Object.values(tag.attributes)) {
+      if (a.prefix === "xmlns" || a.name === "xmlns") continue;
+      if (
+        a.value.length > 2000 ||
+        (a.local === "hidden" && ["1", "true"].includes(a.value)) ||
+        (a.local === "zeroHeight" && ["1", "true"].includes(a.value)) ||
+        Object.hasOwn(attrs, a.local)
+      )
+        throw Error("Attributes");
+      attrs[a.local] = a.value;
+    }
+    if (
+      tag.local === "sheet" &&
+      tag.uri === SS &&
+      !Object.values(tag.attributes).some(
+        (a) => a.local === "id" && a.uri === OFFICE.slice(0, -1),
+      )
+    )
+      throw Error("Sheet reference namespace");
+    const node: Node = {
+      name: tag.local,
+      uri: tag.uri,
+      attrs,
+      children: [],
+      text: "",
+    };
+    if (stack.length) stack[stack.length - 1].children.push(node);
+    else {
+      if (root) throw Error("Root");
+      root = node;
+    }
+    if (
+      !tag.uri ||
+      ![
+        SS,
+        REL,
+        TYPES,
+        "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+        "http://purl.org/dc/elements/1.1/",
+        "http://purl.org/dc/terms/",
+        "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
+        "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
+        "http://schemas.openxmlformats.org/drawingml/2006/main",
+      ].includes(tag.uri)
+    )
+      throw Error("Namespace");
+    stack.push(node);
+  });
+  parser.on("text", (text) => {
+    if (stack.length) {
+      const node = stack[stack.length - 1];
+      node.text += text;
+      if (node.text.length > 2000) throw Error("Text limit");
+    }
+  });
+  parser.on("cdata", () => {
+    throw Error("CDATA");
+  });
+  parser.on("closetag", () => {
+    stack.pop();
+  });
+  parser.write(new TextDecoder("utf-8", { fatal: true }).decode(data)).close();
+  if (!root) throw Error("XML");
+  return root;
+}
+const children = (node: Node, name: string) =>
+  node.children.filter((n) => n.name === name);
+const child = (node: Node, name: string) => {
+  const nodes = children(node, name);
+  if (nodes.length !== 1) throw Error("Structure");
+  return nodes[0];
+};
+async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
+  if (
+    buffer.length > XLSX_LIMIT ||
+    buffer.length < 22 ||
+    buffer.readUInt32LE(0) !== 0x04034b50
+  )
+    throw Error("ZIP");
+  return new Promise((resolve, reject) => {
+    fromBuffer(
+      buffer,
+      { lazyEntries: true, validateEntrySizes: true, strictFileNames: true },
+      (error, zip) => {
+        if (error || !zip || zip.comment) {
+          reject(Error("ZIP"));
+          return;
+        }
+        const parts = new Map<string, Buffer>();
+        let bytes = 0,
+          count = 0,
+          finished = false;
+        const intervals: { start: number; end: number }[] = [];
+        function fail() {
+          if (!finished) {
+            finished = true;
+            zip!.close();
+            reject(Error("ZIP"));
+          }
+        }
+        zip.on("error", fail);
+        zip.on("end", () => {
+          if (!finished) {
+            finished = true;
+            resolve(parts);
+          }
+        });
+        zip.on("entry", (entry: Entry) => {
+          try {
+            const name = entry.fileName;
+            if (entry.fileComment) throw Error("Comment");
+            if (
+              ++count > 512 ||
+              parts.has(name) ||
+              !/^([\w[\].-]+\/)*[\w[\].-]+$/.test(name) ||
+              name.startsWith("/") ||
+              name.split("/").includes("..") ||
+              ((entry.externalFileAttributes >>> 16) & 0xf000) === 0xa000 ||
+              entry.generalPurposeBitFlag & 1 ||
+              ![0, 8].includes(entry.compressionMethod) ||
+              entry.uncompressedSize > 50 * 1024 * 1024
+            )
+              throw Error("Entry");
+            const offset = entry.relativeOffsetOfLocalHeader;
+            if (
+              offset + 30 > buffer.length ||
+              buffer.readUInt32LE(offset) !== 0x04034b50
+            )
+              throw Error("Local header");
+            const length = buffer.readUInt16LE(offset + 26),
+              extra = buffer.readUInt16LE(offset + 28),
+              end = offset + 30 + length + extra + entry.compressedSize;
+            if (
+              end > buffer.length ||
+              buffer.toString("utf8", offset + 30, offset + 30 + length) !==
+                name ||
+              buffer.readUInt16LE(offset + 8) !== entry.compressionMethod ||
+              buffer.readUInt16LE(offset + 6) !== entry.generalPurposeBitFlag ||
+              intervals.some((i) => offset < i.end && end > i.start)
+            )
+              throw Error("Headers");
+            if (
+              !(entry.generalPurposeBitFlag & 8) &&
+              (buffer.readUInt32LE(offset + 14) !== entry.crc32 ||
+                buffer.readUInt32LE(offset + 18) !== entry.compressedSize ||
+                buffer.readUInt32LE(offset + 22) !== entry.uncompressedSize)
+            )
+              throw Error("Sizes");
+            intervals.push({ start: offset, end });
+            bytes += entry.uncompressedSize;
+            if (bytes > 50 * 1024 * 1024) throw Error("Budget");
+            zip.openReadStream(entry, (error, stream) => {
+              if (error || !stream) {
+                fail();
+                return;
+              }
+              let size = 0,
+                crc = 0;
+              const chunks: Buffer[] = [];
+              stream.on("error", fail);
+              stream.on("data", (chunk: Buffer) => {
+                size += chunk.length;
+                if (size > entry.uncompressedSize || size > 50 * 1024 * 1024) {
+                  stream.destroy();
+                  fail();
+                  return;
+                }
+                crc = crc32(chunk, crc);
+                chunks.push(chunk);
+              });
+              stream.on("end", () => {
+                if (finished) return;
+                if (size !== entry.uncompressedSize || crc !== entry.crc32) {
+                  fail();
+                  return;
+                }
+                parts.set(name, Buffer.concat(chunks));
+                zip.readEntry();
+              });
+            });
+          } catch {
+            fail();
+          }
+        });
+        zip.readEntry();
+      },
+    );
+  });
+}
+function cells(
+  sheet: Node,
+  shared: string[],
+  columns: number,
+  maxRows: number,
+): string[][] {
+  if (
+    sheet.name !== "worksheet" ||
+    sheet.children.some((n) =>
+      ["sheetProtection", "autoFilter", "mergeCells", "drawing"].includes(
+        n.name,
+      ),
+    )
+  )
+    throw Error("Sheet");
+  for (const cols of children(sheet, "cols"))
+    for (const col of cols.children)
+      if (col.attrs.hidden === "1" || col.attrs.hidden === "true")
+        throw Error("Hidden");
+  const rows = children(child(sheet, "sheetData"), "row");
+  if (rows.length > maxRows) throw Error("Rows");
+  let lastRow = 0;
+  const result: string[][] = [];
+  for (const row of rows) {
+    const rn = Number(row.attrs.r);
+    if (
+      !Number.isInteger(rn) ||
+      rn <= lastRow ||
+      rn > maxRows ||
+      ["1", "true"].includes(row.attrs.hidden)
+    )
+      throw Error("Row");
+    lastRow = rn;
+    const values: string[] = Array(columns).fill("");
+    const seen = new Set<number>();
+    for (const c of row.children) {
+      if (c.name !== "c") throw Error("Cell");
+      const match = /^([A-Z]{1,2})(\d+)$/.exec(c.attrs.r || "");
+      if (!match || Number(match[2]) !== rn) throw Error("Cell ref");
+      const index =
+        [...match[1]].reduce((v, n) => v * 26 + n.charCodeAt(0) - 64, 0) - 1;
+      if (
+        index >= columns ||
+        seen.has(index) ||
+        ["1", "true"].includes(c.attrs.hidden)
+      )
+        throw Error("Columns");
+      seen.add(index);
+      let value = "";
+      if (c.attrs.t === "inlineStr" && !c.children.length) {
+        value = "";
+      } else if (c.attrs.t === "inlineStr") {
+        const inline = child(c, "is");
+        if (inline.children.some((n) => n.name !== "t" && n.name !== "r"))
+          throw Error("String");
+        value = inline.children
+          .map((n) =>
+            n.name === "t"
+              ? n.text
+              : children(n, "t")
+                  .map((t) => t.text)
+                  .join(""),
+          )
+          .join("");
+      } else if (c.attrs.t === "s") {
+        const number = Number(child(c, "v").text);
+        if (!Number.isInteger(number) || number < 0 || number >= shared.length)
+          throw Error("Shared");
+        value = shared[number];
+      } else if (
+        !c.children.length &&
+        ["", undefined, "n"].includes(c.attrs.t)
+      ) {
+        value = "";
+      } else throw Error("Use text cells");
+      if (value.length > 2000) throw Error("Cell size");
+      values[index] = value;
+    }
+    while (result.length < rn - 1) result.push(Array(columns).fill(""));
+    result.push(values);
+  }
+  return result;
+}
+export async function parseTeacherXlsx(buffer: Buffer): Promise<string[][]> {
+  const parts = await unpack(buffer);
+  const allowed =
+    /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme1\.xml|worksheets\/sheet[1-3]\.xml))$/;
+  const parsed = new Map<string, Node>();
+  for (const [name, data] of parts) {
+    if (!allowed.test(name)) throw Error("Unsupported part");
+    const node = xml(data);
+    const expected =
+      name === "[Content_Types].xml"
+        ? TYPES
+        : name.endsWith(".rels")
+          ? REL
+          : name.startsWith("xl/theme/")
+            ? "http://schemas.openxmlformats.org/drawingml/2006/main"
+            : name.startsWith("xl/")
+              ? SS
+              : null;
+    function namespaces(node: Node) {
+      if (expected && node.uri !== expected) throw Error("Namespace mismatch");
+      for (const child of node.children) namespaces(child);
+    }
+    namespaces(node);
+    parsed.set(name, node);
+  }
+  const get = (name: string) => {
+    const part = parsed.get(name);
+    if (!part) throw Error("Missing part");
+    return part;
+  };
+  const types = get("[Content_Types].xml");
+  if (types.name !== "Types") throw Error("Types");
+  const overrides = new Map<string, string>();
+  for (const node of types.children) {
+    if (node.name === "Override") {
+      if (overrides.has(node.attrs.PartName)) throw Error("Type");
+      overrides.set(node.attrs.PartName, node.attrs.ContentType);
+    } else if (
+      node.name !== "Default" ||
+      !["xml", "rels"].includes(node.attrs.Extension) ||
+      ![
+        "application/xml",
+        "application/vnd.openxmlformats-package.relationships+xml",
+      ].includes(node.attrs.ContentType)
+    )
+      throw Error("Type");
+  }
+  const permittedTypes = new Map([
+    [
+      "/xl/workbook.xml",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    ],
+    ...[1, 2, 3].map(
+      (i) =>
+        [
+          `/xl/worksheets/sheet${i}.xml`,
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+        ] as [string, string],
+    ),
+    [
+      "/xl/styles.xml",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
+    ],
+    [
+      "/xl/sharedStrings.xml",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml",
+    ],
+    [
+      "/xl/theme/theme1.xml",
+      "application/vnd.openxmlformats-officedocument.theme+xml",
+    ],
+    [
+      "/docProps/core.xml",
+      "application/vnd.openxmlformats-package.core-properties+xml",
+    ],
+    [
+      "/docProps/app.xml",
+      "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+    ],
+  ]);
+  for (const [name, type] of overrides)
+    if (permittedTypes.get(name) !== type || !parts.has(name.slice(1)))
+      throw Error("Content type");
+  if (
+    overrides.get("/xl/workbook.xml") !==
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+  )
+    throw Error("Workbook type");
+  function relationships(node: Node, base: string) {
+    if (node.name !== "Relationships") throw Error("Rels");
+    const refs = new Map<string, { target: string; type: string }>();
+    for (const rel of node.children) {
+      const target = rel.attrs.Target,
+        type = rel.attrs.Type;
+      if (
+        rel.name !== "Relationship" ||
+        rel.attrs.TargetMode ||
+        !target ||
+        target.includes("..") ||
+        target.includes("\\") ||
+        target.includes(":") ||
+        refs.has(rel.attrs.Id)
+      )
+        throw Error("Relationship");
+      // A rooted OOXML part URI is valid; it stays inside the already validated ZIP map, never a filesystem path.
+      const resolved = target.startsWith("/") ? target.slice(1) : base + target;
+      if (
+        !parts.has(resolved) ||
+        ![
+          OFFICE + "officeDocument",
+          OFFICE + "worksheet",
+          OFFICE + "styles",
+          OFFICE + "sharedStrings",
+          OFFICE + "theme",
+          OFFICE + "extended-properties",
+          "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+        ].includes(type)
+      )
+        throw Error("Relationship");
+      refs.set(rel.attrs.Id, { target: resolved, type });
+    }
+    return refs;
+  }
+  const rootRefs = relationships(get("_rels/.rels"), "");
+  if (
+    [...rootRefs.values()].filter(
+      (v) =>
+        v.type === OFFICE + "officeDocument" && v.target === "xl/workbook.xml",
+    ).length !== 1
+  )
+    throw Error("Workbook");
+  const refs = relationships(get("xl/_rels/workbook.xml.rels"), "xl/");
+  const book = get("xl/workbook.xml");
+  if (book.name !== "workbook") throw Error("Workbook");
+  const sheets = children(child(book, "sheets"), "sheet");
+  if (sheets.length !== 3) throw Error("Sheets");
+  const sharedNode = parsed.get("xl/sharedStrings.xml");
+  const shared = sharedNode
+    ? children(sharedNode, "si").map((si) =>
+        si.children
+          .map((n) =>
+            n.name === "t"
+              ? n.text
+              : children(n, "t")
+                  .map((t) => t.text)
+                  .join(""),
+          )
+          .join(""),
+      )
+    : [];
+  if (shared.length > 40000 || shared.some((s) => s.length > 2000))
+    throw Error("Shared strings");
+  const data = new Map<string, string[][]>();
+  const used = new Set<string>();
+  for (const sheet of sheets) {
+    const name = sheet.attrs.name,
+      ref = refs.get(sheet.attrs.id);
+    if (
+      !["Yoriqnoma", "Malumotlar", "Namuna"].includes(name) ||
+      data.has(name) ||
+      (sheet.attrs.state && sheet.attrs.state !== "visible") ||
+      !ref ||
+      ref.type !== OFFICE + "worksheet" ||
+      used.has(ref.target) ||
+      overrides.get("/" + ref.target) !==
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
+    )
+      throw Error("Sheet");
+    used.add(ref.target);
+    data.set(
+      name,
+      cells(
+        get(ref.target),
+        shared,
+        name === "Yoriqnoma" ? 1 : 7,
+        name === "Malumotlar" ? 5001 : 100,
+      ),
+    );
+  }
+  if (data.get("Yoriqnoma")?.[0]?.[0] !== TEMPLATE_VERSION)
+    throw Error("Version");
+  const rows = data.get("Malumotlar")!;
+  if (JSON.stringify(rows[0]) !== JSON.stringify(HEADERS))
+    throw Error("Headers");
+  return rows.slice(1);
+}
+export function parseInWorker(buffer: Buffer): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(
+      __filename.endsWith(".js")
+        ? __filename
+        : resolvePath(__dirname, "../dist/teacher-xlsx.js"),
+      {
+        execArgv: [],
+        workerData: buffer,
+        resourceLimits: {
+          maxOldGenerationSizeMb: 128,
+          maxYoungGenerationSizeMb: 16,
+          stackSizeMb: 4,
+        },
+      },
+    );
+    let done = false;
+    function finish(error: Error | null, result?: string[][]) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      void worker.terminate();
+      if (error) reject(error);
+      else resolve(result!);
+    }
+    const timer = setTimeout(() => finish(Error("Parser timeout")), 5000);
+    worker.on("message", (value) =>
+      value.ok ? finish(null, value.rows) : finish(Error("Invalid XLSX")),
+    );
+    worker.on("error", () => finish(Error("Parser budget")));
+    worker.on("exit", (code) => {
+      if (!done) finish(Error("Parser stopped"));
+    });
+  });
+}
+if (!isMainThread && parentPort) {
+  parseTeacherXlsx(Buffer.from(workerData))
+    .then((rows) => parentPort!.postMessage({ ok: true, rows }))
+    .catch(() => parentPort!.postMessage({ ok: false }));
+}
