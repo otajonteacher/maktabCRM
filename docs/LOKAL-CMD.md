@@ -69,6 +69,10 @@ npm run dev
 
 CMD oynasi ochiq qolsin. Brauzer manziliga `http://localhost:3000` kiriting. Dastur faqat lokal interfeysda tinglaydi; baza portini internetga ochish kerak emas.
 
+`npm run dev` avval `predev` orqali Prisma clientni avtomatik tayyorlaydi. `npm ci`dan keyin ham shu buyruq yetarli; bu tayyorlash migratsiya qilmaydi va bazadagi ma’lumotlarni o‘zgartirmaydi.
+
+Eski versiyada `@prisma/client has no exported member`, `PrismaClient` yoki `Property ... does not exist on type Database` kabi ko‘p TypeScript xatolari chiqsa, CMD’da Ctrl+C, keyin loyiha ildizida `npm run db:generate` va `npm run dev` bajaring. `.env`, baza yoki direktor hisobini qayta yaratmang. Generatsiya bajarilmasa, uning xatosini avval hal qiling; xavfsizlik/typecheck tekshiruvini o‘chirmang.
+
 Direktor logini/paroli bilan kiring. Birinchi kirishda Authenticator ilovasi bilan QRni skanerlang, 6 xonali kodni tasdiqlang. Bir martalik zaxira kodlarini xavfsiz joyda saqlang; ular qayta ko‘rsatilmaydi. QR, TOTP siri va zaxira kodlarini ulashmang.
 
 Shundan keyin maktab nomi, qisqa nomi, shiori va rangini saqlab ko‘ring; o‘zgarish auditda ko‘rinadi.
@@ -97,3 +101,7 @@ npm run dev
 **Xodimlar** menyusi orqali qo‘shish, tahrirlash, fanlarga biriktirish, arxivlash/tiklash ishlaydi. `.env`, bazani va direktorni qayta yaratmang. Dastur startupda API JavaScriptini ham tayyorlaydi; Excel worker TypeScript yuklovchisini xotira limitida ishga tushirmaydi.
 
 Excel importi uchun alohida antivirus o‘rnatish talab qilinmaydi. Server fayl tuzilishi va kataklarni cheklangan workerda tekshiradi. [Excel import yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md).
+
+## 2026-10-09: toza install’dan keyingi startup tekshiruvi
+
+`npm ci`dan keyin API buildida 74 ta Prisma/types xatosi qayta hosil qilindi. Root `predev` hook qo‘shilgach, qo‘lda db:generate bajarmasdan `npm run dev` clientni generatsiya qildi, API/web ishga tushdi. Ikkala yo‘l orqali minimal health, anonim staff/audit/import shablon uchun 401 va login HTML tekshirildi. Paket versiyasi, lockfile, schema, migratsiya, maxfiy konfiguratsiya va kirish siyosati o‘zgartirilmadi. Bu Linux cloud sinovi; foydalanuvchining Windows CMD kompyuterida buyruqlarni o‘zi bajaradi.

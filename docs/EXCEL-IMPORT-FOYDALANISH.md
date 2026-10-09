@@ -16,6 +16,8 @@ npm run dev
 
 Bu tuzatishda yangi migratsiya yo‘q. Oldingi xodimlar migratsiyalari hali qo‘llanmagan bo‘lsa, devdan oldin `npm run db:migrate` ham bajaring. `.env`, bazani yoki direktorni qayta yaratmang.
 
+Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski versiyada `npm ci`dan keyin client topilmasa, yuqoridagi `npm run db:generate`ni alohida bajaring.
+
 ## Faylni tayyorlash
 
 1. **Xodimlar → Excel namunasini olish** orqali `oqituvchilar-v1.xlsx`ni oling.

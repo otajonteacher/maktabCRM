@@ -4,6 +4,7 @@
   "engines": {"node": ">=24 <25", "npm": ">=11"},
   "scripts": {
     "setup": "node scripts/setup.cjs",
+    "predev": "npm run db:generate",
     "dev": "concurrently --kill-others --names api,web \"npm run dev -w @maktabcrm/api\" \"npm run dev -w @maktabcrm/web\"",
     "build": "npm run db:generate && npm run build -w @maktabcrm/api && npm run build -w @maktabcrm/web",
     "typecheck": "npm run db:generate && npm run typecheck --workspaces",
