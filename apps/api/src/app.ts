@@ -7,6 +7,9 @@ import { Response } from 'express';
 import {AcademicController, AcademicError, AcademicService} from './academic';
 import {TeacherImportController, TeacherImportService, ImportError} from './teacher-import';
 import {StaffController, StaffService, StaffError} from './staff';
+import {StudentController, GuardianController, StudentService, StudentError} from './students';
+import {ImportUploadSlots} from './import-upload';
+import {StudentImportController,StudentImportService,StudentImportError} from './student-import';
 import { Database } from './database';
 import { AuthController, AuthService } from './auth';
 import { AuditController, SchoolController } from './school';
@@ -16,13 +19,13 @@ class HealthController { @Get() @Public() get() {return {status: 'ok'};} }
 @Catch()
 class SafeErrors implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
-    if (error instanceof AcademicError || error instanceof StaffError || error instanceof ImportError) {host.switchToHttp().getResponse<Response>().status(error.getStatus()).json(error.getResponse()); return;}
+    if (error instanceof AcademicError || error instanceof StaffError || error instanceof ImportError || error instanceof StudentError || error instanceof StudentImportError) {host.switchToHttp().getResponse<Response>().status(error.getStatus()).json(error.getResponse()); return;}
     const status = error instanceof HttpException ? error.getStatus() : 500;
     const messages: Record<number, string> = {400: 'Noto‘g‘ri so‘rov.', 401: 'Kirish ma’lumotlarini tekshiring yoki qayta kiring.', 403: 'Bu amal uchun ruxsat yo‘q.', 404: 'Topilmadi.', 409: 'Ma’lumot yangilangan. Qayta oching.', 413: 'Fayl hajmi 5 MiBdan oshmasin.', 410: 'Ma’lumot muddati tugagan.', 503: 'Xizmat vaqtincha mavjud emas.', 429: 'Biroz kutib qayta urinib ko‘ring.'};
     host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
   }
 }
-@Module({controllers: [HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController], providers: [Database, AuthService, AcademicService, StaffService, TeacherImportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+@Module({controllers: [HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController], providers: [Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
 export class AppModule {}
 export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});

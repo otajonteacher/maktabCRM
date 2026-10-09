@@ -1,6 +1,6 @@
-# O‘qituvchilarni Excel orqali import qilish
+# O‘qituvchi va o‘quvchilarni Excel orqali import qilish
 
-Importni direktor **Xodimlar** sahifasida bajaradi. ClamAV, antivirus bazasi, Docker scanner yoki pullik tashqi xizmat talab qilinmaydi. Server XLSXni qat’iy tekshiradi, faqat matn qiymatlarini oladi va direktor tasdig‘idan keyin saqlaydi.
+Importni direktor **Xodimlar** yoki **O‘quvchilar** sahifasida bajaradi. ClamAV, antivirus bazasi, Docker scanner yoki pullik tashqi xizmat talab qilinmaydi. Server XLSXni qat’iy tekshiradi, faqat matn qiymatlarini oladi va direktor tasdig‘idan keyin saqlaydi.
 
 ## Mavjud ilovani yangilash
 
@@ -11,14 +11,15 @@ cd /d D:\maktabCRM
 git pull --ff-only
 npm ci
 npm run db:generate
+npm run db:migrate
 npm run dev
 ```
 
-Bu tuzatishda yangi migratsiya yo‘q. Oldingi xodimlar migratsiyalari hali qo‘llanmagan bo‘lsa, devdan oldin `npm run db:migrate` ham bajaring. `.env`, bazani yoki direktorni qayta yaratmang.
+O‘quvchi moduli yangi migratsiyani talab qiladi. `.env`, bazani yoki direktorni qayta yaratmang. Mavjud checkoutda lockfile o‘zgarmagan bo‘lsa `npm ci`ni takrorlash shart emas; toza checkoutda kerak.
 
 Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski versiyada `npm ci`dan keyin client topilmasa, yuqoridagi `npm run db:generate`ni alohida bajaring.
 
-## Faylni tayyorlash
+## O‘qituvchi faylini tayyorlash
 
 1. **Xodimlar → Excel namunasini olish** orqali `oqituvchilar-v1.xlsx`ni oling.
 2. Faqat **Malumotlar** varag‘ini to‘ldiring. Yoriqnoma va Namuna varaqlarini o‘chirmang; Namuna import qilinmaydi.
@@ -29,10 +30,21 @@ Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski 
 
 Yangi shablon ochilganda **Malumotlar** varag‘i tanlanadi. Ro‘yxatingizni adashib **Namuna**ga yozgan bo‘lsangiz, sarlavhasiz ma’lumot qatorlarini nusxalab, **Malumotlar → A2**ga qiymatlar sifatida joylang. Birinchi satrdagi ustun nomlarini saqlang. Malumotlar bo‘sh bo‘lsa, tizim aynan shu sababni va Namuna import qilinmasligini ko‘rsatadi; undan qatorlarni avtomatik olib saqlamaydi. Excel qo‘shadigan tanish xizmat metama’lumotlari endi tekshiruvni to‘sib qo‘ymaydi; xavfli yoki noma’lum kengaytmalar rad etiladi.
 
+## O‘quvchi faylini tayyorlash
+
+1. **O‘quvchilar** sahifasida o‘quv yilini tanlang; sinflar shu yilga tegishli bo‘lsin. **Excel namunasini olish** orqali `oquvchilar-v1.xlsx`ni oling.
+2. **Malumotlar** varag‘idagi sakkiz ustun tartibini saqlang: `oquvchi_raqami`, `familiya`, `ism`, `ota_ismi`, `tugilgan_sana`, `jins`, `sinf_kodi`, `qabul_sana`.
+3. Barcha kataklar matn bo‘lsin. Raqam maktabda va faylda yagona, familiya/ism majburiy, otasining ismi ixtiyoriy. Sana YYYY-MM-DD; jins `OGIL`, `QIZ` yoki bo‘sh.
+4. Sinfga hozir qabul qilmoqchi bo‘lsangiz `sinf_kodi`, `qabul_sana` va tug‘ilgan sanani to‘ldiring. Sinf kodi tanlangan yilning faol sinfi kodi bilan aynan mos bo‘lsin; sinf sig‘imi yetishi kerak. Qabul sanasi kelajakda bo‘lmasligi va yil chegaralariga mos bo‘lishi talab qilinadi.
+5. Faqat kartani ochmoqchi bo‘lsangiz `sinf_kodi` va `qabul_sana`ni ikkalasini bo‘sh qoldiring. Karta **Qabulga tayyor** holatda saqlanadi, keyin kartadan sinfga biriktirasiz.
+6. Namuna import qilinmaydi; formulalar, makroslar yoki qo‘shimcha obyektlar qo‘shmang. Vasiy, telefon, parol yoki login uchun ustun qo‘shmang: vasiy kartasi va direktor tasdig‘i alohida bajariladi.
+
+Tekshirilgan ishda uning o‘quv yili ko‘rsatiladi. Yuqoridagi yil tanlovini keyin almashtirish eski preview yilini o‘zgartirmaydi; boshqa yil uchun qayta tekshiring. [Sinf tarixi va vasiy qoidalari](OQUVCHILAR-TEKSHIRUV.md).
+
 ## Tekshirish va saqlash
 
 1. Faylni tanlang → **Tekshirish**.
-2. Server ZIP/XML, ruxsatli qismlar, kataklar, sanalar, fanlar va dublikatlarni tekshiradi. Fayl nomi yoki brauzer cheklovi himoya o‘rniga olinmaydi.
+2. Server ZIP/XML, ruxsatli qismlar, kataklar, sanalar, sinf/fanlar, sig‘im va dublikatlarni tekshiradi. Fayl nomi yoki brauzer cheklovi himoya o‘rniga olinmaydi.
 3. Tuzilma xatosida yangi namuna asosida to‘ldiring; qator xatosida ko‘rsatilgan satr/ustunni tuzating. Birorta xato qolsa saqlash yopiq.
 4. Previewni ko‘rib → **Tasdiqlab saqlash**. Preview 30 daqiqa va uni yaratgan direktor sessiyasiga tegishli.
 5. Yakuniy qabul sonini ko‘ring. Aloqa uzilsa sahifani ochib shu import natijasini tekshiring; faylni ko‘r-ko‘rona takror yubormang.

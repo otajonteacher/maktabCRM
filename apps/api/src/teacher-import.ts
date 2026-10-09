@@ -36,7 +36,8 @@ import { AcademicService } from "./academic";
 import { StaffBody, StaffService } from "./staff";
 import { audit } from "./audit";
 import { config } from "./config";
-import { digest, canonical } from "./crypto";
+import { canonical } from "./crypto";
+import { ImportUploadSlots } from "./import-upload";
 import {
   HEADERS,
   parseInWorker,
@@ -123,12 +124,12 @@ const reportSelect = {
 } as const;
 @Injectable()
 export class TeacherImportService implements OnModuleDestroy {
-  private active = new Set<string>();
   private readonly cleanupTimer: NodeJS.Timeout;
   constructor(
     private readonly db: Database,
     private readonly academic: AcademicService,
     private readonly staff: StaffService,
+    private readonly slots: ImportUploadSlots,
   ) {
     this.cleanupTimer = setInterval(() => {
       void this.cleanup().catch(() => {});
@@ -144,22 +145,10 @@ export class TeacherImportService implements OnModuleDestroy {
     });
   }
   async reserve(req: AuthRequest) {
-    if (this.active.has(req.actor.id) || this.active.size >= 2)
-      throw new HttpException("Busy", 429);
-    this.active.add(req.actor.id);
-    try {
-      const hashed = digest("limit:teacher-import:" + req.actor.id);
-      const rows = await this.db.$queryRaw<
-        { hits: number }[]
-      >`INSERT INTO "RateLimit" ("key","hits","expiresAt") VALUES (${hashed},1,NOW()+INTERVAL '15 minutes') ON CONFLICT ("key") DO UPDATE SET "hits"=CASE WHEN "RateLimit"."expiresAt"<=NOW() THEN 1 ELSE "RateLimit"."hits"+1 END,"expiresAt"=CASE WHEN "RateLimit"."expiresAt"<=NOW() THEN NOW()+INTERVAL '15 minutes' ELSE "RateLimit"."expiresAt" END RETURNING "hits"`;
-      if (rows[0].hits > 5) throw new HttpException("Limited", 429);
-    } catch (error) {
-      this.active.delete(req.actor.id);
-      throw error;
-    }
+    return this.slots.reserve(req, "teacher");
   }
   release(req: AuthRequest) {
-    this.active.delete(req.actor.id);
+    this.slots.release(req);
   }
   async validateRows(
     tx: Prisma.TransactionClient,
@@ -469,6 +458,8 @@ class UploadLimit implements NestInterceptor {
       /* Switch after reserving, before the multipart parser allocates file buffers. */
       switchMap(() => next.handle()),
       finalize(() => {
+        const file = (req as AuthRequest & { file?: { buffer?: Buffer } }).file;
+        if (Buffer.isBuffer(file?.buffer)) file.buffer.fill(0);
         if (reserved) this.imports.release(req);
       }),
     );

@@ -11,6 +11,7 @@ import {
 import { Button } from "./button";
 import { api } from "@/lib/api";
 type Job = {
+  academicYear?: { name: string };
   id: string;
   status: string;
   total: number;
@@ -26,7 +27,17 @@ type Preview = Job & {
   rows: { row: number; values: string[] }[];
   issues: { row: number; column: string; message: string }[];
 };
-export function TeacherImport({ onSaved }: { onSaved: () => void }) {
+export function TeacherImport({
+  onSaved,
+  kind = "teachers",
+  academicYearId,
+}: {
+  onSaved: () => void;
+  kind?: "teachers" | "students";
+  academicYearId?: string;
+}) {
+  const student = kind === "students",
+    root = `/imports/${kind}`;
   const [job, setJob] = useState<Job | null>(null),
     [preview, setPreview] = useState<Preview | null>(null),
     [error, setError] = useState(""),
@@ -36,13 +47,13 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
   const held = useRef(false),
     file = useRef<HTMLInputElement>(null);
   async function view(id: string, page = 1) {
-    const result = await api<Preview>(`/imports/teachers/${id}?page=${page}`);
+    const result = await api<Preview>(`${root}/${id}?page=${page}`);
     setJob(result);
     setPreview(result);
   }
   useEffect(() => {
     const controller = new AbortController();
-    api<{ job: Job | null }>("/imports/teachers/current", {
+    api<{ job: Job | null }>(root + "/current", {
       signal: controller.signal,
     })
       .then((result) => {
@@ -51,7 +62,7 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [root]);
   async function run(action: () => Promise<void>) {
     if (held.current) return;
     held.current = true;
@@ -90,17 +101,25 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
     if (!selected) return;
     const form = new FormData();
     form.set("file", selected);
-    const result = await api<Job>("/imports/teachers", {
-      method: "POST",
-      body: form,
-    });
+    if (student && !academicYearId)
+      throw Error("Import uchun o‘quv yilini tanlang.");
+    const result = await api<Job>(
+      root +
+        (student
+          ? "?academicYearId=" + encodeURIComponent(academicYearId!)
+          : ""),
+      {
+        method: "POST",
+        body: form,
+      },
+    );
     setSelected(null);
     if (file.current) file.current.value = "";
     setJob(result);
     await view(result.id);
   }
   async function download() {
-    const response = await fetch("/api/imports/teachers/template", {
+    const response = await fetch("/api" + root + "/template", {
       credentials: "same-origin",
       cache: "no-store",
     });
@@ -108,25 +127,25 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
     const url = URL.createObjectURL(await response.blob()),
       a = document.createElement("a");
     a.href = url;
-    a.download = "oqituvchilar-v1.xlsx";
+    a.download = student ? "oquvchilar-v1.xlsx" : "oqituvchilar-v1.xlsx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function confirm() {
     if (!job) return;
     const result = await api<{ accepted: number }>(
-      `/imports/teachers/${job.id}/confirm`,
+      `${root}/${job.id}/confirm`,
       { method: "POST", body: JSON.stringify({ version: job.version }) },
     );
     await view(job.id);
     setNotice(
-      `${result.accepted} ta o‘qituvchi profili saqlandi. Login akkauntlari yaratilmagan.`,
+      `${result.accepted} ta ${student ? "o‘quvchi kartasi" : "o‘qituvchi profili"} saqlandi.`,
     );
     onSaved();
   }
   async function cancel() {
     if (!job) return;
-    await api(`/imports/teachers/${job.id}/cancel`, {
+    await api(`${root}/${job.id}/cancel`, {
       method: "POST",
       body: JSON.stringify({ version: job.version }),
     });
@@ -137,7 +156,10 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
     <section className="card teacher-import">
       <div className="card-heading">
         <div>
-          <h2>O‘qituvchilarni Excel orqali qo‘shish</h2>
+          <h2>
+            {student ? "O‘quvchilarni" : "O‘qituvchilarni"} Excel orqali
+            qo‘shish
+          </h2>
           <p className="muted">
             Namuna → tekshirish → oldindan ko‘rish → tasdiqlash
           </p>
@@ -148,10 +170,11 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
         </Button>
       </div>
       <p className="muted">
-        Faqat yangi o‘qituvchi kartalari. Faylni «Malumotlar» varag‘ida
-        to‘ldiring. Fan kodlarini O‘quv tuzilmasidan oling. Barcha kataklar
-        matn, sanalar YYYY-MM-DD. Makros, formula va tashqi bog‘lanishlar qabul
-        qilinmaydi.
+        {student
+          ? "Faqat yangi o‘quvchi kartalari. Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini yuqorida tanlang. Jins: OGIL, QIZ yoki bo‘sh."
+          : "Faqat yangi o‘qituvchi kartalari. Fan kodlarini O‘quv tuzilmasidan oling."}{" "}
+        Faylni «Malumotlar» varag‘ida to‘ldiring. Barcha kataklar matn, sanalar
+        YYYY-MM-DD. Makros, formula va tashqi bog‘lanishlar qabul qilinmaydi.
       </p>
       {error && (
         <p role="alert" className="alert error">
@@ -174,7 +197,10 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
             onChange={(e) => select(e.target.files?.[0])}
           />
         </label>
-        <Button disabled={busy || !selected} onClick={() => void run(upload)}>
+        <Button
+          disabled={busy || !selected || (student && !academicYearId)}
+          onClick={() => void run(upload)}
+        >
           <Upload size={16} />
           {busy ? "Tekshirilmoqda…" : "Tekshirish"}
         </Button>
@@ -200,6 +226,11 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
                   ? ` · ${job.accepted} ta saqlandi`
                   : ""}
               </p>
+              {student && job.academicYear && (
+                <p className="muted">
+                  Import o‘quv yili: {job.academicYear.name}
+                </p>
+              )}
             </div>
             {job.status !== "COMPLETED" && (
               <Button
@@ -238,9 +269,10 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
                       <th>Satr</th>
                       <th>Ichki raqam</th>
                       <th>F.I.Sh.</th>
-                      <th>Telefon</th>
-                      <th>Ish boshlash</th>
-                      <th>Fan kodlari</th>
+                      <th>{student ? "Tug‘ilgan sana" : "Telefon"}</th>
+                      <th>{student ? "Jins" : "Ish boshlash"}</th>
+                      <th>{student ? "Sinf kodi" : "Fan kodlari"}</th>
+                      {student && <th>Qabul sanasi</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -254,6 +286,7 @@ export function TeacherImport({ onSaved }: { onSaved: () => void }) {
                         <td>{row.values[4] || "—"}</td>
                         <td>{row.values[5]}</td>
                         <td>{row.values[6] || "—"}</td>
+                        {student && <td>{row.values[7] || "—"}</td>}
                       </tr>
                     ))}
                   </tbody>

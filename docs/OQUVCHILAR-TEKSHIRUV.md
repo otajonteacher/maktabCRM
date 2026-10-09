@@ -1,0 +1,76 @@
+# O‘quvchilar — amalga oshirilgan modul va tekshiruvlar
+
+**Sana:** 2026-10-09, Asia/Tashkent. Direktor kabinetining navbatdagi qismi. [Majburiy xavfsizlik siyosati](XAVFSIZLIK.md) va [Excel shartnomasi](EXCEL-IMPORT.md) amal qiladi.
+
+## Qamrov
+
+- O‘quvchi kartasi: maktab ichida yagona raqam, familiya, ism, ixtiyoriy otasining ismi va tug‘ilgan sana, jins. Pasport, tibbiy ma’lumot, manzil va hujjat nusxalari yig‘ilmaydi.
+- Qo‘lda yangi karta **Qabulga tayyor** holatda ochiladi. Tug‘ilgan sana sinfga qabul qilish uchun talab qilinadi. Jins ko‘rsatilmasa alohida noma’lum sifatida hisoblanadi.
+- Ro‘yxat 25 tadan sahifalanadi; ism/raqam, holat va hozirgi sinf bo‘yicha qidirish barcha ruxsatli kartalarga ishlaydi. Ro‘yxatda tug‘ilgan sana yoki login bog‘lanishi qaytarilmaydi.
+- Karta ichida ma’lumot tahriri, sinfga qabul/o‘tkazish, sinf tarixi, holat va vasiylar boshqariladi. Ism, familiya va tug‘ilgan sanasi bir xil boshqa kartalar haqida ogohlantiriladi; ular avtomatik birlashtirilmaydi. Noyob ichki raqam takrorlanishi rad etiladi.
+- Holatlar: READY — qabulga tayyor; ACTIVE — faol; PAUSED — vaqtincha to‘xtatilgan; WITHDRAWN — chiqarilgan; GRADUATED — bitirgan. Faollashtirish sinfga qabul orqali bajariladi. Tiklash READY holatiga qaytaradi, eski sinfga yashirincha qabul qilmaydi.
+- Bosh sahifada haqiqiy faol o‘quvchilar, o‘g‘il/qiz/noma’lum sonlari va faol o‘quv yilining sinf to‘lishi ko‘rinadi. Faol karta soni bilan bugungi sinf a’zolari soni turli ko‘rsatkichlar; yil almashganda avtomatik sinf ko‘chirish bajarilmaydi.
+
+## Sinf tarixi va sana qoidalari
+
+Har bir a’zolik `[boshlanish, tugash)` davri bilan saqlanadi: boshlanish kuni kiradi, tugash kuni kirmaydi. Qabulning odatiy tugashi o‘quv yilining oxirgi kunidan keyingi kun. O‘tkazishda oldingi a’zolik yangi sinfning boshlanish sanasida tugaydi. Shu kuni bekor qilingan qabul bo‘sh davr sifatida tarixda qoladi. Tarixni DELETE bilan yo‘qotish yoki yopilgan davrni qayta yozish ilova vakolatiga kirmaydi.
+
+Qabul sanasi kelajakda bo‘lmasligi, tug‘ilgan sana va o‘quv yili chegaralariga mos bo‘lishi kerak. Sinf faol, yil qoralama yoki faol bo‘lishi talab qilinadi. Bir o‘quvchining davrlari boshqa asosiy sinf bilan kesishmaydi. API tranzaksiyasi va PostgreSQL exclusion constraint parallel amallarda ham shu qoidani saqlaydi. Bir kunning o‘zida sinf almashtirish mumkin, oxirgi qabul barqaror tartibda aniqlanadi.
+
+Sinf sig‘imi taklif qilinayotgan davrdagi maksimal a’zolar soniga qarshi tekshiriladi; faqat bugungi son bilan cheklanmaydi. Oxirgi joyga parallel qabul, mavjud a’zolar bor sinfni arxivlash yoki sig‘imini yetmaydigan miqdorga kamaytirish rad etiladi. Yil sanalari mavjud tarixni tashqarida qoldiradigan qilib toraytirilmaydi. Yilni uzaytirish mavjud a’zolik tugash sanalarini avtomatik qayta yozmaydi.
+
+Kelajakdagi qabulni rejalashtirish, keyingi yilga ommaviy ko‘chirish va daraja guruhlari bu modulga kirmaydi; keyingi o‘quv jarayoni moduli tarix va a’zolik qoidalaridan foydalanadi.
+
+## Ota-ona / vasiy
+
+Vasiy kartasi F.I.Sh. va ixtiyoriy xalqaro telefon raqamini oladi. Kontaktlar umumiy vasiy qidiruviga chiqmaydi; faqat ruxsatli karta yoki o‘quvchining vasiylari tafsilotida qaytariladi. Bir vasiy bir nechta farzandga, bir o‘quvchi bir nechta vasiyga bog‘lanishi mumkin.
+
+Bog‘lanish sabab bilan direktor tomonidan alohida tasdiqlanadi. Asosiy aloqa, moliyaviy ma’lumot vakolati va bildirishnomalar standart holatda o‘chiq. Bir o‘quvchida faqat bitta amaldagi asosiy aloqa bo‘ladi. Bog‘lanish bekor qilinganda tarix, tasdiqlagan shaxs va amal sanalari saqlanadi; bog‘lanish o‘chirilmaydi. Amaldagi bog‘lanishi bor vasiy kartasini faolsizlantirish rad etiladi.
+
+**Profil yoki bog‘lanish yaratish login akkaunti yaratmaydi.** Ota-ona kabineti hali yo‘q. Keyinchalik akkaunt berish alohida nazoratli oqim bo‘ladi; har bir farzand/ma’lumot so‘rovida faol akkaunt, maktab, faol vasiy va amaldagi tasdiqlangan bog‘lanish tekshirilishi kerak. Hozir tasdiqlangan moliyaviy flag tayyor moliya endpointi yoki ota-ona sessiyasi mavjudligini anglatmaydi. Vasiy kontaktini tahrirlash uning barcha bog‘langan farzandlaridagi shu kartaga ta’sir qiladi.
+
+## Excel oqimi
+
+Direktor **O‘quvchilar** sahifasida o‘quv yilini tanlaydi va `oquvchilar-v1.xlsx` shablonini ilovadan oladi. Versiya `maktabcrm:students:v1`; o‘qituvchi shabloni o‘quvchi endpointiga qabul qilinmaydi. Sakkiz ustun [foydalanish yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md)da keltirilgan.
+
+`sinf_kodi` va `qabul_sana` birgalikda to‘ldiriladi. Ikkalasi bo‘sh bo‘lsa faqat READY kartasi; to‘ldirilsa tug‘ilgan sana, aynan tanlangan yilning faol sinfi, sana va barcha qatorlarning yig‘ma sig‘imi tekshiriladi. O‘quv yili serverdagi import ishiga bog‘lanadi; keyin interfeys tanlovini almashtirish tasdiqlanadigan ish yilini o‘zgartirmaydi.
+
+Tekshirish → 25 tadan preview → direktor tasdig‘i → atomar saqlash. Bir qator xatosida butun import saqlanmaydi. Tasdiqlash joriy baza, kalendar, sinf sig‘imi va normallashtirilgan qiymatlarni qayta tekshiradi. Takror yoki parallel tasdiq ayni natijani qaytaradi. Importdan akkaunt, parol, rol, vasiy yoki moliyaviy vakolat berilmaydi.
+
+O‘qituvchi bilan bir xil qat’iy ZIP/XML worker qo‘llanadi. 5 MiB fayl, 50 MiB ochilgan arxiv, 5 000 qator, 5 soniyalik parser; bir foydalanuvchiga bitta va barcha import turlari bo‘yicha jami ikkita parallel upload. Har tur uchun 15 daqiqada 5 urinish. Makros/formula/tashqi havola/embedded obyekt/DTD/entity rad etiladi; original fayl diskka yoki public URLga yozilmaydi. Buffer yakunda tozalanadi. ClamAV va pullik xizmatga bog‘liqlik yo‘q, tekshiruvsiz fallback yo‘q.
+
+Preview AES-256-GCM bilan, o‘quvchi uchun alohida HKDF konteksti va ish IDsi bilan himoyalangan. Faqat yaratgan direktorning ayni sessiyasi 30 daqiqa davomida ko‘ra oladi. Tasdiq/bekor qilishda qatorlar olib tashlanadi; muddati o‘tgan ishlar daqiqalik tozalashdan o‘tadi.
+
+## Maxfiylik va yozish vakolatlari
+
+Hozir barcha o‘quvchi/vasiy CRUD, tarix, qidiruv, statistika va import endpointlari serverda **DIRECTOR** rolini talab qiladi. Boshqa kabinetlar tayyor bo‘lmagani uchun yordamchi admin ham avtomatik vakolat olmaydi. Frontenddagi tugma mavjudligi ruxsat manbasi emas. Cookie bilan yozishda Origin/CSRF; tranzaksiyada aktyor, sessiya va securityVersion qayta tekshiriladi. Maktab/akkaunt/egasi/rol/import IDsi mijozdan profil maydoni sifatida olinmaydi.
+
+Profil, sinf, holat va vasiy o‘zgarishlari zarur audit bilan bir tranzaksiyada. Audit xatosida biznes amal ham ortga qaytadi. Auditga o‘quvchi ichki raqami, holat, jins, bog‘lanish IDlari, sana, ruxsat flaglari va o‘zgargan maydonlarning nomlari kerakli miqdorda yoziladi; F.I.Sh., tug‘ilgan sana yoki telefonning nusxalari yozilmaydi. Sabab maydoniga maxfiy rekvizitlarni yozmaslik interfeysda eslatiladi. Import auditi son/holatni oladi, bolalar ro‘yxatini emas.
+
+Runtime DB roli scope/userId/importId va bog‘lanish huquqlarini o‘zboshimchalik bilan qayta yozolmaydi; profil/tarix/bog‘lanishlarni o‘chirish yoki truncate qilish huquqi yo‘q. Maktabni qamrab oluvchi composite foreign key va DB triggerlari bog‘lanish, sana, sig‘im va tasdiqlovchi rolini himoyalaydi. `btree_gist` trusted PostgreSQL kengaytmasi migratsiyada o‘rnatiladi; ClamAV kabi alohida servis kerak emas.
+
+## Bajarilgan tekshiruvlar
+
+- 7 fayldagi **95 test** o‘tdi. Eski auth/akademik/xodim/OOXML himoya testlari ham shu hisobga kiradi.
+- Bevosita HTTP orqali anonim va barcha boshqa 5 rol, CSRF/Origin, ortiqcha maydonlar, begona/yo‘q ID, boshqa sessiya va preview TTL tekshirildi.
+- Oxirgi o‘ringa parallel qabul, kesishuvchi tarix, eskirgan versiya, sinf arxivi/sig‘imi, yil va tug‘ilgan sana qoidalari; DBdagi o‘chirish/huquq oshirish cheklovlari tekshirildi.
+- Bir vasiyga ikki farzand, takror va ikkinchi asosiy aloqa rad etilishi, noto‘g‘ri farzanddagi linkni bekor qilish, revocation tarixi va audit rollback tekshirildi.
+- 200 karta sakkiz sahifada; importda 5 000 yangi karta va ulardan 200 tasini sinfga qabul qilish atomar saqlandi. Office metama’lumotlari bilan haqiqiy XLSX worker, noto‘g‘ri shablon, formula/makros/DTD, encrypted preview, shared upload slot va buffer tozalash tekshirildi.
+- Previewdan so‘ng sinf to‘lishi yoki yil sanasi o‘zgarishida tasdiq to‘xtadi; birorta qisman karta/a’zolik saqlanmadi. Parallel/takror confirm va audit rollback tekshirildi.
+- API/web production build va ikkala TypeScript tekshiruvi o‘tdi. Paket auditi shu vaqtda 0 ma’lum zaiflik ko‘rsatdi.
+- Haqiqiy lokal brauzerda qo‘lda profil, sinfga qabul/o‘tkazish/tarix, vasiy yaratish/tahrirlash/tasdiqlash/bekor qilish va chiqarish/tiklash bajarildi. Serverdan olingan shablon mustaqil openpyxl orqali 28 sun’iy qator bilan qayta saqlanib, preview va ro‘yxat sahifalanishi, tasdiq, qayta ochishda natija, formula rad etilishi va bosh sahifa sonlari tekshirildi. 1440/390/320 px sahifalarda gorizontal chiqish, JavaScript xatosi, tashqi so‘rov yoki localStorage/sessionStorage yozuvi yo‘q; HTMLga o‘xshash katak matni bajarilmadi. Kichik ekran kartasi va import ko‘rinishi vizual ko‘rib chiqildi. Windowsdagi Microsoft Excel ilovasi yoki production deploy bu brauzer sinoviga kirmaydi.
+
+Sinovlar alohida lokal test bazasi va sun’iy ma’lumotlar bilan bajarildi. Foydalanuvchi yuborgan haqiqiy bolalar/xodimlar fayli test yoki yangi fixture sifatida ishlatilmadi. Production HTTPS, disk/backup shifrlashi, kalit aylantirish, tiklash sinovi va monitoring ushbu lokal tekshiruv bilan tasdiqlanmaydi; productionga tayyorgarlik alohida bosqich.
+
+## Lokal yangilash — Windows CMD
+
+Branch main’ga birlashtirilgandan so‘ng ishlayotgan devni Ctrl+C bilan to‘xtating:
+
+```cmd
+cd /d D:\maktabCRM
+git pull --ff-only
+npm run db:migrate
+npm run dev
+```
+
+`npm run dev` Prisma clientni avtomatik generatsiya qiladi. Bu modulda yangi paket yo‘q; toza checkoutda `npm ci` zarur, mavjud checkoutdagi lockfile o‘zgarmagan bo‘lsa qayta o‘rnatish shart emas. `.env`, baza va mavjud direktorni qayta yaratmang. Yangi migratsiya eski ma’lumotlarni tozalamasdan jadvallar/himoyalarni qo‘shadi. Hostingda kengaytma o‘rnatish bloklangan bo‘lsa, migratsiyani superuser bilan ilovani ishga tushirish orqali chetlab o‘tmang: migratsiya bosqichida `btree_gist`ni DB administratori o‘rnatadi.
