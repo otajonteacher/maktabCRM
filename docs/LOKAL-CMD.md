@@ -79,4 +79,21 @@ To‘xtatish: CMD’da `Ctrl + C`. Keyingi ishga tushirishda shu loyiha papkasid
 
 O‘quv yili, chorak, fan/xona va sinflarni boshqarish ulandi. Mavjud ilovani yangilash va moduldan foydalanish: [O‘quv tuzilmasi](OQUV-TUZILMASI.md). Yangi migratsiya uchun `npm run db:migrate` kerak; bazani, `.env` yoki direktorni qayta yaratmang.
 
-Logo/fayl yuklash, akkauntlarni boshqarish, o‘quvchi/xodim kartalari, jadval/davomat/baholar, moliya va production infratuzilmasi keyingi ishlar. Hali ulanmagan modullarning kartalari son o‘rniga `—` ko‘rsatadi.
+Logo/fayl yuklash, akkauntlarni boshqarish, o‘quvchi kartalari, jadval/davomat/baholar, moliya va production infratuzilmasi keyingi ishlar. Hali ulanmagan modullarning kartalari son o‘rniga `—` ko‘rsatadi.
+
+
+## Xodimlar moduliga yangilash
+
+GitHubdagi yangi o‘zgarish main’ga birlashtirilgach, ishlayotgan CMD’da Ctrl+C. D:\maktabCRM papkasida:
+
+```cmd
+git pull --ff-only
+npm ci
+npm run db:generate
+npm run db:migrate
+npm run dev
+```
+
+**Xodimlar** menyusi orqali qo‘shish, tahrirlash, fanlarga biriktirish, arxivlash/tiklash ishlaydi. `.env`, bazani va direktorni qayta yaratmang. Dastur startupda API JavaScriptini ham tayyorlaydi; Excel worker TypeScript yuklovchisini xotira limitida ishga tushirmaydi.
+
+Excel uchun [lokal ClamAV](LOKAL-CLAMAV.md) kerak. Skaner yoki uning yangi bazasi bo‘lmasa import yopiq, qo‘lda xodim kiritish esa ishlaydi.

@@ -1,6 +1,6 @@
 # Excel import — talab va qabul shartnomasi
 
-**Sana:** 2026-10-09. **Holat:** foydalanuvchi so‘ragan qo‘shimcha talablar; import endpointi va uning himoyalari hali implementatsiya qilinmagan.
+**Sana:** 2026-10-09. **Holat:** o‘qituvchi v1 endpointlari va himoyalari implementatsiya qilindi; [dalil va jonli skaner cheklovi](XODIMLAR-TEKSHIRUV.md). O‘quvchi/jadval importi hali implementatsiya qilinmagan.
 
 **Asos:** TZ v1.1 24.1; foydalanuvchining o‘quvchi, o‘qituvchi va dars jadvali uchun namuna Excel, faqat Excel qabul qilish va API orqali zararli faylni rad etish ko‘rsatmasi. [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) har bir implementatsiya va sinovda majburiy.
 
@@ -24,7 +24,7 @@ Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopi
 
 ## 3. Namuna fayllar va maydonlar
 
-[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. Yakuniy model/API bilan maydonlar moslashtirilgach ilova versiyalangan shablonni yaratadi. Bu fayllarni hozirgi tizimga import qilish hali mavjud emas.
+[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. Yakuniy model/API bilan maydonlar moslashtirilgach ilova versiyalangan shablonni yaratadi. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi v1 shabloni himoyalangan ilova endpointidan olinadi.
 
 ### O‘quvchilar — oquvchilar-v0.1.xlsx
 

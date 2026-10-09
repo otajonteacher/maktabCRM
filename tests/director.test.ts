@@ -1,4 +1,4 @@
-import {beforeAll, beforeEach, afterAll, describe, expect, it} from 'vitest';
+import {beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi} from 'vitest';
 import {createRequire} from 'node:module';
 import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
@@ -46,7 +46,7 @@ beforeAll(async()=>{
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  await migration.query('TRUNCATE "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -356,4 +356,118 @@ describe('director catalog deletion authorization, references and audit',()=>{
     for(const query of ['DELETE FROM "AcademicYear"','DELETE FROM "Term"','DELETE FROM "SchoolClass"','DELETE FROM "AuditEvent"','TRUNCATE "Subject"','TRUNCATE "Room"'])await expect(db.$executeRawUnsafe(query)).rejects.toBeDefined();
     const events=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';for(const {sequence,hash,createdAt,...event} of events){expect(event.previousHash).toBe(previous);expect(auditHash({...event,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
   });
+});
+
+afterEach(()=>vi.restoreAllMocks());
+const staffBody={employeeNo:'00001',lastName:'O‘rinov',firstName:'Sinov',middleName:'Namuna',phone:'+998901234567',kind:'TEACHER',position:'O‘qituvchi',startDate:'2026-09-01',subjectIds:[] as string[]};
+function staffUpdate(row:any){return {employeeNo:row.employeeNo,lastName:row.lastName,firstName:row.firstName,middleName:row.middleName,phone:row.phone,kind:row.kind,position:row.position,startDate:row.startDate.slice(0,10),subjectIds:row.subjects.map(s=>s.subject.id),version:row.version};}
+async function createStaff(a:Agent,extra:Record<string,unknown>={}){const result=await a.send('/staff','POST',{...staffBody,...extra});expect(result.status).toBe(201);return result.data;}
+async function otherRole(role:string){const id=randomUUID();await migration.query('INSERT INTO "User" ("id","login","name","role","passwordHash") SELECT $1,$2,$3,$4,"passwordHash" FROM "User" WHERE "id"=$5',[id,'staff_'+id,'Sinov foydalanuvchi',role,directorId]);const user=await db.user.findUnique({where:{id}}),raw=token();await db.session.create({data:{userId:id,tokenHash:digest(raw),securityVersion:user.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const a=new Agent();await a.prepare();a.cookies.set('maktab_session',raw);return a;}
+describe('staff profiles: authorization, privacy, qualifications and history',()=>{
+ it('restricts every profile route and summary to a current director',async()=>{
+  const anon=new Agent();await anon.prepare();const id=randomUUID();const reads=['/staff','/staff/summary','/staff/'+id];for(const path of reads)expect((await anon.send(path)).status).toBe(401);
+  const writes:[string,string,unknown][]=[['/staff','POST',staffBody],['/staff/'+id,'PATCH',{...staffBody,version:0}],['/staff/'+id+'/archive','POST',{version:0,reason:'Sinov sababi',endDate:'2026-10-01'}],['/staff/'+id+'/restore','POST',{version:0,reason:'Sinov sababi'}]];
+  for(const [path,method,body]of writes)expect((await anon.send(path,method,body)).status).toBe(401);
+  for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){const a=await otherRole(role);for(const path of reads)expect((await a.send(path)).status).toBe(403);for(const [path,method,body]of writes)expect((await a.send(path,method,body)).status).toBe(403);}expect(await db.staffProfile.count()).toBe(0);
+ });
+ it('creates an accountless profile and exposes contact only in authorized details',async()=>{
+  const {a}=await enrolled(),users=await db.user.count();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const row=await createStaff(a,{subjectIds:[subject.id]});expect(row.employeeNo).toBe('00001');expect(row.subjects[0].subject.name).toBe('Matematika');expect(await db.user.count()).toBe(users);
+  const list=(await a.send('/staff')).data;expect(list.items[0].phone).toBeUndefined();expect(list.items[0].schoolId).toBeUndefined();expect(list.items[0].userId).toBeUndefined();expect(list.items[0]._count.subjects).toBe(1);expect((await a.send('/staff/'+row.id)).data.phone).toBe(staffBody.phone);
+  expect((await a.send('/staff/summary')).data).toEqual({total:1,teachers:1,others:0,archived:0});const record=await db.auditEvent.findFirst({where:{action:'STAFF_CREATED',entityId:row.id}});expect(record.actorId).toBe(directorId);expect(record.after.phone).toBeUndefined();expect(record.after.lastName).toBe(staffBody.lastName);
+ });
+ it('rejects forged ownership, account/role fields, bad dates/phones, invalid fan IDs and CSRF',async()=>{
+  const {a}=await enrolled();for(const extra of [{userId:teacherId},{schoolId:'other'},{role:'DIRECTOR'},{actorId:teacherId},{active:false},{endDate:'2026-10-01'},{version:0},{salary:'1000000'},{startDate:'2026-02-30'},{phone:'998901234567'},{employeeNo:'../unsafe'},{subjectIds:[randomUUID()]},{subjectIds:[teacherId,teacherId]},{kind:'STAFF',subjectIds:[randomUUID()]}])expect((await a.send('/staff','POST',{...staffBody,...extra})).status).toBe(400);
+  expect((await a.send('/staff','POST',staffBody,{'x-csrf-token':''})).status).toBe(403);expect((await a.send('/staff','POST',staffBody,{origin:'https://evil.invalid'})).status).toBe(403);
+  for(const path of ['/staff?limit=1000','/staff?schoolId=other','/staff?kind=DIRECTOR','/staff?active=wrong','/staff/not-uuid'])expect((await a.send(path)).status).toBe(400);
+  expect((await a.send('/staff/'+randomUUID())).status).toBe(404);expect(await db.staffProfile.count()).toBe(0);
+ });
+ it('uses optimistic locking for updates and unique employee numbers for concurrent creation',async()=>{
+  const {a}=await enrolled();const results=await Promise.all([a.send('/staff','POST',staffBody),a.send('/staff','POST',staffBody)]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);const row=results.find(r=>r.status===201)!.data;
+  const updates=await Promise.all([a.send('/staff/'+row.id,'PATCH',{...staffUpdate(row),firstName:'Bir'}),a.send('/staff/'+row.id,'PATCH',{...staffUpdate(row),firstName:'Ikki'})]);expect(updates.map(r=>r.status).sort()).toEqual([200,409]);expect(await db.staffProfile.count()).toBe(1);
+ });
+ it('retires qualifications without deleting history and prevents deleting even a retired subject',async()=>{
+  const {a}=await enrolled();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const row=await createStaff(a,{subjectIds:[subject.id]});expect((await a.send('/academic/subjects/'+subject.id,'DELETE',deletion(subject))).status).toBe(409);
+  const changed=await a.send('/staff/'+row.id,'PATCH',{...staffUpdate(row),subjectIds:[]});expect(changed.status).toBe(200);const historic=await db.staffSubject.findFirst({where:{staffId:row.id}});expect(historic.active).toBe(false);expect(historic.endedAt).not.toBeNull();expect((await a.send('/academic/subjects/'+subject.id,'DELETE',deletion(subject))).status).toBe(409);
+  const again=await a.send('/staff/'+row.id,'PATCH',{...staffUpdate(changed.data),subjectIds:[subject.id]});expect(again.status).toBe(200);expect(await db.staffSubject.count({where:{staffId:row.id}})).toBe(2);
+  const archived=(await a.send('/academic/subjects/'+subject.id,'PATCH',{...subjectBody,active:false,version:0})).data;
+  expect((await a.send('/staff/'+row.id,'PATCH',{...staffUpdate(again.data),firstName:'Yangilangan'})).status).toBe(200);
+  expect((await a.send('/staff','POST',{...staffBody,employeeNo:'00002',subjectIds:[archived.id]})).status).toBe(400);
+ });
+ it('requires archive reason/date and preserves profiles; revokes linked accounts without auto-restoring',async()=>{
+  const {a}=await enrolled();let row=await createStaff(a);const body={version:row.version,reason:'Mehnat shartnomasi tugadi',endDate:'2026-10-01'};
+  for(const extra of [{reason:''},{endDate:'2026-08-31'},{endDate:'2026-02-30'},{role:'TEACHER'}])expect((await a.send('/staff/'+row.id+'/archive','POST',{...body,...extra})).status).toBe(400);
+  await migration.query('UPDATE "StaffProfile" SET "userId"=$1 WHERE "id"=$2',[teacherId,row.id]);const raw=token(),teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
+  const archived=await a.send('/staff/'+row.id+'/archive','POST',body);expect(archived.status).toBe(201);row=archived.data;expect(await db.staffProfile.count()).toBe(1);expect((await db.user.findUnique({where:{id:teacherId}})).active).toBe(false);expect(await db.session.count({where:{userId:teacherId}})).toBe(0);expect((await a.send('/staff/summary')).data.archived).toBe(1);
+  expect((await a.send('/staff/'+row.id,'PATCH',staffUpdate(row))).status).toBe(409);expect((await a.send('/staff/'+row.id+'/archive','POST',{...body,version:row.version})).status).toBe(409);
+  const restored=await a.send('/staff/'+row.id+'/restore','POST',{version:row.version,reason:'Ishga qayta qabul qilindi'});expect(restored.status).toBe(201);expect(restored.data.active).toBe(true);expect(restored.data.endDate).toBeNull();expect((await db.user.findUnique({where:{id:teacherId}})).active).toBe(false);
+ });
+ it('keeps business and audit atomic and denies runtime profile deletion, account linking and scope mutation',async()=>{
+  const {a}=await enrolled();const count=await db.auditEvent.count();await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_staff CHECK ("action" <> \'STAFF_CREATED\') NOT VALID');
+  try{const response=await a.send('/staff','POST',staffBody);expect(response.status).toBe(500);expect(response.data).toEqual({message:'Amal bajarilmadi.'});expect(await db.staffProfile.count()).toBe(0);expect(await db.auditEvent.count()).toBe(count);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_reject_staff');}
+  const row=await createStaff(a);for(const sql of ['DELETE FROM "StaffProfile"','DELETE FROM "StaffSubject"','TRUNCATE "StaffProfile"','UPDATE "StaffProfile" SET "schoolId"=\'other\'','UPDATE "StaffProfile" SET "userId"=gen_random_uuid()'])await expect(db.$executeRawUnsafe(sql)).rejects.toBeDefined();
+  await expect(db.staffSubject.create({data:{schoolId:'school',staffId:row.id,subjectId:randomUUID()}})).rejects.toBeDefined();
+ });
+ it('paginates staff with filters and returns empty totals without inventing counts',async()=>{
+  const {a}=await enrolled();for(const employeeNo of ['01','02','03'])await createStaff(a,{employeeNo,kind:employeeNo==='03'?'STAFF':'TEACHER'});const first=(await a.send('/staff?limit=1&kind=TEACHER')).data;expect(first.total).toBe(2);const second=(await a.send('/staff?limit=1&kind=TEACHER&cursor='+first.nextCursor)).data;expect(second.items[0].id).not.toBe(first.items[0].id);expect(second.nextCursor).toBeNull();expect((await a.send('/staff?q=not-found')).data.total).toBe(0);expect((await a.send('/staff/summary')).data).toEqual({total:3,teachers:2,others:1,archived:0});
+ });
+});
+const xlsx=require('../apps/api/dist/teacher-xlsx.js');
+const scanner=require('../apps/api/dist/import-scanner.js');
+function syntheticScanner(){vi.spyOn(scanner,'scannerReady').mockResolvedValue(undefined);vi.spyOn(scanner,'scanXlsx').mockResolvedValue(undefined);}
+async function sendFile(a:Agent,bytes:Buffer,name='teachers.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name);const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
+const teacherRow=['00001','O‘rinov','Sinov','','+998901234567','2026-09-01','MATH'];
+describe('teacher import: real XLSX parser and transactional API with isolated scanner adapter',()=>{
+ it('denies all import routes to anonymous and every non-director role',async()=>{
+  const anon=new Agent();await anon.prepare();const id=randomUUID();const reads=['/imports/teachers/template','/imports/teachers/current','/imports/teachers/'+id];for(const path of reads)expect((await anon.send(path)).status).toBe(401);expect((await sendFile(anon,Buffer.from('PDF'))).status).toBe(401);
+  for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){const a=await otherRole(role);for(const path of reads)expect((await a.send(path)).status).toBe(403);expect((await sendFile(a,Buffer.from('PDF'))).status).toBe(403);for(const suffix of ['confirm','cancel'])expect((await a.send('/imports/teachers/'+id+'/'+suffix,'POST',{version:1})).status).toBe(403);}
+ });
+ it('fails closed when scanner is unavailable and applies exact Origin/CSRF before parsing',async()=>{
+  const {a}=await enrolled();vi.spyOn(scanner,'scannerReady').mockRejectedValue(Error('Unavailable'));expect((await sendFile(a,Buffer.from('PDF'))).status).toBe(503);expect(await db.teacherImport.count()).toBe(0);
+  expect((await sendFile(a,Buffer.from('PDF'),'file.xlsx',{'x-csrf-token':''})).status).toBe(403);expect((await sendFile(a,Buffer.from('PDF'),'file.xlsx',{origin:'https://evil.invalid'})).status).toBe(403);
+ });
+ it('rejects wrong extensions, disguised files, formulas, excessive bytes and extra multipart fields',async()=>{
+  const {a}=await enrolled();syntheticScanner();const valid=await xlsx.zipParts(xlsx.templateParts([teacherRow]));expect((await sendFile(a,valid,'file.xlsm')).status).toBe(400);expect((await sendFile(a,Buffer.from('%PDF-fake'),'fake.xlsx')).status).toBe(400);
+  const parts=xlsx.templateParts([teacherRow]);parts['xl/worksheets/sheet2.xml']=parts['xl/worksheets/sheet2.xml'].replace('<is>','<f>HYPERLINK("https://evil.invalid")</f><is>');expect((await sendFile(a,await xlsx.zipParts(parts))).status).toBe(400);
+  expect((await sendFile(a,Buffer.alloc(5*1024*1024+1))).status).toBe(413);expect(await db.staffProfile.count()).toBe(0);
+ });
+ it('previews encrypted, session-owned rows without writes and commits exactly once under concurrency',async()=>{
+  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');expect(await db.staffProfile.count()).toBe(0);
+  const job=await db.teacherImport.findUnique({where:{id:uploaded.data.id}});expect(job.encryptedPreview).not.toContain(teacherRow[1]);expect(job.encryptedPreview).not.toContain(teacherRow[4]);const preview=await a.send('/imports/teachers/'+job.id);expect(preview.data.rows[0].values[0]).toBe('00001');expect(preview.data.rows[0].values[4]).toBe('+998901234567');expect(preview.data.sourceHash).toBeUndefined();expect(preview.data.encryptedPreview).toBeUndefined();
+  expect((await a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1,rows:[]})).status).toBe(400);
+  const results=await Promise.all([a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1}),a.send('/imports/teachers/'+job.id+'/confirm','POST',{version:1})]);expect(results.map(r=>r.status)).toEqual([201,201]);expect(results[0].data).toEqual(results[1].data);expect(await db.staffProfile.count()).toBe(1);expect(await db.staffSubject.count()).toBe(1);expect(await db.auditEvent.count({where:{action:'TEACHER_IMPORT_COMPLETED',entityId:job.id}})).toBe(1);expect((await db.teacherImport.findUnique({where:{id:job.id}})).encryptedPreview).toBeNull();
+  const duplicate=await sendFile(a,bytes);expect(duplicate.data.status).toBe('INVALID');expect((await a.send('/imports/teachers/'+duplicate.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+ });
+ it('reports precise row errors including blanks, duplicate numbers, bad dates and absent subjects',async()=>{
+  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow,['','','','','','',''],[...teacherRow.slice(0,5),'2026-02-30','ABSENT']]));const response=await sendFile(a,bytes);expect(response.status).toBe(201);expect(response.data.status).toBe('INVALID');const preview=(await a.send('/imports/teachers/'+response.data.id)).data;expect(preview.total).toBe(2);expect(preview.issues.map(i=>i.column)).toEqual(expect.arrayContaining(['xodim_raqami','ish_boshlash_sana','fan_kodlari']));expect(preview.issues.every(i=>i.row===4)).toBe(true);expect((await a.send('/imports/teachers/'+response.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
+ });
+ it('binds jobs to the creating session and rejects expired previews and changed references',async()=>{
+  const {a}=await enrolled();syntheticScanner();const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);const id=uploaded.data.id;
+  const raw=token(),user=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:user.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const b=new Agent();await b.prepare();b.cookies.set('maktab_session',raw);expect((await b.send('/imports/teachers/'+id)).status).toBe(404);expect((await b.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(404);
+  await a.send('/academic/subjects/'+subject.id,'PATCH',{...subjectBody,active:false,version:0});expect((await a.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
+  await migration.query('UPDATE "TeacherImport" SET "createdAt"=NOW()-INTERVAL \'1 hour\',"expiresAt"=NOW()-INTERVAL \'1 second\' WHERE "id"=$1',[id]);expect((await a.send('/imports/teachers/'+id)).status).toBe(410);expect((await a.send('/imports/teachers/'+id+'/confirm','POST',{version:1})).status).toBe(410);
+ });
+ it('rolls back all imported profiles/qualifications when the audit fails',async()=>{
+  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_import CHECK ("action" <> \'TEACHER_IMPORT_COMPLETED\') NOT VALID');
+  try{expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.staffProfile.count()).toBe(0);expect(await db.staffSubject.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_reject_import');}
+ });
+ it('bounds concurrent validations, preserves the active lock after a rejected second request, and cleans cancelled rows',async()=>{
+  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);let release!:()=>void;scanner.scanXlsx.mockImplementationOnce(()=>new Promise<void>(r=>{release=r;}));const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const first=sendFile(a,bytes);for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,5));expect(release).toBeTypeOf('function');expect((await sendFile(a,bytes)).status).toBe(429);expect((await sendFile(a,bytes)).status).toBe(429);release();const result=await first;expect(result.status).toBe(201);
+  expect((await a.send('/imports/teachers/'+result.data.id+'/cancel','POST',{version:1})).status).toBe(201);expect((await db.teacherImport.findUnique({where:{id:result.data.id}})).encryptedPreview).toBeNull();expect((await a.send('/imports/teachers/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+ });
+});
+describe('teacher import reference integrity and volume boundary',()=>{
+ it('rejects silently replacing a referenced subject with a new subject using the same code',async()=>{
+  const {a}=await enrolled();syntheticScanner();const old=(await a.send('/academic/subjects','POST',subjectBody)).data;const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts([teacherRow])));expect(uploaded.status).toBe(201);
+  expect((await a.send('/academic/subjects/'+old.id,'DELETE',deletion(old))).status).toBe(200);expect((await a.send('/academic/subjects','POST',subjectBody)).status).toBe(201);
+  expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.staffProfile.count()).toBe(0);
+ });
+ it('commits 5000 distinct profiles/qualifications atomically and records only counts in import audit',async()=>{
+  const {a}=await enrolled();syntheticScanner();await a.send('/academic/subjects','POST',subjectBody);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),...teacherRow.slice(1)]);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts(rows)));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
+  const result=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(result.status).toBe(201);expect(result.data.accepted).toBe(5000);expect(await db.staffProfile.count({where:{importId:uploaded.data.id}})).toBe(5000);expect(await db.staffSubject.count()).toBe(5000);
+  const record=await db.auditEvent.findFirst({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','status']);expect(JSON.stringify(record.after)).not.toContain(teacherRow[1]);
+ });
+ it('rejects multipart extra fields and checks TTL cleanup without deleting business history',async()=>{
+  const {a}=await enrolled();syntheticScanner();const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const form=new FormData();form.set('file',new Blob([bytes]),'file.xlsx');form.set('role','DIRECTOR');const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});expect(response.status).toBe(400);
+  await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);await migration.query('UPDATE "TeacherImport" SET "createdAt"=NOW()-INTERVAL \'1 hour\',"expiresAt"=NOW()-INTERVAL \'1 second\' WHERE "id"=$1',[uploaded.data.id]);await app.get(require('../apps/api/dist/teacher-import').TeacherImportService).cleanup();expect(await db.teacherImport.count({where:{id:uploaded.data.id}})).toBe(0);expect(await db.auditEvent.count({where:{entityId:uploaded.data.id}})).toBe(1);
+ });
 });
