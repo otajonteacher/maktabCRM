@@ -8,7 +8,7 @@ Tasdiqlangan [TZ v1.1](docs/TZ-v1.1.md), [navigatsiya](docs/NAVIGATSIYA-v1.1.md)
 
 Direktor uchun login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o‘zgartirish/o‘chirish cheklangan audit ishlaydi. [O‘quv tuzilmasi](docs/OQUV-TUZILMASI.md)da yil, chorak, fan, xona va sinflar boshqariladi; foydalanilmagan fan/xona tasdiqlash va audit bilan o‘chiriladi. [Xodimlar](docs/XODIMLAR-TEKSHIRUV.md)da profil, fan biriktirish, arxivlash va o‘qituvchi Excel oqimi ulandi. Import qat’iy ZIP/XML worker tekshiruvidan o‘tgan matn qiymatlarini oladi; ClamAV yoki tashqi xizmat talab qilinmaydi. [Excel yo‘riqnomasi](docs/EXCEL-IMPORT-FOYDALANISH.md). O‘quvchi, jadval, davomat, baholar va moliya hali ulanmagan. Interfeys ularning o‘rnida sun’iy ma’lumot ko‘rsatmaydi.
 
-Build, TypeScript, jami 67 ta test va brauzerda real lokal API bilan direktor amallari tekshirildi. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da, yangi modul tekshiruvlari [o‘quv tuzilmasi qaydi](docs/OQUV-TUZILMASI.md) va [xodimlar qaydi](docs/XODIMLAR-TEKSHIRUV.md)da ajratiladi.
+Build, TypeScript, jami 72 ta test va brauzerda real lokal API bilan direktor amallari tekshirildi. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da, yangi modul tekshiruvlari [o‘quv tuzilmasi qaydi](docs/OQUV-TUZILMASI.md) va [xodimlar qaydi](docs/XODIMLAR-TEKSHIRUV.md)da ajratiladi.
 
 ## Lokal ishga tushirish
 
