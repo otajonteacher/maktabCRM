@@ -1,6 +1,6 @@
 import {beforeAll, beforeEach, afterAll, describe, expect, it} from 'vitest';
 import {createRequire} from 'node:module';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
 const require=createRequire(import.meta.url);
@@ -38,7 +38,7 @@ async function enrolled() {
 beforeAll(async()=>{
   await migration.connect();
   await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app;');
-  await migration.query(readFileSync('apps/api/prisma/migrations/202610080001_director/migration.sql','utf8'));
+  for(const entry of readdirSync('apps/api/prisma/migrations',{withFileTypes:true}).filter(entry=>entry.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name))) await migration.query(readFileSync(`apps/api/prisma/migrations/${entry.name}/migration.sql`,'utf8'));
   const hash=await argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
   directorId=randomUUID();teacherId=randomUUID();
   await migration.query('INSERT INTO "School" ("id") VALUES ($1)',['school']);
@@ -46,6 +46,7 @@ beforeAll(async()=>{
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
 });
 beforeEach(async()=>{
+  await migration.query('TRUNCATE "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -151,5 +152,121 @@ describe('director authentication, privacy and audit',()=>{
     const {a}=await enrolled();expect((await a.send('/auth/logout','POST')).status).toBe(201);expect((await a.send('/school')).status).toBe(401);
     const rows=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';
     for(const {sequence,hash,createdAt,...row} of rows) {expect(row.previousHash).toBe(previous);expect(auditHash({...row,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
+  });
+});
+
+const yearBody={name:'2026–2027 sinov',startDate:'2026-09-01',endDate:'2027-05-31'};
+const termBody={name:'1-chorak',order:1,startDate:'2026-09-01',endDate:'2026-10-31'};
+const subjectBody={name:'Matematika',code:'MATH'};
+const roomBody={name:'Sinov xonasi',code:'R101',capacity:30,type:'GENERAL'};
+const classFields={code:'7-A',grade:7,label:'A',shift:'MORNING',capacity:25,mainRoomId:null};
+function yearUpdate(row:any,status=row.status) {return {name:row.name,startDate:row.startDate.slice(0,10),endDate:row.endDate.slice(0,10),version:row.version,status};}
+function termUpdate(row:any,status=row.status) {return {...yearUpdate(row,status),order:row.order};}
+function classUpdate(row:any) {const {id,academicYearId,...body}=row;return body;}
+async function setupYear(a:Agent) {const result=await a.send('/academic/years','POST',yearBody);expect(result.status).toBe(201);return result.data;}
+describe('academic configuration authorization, integrity and audit',()=>{
+  it('denies anonymous and teacher access to every academic read and write route',async()=>{
+    const id=randomUUID();const a=new Agent();await a.prepare();
+    const reads=['/academic/years','/academic/rooms','/academic/subjects','/academic/classes','/academic/summary',`/academic/years/${id}/terms`];
+    for(const path of reads)expect((await a.send(path)).status).toBe(401);
+    const raw=token();const teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
+    const b=new Agent();await b.prepare();b.cookies.set('maktab_session',raw);
+    const writes=[['/academic/years',yearBody],['/academic/subjects',subjectBody],['/academic/rooms',roomBody],['/academic/classes',{...classFields,academicYearId:id}],[`/academic/years/${id}/terms`,termBody]];
+    for(const path of reads)expect((await b.send(path)).status).toBe(403);
+    for(const [path,body] of writes) {expect((await a.send(path as string,'POST',body)).status).toBe(401);expect((await b.send(path as string,'POST',body)).status).toBe(403);}
+    for(const path of [`/academic/years/${id}`,`/academic/subjects/${id}`,`/academic/rooms/${id}`,`/academic/classes/${id}`,`/academic/terms/${id}`])expect((await b.send(path,'PATCH',{})).status).toBe(403);
+    expect(await db.academicYear.count()).toBe(0);
+  });
+  it('rejects overposting, invalid fields, CSRF and unknown identifiers without leaking internals',async()=>{
+    const {a}=await enrolled();
+    for(const extra of [{schoolId:'other'},{actorId:teacherId},{status:'ACTIVE'},{version:0}])expect((await a.send('/academic/years','POST',{...yearBody,...extra})).status).toBe(400);
+    for(const dates of [{startDate:'2026-02-30'}, {endDate:'2025-01-01'}])expect((await a.send('/academic/years','POST',{...yearBody,...dates})).status).toBe(400);
+    expect((await a.send('/academic/years','POST',yearBody,{'x-csrf-token':''})).status).toBe(403);
+    expect((await a.send('/academic/rooms','POST',roomBody,{origin:'https://evil.invalid'})).status).toBe(403);
+    expect((await a.send('/academic/rooms','POST',{...roomBody,capacity:0})).status).toBe(400);
+    expect((await a.send('/academic/subjects','POST',{...subjectBody,code:'unsafe code'})).status).toBe(400);
+    const year=await setupYear(a);
+    expect((await a.send('/academic/classes','POST',{...classFields,grade:12,academicYearId:year.id})).status).toBe(400);
+    expect((await a.send('/academic/classes','POST',{...classFields,academicYearId:randomUUID()})).status).toBe(404);
+    expect((await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,mainRoomId:randomUUID()})).status).toBe(400);
+    expect((await a.send(`/academic/years/${randomUUID()}`,'PATCH',yearUpdate(year))).status).toBe(404);
+    expect((await a.send('/academic/years/not-uuid/terms')).status).toBe(400);
+    expect((await a.send('/academic/rooms?active=anything')).status).toBe(400);
+    expect((await a.send('/academic/years?limit=1000')).status).toBe(400);
+    expect((await a.send('/academic/subjects?schoolId=other')).status).toBe(400);
+  });
+  it('creates real catalog and class data with only allowed response fields and correct audit actors',async()=>{
+    const {a}=await enrolled();const year=await setupYear(a);
+    const subject=await a.send('/academic/subjects','POST',{...subjectBody,code:' math '});expect(subject.status).toBe(201);expect(subject.data.code).toBe('MATH');
+    const room=await a.send('/academic/rooms','POST',roomBody);expect(room.status).toBe(201);
+    const classroom=await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,mainRoomId:room.data.id});expect(classroom.status).toBe(201);
+    expect(Object.keys(classroom.data).sort()).toEqual(['academicYearId','active','capacity','code','grade','id','label','mainRoomId','shift','version']);
+    const current=await a.send(`/academic/years/${year.id}`,'PATCH',yearUpdate(year,'ACTIVE'));expect(current.status).toBe(200);
+    const summary=await a.send('/academic/summary');expect(summary.data.classes).toBe(1);expect(summary.data.subjects).toBe(1);expect(summary.data.rooms).toBe(1);expect(summary.data.year.id).toBe(year.id);
+    const record=await db.auditEvent.findFirst({where:{action:'CLASS_CREATED'},orderBy:{sequence:'desc'}});expect(record.actorId).toBe(directorId);expect(record.actorRole).toBe('DIRECTOR');expect(record.after.code).toBe('7-A');
+    expect((await a.send(`/academic/subjects/${subject.data.id}`,'PATCH',{name:'Matematika yangi',code:'MATH',active:true,version:0})).status).toBe(200);
+    expect((await a.send(`/academic/subjects/${subject.data.id}`,'PATCH',{...subjectBody,active:true,version:0})).status).toBe(409);
+  });
+  it('allows one active year even during concurrent activation and prevents destructive transitions',async()=>{
+    const {a}=await enrolled();const first=await setupYear(a);const second=(await a.send('/academic/years','POST',{...yearBody,name:'2027–2028',startDate:'2027-09-01',endDate:'2028-05-31'})).data;
+    const results=await Promise.all([a.send(`/academic/years/${first.id}`,'PATCH',yearUpdate(first,'ACTIVE')),a.send(`/academic/years/${second.id}`,'PATCH',yearUpdate(second,'ACTIVE'))]);expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+    expect(await db.academicYear.count({where:{status:'ACTIVE'}})).toBe(1);
+    const active=results.find(r=>r.status===200)!.data;
+    for(const status of ['DRAFT','ARCHIVED'])expect((await a.send(`/academic/years/${active.id}`,'PATCH',yearUpdate(active,status))).status).toBe(409);
+    const closed=await a.send(`/academic/years/${active.id}`,'PATCH',yearUpdate(active,'CLOSED'));expect(closed.status).toBe(200);
+    expect((await a.send(`/academic/years/${active.id}`,'PATCH',yearUpdate(closed.data,'ACTIVE'))).status).toBe(409);
+    expect((await a.send('/academic/classes','POST',{...classFields,academicYearId:active.id})).status).toBe(409);
+  });
+  it('bounds terms to their year, rejects overlaps, locks closed terms and prevents shrinking the year',async()=>{
+    const {a}=await enrolled();let year=await setupYear(a);
+    expect((await a.send(`/academic/years/${year.id}/terms`,'POST',{...termBody,startDate:'2026-08-31'})).status).toBe(400);
+    const first=await a.send(`/academic/years/${year.id}/terms`,'POST',termBody);expect(first.status).toBe(201);
+    expect((await a.send(`/academic/years/${year.id}/terms`,'POST',{...termBody,name:'2-chorak',order:2,startDate:'2026-10-31',endDate:'2026-12-31'})).status).toBe(409);
+    const second=await a.send(`/academic/years/${year.id}/terms`,'POST',{...termBody,name:'2-chorak',order:2,startDate:'2026-11-01',endDate:'2026-12-31'});expect(second.status).toBe(201);
+    expect((await a.send(`/academic/years/${year.id}`,'PATCH',{...yearUpdate(year),startDate:'2026-09-02'})).status).toBe(400);
+    expect((await a.send(`/academic/terms/${first.data.id}`,'PATCH',termUpdate(first.data,'OPEN'))).status).toBe(409);
+    year=(await a.send(`/academic/years/${year.id}`,'PATCH',yearUpdate(year,'ACTIVE'))).data;
+    const opened=await a.send(`/academic/terms/${first.data.id}`,'PATCH',termUpdate(first.data,'OPEN'));expect(opened.status).toBe(200);
+    expect((await a.send(`/academic/terms/${second.data.id}`,'PATCH',termUpdate(second.data,'OPEN'))).status).toBe(409);
+    expect((await a.send(`/academic/years/${year.id}`,'PATCH',yearUpdate(year,'CLOSED'))).status).toBe(409);
+    const closed=await a.send(`/academic/terms/${first.data.id}`,'PATCH',termUpdate(opened.data,'CLOSED'));expect(closed.status).toBe(200);
+    expect((await a.send(`/academic/terms/${first.data.id}`,'PATCH',termUpdate(closed.data,'OPEN'))).status).toBe(409);
+  });
+  it('prevents duplicate classes and unsuitable rooms, and preserves references while archiving',async()=>{
+    const {a}=await enrolled();const year=await setupYear(a);const room=(await a.send('/academic/rooms','POST',roomBody)).data;
+    const body={...classFields,academicYearId:year.id,mainRoomId:room.id};
+    expect((await a.send('/academic/classes','POST',{...body,capacity:31})).status).toBe(400);
+    const results=await Promise.all([a.send('/academic/classes','POST',body),a.send('/academic/classes','POST',body)]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+    const classroom=results.find(r=>r.status===201)!.data;
+    expect((await a.send('/academic/classes','POST',{...body,code:'7-OTHER'})).status).toBe(409);
+    expect((await a.send(`/academic/classes/${classroom.id}`,'PATCH',{...classUpdate(classroom),academicYearId:randomUUID()})).status).toBe(400);
+    expect((await a.send(`/academic/rooms/${room.id}`,'PATCH',{...roomBody,active:false,version:0})).status).toBe(409);
+    expect((await a.send(`/academic/rooms/${room.id}`,'PATCH',{...roomBody,capacity:20,active:true,version:0})).status).toBe(409);
+    expect((await a.send(`/academic/classes/${classroom.id}`,'PATCH',{...classUpdate(classroom),active:false})).status).toBe(200);
+    expect((await a.send(`/academic/rooms/${room.id}`,'PATCH',{...roomBody,active:false,version:0})).status).toBe(200);
+    expect((await a.send('/academic/rooms?active=true')).data.total).toBe(0);expect((await a.send('/academic/rooms?active=false')).data.total).toBe(1);
+    expect((await a.send('/academic/classes','POST',{...body,code:'8-A',grade:8})).status).toBe(400);
+  });
+  it('paginates and searches scoped catalogs without exposing internal fields',async()=>{
+    const {a}=await enrolled();for(const code of ['A1','A2','A3'])expect((await a.send('/academic/subjects','POST',{name:'Sinov '+code,code})).status).toBe(201);
+    const first=await a.send('/academic/subjects?limit=2&q=Sinov');expect(first.data.total).toBe(3);expect(first.data.items).toHaveLength(2);
+    const second=await a.send(`/academic/subjects?limit=2&q=Sinov&cursor=${first.data.nextCursor}`);expect(second.data.items).toHaveLength(1);expect(second.data.nextCursor).toBeNull();
+    expect(new Set([...first.data.items,...second.data.items].map(row=>row.id)).size).toBe(3);
+    expect((await a.send('/academic/subjects?q=missing')).data.total).toBe(0);
+    expect(Object.keys(first.data.items[0]).sort()).toEqual(['active','code','id','name','version']);
+  });
+  it('rolls catalog writes back when audit fails and keeps generic infrastructure errors',async()=>{
+    const {a}=await enrolled();const count=await db.auditEvent.count();
+    await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_reject_academic CHECK ("action" <> \'SUBJECT_CREATED\') NOT VALID');
+    try {const result=await a.send('/academic/subjects','POST',subjectBody);expect(result.status).toBe(500);expect(result.data).toEqual({message:'Amal bajarilmadi.'});expect(await db.subject.count()).toBe(0);expect(await db.auditEvent.count()).toBe(count);}
+    finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_reject_academic');}
+  });
+  it('enforces dates and overlap at database level and denies runtime deletion or scope mutation',async()=>{
+    const {a}=await enrolled();const year=await setupYear(a);
+    await a.send(`/academic/years/${year.id}/terms`,'POST',termBody);
+    await expect(db.term.create({data:{academicYearId:year.id,schoolId:'school',name:'Invalid',order:2,startDate:new Date('2026-08-01'),endDate:new Date('2026-09-05')}})).rejects.toBeDefined();
+    await expect(db.term.create({data:{academicYearId:year.id,schoolId:'school',name:'Overlap',order:2,startDate:new Date('2026-10-31'),endDate:new Date('2026-12-01')}})).rejects.toBeDefined();
+    for(const query of ['DELETE FROM "AcademicYear"','TRUNCATE "Subject"','UPDATE "AcademicYear" SET "schoolId"=\'other\'','UPDATE "Term" SET "academicYearId"=gen_random_uuid()'])await expect(db.$executeRawUnsafe(query)).rejects.toBeDefined();
+    const rows=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';for(const {sequence,hash,createdAt,...row}of rows){expect(row.previousHash).toBe(previous);expect(auditHash({...row,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
   });
 });

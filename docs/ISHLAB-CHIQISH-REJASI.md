@@ -54,11 +54,11 @@ Har bir bosqich [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) tala
 
 ## Keyingi qism — 2026-10-09
 
-Direktorning kirish/TOTP, maktab brendi, sayqallangan bosh sahifa va filtrli audit tarixi amalga oshirildi; foydalanuvchi ko‘rinishni ma’qulladi. Akademik va moliyaviy modullar hamda Excel importi hali amalga oshirilmagan.
+Direktorning kirish/TOTP, maktab brendi, sayqallangan bosh sahifa va filtrli audit tarixi amalga oshirildi; foydalanuvchi ko‘rinishni ma’qulladi. [O‘quv tuzilmasi](OQUV-TUZILMASI.md): yil/chorak, fan/xona va sinflar direktor uchun API, interfeys, migratsiya, audit va sinovlari bilan ulandi. O‘quv jarayoni, o‘quvchi/xodim kartalari, moliya hamda Excel importi hali amalga oshirilmagan.
 
 Keyingi qism 2-bosqichdagi asosiy ma’lumotlar bo‘ladi:
 
-1. O‘quv yili/choraklar, sinflar, fanlar va xonalar — import va jadval uchun ma’lumot asoslari.
+1. O‘quv yili/choraklar, sinflar, fanlar va xonalar — amalga oshirildi; keyingi import va jadval uchun ma’lumot asoslari.
 2. Xodim/o‘qituvchi kartalari, fan biriktirish va boshqaruv vakolatlari. Profil bilan login akkaunti ajratiladi.
 3. O‘quvchi kartalari, sinfga sana bilan qabul, vasiy bog‘lanishlari va o‘quvchi hisoblagichlari. Vasiyga kirish alohida nazoratli amal.
 4. Shu kartalar uchun `.xlsx` shablon → tekshirish → oldindan ko‘rish → tasdiqlash importi; qo‘lda kiritish ham qoladi. Import APIlari va himoyalari modul bilan birga sinovdan o‘tkaziladi.

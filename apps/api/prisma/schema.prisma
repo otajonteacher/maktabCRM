@@ -21,6 +21,9 @@ model School {
   color String @default("#7049df")
   version Int @default(0)
   users User[]
+  academicYears AcademicYear[]
+  subjects Subject[]
+  rooms Room[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -88,4 +91,103 @@ model AuditEvent {
   previousHash String
   hash String
   @@index([createdAt])
+}
+
+enum AcademicYearStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+  ARCHIVED
+}
+enum TermStatus {
+  PLANNED
+  OPEN
+  CLOSED
+}
+enum ClassShift {
+  MORNING
+  AFTERNOON
+  FULL_DAY
+}
+enum RoomType {
+  GENERAL
+  LAB
+  SPORT
+  OTHER
+}
+model AcademicYear {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  name String
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  status AcademicYearStatus @default(DRAFT)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  terms Term[]
+  classes SchoolClass[]
+  @@unique([id, schoolId])
+  @@unique([schoolId, name])
+}
+model Term {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  academicYearId String @db.Uuid
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  name String
+  order Int
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  status TermStatus @default(PLANNED)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([academicYearId, order])
+  @@index([schoolId])
+}
+model Subject {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, code])
+}
+model Room {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  capacity Int
+  type RoomType @default(GENERAL)
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  classes SchoolClass[]
+  @@unique([id, schoolId])
+  @@unique([schoolId, code])
+}
+model SchoolClass {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  academicYearId String @db.Uuid
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  code String
+  grade Int
+  label String
+  shift ClassShift @default(MORNING)
+  capacity Int
+  mainRoomId String? @db.Uuid
+  mainRoom Room? @relation(fields: [mainRoomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([academicYearId, code])
+  @@unique([academicYearId, grade, label, shift])
+  @@index([schoolId, academicYearId])
+  @@index([mainRoomId])
 }
