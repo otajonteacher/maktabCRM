@@ -9,6 +9,7 @@ const argon2=require('argon2');
 const {createApp}=require('../apps/api/dist/app.js');
 const {totp}=require('../apps/api/dist/auth.js');
 const {digest,token,auditHash}=require('../apps/api/dist/crypto.js');
+const {audit}=require('../apps/api/dist/audit.js');
 const {PrismaClient}=require('@prisma/client');
 const {PrismaPg}=require('@prisma/adapter-pg');
 if(process.env.MAKTABCRM_TEST_DB!=='1' || !/^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(new URL(process.env.DATABASE_URL!).pathname)) throw new Error('Separate test database required');
@@ -52,7 +53,7 @@ afterAll(async()=>{if(app)await app.close();await db.$disconnect();await migrati
 describe('director authentication, privacy and audit',()=>{
   it('exposes only minimal health and rejects unauthenticated data reads',async()=>{
     const a=new Agent();expect((await a.send('/health')).data).toEqual({status:'ok'});
-    for(const path of ['/school','/audit','/auth/me','/auth/setup']) expect((await a.send(path)).status).toBe(401);
+    for(const path of ['/school','/audit','/audit/actors','/auth/me','/auth/setup']) expect((await a.send(path)).status).toBe(401);
   });
   it('requires signed CSRF and the exact browser origin on login',async()=>{
     const a=new Agent();await a.prepare();const body={login:'director_test',password};
@@ -103,7 +104,7 @@ describe('director authentication, privacy and audit',()=>{
     const teacher=await db.user.findUnique({where:{id:teacherId}});
     await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
     const b=new Agent();await b.prepare();b.cookies.set('maktab_session',raw);
-    for(const path of ['/school','/audit']) expect((await b.send(path)).status).toBe(403);
+    for(const path of ['/school','/audit','/audit/actors']) expect((await b.send(path)).status).toBe(403);
     const denial=await db.auditEvent.findFirst({where:{actorId:teacherId,action:'ACCESS_DENIED'},orderBy:{sequence:'desc'}});expect(denial.actorRole).toBe('TEACHER');expect(denial.entityId).toBe('authorization');
     const school=(await a.send('/school')).data;
     expect((await b.send('/school','PATCH',{...school,name:'Forbidden change'})).status).toBe(403);
@@ -130,6 +131,21 @@ describe('director authentication, privacy and audit',()=>{
     expect((await a.send('/audit?limit=1000')).status).toBe(400);
     const history=await a.send('/audit');expect(history.status).toBe(200);
     expect(JSON.stringify(history.data)).not.toContain(password);expect(JSON.stringify(history.data)).not.toContain('passwordHash');expect(JSON.stringify(history.data)).not.toContain('totpEncrypted');
+  });
+  it('filters and paginates audit, validates query inputs and returns only actor identifiers',async()=>{
+    const {a}=await enrolled();
+    for(const actorId of [directorId,directorId,directorId,teacherId]) await db.$transaction((tx:unknown)=>audit(tx,{actorId,actorName:actorId===directorId?'Sinov direktor':'Sinov o‘qituvchi',actorRole:actorId===directorId?'DIRECTOR':'TEACHER',action:'AUDIT_FILTER_TEST',entityId:'synthetic-filter-fixture',after:{name:'Sun’iy sinov'}}));
+    const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const query=`/audit?action=AUDIT_FILTER_TEST&actorId=${directorId}&limit=2&from=${date}&to=${date}`;
+    const first=await a.send(query);expect(first.status).toBe(200);expect(first.data.items).toHaveLength(2);expect(first.data.nextCursor).toBeTruthy();
+    const second=await a.send(`${query}&cursor=${first.data.nextCursor}`);expect(second.data.items).toHaveLength(1);expect(second.data.nextCursor).toBeNull();
+    expect(new Set([...first.data.items,...second.data.items].map(row=>row.id)).size).toBe(3);
+    expect((await a.send(`/audit?action=AUDIT_FILTER_TEST&actorId=${teacherId}`)).data.items).toHaveLength(1);
+    expect((await a.send('/audit?action=AUDIT_FILTER_TEST&from=2099-01-01&to=2099-01-02')).data.items).toHaveLength(0);
+    for(const query of ['from=2026-02-30','from=2026-10-10&to=2026-10-01','actorId=invalid','action=INVALID%27SQL','cursor=invalid','limit=0','extra=forbidden']) expect((await a.send(`/audit?${query}`)).status).toBe(400);
+    const actors=await a.send('/audit/actors');expect(actors.status).toBe(200);expect(actors.data.items.map(row=>row.id)).toContain(teacherId);
+    for(const actor of actors.data.items) expect(Object.keys(actor).sort()).toEqual(['id','name']);
+    for(const row of first.data.items) expect(Object.keys(row).sort()).toEqual(['action','actorName','actorRole','after','before','createdAt','entityId','id']);
   });
   it('maintains a verifiable audit hash chain and invalidates logout session',async()=>{
     const {a}=await enrolled();expect((await a.send('/auth/logout','POST')).status).toBe(201);expect((await a.send('/school')).status).toBe(401);
