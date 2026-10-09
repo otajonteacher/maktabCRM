@@ -36,3 +36,7 @@
 - Xodimlar/huquqlar, o‘quvchilar, aralash guruhlar, jadval, davomat, baho, moliya va boshqa kabinetlar keyingi bosqichlarda ulanadi. Jurnal uchun 20:00 qoidasining eslatmasi uning serverda allaqachon bajarilganini anglatmaydi.
 
 Prisma yuklashdagi oldingi 403 to‘sig‘i rasmiy paketlarni qayta o‘rnatishdan keyin bartaraf bo‘ldi. TLS/checksum tekshiruvi o‘chirilmagan. `binaries.prisma.sh` va tekshirilgan setup/start buyruqlari muhit qoralamasida saqlanadi; nashr etilmagan qoralama kelgusi taskdagi aktiv konfiguratsiya emas.
+
+## 2026-10-09: lokal setup tuzatishi
+
+CMD’da manzil/port savolini readline o‘chirib yuborishi tuzatildi. Bo‘sh va bir xil parollar uchun xavfsiz, aniq xabarlar qo‘shildi. Alohida vaqtinchalik papkalarda 4 ta yangi setup testi va mavjud 4 ta kriptografik/CLI testi — jami 8 ta tekshiruv o‘tdi. Savollar, parolni chiqarmaslik, URLga maxsus belgilarni to‘g‘ri yozish, rad etilganda `.env` yaratmaslik va mavjud kalitlarni saqlash tekshirildi. Bu o‘zgarishda to‘liq API/DB testlari qayta bajarilmadi; haqiqiy Windows CMD qayta sinovi foydalanuvchi kompyuterida davom etadi.

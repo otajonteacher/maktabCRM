@@ -40,6 +40,10 @@ Savollarga javoblar:
 
 Parol yozilganda ekranda ko‘rinmaydi. Bu normal holat. Sozlash `.env`ni yaratadi; bu fayl Gitga kiritilmaydi. Uni chatga yubormang. Skript mavjud konfiguratsiyani qayta yozmaydi.
 
+Savollar ko‘rinmasa yoki eski umumiy “Sozlash bajarilmadi” xabari chiqsa, shu loyiha papkasida `git pull --ff-only`, keyin `npm run setup` bajaring. Tuzatilgan skript sababni maxfiy qiymatlarni chiqarmasdan tushuntiradi. Setup hali PostgreSQLga ulanmaydi: uning xatosi bazadagi parol noto‘g‘riligini isbotlamaydi.
+
+“Paroli bir xil” xabari chiqsa, pgAdmin → Login/Group Roles → tegishli rol → Properties → Definition → Password orqali ikki rolga turli parollar belgilang, har birini Save qiling. Keyin setupga shu parollarni kiriting. “Paroli bo‘sh” xabarida o‘sha parolni klaviaturadan yozib, Enter bosing.
+
 ## 4. Baza jadvallarini yaratish
 
 ```cmd
