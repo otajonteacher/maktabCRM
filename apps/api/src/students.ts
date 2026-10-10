@@ -95,11 +95,15 @@ class ReasonBody {
   @IsInt() @Min(0) version!: number;
   @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
-class EnrollmentBody extends ReasonBody {
+class InitialEnrollment {
   @IsUUID() classId!: string;
   @Matches(/^20\d{2}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
   startDate!: string;
+}
+class EnrollmentBody extends InitialEnrollment {
+  @IsInt() @Min(0) version!: number;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
 class StateBody extends ReasonBody {
   @IsIn(["READY", "PAUSED", "WITHDRAWN", "GRADUATED"]) status!: StudentStatus;
@@ -146,6 +150,11 @@ class StudentCreate extends StudentBody {
   @ValidateNested()
   @Type(() => GuardianContact)
   guardian!: GuardianContact;
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => InitialEnrollment)
+  enrollment?: InitialEnrollment;
 }
 class ContactBody extends ReasonBody {
   @IsDefined()
@@ -320,6 +329,14 @@ export class StudentService {
         entityId: row.id,
         after: { ...snapshot(row), guardianAttached: true },
       });
+      if (body.enrollment) {
+        const result = await this.enrollIn(tx, req, row.id, {
+          ...body.enrollment,
+          version: row.version,
+          reason: "Yangi karta yaratishda sinfga qabul qilindi.",
+        });
+        return result.student;
+      }
       return row;
     });
   }
@@ -423,82 +440,88 @@ export class StudentService {
     };
   }
   enroll(req: AuthRequest, id: string, body: EnrollmentBody) {
-    return this.academic.write(req, async (tx) => {
-      const old = await this.get(tx, req.actor.schoolId, id);
-      this.academic.version(old, body.version);
-      if (["WITHDRAWN", "GRADUATED"].includes(old.status))
-        throw new StudentError("STUDENT_STATE");
-      if (!old.birthDate) throw new StudentError("STUDENT_BIRTH");
-      const date = dateOnly(body.startDate);
-      if (date < old.birthDate) throw new StudentError("STUDENT_DATE");
-      const target = await this.classFor(
-        tx,
-        req.actor.schoolId,
-        body.classId,
-        body.startDate,
-      );
-      const last = await tx.classEnrollment.findFirst({
-        where: { studentId: id, schoolId: req.actor.schoolId },
-        orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      });
-      if (last) {
-        if (
-          date < last.startDate ||
-          (last.classId === target.id && date < last.endDate) ||
-          (date < last.endDate && last.endDate <= dateOnly(schoolToday()))
-        )
-          throw new StudentError("STUDENT_HISTORY");
-        if (date < last.endDate)
-          await tx.classEnrollment.update({
-            where: { id: last.id },
-            data: { endDate: date },
-          });
-      }
-      if (
-        (await enrollmentPeak(tx, target.id, date, target.endDate)) >=
-        target.capacity
-      )
-        throw new StudentError("STUDENT_CAPACITY", 409);
-      await tx.student.update({
-        where: { id, schoolId: req.actor.schoolId, version: body.version },
-        data: { status: "ACTIVE", version: { increment: 1 } },
-      });
-      const enrollment = await tx.classEnrollment.create({
-        data: {
-          schoolId: req.actor.schoolId,
-          studentId: id,
-          classId: target.id,
-          startDate: date,
-          endDate: target.endDate,
-        },
-        select: enrollmentSelect,
-      });
-      await audit(tx, {
-        actorId: req.actor.id,
-        actorName: req.actor.name,
-        actorRole: req.actor.role,
-        action: last ? "STUDENT_CLASS_CHANGED" : "STUDENT_ENROLLED",
-        entityId: id,
-        before: last
-          ? {
-              classId: last.classId,
-              startDate: last.startDate.toISOString().slice(0, 10),
-              endDate: last.endDate.toISOString().slice(0, 10),
-            }
-          : snapshot(old),
-        after: {
-          classId: target.id,
-          startDate: body.startDate,
-          endDate: target.endDate.toISOString().slice(0, 10),
-          status: "ACTIVE",
-        },
-        reason: body.reason,
-      });
-      return {
-        student: await this.get(tx, req.actor.schoolId, id),
-        enrollment,
-      };
+    return this.academic.write(req, (tx) => this.enrollIn(tx, req, id, body));
+  }
+  private async enrollIn(
+    tx: Prisma.TransactionClient,
+    req: AuthRequest,
+    id: string,
+    body: EnrollmentBody,
+  ) {
+    const old = await this.get(tx, req.actor.schoolId, id);
+    this.academic.version(old, body.version);
+    if (["WITHDRAWN", "GRADUATED"].includes(old.status))
+      throw new StudentError("STUDENT_STATE");
+    if (!old.birthDate) throw new StudentError("STUDENT_BIRTH");
+    const date = dateOnly(body.startDate);
+    if (date < old.birthDate) throw new StudentError("STUDENT_DATE");
+    const target = await this.classFor(
+      tx,
+      req.actor.schoolId,
+      body.classId,
+      body.startDate,
+    );
+    const last = await tx.classEnrollment.findFirst({
+      where: { studentId: id, schoolId: req.actor.schoolId },
+      orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     });
+    if (last) {
+      if (
+        date < last.startDate ||
+        (last.classId === target.id && date < last.endDate) ||
+        (date < last.endDate && last.endDate <= dateOnly(schoolToday()))
+      )
+        throw new StudentError("STUDENT_HISTORY");
+      if (date < last.endDate)
+        await tx.classEnrollment.update({
+          where: { id: last.id },
+          data: { endDate: date },
+        });
+    }
+    if (
+      (await enrollmentPeak(tx, target.id, date, target.endDate)) >=
+      target.capacity
+    )
+      throw new StudentError("STUDENT_CAPACITY", 409);
+    await tx.student.update({
+      where: { id, schoolId: req.actor.schoolId, version: body.version },
+      data: { status: "ACTIVE", version: { increment: 1 } },
+    });
+    const enrollment = await tx.classEnrollment.create({
+      data: {
+        schoolId: req.actor.schoolId,
+        studentId: id,
+        classId: target.id,
+        startDate: date,
+        endDate: target.endDate,
+      },
+      select: enrollmentSelect,
+    });
+    await audit(tx, {
+      actorId: req.actor.id,
+      actorName: req.actor.name,
+      actorRole: req.actor.role,
+      action: last ? "STUDENT_CLASS_CHANGED" : "STUDENT_ENROLLED",
+      entityId: id,
+      before: last
+        ? {
+            classId: last.classId,
+            startDate: last.startDate.toISOString().slice(0, 10),
+            endDate: last.endDate.toISOString().slice(0, 10),
+          }
+        : snapshot(old),
+      after: {
+        classId: target.id,
+        startDate: body.startDate,
+        endDate: target.endDate.toISOString().slice(0, 10),
+        status: "ACTIVE",
+      },
+      reason: body.reason,
+    });
+    return {
+      student: await this.get(tx, req.actor.schoolId, id),
+      enrollment,
+    };
   }
   state(req: AuthRequest, id: string, body: StateBody) {
     return this.academic.write(req, async (tx) => {

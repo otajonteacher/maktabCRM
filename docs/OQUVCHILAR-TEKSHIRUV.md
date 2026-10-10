@@ -5,11 +5,22 @@
 ## Qamrov
 
 - O‘quvchi kartasi: maktab ichida yagona raqam, familiya, ism, ixtiyoriy otasining ismi va tug‘ilgan sana, jins. Pasport, tibbiy ma’lumot, manzil va hujjat nusxalari yig‘ilmaydi.
-- Qo‘lda yangi karta **Qabulga tayyor** holatda ochiladi. Tug‘ilgan sana sinfga qabul qilish uchun talab qilinadi. Jins ko‘rsatilmasa alohida noma’lum sifatida hisoblanadi.
+- Qo‘lda qo‘shishda o‘quv yili, faol sinf va qabul sanasi tanlanadi. Sinf tanlansa karta, vasiy va boshlang‘ich qabul bir tranzaksiyada yaratiladi; karta **Faol** bo‘ladi. Sinf belgilanmasa **Qabulga tayyor** holatda ochiladi. Tug‘ilgan sana sinfga qabul qilish uchun talab qilinadi. Jins ko‘rsatilmasa alohida noma’lum sifatida hisoblanadi.
 - Ro‘yxat 25 tadan sahifalanadi; ism/raqam, holat va hozirgi sinf bo‘yicha qidirish barcha ruxsatli kartalarga ishlaydi. Ro‘yxatda tug‘ilgan sana yoki login bog‘lanishi qaytarilmaydi.
 - Karta ichida ma’lumot tahriri, sinfga qabul/o‘tkazish, sinf tarixi, holat va vasiylar boshqariladi. Ism, familiya va tug‘ilgan sanasi bir xil boshqa kartalar haqida ogohlantiriladi; ular avtomatik birlashtirilmaydi. Noyob ichki raqam takrorlanishi rad etiladi.
 - Holatlar: READY — qabulga tayyor; ACTIVE — faol; PAUSED — vaqtincha to‘xtatilgan; WITHDRAWN — chiqarilgan; GRADUATED — bitirgan. Faollashtirish sinfga qabul orqali bajariladi. Tiklash READY holatiga qaytaradi, eski sinfga yashirincha qabul qilmaydi.
 - Bosh sahifada haqiqiy faol o‘quvchilar, o‘g‘il/qiz/noma’lum sonlari va faol o‘quv yilining sinf to‘lishi ko‘rinadi. Faol karta soni bilan bugungi sinf a’zolari soni turli ko‘rsatkichlar; yil almashganda avtomatik sinf ko‘chirish bajarilmaydi.
+
+## Qo‘lda qo‘shishda sinf tanlash
+
+1. O‘quvchilar → O‘quvchi qo‘shish oynasida profilni kiriting. Ichki raqam saqlashda avtomatik beriladi.
+2. «Sinfga qabul» bo‘limida ochiq o‘quv yilini va shu yilning faol sinfini tanlang. Ro‘yxat 1 → 11 tartibida. Qabul sanasi bugungi maktab sanasi bilan boshlanadi, o‘quv yili tugagan bo‘lsa uning oxirgi kunidan oshmaydi; kerakli sanani tekshirib o‘zgartiring.
+3. O‘quv yili almashtirilsa oldingi sinf va qabul sanasi tozalanadi. Yopilgan/arxivlangan yillar tanlovga kirmaydi. Hali boshlanmagan yil uchun hozir faqat sinfsiz READY kartasi yaratiladi. Sinflar yuklanmasa xato va qayta yuklash tugmasi ko‘rinadi.
+4. Bitta asosiy vasiy kontaktini kiriting va saqlang. Sinf tanlangan bo‘lsa tug‘ilgan sana ham majburiy; profil tahriridagi sinf o‘zgarishlari kartaning «Sinf va tarix» bo‘limida bajariladi.
+
+`POST /students` ixtiyoriy `enrollment: {classId, startDate}` obyektini qabul qiladi. Yil sinfning serverdagi bog‘lanishidan aniqlanadi; mijoz actor, schoolId, studentId, status, version yoki audit sababini boshqara olmaydi. Noto‘g‘ri nested obyekt, null/array, yetishmagan juft maydon va ortiqcha maydonlar rad etiladi. Qo‘lda yangi kartadagi boshlang‘ich qabul va mavjud kartaning qabul/o‘tkazish amali ayni tekshiruvlardan foydalanadi.
+
+Yozuv paytida direktor sessiyasi, maktab qamrovi, sinf/yil holati, sanalar va davr bo‘yicha sig‘im qayta tekshiriladi. O‘quvchi, vasiy, bog‘lanish, sinf tarixi, ichki raqam hisoblagichi va STUDENT_CREATED/STUDENT_ENROLLED auditi atomar. Qabul yoki audit xatosida qisman yozuv va ajratilgan raqam qolmaydi. Profil javobiga va rosterga vasiy kontaktlari qo‘shilmaydi.
 
 ## Sinf tarixi va sana qoidalari
 
@@ -119,3 +130,13 @@ Avtomatik raqamlash tekshiruvlari (2026-10-10):
 - Haqiqiy Chromiumda raqamsiz qo‘lda yaratish, raqamni saqlaydigan profil tahriri, himoyalangan v3 shablonni yuklab mustaqil openpyxl bilan qayta saqlash, uch qatorli raqamsiz import va har qatorning o‘z vasiysiga bog‘lanishi tekshirildi. Preview «Avtomatik beriladi» ko‘rsatadi; rosterda kontaktlar yo‘q, takroriy yuklash rad etiladi. 1440/390/320 px ko‘rinishlarda gorizontal chiqish, tashqi so‘rov, browser storage yozuvi yoki JavaScript xatosi yo‘q.
 
 Bu dalillar sun’iy lokal bazalardan; Windows Microsoft Excel ilovasi va production deploy bu bosqichda sinovdan o‘tkazilmadi. Haqiqiy maktab ma’lumotlari test yoki Gitga ko‘chirilmadi.
+
+### 2026-10-10 — qo‘lda yaratishning o‘zida sinfga qabul
+
+- Jami **7 fayldagi 130 test** o‘tdi. Yangi 10 test qo‘lda ACTIVE yaratish yoki sinfsiz READY saqlash, qoralama yil, nested DTO/shakl/ortiqcha maydon, anonim va barcha besh boshqa rol, CSRF/Origin, maktab bilan chegaralangan sinf qidiruvi, arxiv/yopilgan yil, sanalar va majburiy tug‘ilgan sanani tekshirdi.
+- Oxirgi o‘ringa parallel ikki yaratishdan biri muvaffaqiyatli, ikkinchisi 409; rad etilganda ortiqcha karta/vasiy/a’zolik yoki raqam qolmadi. Sig‘im qabulning to‘liq davrida tekshirildi. STUDENT_CREATED yoki STUDENT_ENROLLED auditlaridan biri yiqilsa barcha biznes yozuvlari, boshqa audit va raqam hisoblagichi rollback qildi.
+- API va web production build, ikkala workspace TypeScript tekshiruvi o‘tdi.
+- Haqiqiy Chromiumda yil/sinf/sana tanlash, sinflarning sonli tartibi, yil almashtirishda tanlovni tozalash, kelajak/yopilgan yil, sana chegaralari, tanlovdan keyin sinf to‘lishida rad etish va boshqa sinfni tanlab saqlash bajarildi. Qabul tarixi va faqat vasiy tabida kontakt ko‘rinishi, raqamni o‘zgartirmaydigan profil tahriri, sinfsiz/tug‘ilgan sanasiz READY yaratish ham tekshirildi.
+- Sinflar yuklash xatosi, qayta yuklash va kechikkan eski yil javobining yangi tanlovni almashtirmasligi tekshirildi. 1440/390/320 px da sahifa va modal gorizontal chiqishsiz; ko‘rinish vizual ko‘rib chiqildi. JavaScript xatosi, tashqi so‘rov yoki browser storage yozuvi aniqlanmadi.
+
+Bu o‘zgarishda yangi migratsiya yoki dependency yo‘q. Oldingi yangilanishlar qo‘llangan bo‘lsa, merge ortidan ishlayotgan `npm run dev`ni Ctrl+C bilan to‘xtatib, CMDda `git switch main`, `git pull --ff-only`, `npm run dev` bajarish yetarli. Mavjud `.env`, direktor, o‘quvchilar va baza qayta yaratilmaydi. Tekshiruvlar lokal sun’iy bazalarda; production deploy va Windows Microsoft Excel bu tuzatishda sinovga kirmaydi.

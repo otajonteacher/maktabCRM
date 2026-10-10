@@ -171,7 +171,7 @@ export function StudentManager() {
           <div>
             <h2>O‘quvchilar ro‘yxati</h2>
             <p className="muted">
-              Sinflar bo‘yicha tartib: 1 → 11; sinf ichida F.I.Sh. bo‘yicha.
+              Sinflar bo‘yicha tartib: 1 → 11; sinf ichida ichki raqam bo‘yicha.
               Biriktirilmagan kartalar oxirida.
             </p>
           </div>
@@ -352,6 +352,8 @@ export function StudentManager() {
       {creating && (
         <Dialog title="O‘quvchi qo‘shish" onClose={() => setCreating(false)}>
           <ProfileForm
+            years={years}
+            initialYearId={yearId}
             onSaved={(row) => {
               setCreating(false);
               setDetailId(row.id);

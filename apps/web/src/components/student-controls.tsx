@@ -6,6 +6,8 @@ import { Button } from "./button";
 import { blankGuardian, GuardianFields } from "./guardian-fields";
 import {
   Page,
+  SchoolClass,
+  SchoolYear,
   StudentDetail,
   StudentGender,
   genderNames,
@@ -25,6 +27,7 @@ const blank: Draft = {
   birthDate: "",
   gender: "UNKNOWN",
 };
+const noYears: SchoolYear[] = [];
 export async function catalog<T>(path: string, signal?: AbortSignal) {
   let items: T[] = [],
     cursor: string | null = null;
@@ -115,10 +118,14 @@ export function Dialog({
 }
 export function ProfileForm({
   row,
+  years = noYears,
+  initialYearId,
   onSaved,
   onCancel,
 }: {
   row?: StudentDetail;
+  years?: SchoolYear[];
+  initialYearId?: string;
   onSaved: (row: StudentDetail) => void;
   onCancel?: () => void;
 }) {
@@ -137,9 +144,74 @@ export function ProfileForm({
     [error, setError] = useState("");
   const held = useRef(false);
   const [guardian, setGuardian] = useState(blankGuardian);
+  const [admission, setAdmission] = useState({
+    yearId: "",
+    classId: "",
+    startDate: "",
+  });
+  const [classCatalog, setClassCatalog] = useState<{
+    yearId: string;
+    items: SchoolClass[];
+    error: string;
+  }>({ yearId: "", items: [], error: "" });
+  const [retry, setRetry] = useState(0);
+  const openYears = years.filter((y) => ["ACTIVE", "DRAFT"].includes(y.status));
+  const year = openYears.find((y) => y.id === admission.yearId);
+  const classesLoading = !!year && classCatalog.yearId !== year.id;
+  const classes = classCatalog.yearId === year?.id ? classCatalog.items : [];
+  const classError = classCatalog.yearId === year?.id ? classCatalog.error : "";
+  const firstDate = year?.startDate.slice(0, 10) || "";
+  const lastDate = year
+    ? [year.endDate.slice(0, 10), today()].sort()[0]
+    : today();
+  useEffect(() => {
+    if (row) return;
+    setAdmission((current) => {
+      const available = years.filter((y) =>
+        ["ACTIVE", "DRAFT"].includes(y.status),
+      );
+      if (available.some((y) => y.id === current.yearId)) return current;
+      const preferred =
+        available.find((y) => y.id === initialYearId) ||
+        available.find((y) => y.status === "ACTIVE") ||
+        available[0];
+      return { yearId: preferred?.id || "", classId: "", startDate: "" };
+    });
+  }, [row, years, initialYearId]);
+  useEffect(() => {
+    if (row || !admission.yearId) return;
+    const controller = new AbortController();
+    catalog<SchoolClass>(
+      "/academic/classes?active=true&yearId=" + admission.yearId,
+      controller.signal,
+    )
+      .then((items) => {
+        if (!controller.signal.aborted)
+          setClassCatalog({
+            yearId: admission.yearId,
+            items: items.sort(
+              (a, b) =>
+                a.grade - b.grade ||
+                a.label.localeCompare(b.label, "uz", { numeric: true }) ||
+                a.shift.localeCompare(b.shift) ||
+                a.code.localeCompare(b.code, "uz", { numeric: true }),
+            ),
+            error: "",
+          });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setClassCatalog({
+            yearId: admission.yearId,
+            items: [],
+            error: e instanceof Error ? e.message : "Sinflar yuklanmadi.",
+          });
+      });
+    return () => controller.abort();
+  }, [row, admission.yearId, retry]);
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (held.current) return;
+    if (held.current || (!row && classesLoading)) return;
     held.current = true;
     setBusy(true);
     setError("");
@@ -153,6 +225,14 @@ export function ProfileForm({
             birthDate: draft.birthDate || null,
             ...(row ? { version: row.version } : {}),
             ...(!row ? { guardian } : {}),
+            ...(!row && admission.classId
+              ? {
+                  enrollment: {
+                    classId: admission.classId,
+                    startDate: admission.startDate,
+                  },
+                }
+              : {}),
           }),
         },
       );
@@ -211,6 +291,7 @@ export function ProfileForm({
             Tug‘ilgan sana
             <input
               type="date"
+              required={!row && !!admission.classId}
               min="1900-01-01"
               max={today()}
               value={draft.birthDate}
@@ -220,6 +301,118 @@ export function ProfileForm({
             />
           </label>
         </div>
+        {!row && (
+          <section className="student-section">
+            <h3>Sinfga qabul</h3>
+            <p className="muted">
+              Sinfni tanlang va qabul sanasini tekshiring. Sinf belgilanmasa,
+              karta qabulga tayyor holatda saqlanadi.
+            </p>
+            <div className="staff-form-grid">
+              <label>
+                O‘quv yili
+                <select
+                  aria-label="O‘quv yili"
+                  value={admission.yearId}
+                  disabled={!openYears.length}
+                  onChange={(e) => {
+                    setClassCatalog({ yearId: "", items: [], error: "" });
+                    setAdmission({
+                      yearId: e.target.value,
+                      classId: "",
+                      startDate: "",
+                    });
+                  }}
+                >
+                  {!openYears.length && (
+                    <option value="">Ochiq o‘quv yili yo‘q</option>
+                  )}
+                  {openYears.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.name} · {y.status === "ACTIVE" ? "Faol" : "Qoralama"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Sinf
+                <select
+                  aria-label="Sinf"
+                  value={admission.classId}
+                  disabled={
+                    !year ||
+                    classesLoading ||
+                    !!classError ||
+                    firstDate > lastDate
+                  }
+                  onChange={(e) => {
+                    const classId = e.target.value;
+                    setAdmission({
+                      ...admission,
+                      classId,
+                      startDate: classId
+                        ? admission.startDate ||
+                          (firstDate <= lastDate ? lastDate : "")
+                        : "",
+                    });
+                  }}
+                >
+                  <option value="">
+                    {classesLoading
+                      ? "Sinflar yuklanmoqda…"
+                      : "Sinf belgilanmagan — qabulga tayyor"}
+                  </option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Qabul sanasi
+                <input
+                  type="date"
+                  required={!!admission.classId}
+                  disabled={!admission.classId}
+                  min={[firstDate, draft.birthDate].sort().at(-1)}
+                  max={lastDate}
+                  value={admission.startDate}
+                  onChange={(e) =>
+                    setAdmission({ ...admission, startDate: e.target.value })
+                  }
+                />
+              </label>
+            </div>
+            {classError && (
+              <div role="alert" className="alert error">
+                <p>{classError}</p>
+                <Button
+                  secondary
+                  type="button"
+                  onClick={() => {
+                    setClassCatalog({ yearId: "", items: [], error: "" });
+                    setRetry((value) => value + 1);
+                  }}
+                >
+                  Qayta yuklash
+                </Button>
+              </div>
+            )}
+            {year && !classesLoading && !classError && !classes.length && (
+              <p className="muted">
+                Bu o‘quv yilida faol sinf yo‘q. Avval Sinflar bo‘limida sinf
+                yarating.
+              </p>
+            )}
+            {year && firstDate > lastDate && (
+              <p className="muted">
+                Bu o‘quv yili hali boshlanmagan. Hozir kartani qabulga tayyor
+                holatda saqlash mumkin.
+              </p>
+            )}
+          </section>
+        )}
         {!row && (
           <section className="student-section">
             <h3>Ota-ona / vasiy</h3>
@@ -237,8 +430,11 @@ export function ProfileForm({
         )}
       </fieldset>
       <p className="muted student-note">
-        Tug‘ilgan sana sinfga qabul qilishda talab qilinadi. Yangi karta qabulga
-        tayyor holatda ochiladi.
+        {row
+          ? "Sinfni o‘zgartirish uchun «Sinf va tarix» bo‘limidan foydalaning."
+          : admission.classId
+            ? "O‘quvchi, vasiy va sinfga qabul birga saqlanadi. Tug‘ilgan sana majburiy."
+            : "Tug‘ilgan sana sinfga qabul qilishda talab qilinadi."}
       </p>
       <div className="form-actions">
         {onCancel && (
@@ -246,7 +442,9 @@ export function ProfileForm({
             Bekor qilish
           </Button>
         )}
-        <Button disabled={busy}>{busy ? "Saqlanmoqda…" : "Saqlash"}</Button>
+        <Button disabled={busy || (!row && classesLoading)}>
+          {busy ? "Saqlanmoqda…" : "Saqlash"}
+        </Button>
       </div>
     </form>
   );
