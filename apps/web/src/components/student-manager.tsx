@@ -14,6 +14,7 @@ import { Button } from "./button";
 import { TeacherImport } from "./teacher-import";
 import { catalog, Dialog, Pagination, ProfileForm } from "./student-controls";
 import { StudentCard } from "./student-card";
+import { StudentExportButton } from "./student-export-button";
 import {
   Page,
   SchoolClass,
@@ -216,7 +217,7 @@ export function StudentManager() {
           </select>
         </label>
         <form
-          className="staff-filters"
+          className="staff-filters student-filters"
           onSubmit={(e) => {
             e.preventDefault();
             setQuery({ q: q.trim(), status, classId });
@@ -266,6 +267,14 @@ export function StudentManager() {
             <Search size={16} />
             Qidirish
           </Button>
+          <StudentExportButton
+            onError={setError}
+            onSaved={() =>
+              setNotice(
+                "Barcha o‘quvchilar va amaldagi vasiylar uchun Excel eksporti tayyorlandi.",
+              )
+            }
+          />
         </form>
         <div className="table-scroll" aria-busy={loading}>
           {loading ? (

@@ -24,7 +24,7 @@ Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopi
 
 ## 3. Namuna fayllar va maydonlar
 
-[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi va o‘quvchi v1 shablonlari himoyalangan ilova endpointlaridan olinadi.
+[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi v1 va o‘quvchi v3 shablonlari himoyalangan ilova endpointlaridan olinadi. Ularning ko‘k sarlavha, mos kenglik, chegara va qotirilgan birinchi qator bezagi shablon versiyasi/ustunlarini o‘zgartirmaydi. Barcha kataklar aniq matn bo‘lib qoladi; bezak uchun formula, faol filtr, table qismi yoki tashqi bog‘lanish qo‘shilmaydi. [O‘quvchilar eksporti](OQUVCHILAR-EKSPORT.md) alohida hisobot bo‘lib, import shabloni o‘rniga ishlatilmaydi.
 
 ### O‘quvchilar — oquvchilar-v3.xlsx
 

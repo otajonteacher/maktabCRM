@@ -4,6 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
 import {withFilterMetadata,withOfficeMetadata} from './fixtures/office-xlsx';
+import {readXlsx,sheetCells} from './fixtures/read-xlsx';
 const require=createRequire(import.meta.url);
 require('reflect-metadata');
 const argon2=require('argon2');
@@ -1019,5 +1020,105 @@ describe('manual student creation with initial class admission', () => {
       finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT initial_admission_audit_reject');}
     }
     const saved=await a.send('/students','POST',body); expect(saved.status).toBe(201); expect(saved.data.studentNo).toBe('MAKTAB1');
+  });
+});
+
+async function exportStudents(a: Agent, body: unknown = {scope:'ALL'}, headers: Record<string,string> = {}, query = '') {
+  const response = await fetch(base+'/api/students/export'+query, {
+    method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'content-type':'application/json','x-csrf-token':a.csrf,...headers},body:JSON.stringify(body),
+  });
+  const binary=response.headers.get('content-type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return {status:response.status,headers:response.headers,bytes:binary?Buffer.from(await response.arrayBuffer()):undefined,data:binary?undefined:await response.json()};
+}
+describe('private complete student Excel export',()=>{
+  it('downloads all pages and statuses with selected safe fields, current class/contact and count-only audit',async()=>{
+    const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,35);
+    const contact={...guardianContact,secondaryPhone:'+998900000001',email:'synthetic.export@example.com',telegram:'@synthetic_contact'};
+    for(let i=0;i<28;i++){
+      const result=await a.send('/students','POST',{...studentCreate,firstName:'Export_'+i,guardian:contact,...(i<26?{enrollment:{classId:schoolClass.id,startDate:'2026-09-01'}}:{})});expect(result.status).toBe(201);
+      if(i===27)expect((await a.send('/students/'+result.data.id+'/state','POST',{version:result.data.version,status:'WITHDRAWN',date:'2026-10-01',reason:'Suniy sinov chiqarildi'})).status).toBe(201);
+    }
+    expect((await a.send('/students?limit=25')).data.items).toHaveLength(25);
+    const result=await exportStudents(a);expect(result.status).toBe(201);expect(result.headers.get('cache-control')).toBe('no-store');expect(result.headers.get('x-content-type-options')).toBe('nosniff');expect(result.headers.get('content-disposition')).toMatch(/^attachment; filename="oquvchilar-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+    const parts=await readXlsx(result.bytes!),cells=sheetCells(parts['xl/worksheets/sheet1.xml']),rows=cells.slice(1).map(row=>row.map(cell=>cell.value));
+    expect(rows).toHaveLength(28);expect(rows.map(row=>row[0])).toEqual(Array.from({length:28},(_,i)=>'MAKTAB'+(i+1)));
+    expect(cells.flat().every(cell=>cell.type==='inlineStr')).toBe(true);expect(rows[0]).toEqual(['MAKTAB1','Sinov','Export_0','',studentBody.birthDate,'O‘g‘il','7-A',year.name,'2026-09-01','Faol','Sinov','Vasiy','','Otasi',contact.phone,contact.secondaryPhone,contact.email,contact.telegram,'Ha','Yo‘q','Yo‘q']);
+    expect(rows[26][9]).toBe('Qabulga tayyor');expect(rows[27][9]).toBe('Chiqarilgan');expect(rows[27][6]).toBe('');
+    expect(Object.keys(parts).some(name=>/vba|external|activeX|embedding/i.test(name))).toBe(false);
+    expect(Object.values(parts).join('')).not.toContain(directorId);expect(Object.values(parts).join('')).not.toContain(teacherId);expect(Object.values(parts).join('')).not.toContain(password);
+    const record=await db.auditEvent.findFirst({where:{action:'STUDENT_EXPORT_PREPARED'},orderBy:{sequence:'desc'},select:{actorId:true,actorRole:true,after:true,before:true,reason:true}});
+    expect(record.actorId).toBe(directorId);expect(record.actorRole).toBe('DIRECTOR');expect(record.after).toEqual({scope:'ALL',students:28,guardians:28,format:'XLSX'});expect(JSON.stringify(record)).not.toContain(contact.phone);expect(JSON.stringify(record)).not.toContain(studentBody.birthDate);
+  });
+  it('preserves numeric class/number order, empty values and literal formula-like names',async()=>{
+    const {a}=await enrolled(),{year,schoolClass}=await studentClass(a);
+    const target=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,code:'1-A',grade:1,label:'A'})).data;
+    for(const [number,group] of [['MAKTAB19',schoolClass],['MAKTAB9',schoolClass],['MAKTAB10',target],['MAKTAB2',schoolClass]] as const){const s=await legacyStudent(number);expect((await admitStudent(a,s,group)).status).toBe(201);}
+    expect((await a.send('/students','POST',{...studentCreate,firstName:'=HYPERLINK("https://evil.invalid","x")',middleName:'A&B <text>',birthDate:null,gender:'UNKNOWN'})).status).toBe(201);
+    const result=await exportStudents(a),parts=await readXlsx(result.bytes!),rows=sheetCells(parts['xl/worksheets/sheet1.xml']).slice(1).map(r=>r.map(c=>c.value));
+    expect(rows.map(row=>row[0])).toEqual(['MAKTAB10','MAKTAB2','MAKTAB9','MAKTAB19','MAKTAB20']);expect(rows[4][2]).toBe('=HYPERLINK("https://evil.invalid","x")');expect(rows[4][3]).toBe('A&B <text>');expect(rows[4][4]).toBe('');expect(rows[4][5]).toBe('Ko‘rsatilmagan');expect(rows[0].slice(10)).toEqual(Array(11).fill(''));expect(parts['xl/worksheets/sheet1.xml']).not.toMatch(/<(?:f|hyperlink)(?:[\s>])/);
+  });
+  it('exports one shared guardian for each linked sibling and excludes revoked/unlinked contact values',async()=>{
+    const {a}=await enrolled(),first=await createStudent(a),second=await legacyStudent('OLD01');
+    const original=(await a.send('/students/'+first.id+'/guardians')).data.items[0];
+    expect((await a.send('/students/'+first.id+'/guardians/'+original.id+'/revoke','POST',{version:first.version,reason:'Suniy vasiy almashtirish'})).status).toBe(201);
+    const shared=(await a.send('/guardians','POST',{...guardianBody,firstName:'Shared',phone:'+998900000001',email:'shared.synthetic@example.com'})).data;
+    await a.send('/guardians','POST',{...guardianBody,phone:'+998900000002',email:'unlinked.synthetic@example.com'});
+    for(const [student,version] of [[first,first.version+1],[second,second.version]] as const)expect((await a.send('/students/'+student.id+'/guardians','POST',{version,guardianId:shared.id,relationship:'MOTHER',primaryContact:true,financialAccess:false,notifications:false,reason:'Suniy opa uka boglanishi'})).status).toBe(201);
+    const result=await exportStudents(a),parts=await readXlsx(result.bytes!),rows=sheetCells(parts['xl/worksheets/sheet1.xml']).slice(1).map(r=>r.map(c=>c.value));
+    expect(rows).toHaveLength(2);expect(rows.every(row=>row[11]==='Shared'&&row[14]===shared.phone&&row[16]===shared.email)).toBe(true);expect(Object.values(parts).join('')).not.toContain(guardianBody.phone);expect(Object.values(parts).join('')).not.toContain('unlinked.synthetic@example.com');
+    const current=(await a.send('/students/'+first.id+'/guardians')).data.items.find((link:any)=>!link.validTo),profile=(await a.send('/students/'+first.id)).data;
+    expect((await a.send('/students/'+first.id+'/guardians/'+current.id+'/revoke','POST',{version:profile.version,reason:'Suniy boglanish yakunlash'})).status).toBe(201);
+    const next=await exportStudents(a),data=sheetCells((await readXlsx(next.bytes!))['xl/worksheets/sheet1.xml']).slice(1).map(r=>r.map(c=>c.value));expect(data.find(row=>row[0]===first.studentNo)!.slice(10)).toEqual(Array(11).fill(''));expect(data.find(row=>row[0]===second.studentNo)![14]).toBe(shared.phone);
+  });
+  it('returns a styled header-only workbook for an empty roster',async()=>{
+    const {a}=await enrolled(),result=await exportStudents(a);expect(result.status).toBe(201);const parts=await readXlsx(result.bytes!);expect(sheetCells(parts['xl/worksheets/sheet1.xml'])).toHaveLength(1);expect(parts['xl/styles.xml']).toContain('FF4472C4');
+  });
+  it('denies anonymous and all non-director roles without returning any spreadsheet or contacts',async()=>{
+    const {a}=await enrolled();await createStudent(a);const anonymous=new Agent();await anonymous.prepare();const absent=await exportStudents(anonymous);expect(absent.status).toBe(401);expect(absent.bytes).toBeUndefined();expect(absent.headers.get('content-disposition')).toBeNull();
+    const raw=token(),teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
+    try{for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',[role,teacherId]);const result=await exportStudents(other);expect(result.status).toBe(403);expect(result.bytes).toBeUndefined();expect(JSON.stringify(result.data)).not.toContain(guardianBody.phone);}}
+    finally{await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[teacherId]);}
+    expect(await db.auditEvent.count({where:{action:'STUDENT_EXPORT_PREPARED',actorId:teacherId}})).toBe(0);
+  });
+  it('rejects CSRF/origin, invalid scope, overposted filters/IDs and query parameters',async()=>{
+    const {a}=await enrolled();expect((await exportStudents(a,{scope:'ALL'},{'x-csrf-token':''})).status).toBe(403);expect((await exportStudents(a,{scope:'ALL'},{origin:'https://evil.invalid'})).status).toBe(403);
+    for(const body of [{},{scope:'FILTERED'},{scope:'ALL',schoolId:'foreign'},{scope:'ALL',q:'private'},{scope:'ALL',classId:randomUUID()},{scope:'ALL',actorId:directorId},{scope:'ALL',fields:['passwordHash']},{scope:'ALL',academicYearId:randomUUID()}])expect((await exportStudents(a,body)).status).toBe(400);
+    expect((await exportStudents(a,{scope:'ALL'},{},'?schoolId=foreign')).status).toBe(400);
+    await db.session.updateMany({where:{userId:directorId},data:{expiresAt:new Date(Date.now()-1)}});expect((await exportStudents(a)).status).toBe(401);
+  });
+  it('rechecks a changed role/security version before opening the export transaction',async()=>{
+    const {a}=await enrolled(),academic=app.get(require('../apps/api/dist/academic').AcademicService),real=academic.write.bind(academic);
+    vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "role"=\'TEACHER\',"securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+    try{const result=await exportStudents(a);expect(result.status).toBe(403);expect(result.bytes).toBeUndefined();}
+    finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+  });
+  it('fails closed on mandatory audit errors, clears generated bytes and releases the export slot',async()=>{
+    const {a}=await enrolled();await createStudent(a);let captured:Buffer|undefined;const real=xlsx.zipParts;
+    vi.spyOn(xlsx,'zipParts').mockImplementationOnce(async(parts:Record<string,string>)=>{captured=await real(parts);return captured;});
+    await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT export_audit_reject CHECK ("action"<>\'STUDENT_EXPORT_PREPARED\') NOT VALID');
+    try{const result=await exportStudents(a);expect(result.status).toBe(500);expect(result.bytes).toBeUndefined();expect(JSON.stringify(result.data)).not.toContain(guardianBody.phone);expect(captured?.every(byte=>byte===0)).toBe(true);}
+    finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT export_audit_reject');}
+    expect((await exportStudents(a)).status).toBe(201);
+  });
+  it('limits concurrent and repeated requests and reopens expired rate windows',async()=>{
+    const {a}=await enrolled();let release!:()=>void,started!:()=>void;const entered=new Promise<void>(resolve=>started=resolve),held=new Promise<void>(resolve=>release=resolve),real=xlsx.zipParts;
+    // Two sessions for the same actor exercise the export slot without waiting
+    // on the first session's authenticated lastSeenAt update/transaction lock.
+    const second=new Agent();await second.prepare();const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});
+    await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});second.cookies.set('maktab_session',raw);
+    vi.spyOn(xlsx,'zipParts').mockImplementationOnce(async(parts:Record<string,string>)=>{started();await held;return real(parts);});
+    const first=exportStudents(a);await entered;try{expect((await exportStudents(second)).status).toBe(429);}finally{release();}expect((await first).status).toBe(201);
+    for(let i=0;i<4;i++)expect((await exportStudents(a)).status).toBe(201);expect((await exportStudents(a)).status).toBe(429);
+    await migration.query('UPDATE "RateLimit" SET "expiresAt"=NOW()-INTERVAL \'1 second\'');expect((await exportStudents(a)).status).toBe(201);
+  });
+  it('rejects an oversized roster explicitly instead of returning only the first rows',async()=>{
+    const {a}=await enrolled(),academic=app.get(require('../apps/api/dist/academic').AcademicService);
+    vi.spyOn(academic,'write').mockImplementationOnce(async(_req:any,work:any)=>work({$queryRaw:async()=>Array(50001).fill({})}));
+    const result=await exportStudents(a);expect(result.status).toBe(409);expect(result.data.code).toBe('EXPORT_LIMIT');expect(result.bytes).toBeUndefined();
+  });
+  it('generates a complete 5000-pupil workbook within the transaction budget',async()=>{
+    const {a}=await enrolled();
+    await migration.query(`INSERT INTO "Student" ("id","schoolId","studentNo","lastName","firstName") SELECT gen_random_uuid(),'school','MAKTAB'||n,'Suniy','Export_'||n FROM generate_series(1,5000) n`);
+    const result=await exportStudents(a);expect(result.status).toBe(201);const parts=await readXlsx(result.bytes!),rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(5001);expect(rows[1][0].value).toBe('MAKTAB1');expect(rows[5000][0].value).toBe('MAKTAB5000');expect(rows[5000].slice(10).every(cell=>cell.value==='')).toBe(true);
   });
 });

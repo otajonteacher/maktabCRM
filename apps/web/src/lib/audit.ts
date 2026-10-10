@@ -37,6 +37,7 @@ export const actionNames: Record<string, string> = {
   TEACHER_IMPORT_COMPLETED: "O‘qituvchilar importi saqlandi",
   CLASS_CREATED: "Sinf yaratildi",
   CLASS_UPDATED: "Sinf o‘zgardi",
+  STUDENT_EXPORT_PREPARED: "O‘quvchilar Excel eksporti tayyorlandi",
   STUDENT_CREATED: "O‘quvchi kartasi yaratildi",
   STUDENT_UPDATED: "O‘quvchi kartasi o‘zgardi",
   STUDENT_ENROLLED: "O‘quvchi sinfga qabul qilindi",
@@ -89,6 +90,10 @@ export const fieldNames: Record<string, string> = {
   academicYearId: "O‘quv yili IDsi",
 };
 Object.assign(fieldNames, {
+  students: "O‘quvchilar soni",
+  guardians: "Vasiyli kartalar soni",
+  scope: "Eksport qamrovi",
+  format: "Fayl formati",
   studentNo: "O‘quvchi raqami",
   gender: "Jins",
   birthDate: "Tug‘ilgan sana",
@@ -109,6 +114,7 @@ Object.assign(fieldNames, {
   unchanged: "O‘zgarishsiz kartalar",
 });
 const valueNames: Record<string, string> = {
+  ALL: "Barcha o‘quvchilar",
   CREATE: "Yangi o‘quvchilar",
   CONTACTS: "Mavjud kartalarga vasiy qo‘shish",
   TEACHER: "O‘qituvchi",
@@ -147,9 +153,15 @@ export function displayValue(value: unknown): string {
 export function changes(event: Audit) {
   function formatted(key: string, value: unknown) {
     if (
-      ["status", "shift", "type", "kind", "gender", "relationship"].includes(
-        key,
-      ) &&
+      [
+        "status",
+        "shift",
+        "type",
+        "kind",
+        "gender",
+        "relationship",
+        "scope",
+      ].includes(key) &&
       typeof value === "string"
     )
       return valueNames[value] ?? value;
