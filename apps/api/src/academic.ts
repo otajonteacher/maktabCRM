@@ -26,6 +26,7 @@ const messages = {
   REFERENCE: 'Tanlangan o‘quv yili yoki xona topilmadi.',
   DELETE_IN_USE: 'Yozuv boshqa ma’lumotga biriktirilgan. Uni o‘chirish mumkin emas; tarixni saqlash uchun arxiv holatidan foydalaning.',
   DELETE_CONFIRMATION: 'O‘chirishni tasdiqlash uchun yozuvning to‘g‘ri kodini kiriting.',
+  TEACHING_IN_USE: 'Bog‘langan fan rejasi, guruh o‘qituvchisi yoki tarix bor. Avval rejani yakunlang va tegishli guruhni arxivlang; sanalar tarixga mos bo‘lsin.',
 } as const;
 export class AcademicError extends HttpException {
   constructor(readonly code: keyof typeof messages, status = 400) {super({code, message: messages[code]}, status);}
@@ -197,6 +198,9 @@ export class AcademicController {
       if(body.status==='ACTIVE'&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},status:'ACTIVE'}}))throw new AcademicError('ACTIVE_YEAR_EXISTS',409);
       if(await tx.term.count({where:{academicYearId:id,OR:[{startDate:{lt:dates.startDate}},{endDate:{gt:dates.endDate}}]}}))throw new AcademicError('TERM_OUTSIDE');
       if(await tx.classEnrollment.count({where:{schoolClass:{academicYearId:id},OR:[{startDate:{lt:dates.startDate}},{endDate:{gt:nextDate(dates.endDate)}}]}}))throw new AcademicError('YEAR_ENROLLMENTS',409);
+      const teachingOutside={OR:[{startDate:{lt:dates.startDate}},{endDate:{gt:nextDate(dates.endDate)}}]};
+      if(await tx.groupScheme.count({where:{schoolId:req.actor.schoolId,academicYearId:id,...teachingOutside}})||await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,schoolClass:{academicYearId:id},...teachingOutside}}))throw new AcademicError('TEACHING_IN_USE',409);
+      if(['CLOSED','ARCHIVED'].includes(body.status)&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,schoolClass:{academicYearId:id},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{academicYearId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);
       if(body.status==='CLOSED'&&await tx.term.count({where:{academicYearId:id,status:{not:'CLOSED'}}}))throw new AcademicError('CLOSE_TERMS',409);
       return this.service.record(tx,req,'ACADEMIC_YEAR_UPDATED',await tx.academicYear.update({where:{id},data:{...dates,status:body.status,version:{increment:1}},select:yearSelect}),old);
     });
@@ -226,7 +230,7 @@ export class AcademicController {
   createSubject(@Req() req:AuthRequest,@Body() body:SubjectBody) {return this.service.write(req,async tx=>this.service.record(tx,req,'SUBJECT_CREATED',await tx.subject.create({data:{schoolId:req.actor.schoolId,code:body.code,name:body.name},select:subjectSelect})));}
   @Patch('subjects/:id')
   updateSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:SubjectUpdate) {
-    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{code:body.code,name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
+    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(!body.active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{code:body.code,name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
   }
   @Delete('subjects/:id')
   deleteSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'subject',id,body);}
@@ -258,6 +262,6 @@ export class AcademicController {
   }
   @Patch('classes/:id')
   updateClass(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:ClassUpdate) {
-    return this.service.write(req,async tx=>{const old=await tx.schoolClass.findFirst({where:{id,schoolId:req.actor.schoolId},select:classSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);await this.service.room(tx,req.actor.schoolId,body.mainRoomId,body.capacity);const today=dateOnly(schoolToday());if(!body.active&&await tx.classEnrollment.count({where:{classId:id,endDate:{gt:today},startDate:{lt:nextDate(year.endDate)}}})||await enrollmentPeak(tx,id,today,nextDate(year.endDate))>body.capacity)throw new AcademicError('CLASS_IN_USE',409);return this.service.record(tx,req,'CLASS_UPDATED',await tx.schoolClass.update({where:{id},data:{code:body.code,grade:body.grade,label:body.label,shift:body.shift,capacity:body.capacity,mainRoomId:body.mainRoomId??null,active:body.active,version:{increment:1}},select:classSelect}),old);});
+    return this.service.write(req,async tx=>{const old=await tx.schoolClass.findFirst({where:{id,schoolId:req.actor.schoolId},select:classSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);await this.service.room(tx,req.actor.schoolId,body.mainRoomId,body.capacity);const today=dateOnly(schoolToday());if(!body.active&&await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,classId:id,endDate:{gt:today},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}}))throw new AcademicError('TEACHING_IN_USE',409);if(!body.active&&await tx.classEnrollment.count({where:{classId:id,endDate:{gt:today},startDate:{lt:nextDate(year.endDate)}}})||await enrollmentPeak(tx,id,today,nextDate(year.endDate))>body.capacity)throw new AcademicError('CLASS_IN_USE',409);return this.service.record(tx,req,'CLASS_UPDATED',await tx.schoolClass.update({where:{id},data:{code:body.code,grade:body.grade,label:body.label,shift:body.shift,capacity:body.capacity,mainRoomId:body.mainRoomId??null,active:body.active,version:{increment:1}},select:classSelect}),old);});
   }
 }

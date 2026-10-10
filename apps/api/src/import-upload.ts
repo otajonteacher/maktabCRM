@@ -2,12 +2,12 @@ import { HttpException, Injectable } from "@nestjs/common";
 import { AuthRequest } from "./security";
 import { Database } from "./database";
 import { digest } from "./crypto";
-// Shared across both import types: two parsers at most, and one per actor.
+// Shared across all import types: two parsers at most, and one per actor.
 @Injectable()
 export class ImportUploadSlots {
   private readonly active = new Set<string>();
   constructor(private readonly db: Database) {}
-  async reserve(req: AuthRequest, kind: "teacher" | "student") {
+  async reserve(req: AuthRequest, kind: "teacher" | "student" | "group") {
     if (this.active.has(req.actor.id) || this.active.size >= 2)
       throw new HttpException("Busy", 429);
     this.active.add(req.actor.id);

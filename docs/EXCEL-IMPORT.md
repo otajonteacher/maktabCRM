@@ -145,3 +145,10 @@ Bazadagi maktab hisoblagichi qator qulfi bilan avtomatik ajratadi. Runtime raqam
 Raqam faqat tasdiqlangan yozuvda ajratiladi. Import barcha profillar, bog‘lanishlar, sinf tarixi, hisoblagich va zarur audit bilan bitta tranzaksiyada. Xatoda hech bir yangi karta saqlanmaydi. Parallel tasdiqlash hamda bir xil tekshirilgan qatorlar/yilni yangi ish sifatida qayta saqlash doimiy `StudentCreationReceipt` orqali cheklanadi. Unda F.I.Sh. yoki kontakt qiymatlari saqlanmaydi: ajratilgan kalitli HMAC, maktab va import IDsi bor; TTL tozalashi uni o‘chirmaydi. Runtime qaydni UPDATE/DELETE/TRUNCATE qila olmaydi. F.I.Sh. o‘zi noyob kalit emas; aynan takrorlangan fayl qatori rad etiladi, bir xil ismli alohida o‘quvchilar avtomatik birlashtirilmaydi.
 
 CREATE qaydi yil va normalizatsiyalangan o‘quvchi profil to‘plamiga bog‘lanadi. Qator tartibi, vasiy telefoni yoki sinf ma’lumotini almashtirib shu to‘plamni qayta yaratish rad etiladi; mavjud kontakt uchun CONTACTS, sinf uchun karta tarixi ishlatiladi.
+
+
+## Amalga oshirilgan guruh taqsimlash shabloni — 2026-10-10
+
+`maktabcrm:groups:v1` markerli `guruhlar-v1.xlsx` shabloniga qat’iy uch ustun: `oquvchi_raqami`, `guruh_kodi`, `boshlanish_sana`. Amaldagi worker ZIP/XML xavfsizlik cheklovlari shu turga ham qo‘llanadi; import schema allowlist kengaytirildi, bajariladigan OOXML tarkibi qabul qilinmaydi. Barcha kataklar matn; mavjud pupil/scheme/group/source periods serverda tekshiriladi. Yangi akkaunt, guruh yoki pupil yaratish, raqamni almashtirish va yashirin avtomatik ko‘chirish bu oqimga kirmaydi.
+
+Preview aynan yuklagan actor/sessiya/maktabga bog‘langan va AES-GCM orqali alohida kontekstda shifrlangan; 30 daqiqada eskiradi. Tasdiqlashda manbalar va sxema/guruh versiyalari qayta tekshiriladi. Qatorlar, preview holati va audit atomar saqlanadi; takroriy tasdiqlash idempotent. [Guruhlar tekshiruv qaydi](GURUHLAR-TEKSHIRUV.md). Bu jadval importi emas; jadval to‘qnashuvlari keyingi modulda amalga oshiriladi.

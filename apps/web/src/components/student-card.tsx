@@ -257,7 +257,7 @@ function StateForm({
       <h3>Holatni o‘zgartirish</h3>
       <p className="muted">
         Kartasi va sinf tarixi saqlanadi. Chiqarish yoki to‘xtatish tanlangan
-        sanadan sinf a’zoligini tugatadi.
+        sanadan sinf va unga bog‘liq guruh a’zoligini tugatadi.
       </p>
       <form
         aria-busy={action.busy}
@@ -387,6 +387,7 @@ function EnrollmentPanel({
       {!["WITHDRAWN", "GRADUATED"].includes(row.status) && (
         <section>
           <h3>Sinfga qabul / boshqa sinfga o‘tkazish</h3>
+          <p className="muted">Sinf almashtirilsa, eski sinfga bog‘liq fan guruhlari ham o‘tkazish sanasidan yakunlanadi. Yangi sinf guruhlariga «Guruhlar» bo‘limidan biriktiring.</p>
           <p className="muted student-note">
             Oldingi a’zolik o‘tish sanasida tugaydi. Yangi sinfning sig‘imi va
             o‘quv yili tekshiriladi.

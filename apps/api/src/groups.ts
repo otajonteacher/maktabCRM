@@ -1,0 +1,1109 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { Database } from "./database";
+import { AcademicService } from "./academic";
+import { AuthRequest, Director } from "./security";
+import { audit } from "./audit";
+import {
+  actionDate,
+  classSelect,
+  GroupError,
+  groupPeak,
+  groupSelect,
+  period,
+  planSelect,
+  schemeSelect,
+  teacherFor,
+  teacherSelect,
+} from "./group-rules";
+import {
+  CloseBody,
+  GroupBody,
+  GroupUpdate,
+  HistoryQuery,
+  ListQuery,
+  MembersBody,
+  MoveBody,
+  PlanBody,
+  RosterQuery,
+  SchemeBody,
+  SchemeUpdate,
+  TeacherBody,
+  TeacherQuery,
+} from "./group-dto";
+import { dateOnly, schoolToday } from "./student-rules";
+export type AssignmentRow = {
+  row: number;
+  studentNo: string;
+  groupCode: string;
+  startDate: string;
+};
+export type AssignmentIssue = { row: number; column: string; message: string };
+type Assignment = {
+  row: number;
+  studentNo: string;
+  groupCode: string;
+  studentId: string;
+  groupId: string;
+  schemeId: string;
+  enrollmentId: string;
+  planId: string;
+  startDate: string;
+  endDate: string;
+  unchanged: boolean;
+};
+const json = (value: unknown) =>
+  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+const stamp = (d: Date) => d.toISOString().slice(0, 10);
+const pages = <T>(items: T[], query: ListQuery, total: number) => ({
+  items: items.slice(0, query.limit),
+  total,
+  nextCursor:
+    items.length > query.limit
+      ? (items[query.limit - 1] as { id: string }).id
+      : null,
+});
+const pagination = (q: ListQuery) => ({
+  take: q.limit + 1,
+  orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+  ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+});
+@Injectable()
+export class GroupService {
+  constructor(
+    private readonly db: Database,
+    private readonly academic: AcademicService,
+  ) {}
+  async write<T>(
+    req: AuthRequest,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    return this.academic.write(req, work);
+  }
+  async scheme(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    id: string,
+    editable = false,
+  ) {
+    const row = await tx.groupScheme.findFirst({
+      where: { id, schoolId },
+      select: { ...schemeSelect, academicYear: { select: { status: true } } },
+    });
+    if (!row) throw new NotFoundException();
+    if (editable) {
+      this.academic.editable(row.academicYear.status);
+      if (!row.active) throw new GroupError("GROUP_SOURCE");
+    }
+    return row;
+  }
+  async group(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    id: string,
+    editable = false,
+  ) {
+    const row = await tx.teachingGroup.findFirst({
+      where: { id, schoolId },
+      select: groupSelect,
+    });
+    if (!row) throw new NotFoundException();
+    await this.scheme(tx, schoolId, row.schemeId, editable);
+    if (editable && !row.active) throw new GroupError("GROUP_SOURCE");
+    return row;
+  }
+  async record(
+    tx: Prisma.TransactionClient,
+    req: AuthRequest,
+    action: string,
+    id: string,
+    after: unknown,
+    before?: unknown,
+    reason?: string,
+  ) {
+    await audit(tx, {
+      actorId: req.actor.id,
+      actorName: req.actor.name,
+      actorRole: req.actor.role,
+      action,
+      entityId: id,
+      after: json(after),
+      ...(before ? { before: json(before) } : {}),
+      ...(reason ? { reason } : {}),
+    });
+  }
+  async checkPlan(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    classId: string,
+    subjectId: string,
+    from: Date,
+    to: Date,
+  ) {
+    const c = await tx.schoolClass.findFirst({
+      where: { id: classId, schoolId, active: true },
+      select: {
+        ...classSelect,
+        academicYear: {
+          select: { startDate: true, endDate: true, status: true },
+        },
+      },
+    });
+    if (
+      !c ||
+      !(await tx.subject.count({
+        where: { id: subjectId, schoolId, active: true },
+      }))
+    )
+      throw new GroupError("GROUP_SOURCE");
+    this.academic.editable(c.academicYear.status);
+    if (
+      from < c.academicYear.startDate ||
+      to.getTime() > c.academicYear.endDate.getTime() + 86400000
+    )
+      throw new GroupError("GROUP_PERIOD", 400);
+    if (
+      await tx.classTeachingPlan.count({
+        where: {
+          schoolId,
+          classId,
+          subjectId,
+          startDate: { lt: to },
+          endDate: { gt: from },
+        },
+      })
+    )
+      throw new GroupError("GROUP_OVERLAP");
+    return c;
+  }
+  createScheme(req: AuthRequest, b: SchemeBody) {
+    return this.write(req, async (tx) => {
+      const dates = period(b.startDate, b.endDate),
+        year = await this.academic.year(
+          tx,
+          req.actor.schoolId,
+          b.academicYearId,
+        );
+      this.academic.editable(year.status);
+      if (b.mode === "INTERNAL_GROUP" && b.classIds.length !== 1)
+        throw new GroupError("GROUP_INTERNAL", 400);
+      for (const classId of b.classIds) {
+        const c = await this.checkPlan(
+          tx,
+          req.actor.schoolId,
+          classId,
+          b.subjectId,
+          dates.startDate,
+          dates.endDate,
+        );
+        if (c.academicYearId !== b.academicYearId)
+          throw new GroupError("GROUP_SOURCE");
+      }
+      const row = await tx.groupScheme.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          academicYearId: b.academicYearId,
+          subjectId: b.subjectId,
+          code: b.code,
+          name: b.name,
+          mode: b.mode,
+          ...dates,
+        },
+        select: { id: true },
+      });
+      await tx.classTeachingPlan.createMany({
+        data: b.classIds.map((classId) => ({
+          id: randomUUID(),
+          schoolId: req.actor.schoolId,
+          classId,
+          subjectId: b.subjectId,
+          schemeId: row.id,
+          mode: b.mode,
+          ...dates,
+        })),
+      });
+      await this.record(tx, req, "GROUP_SCHEME_CREATED", row.id, {
+        code: b.code,
+        name: b.name,
+        mode: b.mode,
+        classIds: b.classIds,
+        startDate: b.startDate,
+        endDate: b.endDate,
+      });
+      return tx.groupScheme.findFirstOrThrow({
+        where: { id: row.id, schoolId: req.actor.schoolId },
+        select: schemeSelect,
+      });
+    });
+  }
+  updateScheme(req: AuthRequest, id: string, b: SchemeUpdate) {
+    return this.write(req, async (tx) => {
+      const old = await this.scheme(tx, req.actor.schoolId, id);
+      this.academic.editable(old.academicYear.status);
+      this.academic.version(old, b.version);
+      if (
+        !b.active &&
+        old.plans.some(
+          (p) => p.endDate > dateOnly(schoolToday()) && p.startDate < p.endDate,
+        )
+      )
+        throw new GroupError("GROUP_IN_USE");
+      const row = await tx.groupScheme.update({
+        where: { id, schoolId: req.actor.schoolId, version: b.version },
+        data: {
+          name: b.name,
+          code: b.code,
+          active: b.active,
+          version: { increment: 1 },
+        },
+        select: schemeSelect,
+      });
+      await this.record(
+        tx,
+        req,
+        "GROUP_SCHEME_UPDATED",
+        id,
+        { name: b.name, code: b.code, active: b.active },
+        { name: old.name, code: old.code, active: old.active },
+      );
+      return row;
+    });
+  }
+  createPlan(req: AuthRequest, b: PlanBody) {
+    return this.write(req, async (tx) => {
+      const dates = period(b.startDate, b.endDate);
+      await this.checkPlan(
+        tx,
+        req.actor.schoolId,
+        b.classId,
+        b.subjectId,
+        dates.startDate,
+        dates.endDate,
+      );
+      await teacherFor(
+        tx,
+        req.actor.schoolId,
+        b.teacherId,
+        b.subjectId,
+        dates.startDate,
+        dates.endDate,
+      );
+      const row = await tx.classTeachingPlan.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          classId: b.classId,
+          subjectId: b.subjectId,
+          teacherId: b.teacherId,
+          mode: "WHOLE_CLASS",
+          ...dates,
+        },
+        select: planSelect,
+      });
+      await this.record(tx, req, "CLASS_TEACHING_PLAN_CREATED", row.id, {
+        classId: b.classId,
+        subjectId: b.subjectId,
+        teacherId: b.teacherId,
+        mode: "WHOLE_CLASS",
+        startDate: b.startDate,
+        endDate: b.endDate,
+      });
+      return row;
+    });
+  }
+  closePlan(req: AuthRequest, id: string, b: CloseBody) {
+    return this.write(req, async (tx) => {
+      const old = await tx.classTeachingPlan.findFirst({
+        where: { id, schoolId: req.actor.schoolId },
+        select: {
+          ...planSelect,
+          schoolClass: {
+            select: { academicYear: { select: { status: true } } },
+          },
+        },
+      });
+      if (!old) throw new NotFoundException();
+      this.academic.editable(old.schoolClass.academicYear.status);
+      this.academic.version(old, b.version);
+      const date = actionDate(b.date);
+      if (b.date !== schoolToday() || old.endDate <= date)
+        throw new GroupError("GROUP_HISTORY");
+      const endDate = date < old.startDate ? old.startDate : date;
+      const affected = await tx.groupMember.count({
+        where: {
+          planId: id,
+          schoolId: req.actor.schoolId,
+          endDate: { gt: endDate },
+        },
+      });
+      const row = await tx.classTeachingPlan.update({
+        where: { id, schoolId: req.actor.schoolId, version: b.version },
+        data: { endDate, version: { increment: 1 } },
+        select: planSelect,
+      });
+      await this.record(
+        tx,
+        req,
+        "CLASS_TEACHING_PLAN_ENDED",
+        id,
+        { endDate: stamp(endDate), membersEnded: affected },
+        { endDate: stamp(old.endDate) },
+        b.reason,
+      );
+      return row;
+    });
+  }
+  createGroup(req: AuthRequest, b: GroupBody) {
+    return this.write(req, async (tx) => {
+      const scheme = await this.scheme(
+          tx,
+          req.actor.schoolId,
+          b.schemeId,
+          true,
+        ),
+        dates = period(b.startDate, b.endDate);
+      if (dates.startDate < scheme.startDate || dates.endDate > scheme.endDate)
+        throw new GroupError("GROUP_PERIOD", 400);
+      await teacherFor(
+        tx,
+        req.actor.schoolId,
+        b.teacherId,
+        scheme.subjectId,
+        dates.startDate,
+        dates.endDate,
+      );
+      const g = await tx.teachingGroup.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          schemeId: b.schemeId,
+          code: b.code,
+          name: b.name,
+          level: b.level,
+          capacity: b.capacity,
+          ...dates,
+        },
+        select: groupSelect,
+      });
+      await tx.groupTeacherAssignment.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          groupId: g.id,
+          teacherId: b.teacherId,
+          ...dates,
+        },
+      });
+      await this.record(tx, req, "TEACHING_GROUP_CREATED", g.id, {
+        schemeId: b.schemeId,
+        code: b.code,
+        name: b.name,
+        level: b.level,
+        capacity: b.capacity,
+        teacherId: b.teacherId,
+        startDate: b.startDate,
+        endDate: b.endDate,
+      });
+      return tx.teachingGroup.findFirstOrThrow({
+        where: { id: g.id, schoolId: req.actor.schoolId },
+        select: groupSelect,
+      });
+    });
+  }
+  updateGroup(req: AuthRequest, id: string, b: GroupUpdate) {
+    return this.write(req, async (tx) => {
+      const old = await this.group(tx, req.actor.schoolId, id);
+      await this.scheme(tx, req.actor.schoolId, old.schemeId, true);
+      this.academic.version(old, b.version);
+      if (
+        !b.active &&
+        (await tx.groupMember.count({
+          where: {
+            groupId: id,
+            schoolId: req.actor.schoolId,
+            endDate: { gt: dateOnly(schoolToday()) },
+            startDate: { lt: old.endDate },
+          },
+        }))
+      )
+        throw new GroupError("GROUP_IN_USE");
+      if ((await groupPeak(tx, id, old.startDate, old.endDate)) > b.capacity)
+        throw new GroupError("GROUP_CAPACITY");
+      if (!b.active) {
+        const date = dateOnly(schoolToday());
+        const assignments = await tx.groupTeacherAssignment.findMany({
+          where: {
+            groupId: id,
+            schoolId: req.actor.schoolId,
+            endDate: { gt: date },
+          },
+        });
+        for (const a of assignments)
+          await tx.groupTeacherAssignment.update({
+            where: { id: a.id },
+            data: { endDate: a.startDate > date ? a.startDate : date },
+          });
+      }
+      const row = await tx.teachingGroup.update({
+        where: { id, schoolId: req.actor.schoolId },
+        data: {
+          name: b.name,
+          code: b.code,
+          level: b.level,
+          capacity: b.capacity,
+          active: b.active,
+          version: { increment: 1 },
+        },
+        select: groupSelect,
+      });
+      await this.record(
+        tx,
+        req,
+        "TEACHING_GROUP_UPDATED",
+        id,
+        {
+          name: b.name,
+          code: b.code,
+          level: b.level,
+          capacity: b.capacity,
+          active: b.active,
+        },
+        {
+          name: old.name,
+          code: old.code,
+          level: old.level,
+          capacity: old.capacity,
+          active: old.active,
+        },
+      );
+      return row;
+    });
+  }
+  changeTeacher(req: AuthRequest, id: string, b: TeacherBody) {
+    return this.write(req, async (tx) => {
+      const g = await this.group(tx, req.actor.schoolId, id, true),
+        s = await this.scheme(tx, req.actor.schoolId, g.schemeId, true);
+      this.academic.version(g, b.version);
+      const date = actionDate(b.date);
+      if (b.date !== schoolToday() || date < g.startDate || date >= g.endDate)
+        throw new GroupError("GROUP_HISTORY");
+      await teacherFor(
+        tx,
+        req.actor.schoolId,
+        b.teacherId,
+        s.subjectId,
+        date,
+        g.endDate,
+      );
+      const old = await tx.groupTeacherAssignment.findFirst({
+        where: {
+          groupId: id,
+          schoolId: req.actor.schoolId,
+          startDate: { lte: date },
+          endDate: { gt: date },
+        },
+      });
+      if (old?.teacherId === b.teacherId) throw new GroupError("GROUP_HISTORY");
+      if (old)
+        await tx.groupTeacherAssignment.update({
+          where: { id: old.id },
+          data: { endDate: date },
+        });
+      await tx.groupTeacherAssignment.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          groupId: id,
+          teacherId: b.teacherId,
+          startDate: date,
+          endDate: g.endDate,
+        },
+      });
+      await this.record(
+        tx,
+        req,
+        "GROUP_TEACHER_CHANGED",
+        id,
+        { teacherId: b.teacherId, startDate: b.date },
+        old ? { teacherId: old.teacherId } : undefined,
+        b.reason,
+      );
+      return tx.teachingGroup.findFirstOrThrow({
+        where: { id, schoolId: req.actor.schoolId },
+        select: groupSelect,
+      });
+    });
+  }
+  async validateRows(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    schemeId: string,
+    rows: AssignmentRow[],
+  ) {
+    await this.scheme(tx, schoolId, schemeId, true);
+    const issues: AssignmentIssue[] = [],
+      seen = new Set<string>(),
+      valid: AssignmentRow[] = [];
+    for (const r of rows) {
+      let ok = true;
+      for (const [column, value, max] of [
+        ["oquvchi_raqami", r.studentNo, 40],
+        ["guruh_kodi", r.groupCode, 40],
+      ] as const)
+        if (!/^[A-Z0-9][A-Z0-9_-]*$/.test(value) || value.length > max) {
+          issues.push({
+            row: r.row,
+            column,
+            message: "Amaldagi raqam yoki guruh kodini matn qilib kiriting.",
+          });
+          ok = false;
+        }
+      try {
+        actionDate(r.startDate);
+      } catch {
+        issues.push({
+          row: r.row,
+          column: "boshlanish_sana",
+          message:
+            "Haqiqiy, kelajakda bo‘lmagan YYYY-MM-DD sanani matn qilib kiriting.",
+        });
+        ok = false;
+      }
+      if (seen.has(r.studentNo)) {
+        issues.push({
+          row: r.row,
+          column: "oquvchi_raqami",
+          message: "O‘quvchi faylda takrorlangan.",
+        });
+        ok = false;
+      }
+      seen.add(r.studentNo);
+      if (ok) valid.push(r);
+    }
+    type Source = {
+      row: number;
+      studentNo: string;
+      groupCode: string;
+      studentId: string | null;
+      groupId: string | null;
+      schemeId: string | null;
+      enrollmentId: string | null;
+      planId: string | null;
+      startDate: Date;
+      endDate: Date | null;
+      capacity: number | null;
+      existingGroupId: string | null;
+      existingStart: Date | null;
+      existingEnd: Date | null;
+      teacherCovered: boolean;
+    };
+    const sources = valid.length
+      ? await tx.$queryRaw<
+          Source[]
+        >`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(valid)}::jsonb) AS x("row" int,"studentNo" text,"groupCode" text,"startDate" date))
+   SELECT i.*,s."id" AS "studentId",g."id" AS "groupId",g."schemeId",g."capacity",e."id" AS "enrollmentId",p."id" AS "planId",LEAST(e."endDate",p."endDate",g."endDate") AS "endDate",m."groupId" AS "existingGroupId",m."startDate" AS "existingStart",m."endDate" AS "existingEnd",COALESCE((SELECT range_agg(daterange(a."startDate",a."endDate",'[)')) @> daterange(i."startDate",LEAST(e."endDate",p."endDate",g."endDate"),'[)') FROM "GroupTeacherAssignment" a WHERE a."groupId"=g."id" AND a."schoolId"=${schoolId} AND a."startDate"<a."endDate"),false) AS "teacherCovered"
+   FROM input i LEFT JOIN "Student" s ON s."studentNo"=i."studentNo" AND s."schoolId"=${schoolId} AND s."status"='ACTIVE'
+   LEFT JOIN "TeachingGroup" g ON g."schemeId"=${schemeId}::uuid AND g."schoolId"=${schoolId} AND g."code"=i."groupCode" AND g."active" AND g."startDate"<=i."startDate" AND g."endDate">i."startDate"
+   LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=i."startDate" AND e."endDate">i."startDate"
+   LEFT JOIN "ClassTeachingPlan" p ON p."schemeId"=${schemeId}::uuid AND p."schoolId"=${schoolId} AND p."classId"=e."classId" AND p."startDate"<=i."startDate" AND p."endDate">i."startDate"
+   LEFT JOIN LATERAL (SELECT "groupId","startDate","endDate" FROM "GroupMember" WHERE "schemeId"=${schemeId}::uuid AND "schoolId"=${schoolId} AND "studentId"=s."id" AND "startDate"<LEAST(e."endDate",p."endDate",g."endDate") AND "endDate">i."startDate" AND "startDate"<"endDate" ORDER BY "startDate" LIMIT 1) m ON TRUE ORDER BY i."row"`
+      : [];
+    const bodies: Assignment[] = [];
+    for (const r of sources) {
+      if (
+        !r.studentId ||
+        !r.groupId ||
+        !r.enrollmentId ||
+        !r.planId ||
+        !r.endDate ||
+        !r.teacherCovered
+      ) {
+        issues.push({
+          row: r.row,
+          column: "oquvchi_raqami",
+          message:
+            "Faol o‘quvchi, shu sxemadagi sinf, guruh va o‘qituvchi davri mos bo‘lsin.",
+        });
+        continue;
+      }
+      const unchanged =
+        r.existingGroupId === r.groupId &&
+        r.existingStart! <= r.startDate &&
+        r.existingEnd! >= r.endDate;
+      if (r.existingGroupId && !unchanged) {
+        issues.push({
+          row: r.row,
+          column: "guruh_kodi",
+          message:
+            "O‘quvchi shu davrda guruhga biriktirilgan. Ko‘chirishni kartadan tasdiqlang.",
+        });
+        continue;
+      }
+      bodies.push({
+        row: r.row,
+        studentNo: r.studentNo,
+        groupCode: r.groupCode,
+        studentId: r.studentId,
+        groupId: r.groupId,
+        schemeId,
+        planId: r.planId,
+        enrollmentId: r.enrollmentId,
+        startDate: stamp(r.startDate),
+        endDate: stamp(r.endDate),
+        unchanged,
+      });
+    }
+    const additions = bodies.filter((b) => !b.unchanged);
+    if (additions.length) {
+      const peaks = await tx.$queryRaw<
+        { groupId: string; peak: number; capacity: number }[]
+      >`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(additions)}::jsonb) x("groupId" uuid,"startDate" date,"endDate" date)),bounds AS (SELECT "groupId",MIN("startDate") first,MAX("endDate") last FROM input GROUP BY "groupId"),events AS (
+   SELECT "groupId","startDate" "eventDate",1 delta FROM input UNION ALL SELECT "groupId","endDate",-1 FROM input
+   UNION ALL SELECT m."groupId",GREATEST(m."startDate",b.first),1 FROM "GroupMember" m JOIN bounds b ON b."groupId"=m."groupId" WHERE m."startDate"<b.last AND m."endDate">b.first AND m."startDate"<m."endDate"
+   UNION ALL SELECT m."groupId",LEAST(m."endDate",b.last),-1 FROM "GroupMember" m JOIN bounds b ON b."groupId"=m."groupId" WHERE m."startDate"<b.last AND m."endDate">b.first AND m."startDate"<m."endDate"),totals AS (SELECT "groupId",SUM(SUM(delta)) OVER (PARTITION BY "groupId" ORDER BY "eventDate") seats FROM events GROUP BY "groupId","eventDate")
+   SELECT g."id" AS "groupId",MAX(t.seats)::int peak,g."capacity" FROM totals t JOIN "TeachingGroup" g ON g."id"=t."groupId" AND g."schoolId"=${schoolId} GROUP BY g."id"`;
+      for (const p of peaks.filter((p) => p.peak > p.capacity))
+        for (const b of additions.filter((b) => b.groupId === p.groupId))
+          issues.push({
+            row: b.row,
+            column: "guruh_kodi",
+            message: "Guruhning davr bo‘yicha jami sig‘imi yetmaydi.",
+          });
+    }
+    return { bodies, issues };
+  }
+  async insertMembers(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    bodies: Assignment[],
+  ) {
+    const additions = bodies.filter((b) => !b.unchanged);
+    if (additions.length)
+      await tx.groupMember.createMany({
+        data: additions.map((b) => ({
+          id: randomUUID(),
+          schoolId,
+          schemeId: b.schemeId,
+          groupId: b.groupId,
+          studentId: b.studentId,
+          enrollmentId: b.enrollmentId,
+          planId: b.planId,
+          startDate: dateOnly(b.startDate),
+          endDate: dateOnly(b.endDate),
+        })),
+      });
+    return additions.length;
+  }
+  members(req: AuthRequest, id: string, b: MembersBody, move?: MoveBody) {
+    return this.write(req, async (tx) => {
+      const target = await this.group(tx, req.actor.schoolId, id, true);
+      this.academic.version(target, b.version);
+      actionDate(b.date);
+      const students = await tx.student.findMany({
+        where: { id: { in: b.studentIds }, schoolId: req.actor.schoolId },
+        select: { id: true, studentNo: true },
+      });
+      if (students.length !== b.studentIds.length)
+        throw new GroupError("GROUP_MEMBER");
+      if (move) {
+        const from = await this.group(
+          tx,
+          req.actor.schoolId,
+          move.fromGroupId,
+          true,
+        );
+        this.academic.version(from, move.fromVersion);
+        if (
+          from.schemeId !== target.schemeId ||
+          from.id === id ||
+          b.date !== schoolToday()
+        )
+          throw new GroupError("GROUP_HISTORY");
+        const date = dateOnly(b.date);
+        const old = await tx.groupMember.findMany({
+          where: {
+            schoolId: req.actor.schoolId,
+            groupId: from.id,
+            studentId: { in: b.studentIds },
+            startDate: { lte: date },
+            endDate: { gt: date },
+          },
+        });
+        if (old.length !== students.length)
+          throw new GroupError("GROUP_MEMBER");
+        await tx.groupMember.updateMany({
+          where: {
+            id: { in: old.map((m) => m.id) },
+            schoolId: req.actor.schoolId,
+          },
+          data: { endDate: date },
+        });
+      }
+      const checked = await this.validateRows(
+        tx,
+        req.actor.schoolId,
+        target.schemeId,
+        students.map((s, i) => ({
+          row: i + 1,
+          studentNo: s.studentNo,
+          groupCode: target.code,
+          startDate: b.date,
+        })),
+      );
+      if (checked.issues.length)
+        throw new GroupError(
+          checked.issues.some((i) => i.message.includes("sig‘imi"))
+            ? "GROUP_CAPACITY"
+            : checked.issues.some((i) => i.column === "guruh_kodi")
+              ? "GROUP_ASSIGNED"
+              : "GROUP_MEMBER",
+        );
+      const accepted = await this.insertMembers(
+        tx,
+        req.actor.schoolId,
+        checked.bodies,
+      );
+      await this.record(
+        tx,
+        req,
+        move ? "GROUP_MEMBERS_MOVED" : "GROUP_MEMBERS_ADDED",
+        id,
+        {
+          studentIds: b.studentIds,
+          accepted,
+          date: b.date,
+          ...(move ? { fromGroupId: move.fromGroupId } : {}),
+        },
+        undefined,
+        b.reason,
+      );
+      return {
+        ...(await tx.teachingGroup.findFirstOrThrow({
+          where: { id, schoolId: req.actor.schoolId },
+          select: groupSelect,
+        })),
+        accepted,
+        unchanged: checked.bodies.length - accepted,
+      };
+    });
+  }
+  endMembers(req: AuthRequest, id: string, b: MembersBody) {
+    return this.write(req, async (tx) => {
+      const g = await this.group(tx, req.actor.schoolId, id, true);
+      this.academic.version(g, b.version);
+      const date = actionDate(b.date);
+      if (b.date !== schoolToday()) throw new GroupError("GROUP_HISTORY");
+      const old = await tx.groupMember.findMany({
+        where: {
+          schoolId: req.actor.schoolId,
+          groupId: id,
+          studentId: { in: b.studentIds },
+          startDate: { lte: date },
+          endDate: { gt: date },
+        },
+      });
+      if (old.length !== b.studentIds.length)
+        throw new GroupError("GROUP_MEMBER");
+      await tx.groupMember.updateMany({
+        where: {
+          schoolId: req.actor.schoolId,
+          id: { in: old.map((m) => m.id) },
+        },
+        data: { endDate: date },
+      });
+      await this.record(
+        tx,
+        req,
+        "GROUP_MEMBERS_ENDED",
+        id,
+        { studentIds: b.studentIds, date: b.date },
+        undefined,
+        b.reason,
+      );
+      return tx.teachingGroup.findFirstOrThrow({
+        where: { id, schoolId: req.actor.schoolId },
+        select: groupSelect,
+      });
+    });
+  }
+  async roster(req: AuthRequest, schemeId: string, q: RosterQuery) {
+    await this.scheme(this.db, req.actor.schoolId, schemeId);
+    const date = actionDate(q.date || schoolToday());
+    if (q.groupId) await this.group(this.db, req.actor.schoolId, q.groupId);
+    const query = Prisma.sql`FROM "Student" s JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${req.actor.schoolId} AND e."startDate"<=${date}::date AND e."endDate">${date}::date JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=${req.actor.schoolId}
+   JOIN "ClassTeachingPlan" p ON p."classId"=c."id" AND p."schoolId"=${req.actor.schoolId} AND p."schemeId"=${schemeId}::uuid AND p."startDate"<=${date}::date AND p."endDate">${date}::date
+   LEFT JOIN "GroupMember" m ON m."studentId"=s."id" AND m."schemeId"=${schemeId}::uuid AND m."schoolId"=${req.actor.schoolId} AND m."startDate"<=${date}::date AND m."endDate">${date}::date LEFT JOIN "TeachingGroup" g ON g."id"=m."groupId" AND g."schoolId"=${req.actor.schoolId}
+   WHERE s."schoolId"=${req.actor.schoolId} AND (s."studentNo" ILIKE ${"%" + q.q + "%"} OR s."lastName" ILIKE ${"%" + q.q + "%"} OR s."firstName" ILIKE ${"%" + q.q + "%"}) ${q.state === "UNASSIGNED" ? Prisma.sql`AND m."id" IS NULL` : q.state === "ASSIGNED" ? Prisma.sql`AND m."id" IS NOT NULL` : Prisma.empty} ${q.groupId ? Prisma.sql`AND m."groupId"=${q.groupId}::uuid` : Prisma.empty}`;
+    const [items, count] = await this.db.$transaction([
+      this.db.$queryRaw<unknown[]>(
+        Prisma.sql`SELECT s."id",s."studentNo",s."lastName",s."firstName",s."middleName",s."status"::text,c."code" AS "classCode",g."id" AS "groupId",g."code" AS "groupCode",m."startDate",m."endDate" ${query} ORDER BY c."grade",c."label",regexp_replace(s."studentNo",'[0-9]+$',''),substring(s."studentNo" FROM '[0-9]+$')::numeric ASC NULLS LAST,s."studentNo",s."id" LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
+      ),
+      this.db.$queryRaw<{ total: number }[]>(
+        Prisma.sql`SELECT COUNT(*)::int total ${query}`,
+      ),
+    ]);
+    return {
+      items,
+      total: count[0].total,
+      page: q.page,
+      limit: q.limit,
+      hasNext: q.page * q.limit < count[0].total,
+      date: stamp(date),
+    };
+  }
+  async history(req: AuthRequest, id: string, q: HistoryQuery) {
+    await this.group(this.db, req.actor.schoolId, id);
+    const where = { groupId: id, schoolId: req.actor.schoolId };
+    const [items, total] = await this.db.$transaction([
+      this.db.groupMember.findMany({
+        where,
+        take: q.limit,
+        skip: (q.page - 1) * q.limit,
+        orderBy: [{ startDate: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          startDate: true,
+          endDate: true,
+          student: {
+            select: {
+              id: true,
+              studentNo: true,
+              lastName: true,
+              firstName: true,
+              middleName: true,
+            },
+          },
+          plan: { select: { schoolClass: { select: classSelect } } },
+        },
+      }),
+      this.db.groupMember.count({ where }),
+    ]);
+    return {
+      items,
+      total,
+      page: q.page,
+      limit: q.limit,
+      hasNext: q.page * q.limit < total,
+    };
+  }
+  async detail(req: AuthRequest, id: string) {
+    const g = await this.group(this.db, req.actor.schoolId, id),
+      date = dateOnly(schoolToday());
+    const teachers = await this.db.groupTeacherAssignment.findMany({
+      where: { groupId: id, schoolId: req.actor.schoolId },
+      take: 1001,
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        teacher: { select: teacherSelect },
+      },
+      orderBy: { startDate: "desc" },
+    });
+    if (teachers.length > 1000) throw new GroupError("GROUP_GUARD");
+    return {
+      ...g,
+      teachers,
+      members: await this.db.groupMember.count({
+        where: {
+          groupId: id,
+          schoolId: req.actor.schoolId,
+          startDate: { lte: date },
+          endDate: { gt: date },
+        },
+      }),
+    };
+  }
+}
+@Controller("groups")
+@Director()
+export class GroupController {
+  constructor(
+    private readonly db: Database,
+    private readonly service: GroupService,
+  ) {}
+  @Get("schemes") async schemes(
+    @Req() req: AuthRequest,
+    @Query() q: ListQuery,
+  ) {
+    const where: Prisma.GroupSchemeWhereInput = {
+      schoolId: req.actor.schoolId,
+      ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}),
+      ...(q.active ? { active: q.active === "true" } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { name: { contains: q.q, mode: "insensitive" } },
+              { code: { contains: q.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await this.db.$transaction([
+      this.db.groupScheme.findMany({
+        where,
+        ...pagination(q),
+        select: schemeSelect,
+      }),
+      this.db.groupScheme.count({ where }),
+    ]);
+    return pages(items, q, total);
+  }
+  @Post("schemes") createScheme(@Req() r: AuthRequest, @Body() b: SchemeBody) {
+    return this.service.createScheme(r, b);
+  }
+  @Patch("schemes/:id") updateScheme(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: SchemeUpdate,
+  ) {
+    return this.service.updateScheme(r, id, b);
+  }
+  @Get("schemes/:id/roster") roster(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: RosterQuery,
+  ) {
+    return this.service.roster(r, id, q);
+  }
+  @Get("plans") async plans(@Req() r: AuthRequest, @Query() q: ListQuery) {
+    const where: Prisma.ClassTeachingPlanWhereInput = {
+      schoolId: r.actor.schoolId,
+      ...(q.classId ? { classId: q.classId } : {}),
+      ...(q.academicYearId
+        ? { schoolClass: { academicYearId: q.academicYearId } }
+        : {}),
+    };
+    const [items, total] = await this.db.$transaction([
+      this.db.classTeachingPlan.findMany({
+        where,
+        ...pagination(q),
+        select: planSelect,
+      }),
+      this.db.classTeachingPlan.count({ where }),
+    ]);
+    return pages(items, q, total);
+  }
+  @Post("plans") createPlan(@Req() r: AuthRequest, @Body() b: PlanBody) {
+    return this.service.createPlan(r, b);
+  }
+  @Post("plans/:id/end") endPlan(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: CloseBody,
+  ) {
+    return this.service.closePlan(r, id, b);
+  }
+  @Get("teachers") async teachers(
+    @Req() r: AuthRequest,
+    @Query() q: TeacherQuery,
+  ) {
+    const items = await this.db.staffProfile.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        active: true,
+        kind: "TEACHER",
+        subjects: {
+          some: {
+            subjectId: q.subjectId,
+            schoolId: r.actor.schoolId,
+            active: true,
+            subject: { active: true },
+          },
+        },
+      },
+      select: teacherSelect,
+      take: 1001,
+      orderBy: [{ lastName: "asc" }, { id: "asc" }],
+    });
+    if (items.length > 1000) throw new GroupError("GROUP_GUARD");
+    return { items };
+  }
+  @Get() async groups(@Req() r: AuthRequest, @Query() q: ListQuery) {
+    const where: Prisma.TeachingGroupWhereInput = {
+      schoolId: r.actor.schoolId,
+      ...(q.schemeId ? { schemeId: q.schemeId } : {}),
+      ...(q.academicYearId
+        ? { scheme: { academicYearId: q.academicYearId } }
+        : {}),
+      ...(q.active ? { active: q.active === "true" } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { name: { contains: q.q, mode: "insensitive" } },
+              { code: { contains: q.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total] = await this.db.$transaction([
+      this.db.teachingGroup.findMany({
+        where,
+        ...pagination(q),
+        select: groupSelect,
+      }),
+      this.db.teachingGroup.count({ where }),
+    ]);
+    return pages(items, q, total);
+  }
+  @Post() create(@Req() r: AuthRequest, @Body() b: GroupBody) {
+    return this.service.createGroup(r, b);
+  }
+  @Get(":id") detail(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.detail(r, id);
+  }
+  @Get(":id/history") history(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: HistoryQuery,
+  ) {
+    return this.service.history(r, id, q);
+  }
+  @Patch(":id") update(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: GroupUpdate,
+  ) {
+    return this.service.updateGroup(r, id, b);
+  }
+  @Post(":id/teacher") teacher(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: TeacherBody,
+  ) {
+    return this.service.changeTeacher(r, id, b);
+  }
+  @Post(":id/members") add(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: MembersBody,
+  ) {
+    return this.service.members(r, id, b);
+  }
+  @Post(":id/members/move") move(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: MoveBody,
+  ) {
+    return this.service.members(r, id, b, b);
+  }
+  @Post(":id/members/end") end(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: MembersBody,
+  ) {
+    return this.service.endMembers(r, id, b);
+  }
+}
