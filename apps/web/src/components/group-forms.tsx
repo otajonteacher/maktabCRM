@@ -19,6 +19,8 @@ import {
   periodText,
   GroupAvailability,
   groupAvailability,
+  GroupMode,
+  schemeHeading,
 } from "@/lib/groups";
 export type ConfigKind =
   | "scheme"
@@ -42,7 +44,9 @@ export function GroupConfig({
   subjects,
   onSaved,
   onClose,
+  initialMode = "INTERNAL_GROUP",
 }: {
+  initialMode?: GroupMode;
   kind: ConfigKind;
   year: SchoolYear;
   scheme?: Scheme;
@@ -58,7 +62,7 @@ export function GroupConfig({
     scheme?.subjectId || subjects[0]?.id || "",
   );
   const [mode, setMode] = useState<"INTERNAL_GROUP" | "LEVEL_GROUP">(
-    "INTERNAL_GROUP",
+    initialMode,
   );
   const [classIds, setClassIds] = useState<string[]>([]),
     [eligible, setEligible] = useState<Person[]>([]),
@@ -74,11 +78,12 @@ export function GroupConfig({
     [budgetLoading, setBudgetLoading] = useState(false),
     [budgetError, setBudgetError] = useState(""),
     [capacity, setCapacity] = useState(String(row?.capacity || 20));
+  const [teacherId, setTeacherId] = useState("");
   const needsBudget =
     (kind === "group" || kind === "group-edit") &&
     scheme?.mode === "INTERNAL_GROUP";
   useEffect(() => {
-    if (!needsBudget || !scheme) return;
+    if (!scheme || !(kind === "group" || kind === "group-edit")) return;
     const c = new AbortController();
     setBudgetLoading(true);
     setBudgetError("");
@@ -93,7 +98,8 @@ export function GroupConfig({
       .then((v) => {
         if (c.signal.aborted) return;
         setAvailability(v);
-        if (kind === "group") setCapacity(String(Math.min(500, v.remaining)));
+        if (kind === "group" && needsBudget)
+          setCapacity(String(Math.min(500, v.remaining)));
       })
       .catch((e) => {
         if (!c.signal.aborted)
@@ -129,7 +135,18 @@ export function GroupConfig({
       });
     return () => c.abort();
   }, [subjectId, needsTeacher]);
-  const base = row || scheme;
+  const base = edit ? row || scheme : undefined;
+  const subjectName =
+    subjects.find((s) => s.id === subjectId)?.name ||
+    scheme?.subject.name ||
+    "Fan";
+  const selectedCodes = classes
+    .filter((c) => classIds.includes(c.id))
+    .map((c) => c.code);
+  const nameHint =
+    kind === "scheme"
+      ? `${subjectName} — ${selectedCodes.join(", ") || (mode === "LEVEL_GROUP" ? "7A, 9A" : "1A")} ${mode === "LEVEL_GROUP" ? "daraja guruhlari" : "sinf guruhlari"}`
+      : `${scheme?.subject.name || subjectName} — ${scheme?.mode === "LEVEL_GROUP" ? "boshlang‘ich guruh" : "1-guruh"}`;
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -197,7 +214,7 @@ export function GroupConfig({
         )}
         <p className="muted">
           {year.name}
-          {scheme ? " · " + scheme.subject.name + " · " + scheme.name : ""}
+          {scheme ? " · " + schemeHeading(scheme) : ""}
         </p>
         <fieldset className="student-fields" disabled={action.busy}>
           <div className="staff-form-grid">
@@ -211,6 +228,15 @@ export function GroupConfig({
                     maxLength={40}
                     pattern="[A-Za-z0-9]([A-Za-z0-9_]|-)*"
                     defaultValue={base?.code || ""}
+                    placeholder={
+                      kind === "scheme"
+                        ? mode === "LEVEL_GROUP"
+                          ? "RUS_7_9_DARAJA"
+                          : "RUS_1A"
+                        : scheme?.mode === "LEVEL_GROUP"
+                          ? "RUS_A1"
+                          : "RUS_1A_1"
+                    }
                   />
                 </label>
                 <label>
@@ -220,6 +246,7 @@ export function GroupConfig({
                     required
                     maxLength={100}
                     defaultValue={base?.name || ""}
+                    placeholder={nameHint}
                   />
                 </label>
               </>
@@ -246,6 +273,7 @@ export function GroupConfig({
                 O‘qitish tartibi
                 <select
                   aria-label="O‘qitish tartibi"
+                  disabled
                   value={mode}
                   onChange={(e) => {
                     setMode(e.target.value as typeof mode);
@@ -315,6 +343,8 @@ export function GroupConfig({
                   name="teacherId"
                   aria-label="O‘qituvchi"
                   required
+                  value={teacherId}
+                  onChange={(e) => setTeacherId(e.target.value)}
                   disabled={loading || !!teacherError || budgetLoading}
                   key={
                     subjectId +
@@ -417,6 +447,12 @@ export function GroupConfig({
               </p>
             </section>
           )}
+          {kind === "group" && scheme?.mode === "LEVEL_GROUP" && (
+            <TeacherReuseNotice
+              teacherId={teacherId}
+              availability={availability}
+            />
+          )}
           {needsBudget && (
             <p className="muted" role="status">
               {budgetLoading
@@ -508,7 +544,9 @@ export function GroupAction({
       source?: GroupDetail;
     } | null>(null),
     [error, setError] = useState(""),
-    [eligible, setEligible] = useState<Person[]>([]);
+    [eligible, setEligible] = useState<Person[]>([]),
+    [teacherId, setTeacherId] = useState(""),
+    [availability, setAvailability] = useState<GroupAvailability | null>(null);
   const title = plan
     ? "Fan rejasini yakunlash"
     : teacherGroup
@@ -532,7 +570,7 @@ export function GroupAction({
           })
         : undefined;
       const budget =
-        teacherGroup && scheme?.mode === "INTERNAL_GROUP"
+        teacherGroup && scheme
           ? await groupAvailability(
               scheme,
               today(),
@@ -554,6 +592,7 @@ export function GroupAction({
       if (!c.signal.aborted) {
         setSnapshot({ target, source });
         setEligible(people);
+        setAvailability(budget);
       }
     }
     load().catch((e) => {
@@ -646,7 +685,13 @@ export function GroupAction({
               </p>
               <label>
                 Yangi o‘qituvchi
-                <select name="teacherId" aria-label="Yangi o‘qituvchi" required>
+                <select
+                  name="teacherId"
+                  aria-label="Yangi o‘qituvchi"
+                  required
+                  value={teacherId}
+                  onChange={(e) => setTeacherId(e.target.value)}
+                >
                   <option value="">Tanlang</option>
                   {eligible.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -655,6 +700,12 @@ export function GroupAction({
                   ))}
                 </select>
               </label>
+              {scheme?.mode === "LEVEL_GROUP" && (
+                <TeacherReuseNotice
+                  teacherId={teacherId}
+                  availability={availability}
+                />
+              )}
             </>
           ) : (
             <>
@@ -872,4 +923,22 @@ export function DeleteGroup({
       </form>
     </Dialog>
   );
+}
+
+function TeacherReuseNotice({
+  teacherId,
+  availability,
+}: {
+  teacherId: string;
+  availability: GroupAvailability | null;
+}) {
+  const count =
+    availability?.teacherUsage.find((t) => t.teacherId === teacherId)?.groups ||
+    0;
+  return count ? (
+    <p className="group-teacher-notice" role="status">
+      Bu o‘qituvchi tanlangan davrda shu sxemaning {count} ta guruhiga
+      biriktirilgan. Yana bir daraja guruhiga biriktirish mumkin.
+    </p>
+  ) : null;
 }

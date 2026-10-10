@@ -519,7 +519,7 @@ const contactRow=['Sinov','Vasiy','','OTA','+998900000000','','',''];
 // Simulate profiles created before contacts became required; no real student data.
 async function legacyStudent(number='00001'){return fixtures.student.create({data:{schoolId:'school',...studentBody,studentNo:number,birthDate:new Date(studentBody.birthDate)}});}
 async function studentClass(a:Agent,capacity=25,code='7-A'){const year=await setupYear(a);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);const result=await a.send('/academic/classes','POST',{...classFields,code,label:code.split('-')[1]||'A',capacity,academicYearId:year.id});expect(result.status).toBe(201);return {year,schoolClass:result.data};}
-async function createStudent(a:Agent){const result=await a.send('/students','POST',studentCreate);expect(result.status).toBe(201);return result.data;}
+async function createStudent(a:Agent,fields:Record<string,unknown>={}){const result=await a.send('/students','POST',{...studentCreate,...fields});expect(result.status).toBe(201);return result.data;}
 async function admitStudent(a:Agent,student:any,schoolClass:any,date='2026-09-01'){return a.send('/students/'+student.id+'/enroll','POST',{version:student.version,classId:schoolClass.id,startDate:date,reason:'Qabul tasdiqlandi sinov'});}
 async function sendStudentFile(a:Agent,bytes:Buffer,yearId:string,name='students.xlsx',headers:Record<string,string>={},mode='CREATE'){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/students?academicYearId='+yearId+'&mode='+mode,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 const studentRow=['','Sinov','O‘quvchi','','2013-01-15','OGIL','7-A','2026-09-01',...contactRow];
@@ -1465,5 +1465,99 @@ describe('internal groups: actual class budget, distinct teachers, deletion and 
   const upper=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=UNASSIGNED&limit=1')).data,first=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=ASSIGNED&groupId='+g1.id)).data,second=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=ASSIGNED&groupId='+g2.id)).data;
   expect(upper.total).toBe(2);expect(upper.hasNext).toBe(true);expect(first.items.map(r=>r.id)).toEqual([students[0].id]);expect(second.items.map(r=>r.id)).toEqual([students[1].id]);
   for(const payload of [upper,first,second])expect(JSON.stringify(payload)).not.toMatch(/birthDate|guardian|phone|email|password|totp/);
+ });
+});
+
+async function exportGroups(a:Agent,schemeId:string,body:unknown={scope:'ALL',date:groupToday()},headers:Record<string,string>={},query=''){
+ const response=await fetch(base+'/api/groups/schemes/'+schemeId+'/export'+query,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'content-type':'application/json','x-csrf-token':a.csrf,...headers},body:JSON.stringify(body)});
+ const binary=response.headers.get('content-type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+ return {status:response.status,headers:response.headers,bytes:binary?Buffer.from(await response.arrayBuffer()):undefined,data:binary?undefined:await response.json()};
+}
+describe('group workflow: scoped Excel exports and level teacher information',()=>{
+ it('exports all matching pages as styled import-compatible text with only the five allowed fields',async()=>{
+  const {a,year,schoolClass,scheme,group,student}=await groupFixture(40);
+  for(let i=0;i<27;i++){const p=await createStudent(a,{firstName:'Roster_'+i});await admitStudent(a,p,schoolClass);}
+  const excludedClass=(await a.send('/academic/classes','POST',{...classFields,code:'8-Z',grade:8,label:'Z',academicYearId:year.id,capacity:30})).data;
+  const outsider=await createStudent(a,{firstName:'DoNotExportOutsideScheme'});await admitStudent(a,outsider,excludedClass);
+  expect((await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[student.id]))).status).toBe(201);
+  const all=await exportGroups(a,scheme.id);expect(all.status).toBe(201);expect(all.headers.get('cache-control')).toBe('private, no-store');expect(all.headers.get('x-content-type-options')).toBe('nosniff');expect(all.headers.get('content-disposition')).toMatch(/^attachment; filename="guruhlar-all-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+  const parts=await readXlsx(all.bytes!),data=sheetCells(parts['xl/worksheets/sheet2.xml']);expect(data).toHaveLength(29);expect(data[0].map(c=>c.value)).toEqual(xlsx.GROUP_HEADERS);expect(data.slice(1).every(r=>r.length===5&&r.every(c=>c.type==='inlineStr'))).toBe(true);
+  expect(data[1].map(c=>c.value)).toEqual(groupRow(student,group.code));expect(data[28][0].value).toBe('MAKTAB28');expect(JSON.stringify(parts)).not.toMatch(/DoNotExportOutsideScheme|birthDate|passwordHash/);expect(JSON.stringify(parts)).not.toContain(guardianBody.phone);expect(JSON.stringify(parts)).not.toContain(studentBody.birthDate);
+  expect(parts['xl/worksheets/sheet2.xml']).toContain('state="frozen"');expect(parts['xl/styles.xml']).toContain('FF4472C4');expect(await xlsx.parseInWorker(all.bytes!,'groups')).toHaveLength(28);
+  const unassigned=await exportGroups(a,scheme.id,{scope:'UNASSIGNED',date:groupToday()});const u=sheetCells((await readXlsx(unassigned.bytes!))['xl/worksheets/sheet2.xml']).slice(1);expect(u).toHaveLength(27);expect(u.every(r=>r[4].value==='')).toBe(true);
+  const assigned=await exportGroups(a,scheme.id,{scope:'GROUP',groupId:group.id,date:groupToday()});expect(await xlsx.parseInWorker(assigned.bytes!,'groups')).toEqual([groupRow(student,group.code)]);
+  const imported=await groupFile(a,assigned.bytes!,scheme.id);expect(imported.data.status).toBe('READY');expect((await a.send('/imports/groups/'+imported.data.id+'/confirm','POST',{version:1})).data).toMatchObject({accepted:0,unchanged:1});
+  const filtered=await exportGroups(a,scheme.id,{scope:'UNASSIGNED',date:groupToday(),q:'Roster_26'});expect(sheetCells((await readXlsx(filtered.bytes!))['xl/worksheets/sheet2.xml'])).toHaveLength(2);
+  const record=await db.auditEvent.findFirst({where:{action:'GROUP_EXPORT_PREPARED',entityId:scheme.id},orderBy:{createdAt:'desc'}});expect(record.actorId).toBe(directorId);expect(record.after).toMatchObject({scope:'UNASSIGNED',students:1,format:'XLSX'});expect(JSON.stringify(record.after)).not.toContain('Roster_26');
+ });
+ it('keeps dangerous-looking cell values as inert text through export and strict parser',async()=>{
+  const {a,scheme,student}=await groupFixture();const names=['=1+1','@SUM(A1)','https://synthetic.example/<x>&'];await fixtures.student.update({where:{id:student.id},data:{lastName:names[0],firstName:names[1],middleName:names[2]}});
+  const result=await exportGroups(a,scheme.id),parts=await readXlsx(result.bytes!);expect(parts['xl/worksheets/sheet2.xml']).not.toMatch(/<f(?:>|\s)|<hyperlink/);expect((await xlsx.parseInWorker(result.bytes!,'groups'))[0].slice(1,4)).toEqual(names);
+ });
+ it('denies anonymous, every other role, CSRF/origin, forged fields, query parameters and expired sessions',async()=>{
+  const {a,scheme}=await groupFixture(),anonymous=new Agent();await anonymous.prepare();expect((await exportGroups(anonymous,scheme.id)).status).toBe(401);
+  const raw=token(),actor=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
+  try{for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',[role,teacherId]);const r=await exportGroups(other,scheme.id);expect(r.status).toBe(403);expect(r.bytes).toBeUndefined();}}
+  finally{await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[teacherId]);}
+  expect((await exportGroups(a,scheme.id,undefined,{'x-csrf-token':''})).status).toBe(403);expect((await exportGroups(a,scheme.id,undefined,{origin:'https://evil.invalid'})).status).toBe(403);
+  for(const body of [{scope:'EVERYTHING',date:groupToday()},{scope:'ALL',date:'2026-02-30'},{scope:'ALL',date:groupToday(),fields:['phone']},{scope:'ALL',date:groupToday(),schoolId:'foreign'},{scope:'GROUP',date:groupToday()},{scope:'ALL',date:groupToday(),groupId:randomUUID()}])expect((await exportGroups(a,scheme.id,body)).status).toBe(400);
+  expect((await exportGroups(a,scheme.id,undefined,{},'?limit=100')).status).toBe(400);
+  await db.session.updateMany({where:{userId:directorId},data:{expiresAt:new Date(Date.now()-1)}});expect((await exportGroups(a,scheme.id)).status).toBe(401);
+ });
+ it('checks foreign school and other scheme or deleted group identifiers without returning a file',async()=>{
+  const {a,scheme,groupBody,body,year}=await groupFixture(),foreignId=randomUUID();
+  await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  let foreignScheme:any,foreignGroup:any;
+  try{
+   await fixtures.school.create({data:{id:'export-other'}});
+   const y=await fixtures.academicYear.create({data:{schoolId:'export-other',name:'Suniy other export',status:'ACTIVE',startDate:new Date('2026-09-01'),endDate:new Date('2027-05-31')}}),sub=await fixtures.subject.create({data:{schoolId:'export-other',code:'OTHER',name:'ForeignPrivateSubject'}});
+   foreignScheme=await fixtures.groupScheme.create({data:{id:foreignId,schoolId:'export-other',academicYearId:y.id,subjectId:sub.id,code:'FOREIGN',name:'ForeignPrivateName',mode:'LEVEL_GROUP',startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}});
+   foreignGroup=await fixtures.teachingGroup.create({data:{schoolId:'export-other',schemeId:foreignId,code:'FOREIGN_GROUP',name:'ForeignPrivateName',capacity:20,startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}});
+   for(const [id,body] of [[foreignId,{scope:'ALL',date:groupToday()}],[scheme.id,{scope:'GROUP',date:groupToday(),groupId:foreignGroup.id}]] as const){const r=await exportGroups(a,id,body);expect(r.status).toBe(404);expect(r.bytes).toBeUndefined();expect(JSON.stringify(r.data)).not.toContain('ForeignPrivate');}
+  }finally{for(const table of ['TeachingGroup','GroupScheme','Subject','AcademicYear','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',['export-other']);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"='school')`);}
+  const deleted=(await a.send('/groups','POST',{...groupBody,code:'REMOVED'})).data;expect((await a.send('/groups/'+deleted.id+'/delete','POST',{version:deleted.version,reason:'Suniy unused export delete'})).status).toBe(201);
+  const result=await exportGroups(a,scheme.id,{scope:'GROUP',date:groupToday(),groupId:deleted.id});expect(result.status).toBe(404);expect(result.bytes).toBeUndefined();
+  const c=(await a.send('/academic/classes','POST',{...classFields,code:'9-Z',grade:9,label:'Z',academicYearId:year.id})).data,otherScheme=(await a.send('/groups/schemes','POST',{...body,code:'OTHER_LOCAL',classIds:[c.id]})).data,otherGroup=(await a.send('/groups','POST',{...groupBody,schemeId:otherScheme.id,code:'OTHER_LOCAL_GROUP'})).data;expect((await exportGroups(a,scheme.id,{scope:'GROUP',date:groupToday(),groupId:otherGroup.id})).status).toBe(404);
+ });
+ it('fails closed on audit errors, clears generated bytes and releases slots',async()=>{
+  const {a,scheme}=await groupFixture();let captured:Buffer|undefined;const real=xlsx.zipParts;
+  vi.spyOn(xlsx,'zipParts').mockImplementationOnce(async(parts:Record<string,string>)=>{captured=await real(parts);return captured;});
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT group_export_audit_reject CHECK ("action"<>'GROUP_EXPORT_PREPARED') NOT VALID`);
+  try{const r=await exportGroups(a,scheme.id);expect(r.status).toBe(500);expect(r.bytes).toBeUndefined();expect(captured?.every(b=>b===0)).toBe(true);}
+  finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT group_export_audit_reject');}
+  expect((await exportGroups(a,scheme.id)).status).toBe(201);
+ });
+ it('rechecks revoked director authority under the export transaction locks',async()=>{
+  const {a,scheme}=await groupFixture(),academic=app.get(require('../apps/api/dist/academic').AcademicService),real=academic.write.bind(academic);
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "role"=\'TEACHER\',"securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+  try{const r=await exportGroups(a,scheme.id);expect(r.status).toBe(403);expect(r.bytes).toBeUndefined();}
+  finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+ });
+ it('limits duplicate parallel exports per actor and five attempts per fifteen minutes',async()=>{
+  const {a,scheme}=await groupFixture(),second=new Agent();await second.prepare();const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});second.cookies.set('maktab_session',raw);
+  let release!:()=>void,started!:()=>void;const held=new Promise<void>(r=>release=r),entered=new Promise<void>(r=>started=r),real=xlsx.zipParts;
+  vi.spyOn(xlsx,'zipParts').mockImplementationOnce(async(parts:Record<string,string>)=>{started();await held;return real(parts);});
+  const first=exportGroups(a,scheme.id);await entered;try{expect((await exportGroups(second,scheme.id)).status).toBe(429);}finally{release();}expect((await first).status).toBe(201);
+  for(let i=0;i<4;i++)expect((await exportGroups(a,scheme.id)).status).toBe(201);expect((await exportGroups(a,scheme.id)).status).toBe(429);
+ });
+ it('rejects row overflow and excessive worksheet size without silently truncating',async()=>{
+  const {a,scheme}=await groupFixture(),groups=app.get(require('../apps/api/dist/groups').GroupService),real=groups.write.bind(groups);
+  for(const rows of [Array(5001).fill({}),Array(5000).fill({studentNo:'MAKTAB1',lastName:'X'.repeat(250),firstName:'Y'.repeat(250),middleName:'Z'.repeat(250),groupCode:''})]){
+   vi.spyOn(groups,'write').mockImplementationOnce(async(req:any,work:any)=>real(req,async(tx:any)=>work(new Proxy(tx,{get(t,k){return k==='$queryRaw'?async()=>rows:Reflect.get(t,k)}}))));
+   const r=await exportGroups(a,scheme.id);expect(r.status).toBe(409);expect(r.data.code).toBe('GROUP_EXPORT_LIMIT');expect(r.bytes).toBeUndefined();
+  }
+ });
+ it('reports overlapping distinct level groups for a reused teacher, permits reuse and excludes removed groups',async()=>{
+  const {a,scheme,group,groupBody,teacher}=await groupFixture();const g2=(await a.send('/groups','POST',{...groupBody,code:'LEVEL2'})).data;expect(g2.id).toBeTruthy();
+  const path='/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31';
+  let r=(await a.send(path)).data;expect(r.unavailableTeacherIds).toEqual([]);expect(r.teacherUsage).toEqual([{teacherId:teacher.id,groups:2}]);expect(JSON.stringify(r)).not.toMatch(/phone|email|birthDate|password/);
+  expect((await a.send(path+'&excludeGroupId='+group.id)).data.teacherUsage).toEqual([{teacherId:teacher.id,groups:1}]);
+  expect((await a.send('/groups/'+g2.id+'/delete','POST',{version:g2.version,reason:'Suniy remove unused group'})).status).toBe(201);expect((await a.send(path)).data.teacherUsage).toEqual([{teacherId:teacher.id,groups:1}]);
+  expect((await a.send(path+'&excludeGroupId='+randomUUID())).status).toBe(404);
+ });
+ it('filters schemes by teaching mode on the server while keeping whole-class plans accessible',async()=>{
+  const {a,year,subject,scheme}=await groupFixture(),c=(await a.send('/academic/classes','POST',{...classFields,code:'8-Z',grade:8,label:'Z',academicYearId:year.id})).data;
+  const internal=(await a.send('/groups/schemes','POST',{academicYearId:year.id,subjectId:subject.id,code:'INT',name:'Internal',mode:'INTERNAL_GROUP',classIds:[c.id],...groupDates})).data;
+  expect((await a.send('/groups/schemes?mode=LEVEL_GROUP')).data.items.map(r=>r.id)).toEqual([scheme.id]);expect((await a.send('/groups/schemes?mode=INTERNAL_GROUP')).data.items.map(r=>r.id)).toEqual([internal.id]);expect((await a.send('/groups/schemes?mode=WHOLE_CLASS')).status).toBe(400);expect((await a.send('/groups/plans')).data.total).toBe(2);
  });
 });

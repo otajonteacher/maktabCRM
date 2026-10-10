@@ -97,6 +97,9 @@ export class ListQuery {
   @IsOptional() @IsUUID() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 25;
 }
+export class SchemeListQuery extends ListQuery {
+  @IsOptional() @IsIn(["INTERNAL_GROUP", "LEVEL_GROUP"]) mode?: "INTERNAL_GROUP" | "LEVEL_GROUP";
+}
 export class RosterQuery {
   @IsOptional()
   @Matches(/^20\d{2}-\d{2}-\d{2}$/)
@@ -125,4 +128,11 @@ export class DeleteGroupBody {
 }
 export class AvailabilityQuery extends Period {
   @IsOptional() @IsUUID() excludeGroupId?: string;
+}
+export class GroupExportBody {
+  @IsIn(["ALL", "UNASSIGNED", "GROUP"]) scope!: "ALL" | "UNASSIGNED" | "GROUP";
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true }) date!: string;
+  @Trim() @IsString() @MaxLength(100) q = "";
+  @IsOptional() @IsUUID() groupId?: string;
 }

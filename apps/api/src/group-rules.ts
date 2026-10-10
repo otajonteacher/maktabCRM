@@ -27,6 +27,8 @@ const messages = {
     "O‘quvchi biriktirish tarixi bor guruh o‘chirilmaydi. A’zoliklarni yakunlab guruhni arxivlang.",
   GROUP_GUARD:
     "Bog‘lanish, sana yoki tarix chekloviga zid amal rad etildi. Ro‘yxatni yangilang.",
+  GROUP_EXPORT_LIMIT:
+    "Eksport 5000 qator yoki 5 MiB chegarasidan oshdi. Qidirishni toraytiring yoki guruhni alohida eksport qiling. Fayl qisqartirib berilmadi.",
 } as const;
 export class GroupError extends HttpException {
   constructor(
@@ -181,6 +183,39 @@ export async function teacherConflicts(
     { teacherId: string }[]
   >`SELECT DISTINCT a."teacherId" FROM "GroupTeacherAssignment" a JOIN "TeachingGroup" g ON g."id"=a."groupId" AND g."schoolId"=a."schoolId" WHERE a."schoolId"=${schoolId} AND g."schemeId"=${schemeId}::uuid AND g."active" AND g."deletedAt" IS NULL AND (${exclude}::uuid IS NULL OR g."id"<>${exclude}::uuid) AND a."startDate"<a."endDate" AND a."startDate"<${to}::date AND a."endDate">${from}::date ORDER BY a."teacherId"`;
   return rows.map((r) => r.teacherId);
+}
+export async function teacherUsage(
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  schemeId: string,
+  from: Date,
+  to: Date,
+  exclude: string | null = null,
+) {
+  return tx.$queryRaw<{ teacherId: string; groups: number }[]>`
+    SELECT a."teacherId",COUNT(DISTINCT g."id")::int AS groups
+    FROM "GroupTeacherAssignment" a JOIN "TeachingGroup" g ON g."id"=a."groupId" AND g."schoolId"=a."schoolId"
+    WHERE a."schoolId"=${schoolId} AND g."schemeId"=${schemeId}::uuid AND g."active" AND g."deletedAt" IS NULL
+      AND (${exclude}::uuid IS NULL OR g."id"<>${exclude}::uuid)
+      AND a."startDate"<a."endDate" AND a."startDate"<${to}::date AND a."endDate">${from}::date
+    GROUP BY a."teacherId" ORDER BY a."teacherId"`;
+}
+
+// Shared relation for roster and export: client IDs never define the school scope.
+export function rosterRelation(
+  schoolId: string,
+  schemeId: string,
+  date: Date,
+  q: { q: string; state?: string; groupId?: string },
+) {
+  return Prisma.sql`FROM "Student" s JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=${date}::date AND e."endDate">${date}::date
+    JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=${schoolId}
+    JOIN "ClassTeachingPlan" p ON p."classId"=c."id" AND p."schoolId"=${schoolId} AND p."schemeId"=${schemeId}::uuid AND p."startDate"<=${date}::date AND p."endDate">${date}::date
+    LEFT JOIN "GroupMember" m ON m."studentId"=s."id" AND m."schemeId"=${schemeId}::uuid AND m."schoolId"=${schoolId} AND m."startDate"<=${date}::date AND m."endDate">${date}::date
+    LEFT JOIN "TeachingGroup" g ON g."id"=m."groupId" AND g."schoolId"=${schoolId}
+    WHERE s."schoolId"=${schoolId} AND (s."studentNo" ILIKE ${"%" + q.q + "%"} OR s."lastName" ILIKE ${"%" + q.q + "%"} OR s."firstName" ILIKE ${"%" + q.q + "%"})
+    ${q.state === "UNASSIGNED" ? Prisma.sql`AND m."id" IS NULL` : q.state === "ASSIGNED" ? Prisma.sql`AND m."id" IS NOT NULL` : Prisma.empty}
+    ${q.groupId ? Prisma.sql`AND m."groupId"=${q.groupId}::uuid` : Prisma.empty}`;
 }
 export async function checkInternalTeacher(
   tx: Prisma.TransactionClient,

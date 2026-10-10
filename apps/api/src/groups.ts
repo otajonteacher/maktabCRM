@@ -31,6 +31,8 @@ import {
   internalBudget,
   teacherConflicts,
   checkInternalTeacher,
+  teacherUsage,
+  rosterRelation,
 } from "./group-rules";
 import {
   CloseBody,
@@ -45,6 +47,7 @@ import {
   PlanBody,
   RosterQuery,
   SchemeBody,
+  SchemeListQuery,
   SchemeUpdate,
   TeacherBody,
   TeacherQuery,
@@ -634,6 +637,7 @@ export class GroupService {
         reserved: null,
         remaining: 500,
         unavailableTeacherIds: [],
+        teacherUsage: await teacherUsage(this.db, req.actor.schoolId, schemeId, dates.startDate, dates.endDate, q.excludeGroupId),
       };
     return {
       ...(await internalBudget(
@@ -644,6 +648,7 @@ export class GroupService {
         dates.endDate,
         q.excludeGroupId,
       )),
+      teacherUsage: [],
       unavailableTeacherIds: await teacherConflicts(
         this.db,
         req.actor.schoolId,
@@ -1065,10 +1070,7 @@ export class GroupService {
       const g = await this.group(this.db, req.actor.schoolId, q.groupId);
       if (g.schemeId !== schemeId || g.deletedAt) throw new NotFoundException();
     }
-    const query = Prisma.sql`FROM "Student" s JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${req.actor.schoolId} AND e."startDate"<=${date}::date AND e."endDate">${date}::date JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=${req.actor.schoolId}
-   JOIN "ClassTeachingPlan" p ON p."classId"=c."id" AND p."schoolId"=${req.actor.schoolId} AND p."schemeId"=${schemeId}::uuid AND p."startDate"<=${date}::date AND p."endDate">${date}::date
-   LEFT JOIN "GroupMember" m ON m."studentId"=s."id" AND m."schemeId"=${schemeId}::uuid AND m."schoolId"=${req.actor.schoolId} AND m."startDate"<=${date}::date AND m."endDate">${date}::date LEFT JOIN "TeachingGroup" g ON g."id"=m."groupId" AND g."schoolId"=${req.actor.schoolId}
-   WHERE s."schoolId"=${req.actor.schoolId} AND (s."studentNo" ILIKE ${"%" + q.q + "%"} OR s."lastName" ILIKE ${"%" + q.q + "%"} OR s."firstName" ILIKE ${"%" + q.q + "%"}) ${q.state === "UNASSIGNED" ? Prisma.sql`AND m."id" IS NULL` : q.state === "ASSIGNED" ? Prisma.sql`AND m."id" IS NOT NULL` : Prisma.empty} ${q.groupId ? Prisma.sql`AND m."groupId"=${q.groupId}::uuid` : Prisma.empty}`;
+    const query = rosterRelation(req.actor.schoolId, schemeId, date, q);
     const [items, count] = await this.db.$transaction([
       this.db.$queryRaw<unknown[]>(
         Prisma.sql`SELECT s."id",s."studentNo",s."lastName",s."firstName",s."middleName",s."status"::text,c."code" AS "classCode",g."id" AS "groupId",g."code" AS "groupCode",m."startDate",m."endDate" ${query} ORDER BY c."grade",c."label",regexp_replace(s."studentNo",'[0-9]+$',''),substring(s."studentNo" FROM '[0-9]+$')::numeric ASC NULLS LAST,s."studentNo",s."id" LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
@@ -1159,10 +1161,11 @@ export class GroupController {
   ) {}
   @Get("schemes") async schemes(
     @Req() req: AuthRequest,
-    @Query() q: ListQuery,
+    @Query() q: SchemeListQuery,
   ) {
     const where: Prisma.GroupSchemeWhereInput = {
       schoolId: req.actor.schoolId,
+      ...(q.mode ? { mode: q.mode } : {}),
       ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}),
       ...(q.active ? { active: q.active === "true" } : {}),
       ...(q.q

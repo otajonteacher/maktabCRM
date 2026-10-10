@@ -250,7 +250,7 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .group-scheme-select{display:block;max-width:650px}
 .group-scheme-info{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:20px;padding:18px;background:var(--surface-soft,#f6f5fc);border-radius:12px}
 .group-scheme-info p{margin:8px 0 0}
-.group-class-options{display:flex;flex-wrap:wrap;gap:12px;max-height:240px;overflow:auto;padding:8px 0}
+.group-class-options{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0}
 .group-class-options label{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--border,#e8e5f2);border-radius:10px}
 .group-class-options input,.group-assignment-bar input,.data-table input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary,#7046e8);padding:0}
 .group-roster-filters{display:grid;grid-template-columns:160px minmax(150px,1.4fr) minmax(140px,1fr) minmax(140px,1fr) auto;align-items:end;gap:12px;margin:20px 0}
@@ -271,3 +271,13 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .group-roster-section .card-heading{margin-bottom:0}
 .group-partition-filters{grid-template-columns:160px minmax(150px,1fr) auto}
 @media(max-width:600px){.group-partition-filters{grid-template-columns:minmax(0,1fr)}}
+
+.nav-chevron{margin-left:auto}.nav-submenu{padding-left:22px}.nav-submenu .nav-item{min-height:38px}
+.group-compact-table td{padding:10px 12px;line-height:1.5;height:46px}
+.group-compact-table{min-width:760px}
+.group-roster-section .group-compact-table td:nth-child(3){min-width:220px}
+.group-compact-table th{padding:10px 12px;height:42px}
+.group-compact-table td:first-child:has(input[type=checkbox]){width:40px;min-width:40px;max-width:40px}
+.group-compact-table input[type=checkbox],.group-class-options input{min-height:18px;margin:0;vertical-align:middle}
+.group-expand-button{display:flex;margin:14px auto 0;min-height:40px}
+.group-teacher-notice{font-size:12px;line-height:1.6;padding:10px 12px;background:color-mix(in srgb,var(--brand) 6%,white);border-left:3px solid var(--brand);border-radius:8px;margin:12px 0;color:var(--ink)}

@@ -135,6 +135,7 @@ export type GroupAvailability = {
   reserved: number | null;
   remaining: number;
   unavailableTeacherIds: string[];
+  teacherUsage: { teacherId: string; groups: number }[];
 };
 export function groupAvailability(
   scheme: Scheme,
@@ -154,4 +155,16 @@ export function groupAvailability(
       }),
     { signal },
   );
+}
+
+export type GroupMode = "INTERNAL_GROUP" | "LEVEL_GROUP";
+export function schemeHeading(scheme: Scheme) {
+  const codes = [...scheme.plans]
+    .sort((a, b) =>
+      a.schoolClass.code.localeCompare(b.schoolClass.code, "uz", {
+        numeric: true,
+      }),
+    )
+    .map((p) => p.schoolClass.code);
+  return `${scheme.subject.name} — ${codes.join(", ")} ${scheme.mode === "LEVEL_GROUP" ? "daraja guruhlari" : "sinf guruhlari"}`;
 }

@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { api } from "@/lib/api";
-import { Scheme, downloadGroupTemplate } from "@/lib/groups";
+import { Scheme, downloadGroupTemplate, schemeHeading } from "@/lib/groups";
 import { Button } from "./button";
 import { Pagination, useAction } from "./student-controls";
 type Job = {
@@ -140,7 +140,7 @@ export function GroupImport({
         <div>
           <h2>O‘quvchilarni guruhlarga Excel orqali biriktirish</h2>
           <p className="muted">
-            {scheme.name} · Namuna → tekshirish → oldindan ko‘rish → tasdiqlash
+            {schemeHeading(scheme)} · Namuna → tekshirish → oldindan ko‘rish → tasdiqlash
           </p>
         </div>
         <Button
