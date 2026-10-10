@@ -882,3 +882,142 @@ describe('permanent database-assigned student numbers',()=>{
   const row=one.items[0],edit=await a.send('/students/'+row.id,'PATCH',{...studentBody,firstName:'Edited',version:row.version});expect(edit.status).toBe(200);expect(edit.data.studentNo).toBe('MAKTAB2');
  });
 });
+
+describe('manual student creation with initial class admission', () => {
+  let previousAudits = 0;
+  beforeEach(async () => {
+    previousAudits = await db.auditEvent.count({where:{action:{in:['STUDENT_CREATED','STUDENT_ENROLLED']}}});
+  });
+  const admission = (schoolClass: { id: string }, startDate = '2026-09-01') => ({
+    classId: schoolClass.id, startDate,
+  });
+  async function expectNoPartialCreation() {
+    expect(await db.student.count()).toBe(0);
+    expect(await db.guardian.count()).toBe(0);
+    expect(await db.studentGuardian.count()).toBe(0);
+    expect(await db.classEnrollment.count()).toBe(0);
+    expect((await migration.query('SELECT * FROM "StudentNumberCounter"')).rows).toHaveLength(0);
+    expect(await db.auditEvent.count({where:{action:{in:['STUDENT_CREATED','STUDENT_ENROLLED']}}})).toBe(previousAudits);
+  }
+  it('creates the pupil, guardian, initial history and both audits atomically with one permanent number', async () => {
+    const {a} = await enrolled(), {schoolClass} = await studentClass(a), users = await db.user.count();
+    const result = await a.send('/students', 'POST', {...studentCreate, enrollment: admission(schoolClass)});
+    expect(result.status).toBe(201);
+    const row = result.data;
+    expect(row.status).toBe('ACTIVE'); expect(row.version).toBe(1); expect(row.studentNo).toBe('MAKTAB1');
+    expect(row.guardian).toBeUndefined(); expect(row.schoolId).toBeUndefined(); expect(await db.user.count()).toBe(users);
+    const history = (await a.send('/students/'+row.id+'/enrollments')).data.items;
+    expect(history).toHaveLength(1); expect(history[0].schoolClass.id).toBe(schoolClass.id);
+    expect(history[0].startDate.slice(0,10)).toBe('2026-09-01'); expect(history[0].endDate.slice(0,10)).toBe('2027-06-01');
+    const links = (await a.send('/students/'+row.id+'/guardians')).data;
+    expect(links.activeCount).toBe(1); expect(links.items[0].guardian.phone).toBe(guardianContact.phone);
+    expect(links.items[0].financialAccess).toBe(false); expect(links.items[0].notifications).toBe(false);
+    const roster = (await a.send('/students?classId='+schoolClass.id)).data;
+    expect(roster.total).toBe(1); expect(roster.items[0].id).toBe(row.id);
+    expect(JSON.stringify(roster)).not.toContain(guardianContact.phone); expect(roster.items[0].birthDate).toBeUndefined();
+    expect((await a.send('/students/summary')).data.total).toBe(1);
+    const records = await db.auditEvent.findMany({where:{entityId:row.id},orderBy:{sequence:'asc'},select:{action:true,actorId:true,actorRole:true,before:true,after:true,reason:true}});
+    expect(records.map((r:any)=>r.action)).toEqual(['STUDENT_CREATED','STUDENT_ENROLLED']);
+    expect(records.every((r:any)=>r.actorId===directorId&&r.actorRole==='DIRECTOR')).toBe(true);
+    expect(records[1].after.classId).toBe(schoolClass.id);
+    expect(JSON.stringify(records)).not.toContain(guardianContact.phone); expect(JSON.stringify(records)).not.toContain(studentBody.birthDate);
+    expect((await a.send('/students/'+row.id,'PATCH',{...studentBody,version:row.version,enrollment:admission(schoolClass)})).status).toBe(400);
+    expect((await createStudent(a)).studentNo).toBe('MAKTAB2');
+  });
+  it('supports an open draft year and leaves omitted admission as READY without a birth date', async () => {
+    const {a} = await enrolled(), year = await setupYear(a);
+    const schoolClass = (await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id})).data;
+    expect((await a.send('/students','POST',{...studentCreate,enrollment:admission(schoolClass)})).data.status).toBe('ACTIVE');
+    const ready = await a.send('/students','POST',{...studentCreate,birthDate:null});
+    expect(ready.status).toBe(201); expect(ready.data.status).toBe('READY'); expect(ready.data.version).toBe(0);
+    expect((await a.send('/students/'+ready.data.id+'/enrollments')).data.items).toEqual([]);
+  });
+  it('rejects malformed nested admission, missing pairs and client-owned fields without echoing contact data', async () => {
+    const {a} = await enrolled(), {schoolClass} = await studentClass(a), valid = admission(schoolClass);
+    const malformed = [null, [], [valid], 'class', true, {}, {classId:valid.classId}, {startDate:valid.startDate},
+      {...valid,classId:'not-a-uuid'}, {...valid,startDate:'2026-02-30'}, {...valid,startDate:'2026-09-01T00:00:00Z'},
+      {...valid,startDate:42}];
+    for (const enrollment of malformed) {
+      const result = await a.send('/students','POST',{...studentCreate,enrollment});
+      expect(result.status).toBe(400); expect(JSON.stringify(result.data)).not.toContain(guardianContact.phone);
+    }
+    for (const extra of [{schoolId:'foreign'},{academicYearId:randomUUID()},{studentId:randomUUID()},{version:0},
+      {reason:'Client controlled audit'},{status:'ACTIVE'},{actorId:directorId},{role:'DIRECTOR'},{financialAccess:true}]) {
+      expect((await a.send('/students','POST',{...studentCreate,enrollment:{...valid,...extra}})).status).toBe(400);
+    }
+    await expectNoPartialCreation();
+  });
+  it('requires an authenticated director and valid CSRF and origin even with a valid class', async () => {
+    const {a} = await enrolled(), {schoolClass} = await studentClass(a), body = {...studentCreate,enrollment:admission(schoolClass)};
+    const anonymous = new Agent(); await anonymous.prepare(); expect((await anonymous.send('/students','POST',body)).status).toBe(401);
+    expect((await a.send('/students','POST',body,{'x-csrf-token':''})).status).toBe(403);
+    expect((await a.send('/students','POST',body,{origin:'https://evil.invalid'})).status).toBe(403);
+    const raw=token(), teacher=await db.user.findUnique({where:{id:teacherId}});
+    await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
+    const unauthorized=new Agent(); await unauthorized.prepare(); unauthorized.cookies.set('maktab_session',raw);
+    try {
+      for (const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']) {
+        await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',[role,teacherId]);
+        expect((await unauthorized.send('/students','POST',body)).status).toBe(403);
+      }
+    } finally {await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[teacherId]);}
+    await expectNoPartialCreation();
+  });
+  it('rejects unknown class IDs and scopes class lookup to the actor school without partial writes', async () => {
+    const {a}=await enrolled(), {schoolClass}=await studentClass(a);
+    const unknown=await a.send('/students','POST',{...studentCreate,enrollment:admission({id:randomUUID()})});
+    expect(unknown.status).toBe(400); expect(unknown.data.code).toBe('STUDENT_CLASS');
+    // This installation has a singleton School constraint; verify wrong-school
+    // lookup directly without disabling the database's security constraints.
+    const service=app.get(require('../apps/api/dist/students').StudentService);
+    await expect(service.classFor(db,'foreign',schoolClass.id,'2026-09-01')).rejects.toMatchObject({code:'STUDENT_CLASS'});
+    await expectNoPartialCreation();
+  });
+  it('rechecks archived classes and closed years at saving time', async () => {
+    const {a}=await enrolled(), {year,schoolClass}=await studentClass(a), body={...studentCreate,enrollment:admission(schoolClass)};
+    await fixtures.schoolClass.update({where:{id:schoolClass.id},data:{active:false}});
+    expect((await a.send('/students','POST',body)).data.code).toBe('STUDENT_CLASS');
+    await fixtures.schoolClass.update({where:{id:schoolClass.id},data:{active:true}});
+    await fixtures.academicYear.update({where:{id:year.id},data:{status:'CLOSED'}});
+    expect((await a.send('/students','POST',body)).data.code).toBe('STUDENT_CLASS'); await expectNoPartialCreation();
+  });
+  it('requires birth date and checks admission against real dates, year boundaries and school today', async () => {
+    const {a}=await enrolled(), {schoolClass}=await studentClass(a);
+    expect((await a.send('/students','POST',{...studentCreate,birthDate:null,enrollment:admission(schoolClass)})).data.code).toBe('STUDENT_BIRTH');
+    expect((await a.send('/students','POST',{...studentCreate,birthDate:'2026-09-02',enrollment:admission(schoolClass)})).data.code).toBe('STUDENT_DATE');
+    for (const date of ['2026-08-31','2027-06-01','2099-01-01']) {
+      expect((await a.send('/students','POST',{...studentCreate,enrollment:admission(schoolClass,date)})).status).toBe(400);
+    }
+    const {schoolToday,dateOnly,nextDate}=require('../apps/api/dist/student-rules');
+    const tomorrow=nextDate(dateOnly(schoolToday())).toISOString().slice(0,10);
+    const future=await a.send('/students','POST',{...studentCreate,enrollment:admission(schoolClass,tomorrow)});
+    expect(future.status).toBe(400); expect(['STUDENT_DATE','STUDENT_CLASS']).toContain(future.data.code);
+    await expectNoPartialCreation();
+  });
+  it('admits only one of two concurrent creations competing for the last seat', async () => {
+    const {a}=await enrolled(), {schoolClass}=await studentClass(a,1);
+    const results=await Promise.all(['First','Second'].map(firstName=>a.send('/students','POST',{...studentCreate,firstName,enrollment:admission(schoolClass)})));
+    expect(results.map(r=>r.status).sort()).toEqual([201,409]); expect(results.find(r=>r.status===409)!.data.code).toBe('STUDENT_CAPACITY');
+    expect(await db.student.count()).toBe(1); expect(await db.guardian.count()).toBe(1);
+    expect(await db.studentGuardian.count()).toBe(1); expect(await db.classEnrollment.count()).toBe(1);
+    expect(await db.auditEvent.count({where:{action:{in:['STUDENT_CREATED','STUDENT_ENROLLED']}}})).toBe(previousAudits + 2);
+    expect((await createStudent(a)).studentNo).toBe('MAKTAB2');
+  });
+  it('checks seat availability over the full proposed interval, including later overlapping admissions', async () => {
+    const {a}=await enrolled(), {schoolClass}=await studentClass(a,1);
+    expect((await a.send('/students','POST',{...studentCreate,enrollment:admission(schoolClass,'2026-10-01')})).status).toBe(201);
+    const result=await a.send('/students','POST',{...studentCreate,firstName:'Earlier',enrollment:admission(schoolClass)});
+    expect(result.status).toBe(409); expect(result.data.code).toBe('STUDENT_CAPACITY');
+    expect(await db.student.count()).toBe(1); expect(await db.guardian.count()).toBe(1); expect(await db.classEnrollment.count()).toBe(1);
+    expect((await createStudent(a)).studentNo).toBe('MAKTAB2');
+  });
+  it('rolls back pupil, guardian, history and number if either required audit fails', async () => {
+    const {a}=await enrolled(), {schoolClass}=await studentClass(a), body={...studentCreate,enrollment:admission(schoolClass)};
+    for (const action of ['STUDENT_CREATED','STUDENT_ENROLLED']) {
+      await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT initial_admission_audit_reject CHECK ("action"<>'${action}') NOT VALID`);
+      try {expect((await a.send('/students','POST',body)).status).toBe(500); await expectNoPartialCreation();}
+      finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT initial_admission_audit_reject');}
+    }
+    const saved=await a.send('/students','POST',body); expect(saved.status).toBe(201); expect(saved.data.studentNo).toBe('MAKTAB1');
+  });
+});
