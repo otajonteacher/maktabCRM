@@ -30,6 +30,8 @@ Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski 
 
 Yangi shablon ochilganda **Malumotlar** varag‘i tanlanadi. Ro‘yxatingizni adashib **Namuna**ga yozgan bo‘lsangiz, sarlavhasiz ma’lumot qatorlarini nusxalab, **Malumotlar → A2**ga qiymatlar sifatida joylang. Birinchi satrdagi ustun nomlarini saqlang. Malumotlar bo‘sh bo‘lsa, tizim aynan shu sababni va Namuna import qilinmasligini ko‘rsatadi; undan qatorlarni avtomatik olib saqlamaydi. Excel qo‘shadigan tanish xizmat metama’lumotlari endi tekshiruvni to‘sib qo‘ymaydi; xavfli yoki noma’lum kengaytmalar rad etiladi.
 
+Excelda filtrni o‘chirgan bo‘lsangiz ham, dastur filtr diapazonining ichki xizmat nomini saqlab qolishi mumkin. 2026-10-10 moslik tuzatishi bu aniq lokal yozuvni tekshirib olib tashlaydi; kataklarni qayta to‘ldirish shart emas. Faol filtr va yashirilgan satrlar qabul qilinmaydi: **Данные → Фильтр**ni o‘chirib, barcha satr/ustunlarni oching. Tuzatishdan oldingi versiyada xato qolsa, yangi shablonning Malumotlar varag‘iga ma’lumotlarni **qiymatlar sifatida** ko‘chirish ichki xizmat yozuvini olib o‘tmaydi.
+
 ## O‘quvchi faylini tayyorlash
 
 1. **O‘quvchilar** sahifasida o‘quv yilini tanlang; sinflar shu yilga tegishli bo‘lsin. **Excel namunasini olish** orqali `oquvchilar-v1.xlsx`ni oling.

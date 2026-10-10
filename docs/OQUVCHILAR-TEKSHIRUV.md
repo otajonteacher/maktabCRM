@@ -62,6 +62,14 @@ Runtime DB roli scope/userId/importId va bog‘lanish huquqlarini o‘zboshimcha
 
 Sinovlar alohida lokal test bazasi va sun’iy ma’lumotlar bilan bajarildi. Foydalanuvchi yuborgan haqiqiy bolalar/xodimlar fayli test yoki yangi fixture sifatida ishlatilmadi. Production HTTPS, disk/backup shifrlashi, kalit aylantirish, tiklash sinovi va monitoring ushbu lokal tekshiruv bilan tasdiqlanmaydi; productionga tayyorgarlik alohida bosqich.
 
+### 2026-10-10 — Excel filtr xizmat nomi bilan moslik
+
+Yuborilgan faylda 528 qator matn kataklari, formula va yashirilgan satr/ustun yo‘q; rad etilish sababi workbookda qolgan `_xlnm._FilterDatabase` xizmat nomi bo‘ldi. Faqat standart atributlar, lokal absolyut diapazon, shablon ustunlari, to‘g‘ri varaq indeksi/nomi va mavjud satr limitlari bilan bu yozuv olib tashlanadi. Erkin named formula, tashqi manba, faol filtr yoki haqiqiy yashirilgan ma’lumot qabul qilinmaydi.
+
+Yuborilgan asl fayl yangi qat’iy workerda o‘qish diagnostikasidan o‘tdi: 528 qator; fayl o‘zgartirilmadi, shaxsiy qiymatlar log/test/Gitga ko‘chmadi, bazaga import qilinmadi. Bu foydalanuvchining lokal sinflari, sig‘imi, sanalari yoki dublikatlari tasdiqlandi degani emas: ular ilovada qayta Tekshirish orqali baholanadi.
+
+Sun’iy metadata bilan o‘quvchi va o‘qituvchi worker/HTTP upload → preview → confirm sinovlari ishlaydi. Yangi uchta test orqali noto‘g‘ri nom/scope/namespace, tashqi yoki formula diapazoni, ortiqcha atribut/bola, katta diapazon, takroriy nom, boshqa XML qismiga ko‘chirish, haqiqiy hidden row va faol filtr rad etilishi tekshirildi. Bo‘sh standart `definedNames` konteyneri ham qo‘llab-quvvatlanadi; oldingi mustaqil openpyxl orqali qayta saqlangan 28 qatorlik sun’iy o‘quvchi/o‘qituvchi fayllari ikkala workerda qayta o‘qildi. Jami **7 fayldagi 98 test** o‘tdi. Yangi paket, migratsiya yoki frontend o‘zgarishi yo‘q; yangilash uchun `git pull --ff-only` va `npm run dev` yetarli. Toza checkoutda paketlarni o‘rnatish talabi qoladi.
+
 ## Lokal yangilash — Windows CMD
 
 Branch main’ga birlashtirilgandan so‘ng ishlayotgan devni Ctrl+C bilan to‘xtating:

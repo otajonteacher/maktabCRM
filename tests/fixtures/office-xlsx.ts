@@ -1,4 +1,16 @@
 // Synthetic Office save metadata, with no user document IDs, paths or contacts.
+export function withFilterMetadata(
+  source: Record<string, string>,
+  column = "G",
+  lastRow = 2,
+) {
+  const parts = { ...source };
+  parts["xl/workbook.xml"] = parts["xl/workbook.xml"].replace(
+    "</workbook>",
+    `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">'Malumotlar'!$A$1:$${column}$${lastRow}</definedName></definedNames></workbook>`,
+  );
+  return parts;
+}
 export function withOfficeMetadata(source: Record<string, string>) {
   const parts = { ...source };
   const office =

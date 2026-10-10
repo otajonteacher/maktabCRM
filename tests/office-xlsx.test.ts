@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { withOfficeMetadata } from "./fixtures/office-xlsx";
+import { withFilterMetadata, withOfficeMetadata } from "./fixtures/office-xlsx";
 const require = createRequire(import.meta.url);
 const {
   templateParts,
@@ -17,6 +17,93 @@ const row = [
   "00",
 ];
 describe("strict Microsoft Office save metadata compatibility", () => {
+  it("discards only the built-in bounded filter range for both import schemas without changing cells", async () => {
+    for (const [kind, columns, values] of [
+      ["teachers", "G", row],
+      [
+        "students",
+        "H",
+        [
+          "00002",
+          "Sinov",
+          "O‘quvchi",
+          "",
+          "2013-01-15",
+          "OGIL",
+          "7-A",
+          "2026-09-01",
+        ],
+      ],
+    ] as const) {
+      const parts = withFilterMetadata(
+        withOfficeMetadata(templateParts([[...values]], kind)),
+        columns,
+      );
+      expect(await parseInWorker(await zipParts(parts), kind)).toEqual([
+        [...values],
+      ]);
+      const empty = withOfficeMetadata(templateParts([[...values]], kind));
+      empty["xl/workbook.xml"] = empty["xl/workbook.xml"].replace(
+        "</workbook>",
+        "<definedNames/></workbook>",
+      );
+      expect(await parseInWorker(await zipParts(empty), kind)).toEqual([
+        [...values],
+      ]);
+    }
+  });
+  it("rejects formulas, external or oversized ranges, wrong scopes, spoofed attributes and duplicate filter names", async () => {
+    for (const [from, to] of [
+      ["_xlnm._FilterDatabase", "OtherName"],
+      ["'Malumotlar'!$A$1:$G$2", 'HYPERLINK("https://evil.invalid/")'],
+      ["'Malumotlar'!$A$1:$G$2", "'[external.xlsx]Malumotlar'!$A$1:$G$2"],
+      ["'Malumotlar'!$A$1:$G$2", "'Malumotlar'!$A$1:$G$5002"],
+      ["'Malumotlar'!$A$1:$G$2", "'Malumotlar'!$A$1:$H$2"],
+      ["'Malumotlar'!$A$1:$G$2", "'Malumotlar'!$A$1:$G$0"],
+      ['localSheetId="1"', 'localSheetId="0"'],
+      ['localSheetId="1"', 'localSheetId="3"'],
+      ['localSheetId="1"', 'localSheetId="1" role="DIRECTOR"'],
+      [
+        'localSheetId="1"',
+        'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" x:localSheetId="1"',
+      ],
+      ['hidden="1"', 'hidden="0"'],
+      ["</definedName>", "<c/></definedName>"],
+      [
+        "</definedNames>",
+        '<definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">Malumotlar!$A$1:$G$2</definedName></definedNames>',
+      ],
+    ]) {
+      const parts = withFilterMetadata(templateParts([row]));
+      parts["xl/workbook.xml"] = parts["xl/workbook.xml"].replace(from, to);
+      await expect(parseInWorker(await zipParts(parts))).rejects.toThrow();
+    }
+  });
+  it("keeps hidden rows, formulas, active filters and filter names outside workbook metadata forbidden", async () => {
+    for (const [part, from, to] of [
+      ["xl/worksheets/sheet2.xml", '<row r="2">', '<row r="2" hidden="1">'],
+      [
+        "xl/worksheets/sheet2.xml",
+        "<sheetData>",
+        '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">Malumotlar!$A$1:$G$2</definedName></definedNames><sheetData>',
+      ],
+      [
+        "xl/worksheets/sheet2.xml",
+        "</sheetData>",
+        '</sheetData><autoFilter ref="A1:G2"/>',
+      ],
+      ["xl/workbook.xml", "'Malumotlar'!$A$1:$G$2", "<f>1+1</f>"],
+      [
+        "xl/workbook.xml",
+        "<definedNames>",
+        '<definedNames xmlns="http://schemas.invalid/metadata">',
+      ],
+    ]) {
+      const parts = withFilterMetadata(templateParts([row]));
+      parts[part] = parts[part].replace(from, to);
+      await expect(parseInWorker(await zipParts(parts))).rejects.toThrow();
+    }
+  });
   it("accepts and discards known path/revision/default style/theme metadata without changing values", async () => {
     const rows = await parseInWorker(
       await zipParts(withOfficeMetadata(templateParts([row]))),

@@ -150,7 +150,7 @@ type Node = {
   children: Node[];
   text: string;
 };
-function xml(data: Buffer, part: string): Node {
+function xml(data: Buffer, part: string, columns: number): Node {
   const parser = new SaxesParser({ xmlns: true });
   let root: Node | undefined;
   const stack: Node[] = [];
@@ -165,9 +165,28 @@ function xml(data: Buffer, part: string): Node {
     throw Error("XML");
   });
   parser.on("opentag", (tag) => {
+    // Excel may retain this built-in filter range after removing AutoFilter.
+    // It is accepted only here and then checked as a bounded local range,
+    // never evaluated as a formula or used to select the imported rows.
+    const filterName =
+      part === "xl/workbook.xml" &&
+      tag.uri === SS &&
+      tag.local === "definedName" &&
+      stack.length === 2 &&
+      stack[0].uri === SS &&
+      stack[0].name === "workbook" &&
+      stack[1].uri === SS &&
+      stack[1].name === "definedNames" &&
+      Object.values(tag.attributes).some(
+        (a) =>
+          a.uri === "" &&
+          a.local === "name" &&
+          a.value === "_xlnm._FilterDatabase",
+      );
     if (
       ++count > 200000 ||
       stack.length >= 24 ||
+      (tag.local === "definedName" && !filterName) ||
       [
         "f",
         "formula",
@@ -177,7 +196,6 @@ function xml(data: Buffer, part: string): Node {
         "oleObject",
         "externalReference",
         "connection",
-        "definedName",
         "ddeLink",
         "oleLink",
         "controls",
@@ -200,7 +218,10 @@ function xml(data: Buffer, part: string): Node {
       if (a.prefix === "xmlns" || a.name === "xmlns") continue;
       if (
         a.value.length > 2000 ||
-        (a.local === "hidden" && ["1", "true"].includes(a.value)) ||
+        (filterName && a.uri !== "") ||
+        (!filterName &&
+          a.local === "hidden" &&
+          ["1", "true"].includes(a.value)) ||
         (a.local === "zeroHeight" && ["1", "true"].includes(a.value)) ||
         Object.hasOwn(attrs, a.local)
       )
@@ -262,13 +283,13 @@ function xml(data: Buffer, part: string): Node {
   });
   parser.write(new TextDecoder("utf-8", { fatal: true }).decode(data)).close();
   if (!root) throw Error("XML");
-  stripOfficeMetadata(root, part);
+  stripOfficeMetadata(root, part, columns);
   return root;
 }
 // Only these inert Office save records are discarded. Unknown extension parts
 // or descendants remain forbidden; no path is opened and no alternative branch
 // is executed. Every node still passes the XML/formula/depth/size checks above.
-function stripOfficeMetadata(root: Node, part: string) {
+function stripOfficeMetadata(root: Node, part: string, columns: number) {
   const attributes = (node: Node, allowed: string[]) => {
     if (Object.keys(node.attrs).some((key) => !allowed.includes(key)))
       throw Error("Office metadata");
@@ -282,7 +303,45 @@ function stripOfficeMetadata(root: Node, part: string) {
     root.name === "workbook" &&
     root.uri === SS
   ) {
+    const sheets = root.children.find(
+      (node) => node.uri === SS && node.name === "sheets",
+    );
+    const filterScopes = new Set<string>();
+    let filterContainer = false;
     root.children = root.children.filter((node) => {
+      if (node.uri === SS && node.name === "definedNames") {
+        attributes(node, []);
+        if (filterContainer || node.text.trim() || node.children.length > 3)
+          throw Error("Filter metadata");
+        filterContainer = true;
+        for (const range of node.children) {
+          attributes(range, ["name", "localSheetId", "hidden"]);
+          const scope = range.attrs.localSheetId;
+          const match =
+            /^(?:'(Yoriqnoma|Malumotlar|Namuna)'|(Yoriqnoma|Malumotlar|Namuna))!\$A\$1:\$([A-H])\$([1-9][0-9]{0,3})$/.exec(
+              range.text,
+            );
+          const sheetName = match?.[1] || match?.[2];
+          const expectedColumn =
+            sheetName === "Yoriqnoma" ? "A" : String.fromCharCode(64 + columns);
+          if (
+            range.uri !== SS ||
+            range.name !== "definedName" ||
+            range.attrs.name !== "_xlnm._FilterDatabase" ||
+            !/^[0-2]$/.test(scope || "") ||
+            filterScopes.has(scope) ||
+            !["1", "true"].includes(range.attrs.hidden) ||
+            range.children.length ||
+            !match ||
+            sheets?.children[Number(scope)]?.attrs.name !== sheetName ||
+            match[3] !== expectedColumn ||
+            Number(match[4]) > (sheetName === "Malumotlar" ? 5001 : 100)
+          )
+            throw Error("Filter metadata");
+          filterScopes.add(scope);
+        }
+        return false;
+      }
       if (node.uri === MC && node.name === "AlternateContent") {
         attributes(node, []);
         if (node.text.trim() || node.children.length !== 1)
@@ -633,7 +692,7 @@ export async function parseTeacherXlsx(
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
     if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
-    const node = xml(data, name);
+    const node = xml(data, name, headers.length);
     const expected =
       name === "[Content_Types].xml"
         ? TYPES
