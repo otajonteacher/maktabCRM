@@ -17,6 +17,8 @@ import {
   dateValue,
   modeNames,
   periodText,
+  GroupAvailability,
+  groupAvailability,
 } from "@/lib/groups";
 export type ConfigKind =
   | "scheme"
@@ -62,6 +64,49 @@ export function GroupConfig({
     [eligible, setEligible] = useState<Person[]>([]),
     [teacherError, setTeacherError] = useState(""),
     [loading, setLoading] = useState(false);
+  const [startDate, setStartDate] = useState(
+      scheme ? dateValue(scheme.startDate) : dateValue(year.startDate),
+    ),
+    [endDate, setEndDate] = useState(
+      scheme ? inclusiveEnd(scheme.endDate) : dateValue(year.endDate),
+    ),
+    [availability, setAvailability] = useState<GroupAvailability | null>(null),
+    [budgetLoading, setBudgetLoading] = useState(false),
+    [budgetError, setBudgetError] = useState(""),
+    [capacity, setCapacity] = useState(String(row?.capacity || 20));
+  const needsBudget =
+    (kind === "group" || kind === "group-edit") &&
+    scheme?.mode === "INTERNAL_GROUP";
+  useEffect(() => {
+    if (!needsBudget || !scheme) return;
+    const c = new AbortController();
+    setBudgetLoading(true);
+    setBudgetError("");
+    setAvailability(null);
+    groupAvailability(
+      scheme,
+      row ? dateValue(row.startDate) : startDate,
+      row ? inclusiveEnd(row.endDate) : endDate,
+      row?.id,
+      c.signal,
+    )
+      .then((v) => {
+        if (c.signal.aborted) return;
+        setAvailability(v);
+        if (kind === "group") setCapacity(String(Math.min(500, v.remaining)));
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setBudgetError(e instanceof Error ? e.message : "Sig‘im yuklanmadi.");
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setBudgetLoading(false);
+      });
+    return () => c.abort();
+  }, [needsBudget, scheme, row, startDate, endDate, kind]);
+  const visibleTeachers = eligible.filter(
+    (p) => !availability?.unavailableTeacherIds.includes(p.id),
+  );
   const needsTeacher = kind === "group" || kind === "plan";
   useEffect(() => {
     if (!needsTeacher || !subjectId) return;
@@ -244,8 +289,21 @@ export function GroupConfig({
                     type="number"
                     name="capacity"
                     min={1}
-                    max={500}
-                    defaultValue={row?.capacity || 20}
+                    max={
+                      needsBudget
+                        ? Math.max(
+                            row?.capacity || 0,
+                            Math.min(500, availability?.remaining || 0),
+                          )
+                        : 500
+                    }
+                    value={capacity}
+                    disabled={
+                      budgetLoading ||
+                      !!budgetError ||
+                      (kind === "group" && availability?.remaining === 0)
+                    }
+                    onChange={(e) => setCapacity(e.target.value)}
                   />
                 </label>
               </>
@@ -257,13 +315,17 @@ export function GroupConfig({
                   name="teacherId"
                   aria-label="O‘qituvchi"
                   required
-                  disabled={loading || !!teacherError}
-                  key={subjectId + String(loading)}
+                  disabled={loading || !!teacherError || budgetLoading}
+                  key={
+                    subjectId +
+                    String(loading) +
+                    (availability?.unavailableTeacherIds.join(",") || "")
+                  }
                 >
                   <option value="">
                     {loading ? "Yuklanmoqda…" : "O‘qituvchini tanlang"}
                   </option>
-                  {eligible.map((p) => (
+                  {visibleTeachers.map((p) => (
                     <option key={p.id} value={p.id}>
                       {fullName(p)} · {p.employeeNo}
                     </option>
@@ -285,9 +347,8 @@ export function GroupConfig({
                         ? inclusiveEnd(scheme.endDate)
                         : dateValue(year.endDate)
                     }
-                    defaultValue={dateValue(
-                      scheme?.startDate || year.startDate,
-                    )}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
                   />
                 </label>
                 <label>
@@ -302,11 +363,8 @@ export function GroupConfig({
                         ? inclusiveEnd(scheme.endDate)
                         : dateValue(year.endDate)
                     }
-                    defaultValue={
-                      scheme
-                        ? inclusiveEnd(scheme.endDate)
-                        : dateValue(year.endDate)
-                    }
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
                   />
                 </label>
               </>
@@ -359,6 +417,27 @@ export function GroupConfig({
               </p>
             </section>
           )}
+          {needsBudget && (
+            <p className="muted" role="status">
+              {budgetLoading
+                ? "Sinf sig‘imi tekshirilmoqda…"
+                : availability
+                  ? `Sinfda ${availability.pupils} ta faol o‘quvchi. Boshqa guruhlarda ${availability.reserved} ta joy. Qolgan sig‘im: ${availability.remaining}.`
+                  : ""}
+            </p>
+          )}
+          {budgetError && (
+            <p className="alert error" role="alert">
+              {budgetError}
+            </p>
+          )}
+          {kind === "group" && availability?.remaining === 0 && (
+            <p className="alert error">
+              Sinf sig‘imi guruhlarga to‘liq taqsimlangan. Yangi guruh uchun
+              avval mavjud guruh sig‘imini kamaytiring yoki foydalanilmagan
+              guruhni o‘chiring.
+            </p>
+          )}
           {teacherError && (
             <p className="alert error" role="alert">
               {teacherError}
@@ -384,7 +463,10 @@ export function GroupConfig({
               disabled={
                 loading ||
                 !!teacherError ||
-                (needsTeacher && !eligible.length) ||
+                (needsTeacher && !visibleTeachers.length) ||
+                budgetLoading ||
+                !!budgetError ||
+                (kind === "group" && availability?.remaining === 0) ||
                 (kind === "scheme" && !classIds.length)
               }
             >
@@ -449,8 +531,25 @@ export function GroupAction({
             signal: c.signal,
           })
         : undefined;
+      const budget =
+        teacherGroup && scheme?.mode === "INTERNAL_GROUP"
+          ? await groupAvailability(
+              scheme,
+              today(),
+              inclusiveEnd(target.endDate),
+              target.id,
+              c.signal,
+            )
+          : null;
+      const current = target.teachers.find(
+        (t) =>
+          dateValue(t.startDate) <= today() && dateValue(t.endDate) > today(),
+      )?.teacher.id;
       const people = teacherGroup
-        ? await teachers(scheme!.subjectId, c.signal)
+        ? (await teachers(scheme!.subjectId, c.signal)).filter(
+            (p) =>
+              p.id !== current && !budget?.unavailableTeacherIds.includes(p.id),
+          )
         : [];
       if (!c.signal.aborted) {
         setSnapshot({ target, source });
@@ -714,6 +813,63 @@ export function GroupHistory({
           </div>
         </>
       )}
+    </Dialog>
+  );
+}
+
+export function DeleteGroup({
+  group,
+  onSaved,
+  onClose,
+}: {
+  group: Group;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const action = useAction(),
+    [reason, setReason] = useState("");
+  return (
+    <Dialog title="Guruhni o‘chirish" onClose={onClose}>
+      <form
+        aria-busy={action.busy}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void action.run(async () => {
+            await api("/groups/" + group.id + "/delete", {
+              method: "POST",
+              body: JSON.stringify({ version: group.version, reason }),
+            });
+            onSaved();
+          });
+        }}
+      >
+        <p>
+          <strong>
+            {group.code} · {group.name}
+          </strong>
+        </p>
+        <p className="muted">
+          Faqat o‘quvchi biriktirish tarixi bo‘lmagan guruh o‘chiriladi.
+          Ro‘yxatdan olinadi va sig‘imi bo‘shaydi; amal hamda o‘qituvchi tarixi
+          saqlanadi. Ishlatilgan guruhni arxivlash kerak.
+        </p>
+        {action.error && (
+          <p className="alert error" role="alert">
+            {action.error}
+          </p>
+        )}
+        <fieldset className="student-fields" disabled={action.busy}>
+          <Reason value={reason} onChange={setReason} />
+          <div className="form-actions">
+            <Button secondary type="button" onClick={onClose}>
+              Bekor qilish
+            </Button>
+            <Button>
+              {action.busy ? "O‘chirilmoqda…" : "O‘chirishni tasdiqlash"}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
     </Dialog>
   );
 }

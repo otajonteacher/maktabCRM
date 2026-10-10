@@ -8,6 +8,8 @@ import {
   Search,
   Users,
   BookOpen,
+  UserRoundCog,
+  Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SchoolYear, SchoolClass, Page, today } from "@/lib/students";
@@ -32,6 +34,7 @@ import {
   GroupHistory,
   ConfigKind,
   MembershipAction,
+  DeleteGroup,
 } from "./group-forms";
 import { GroupImport } from "./group-import";
 export function GroupManager() {
@@ -143,13 +146,15 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
     } | null>(null),
     [teacherGroup, setTeacherGroup] = useState<Group | null>(null),
     [closePlan, setClosePlan] = useState<Plan | null>(null),
-    [history, setHistory] = useState("");
+    [history, setHistory] = useState(""),
+    [deleteGroup, setDeleteGroup] = useState<Group | null>(null);
   const locked = !["ACTIVE", "DRAFT"].includes(year.status),
     scheme = schemes.find((s) => s.id === schemeId);
   function saved() {
     setConfig(null);
     setTeacherGroup(null);
     setClosePlan(null);
+    setDeleteGroup(null);
     setNotice("Saqlandi. Amal o‘zgarishlar jurnaliga yozildi.");
     setRevision((v) => v + 1);
   }
@@ -402,16 +407,17 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
                             </span>
                           </td>
                           <td>
-                            <div className="inline-actions">
+                            <div className="group-icon-actions">
                               <button
                                 className="text-button"
+                                aria-label={g.code + " · Tahrirlash"}
+                                title="Tahrirlash"
                                 disabled={locked || !scheme.active}
                                 onClick={() =>
                                   setConfig({ kind: "group-edit", row: g })
                                 }
                               >
                                 <Pencil size={15} />
-                                Tahrirlash
                               </button>
                               <button
                                 className="text-button"
@@ -422,15 +428,27 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
                                   !currentPeriod(g.startDate, g.endDate)
                                 }
                                 onClick={() => setTeacherGroup(g)}
+                                aria-label={g.code + " · O‘qituvchi"}
+                                title="O‘qituvchini almashtirish"
                               >
-                                O‘qituvchi
+                                <UserRoundCog size={18} />
                               </button>
                               <button
                                 className="text-button"
+                                aria-label={g.code + " · Tarix"}
+                                title="Tarix"
                                 onClick={() => setHistory(g.id)}
                               >
-                                <History size={15} />
-                                Tarix
+                                <History size={18} />
+                              </button>
+                              <button
+                                className="text-button danger"
+                                aria-label={g.code + " · O‘chirish"}
+                                title="Guruhni o‘chirish"
+                                disabled={locked || !scheme.active}
+                                onClick={() => setDeleteGroup(g)}
+                              >
+                                <Trash2 size={18} />
                               </button>
                             </div>
                           </td>
@@ -567,17 +585,31 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
           onClose={() => setClosePlan(null)}
         />
       )}
+      {deleteGroup && (
+        <DeleteGroup
+          group={deleteGroup}
+          onSaved={() => {
+            setGroups((v) => v.filter((g) => g.id !== deleteGroup.id));
+            saved();
+          }}
+          onClose={() => setDeleteGroup(null)}
+        />
+      )}
       {history && <GroupHistory id={history} onClose={() => setHistory("")} />}
     </>
   );
 }
-function GroupRoster({
+function GroupRosterTable({
+  tableGroup,
+  query,
   scheme,
   groups,
   locked,
   revision,
   onSaved,
 }: {
+  tableGroup?: Group;
+  query: { date: string; q: string };
   scheme: Scheme;
   groups: Group[];
   locked: boolean;
@@ -585,19 +617,17 @@ function GroupRoster({
   onSaved: () => void;
 }) {
   const [rows, setRows] = useState<OffsetPage<RosterRow> | null>(null),
-    [filter, setFilter] = useState({
-      date: today(),
-      state: "ALL",
-      groupId: "",
-      q: "",
-    }),
-    [draft, setDraft] = useState(filter),
     [page, setPage] = useState(1),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
     [target, setTarget] = useState(""),
     [request, setRequest] = useState<MembershipAction | null>(null);
+  const filter = {
+    ...query,
+    state: tableGroup ? "ASSIGNED" : "UNASSIGNED",
+    groupId: tableGroup?.id || "",
+  };
   useEffect(() => {
     const c = new AbortController();
     setBusy(true);
@@ -618,7 +648,10 @@ function GroupRoster({
       { signal: c.signal },
     )
       .then((v) => {
-        if (!c.signal.aborted) setRows(v);
+        if (!c.signal.aborted) {
+          setRows(v);
+          if (!v.items.length && page > 1) setPage(1);
+        }
       })
       .catch((e) => {
         if (!c.signal.aborted) {
@@ -630,7 +663,7 @@ function GroupRoster({
         if (!c.signal.aborted) setBusy(false);
       });
     return () => c.abort();
-  }, [scheme.id, filter, page, revision]);
+  }, [scheme.id, query, tableGroup?.id, page, revision]);
   const picked = rows?.items.filter((r) => selected.includes(r.id)) || [],
     sources = [...new Set(picked.map((r) => r.groupId))],
     source = sources.length === 1 ? sources[0] : null,
@@ -641,11 +674,6 @@ function GroupRoster({
       dateValue(g.startDate) <= filter.date &&
       dateValue(g.endDate) > filter.date,
   );
-  function search(e: FormEvent) {
-    e.preventDefault();
-    setPage(1);
-    setFilter({ ...draft });
-  }
   function act(kind: MembershipAction["kind"]) {
     const id = kind === "end" ? source : target;
     if (!id) return;
@@ -658,23 +686,208 @@ function GroupRoster({
       ...(kind === "move" ? { sourceId: source! } : {}),
     });
   }
+  if (!busy && !error && tableGroup && rows?.total === 0) return null;
+  return (
+    <section
+      className="group-roster-section"
+      aria-label={
+        tableGroup
+          ? tableGroup.code + " · Biriktirilgan o‘quvchilar"
+          : "Biriktirilmagan o‘quvchilar"
+      }
+    >
+      <div className="card-heading">
+        <div>
+          <h3>
+            {tableGroup
+              ? `${tableGroup.code} · ${tableGroup.name} — biriktirilgan o‘quvchilar`
+              : "Biriktirilmagan o‘quvchilar"}{" "}
+            {!busy && rows ? `(${rows.total})` : ""}
+          </h3>
+          <p className="muted">
+            Tanlangan sxemadagi sinflar · 25 tadan ko‘rsatiladi
+          </p>
+        </div>
+      </div>
+      {error && (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      )}
+      {busy && <p aria-live="polite">Yuklanmoqda…</p>}
+      {filter.date !== today() && (
+        <p className="muted">
+          Tarixiy sana tanlangan. Amallarni bajarish uchun bugungi sanaga
+          qayting.
+        </p>
+      )}
+      {!!rows?.items.length && (
+        <>
+          <div className="group-assignment-bar">
+            <label>
+              Maqsad guruh
+              <select
+                disabled={!editable}
+                aria-label="Maqsad guruh"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              >
+                <option value="">Guruhni tanlang</option>
+                {available.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.code} · {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="inline-actions">
+              <span className="muted">{selected.length} ta tanlangan</span>
+              <Button
+                secondary
+                disabled={
+                  !editable ||
+                  !selected.length ||
+                  !target ||
+                  picked.some((r) => r.groupId)
+                }
+                onClick={() => act("add")}
+              >
+                Biriktirish
+              </Button>
+              <Button
+                secondary
+                disabled={
+                  !editable ||
+                  !selected.length ||
+                  !source ||
+                  !target ||
+                  source === target
+                }
+                onClick={() => act("move")}
+              >
+                Ko‘chirish
+              </Button>
+              <Button
+                secondary
+                disabled={!editable || !selected.length || !source}
+                onClick={() => act("end")}
+              >
+                Yakunlash
+              </Button>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Sahifadagi barcha o‘quvchilarni tanlash"
+                      disabled={!editable || !rows?.items.length}
+                      checked={
+                        !!rows?.items.length &&
+                        selected.length === rows.items.length
+                      }
+                      onChange={(e) =>
+                        setSelected(
+                          e.target.checked ? rows!.items.map((r) => r.id) : [],
+                        )
+                      }
+                    />
+                  </th>
+                  <th>Ichki raqam</th>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>Guruh</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows?.items.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        aria-label={r.studentNo + " ni tanlash"}
+                        checked={selected.includes(r.id)}
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked
+                              ? [...selected, r.id]
+                              : selected.filter((id) => id !== r.id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td>{r.studentNo}</td>
+                    <td>{fullName(r)}</td>
+                    <td>{r.classCode}</td>
+                    <td>{r.groupCode || "Biriktirilmagan"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            total={rows?.total || 0}
+            count={rows?.items.length || 0}
+            index={page}
+            busy={busy}
+            previous={page > 1 ? () => setPage((v) => v - 1) : undefined}
+            next={rows?.hasNext ? () => setPage((v) => v + 1) : undefined}
+          />
+        </>
+      )}
+      {request && (
+        <GroupAction
+          request={request}
+          onClose={() => setRequest(null)}
+          onSaved={() => {
+            setRequest(null);
+            setSelected([]);
+            onSaved();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function GroupRoster(props: {
+  scheme: Scheme;
+  groups: Group[];
+  locked: boolean;
+  revision: number;
+  onSaved: () => void;
+}) {
+  const [query, setQuery] = useState({ date: today(), q: "" }),
+    [draft, setDraft] = useState(query);
   return (
     <section className="card academic-card">
       <div className="card-heading">
         <div>
           <h2>O‘quvchilarni taqsimlash</h2>
           <p className="muted">
-            Tanlangan sxemadagi sinflar · 25 tadan ko‘rsatiladi
+            Biriktirilmaganlar yuqorida, har bir guruh alohida jadvalda. Har
+            jadval 25 tadan ko‘rsatiladi.
           </p>
         </div>
       </div>
-      <form onSubmit={search} className="group-roster-filters">
+      <form
+        className="group-roster-filters group-partition-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery({ ...draft });
+        }}
+      >
         <label>
           Sana
           <input
-            required
             type="date"
-            min={dateValue(scheme.startDate)}
+            required
+            min={dateValue(props.scheme.startDate)}
             max={today()}
             value={draft.date}
             onChange={(e) => setDraft({ ...draft, date: e.target.value })}
@@ -689,178 +902,24 @@ function GroupRoster({
             onChange={(e) => setDraft({ ...draft, q: e.target.value })}
           />
         </label>
-        <label>
-          Taqsimlash
-          <select
-            aria-label="Taqsimlash"
-            value={draft.state}
-            onChange={(e) => setDraft({ ...draft, state: e.target.value })}
-          >
-            <option value="ALL">Barchasi</option>
-            <option value="UNASSIGNED">Biriktirilmagan</option>
-            <option value="ASSIGNED">Biriktirilgan</option>
-          </select>
-        </label>
-        <label>
-          Guruh
-          <select
-            aria-label="Guruh"
-            value={draft.groupId}
-            onChange={(e) => setDraft({ ...draft, groupId: e.target.value })}
-          >
-            <option value="">Barcha guruhlar</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.code} · {g.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button secondary disabled={busy}>
+        <Button secondary>
           <Search size={16} />
           Qidirish
         </Button>
       </form>
-      {error && (
-        <p className="alert error" role="alert">
-          {error}
-        </p>
-      )}
-      {busy && <p aria-live="polite">Yuklanmoqda…</p>}
-      {filter.date !== today() && (
-        <p className="muted">
-          Tarixiy sana tanlangan. Amallarni bajarish uchun bugungi sanaga
-          qayting.
-        </p>
-      )}
-      <div className="group-assignment-bar">
-        <label>
-          Maqsad guruh
-          <select
-            disabled={!editable}
-            aria-label="Maqsad guruh"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          >
-            <option value="">Guruhni tanlang</option>
-            {available.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.code} · {g.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="inline-actions">
-          <span className="muted">{selected.length} ta tanlangan</span>
-          <Button
-            secondary
-            disabled={
-              !editable ||
-              !selected.length ||
-              !target ||
-              picked.some((r) => r.groupId)
-            }
-            onClick={() => act("add")}
-          >
-            Biriktirish
-          </Button>
-          <Button
-            secondary
-            disabled={
-              !editable ||
-              !selected.length ||
-              !source ||
-              !target ||
-              source === target
-            }
-            onClick={() => act("move")}
-          >
-            Ko‘chirish
-          </Button>
-          <Button
-            secondary
-            disabled={!editable || !selected.length || !source}
-            onClick={() => act("end")}
-          >
-            Yakunlash
-          </Button>
-        </div>
-      </div>
-      <div className="table-scroll">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  aria-label="Sahifadagi barcha o‘quvchilarni tanlash"
-                  disabled={!editable || !rows?.items.length}
-                  checked={
-                    !!rows?.items.length &&
-                    selected.length === rows.items.length
-                  }
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked ? rows!.items.map((r) => r.id) : [],
-                    )
-                  }
-                />
-              </th>
-              <th>Ichki raqam</th>
-              <th>O‘quvchi</th>
-              <th>Sinf</th>
-              <th>Guruh</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows?.items.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  <input
-                    type="checkbox"
-                    disabled={!editable}
-                    aria-label={r.studentNo + " ni tanlash"}
-                    checked={selected.includes(r.id)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked
-                          ? [...selected, r.id]
-                          : selected.filter((id) => id !== r.id),
-                      )
-                    }
-                  />
-                </td>
-                <td>{r.studentNo}</td>
-                <td>{fullName(r)}</td>
-                <td>{r.classCode}</td>
-                <td>{r.groupCode || "Biriktirilmagan"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!busy && !error && !rows?.items.length && (
-        <p className="empty">Bu sana va filtr bo‘yicha o‘quvchilar yo‘q.</p>
-      )}
-      <Pagination
-        total={rows?.total || 0}
-        count={rows?.items.length || 0}
-        index={page}
-        busy={busy}
-        previous={page > 1 ? () => setPage((v) => v - 1) : undefined}
-        next={rows?.hasNext ? () => setPage((v) => v + 1) : undefined}
+      <GroupRosterTable
+        key={"unassigned:" + query.date + ":" + query.q}
+        {...props}
+        query={query}
       />
-      {request && (
-        <GroupAction
-          request={request}
-          onClose={() => setRequest(null)}
-          onSaved={() => {
-            setRequest(null);
-            setSelected([]);
-            onSaved();
-          }}
+      {props.groups.map((g) => (
+        <GroupRosterTable
+          key={g.id + ":" + query.date + ":" + query.q}
+          {...props}
+          query={query}
+          tableGroup={g}
         />
-      )}
+      ))}
     </section>
   );
 }

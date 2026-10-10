@@ -1137,6 +1137,7 @@ async function groupFixture(capacity=5){
  return {a,year:currentYear,schoolClass,subject,teacher,scheme,group,student,body,groupBody};
 }
 const membersBody=(group:any,ids:string[],date='2026-09-01')=>({version:group.version,date,studentIds:ids,reason:'Suniy guruh taqsimlash tasdiqi'});
+const groupRow=(student:any,code:string)=>[student.studentNo,student.lastName,student.firstName,student.middleName||'',code];
 async function groupFile(a:Agent,bytes:Buffer,schemeId:string,name='groups.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/groups?schemeId='+schemeId,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 describe('groups: teaching modes, history, strict imports and private scope',()=>{
  it('requires finishing group teachers before source closure and preserves scheme archive after subject closure',async()=>{
@@ -1162,7 +1163,7 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   }
   await migration.query(`INSERT INTO "Student" ("id","schoolId","studentNo","lastName","firstName","birthDate","status") SELECT gen_random_uuid(),'school','MAKTAB'||n,'Suniy','GroupBulk_'||n,DATE '2013-01-15','ACTIVE'::"StudentStatus" FROM generate_series(2,5000) n`);
   await migration.query(`INSERT INTO "ClassEnrollment" ("id","schoolId","studentId","classId","startDate","endDate") SELECT gen_random_uuid(),'school',s."id",($1::uuid[])[((substring(s."studentNo" from 7)::int-1)/500)+1],DATE '2026-09-01',DATE '2027-06-01' FROM "Student" s WHERE s."studentNo"<>'MAKTAB1'`,[classIds]);
-  const rows=Array.from({length:5000},(_,i)=>['MAKTAB'+(i+1),codes[Math.floor(i/500)],'2026-09-01']);
+  const rows=Array.from({length:5000},(_,i)=>i===0?groupRow(student,codes[0]):['MAKTAB'+(i+1),'Suniy','GroupBulk_'+(i+1),'',codes[Math.floor(i/500)]]);
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
   const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
@@ -1178,11 +1179,11 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   for(const path of ['/groups?schemeId='+sc.id,'/groups/schemes?academicYearId='+y.id,'/groups/plans?classId='+c.id,'/groups?cursor='+g.id,'/groups/schemes?cursor='+sc.id]){const result=await a.send(path);expect(result.status).toBe(200);expect(JSON.stringify(result.data)).not.toContain('FOREIGN');expect(result.data.items).toHaveLength(0);}
   expect((await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[p.id]))).status).toBe(409);
   expect((await a.send('/groups/'+g.id+'/members','POST',membersBody(g,[student.id]))).status).toBe(404);
-  const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([['FOREIGN1',group.code,'2026-09-01']],'groups')),scheme.id);expect(uploaded.data.status).toBe('INVALID');expect(await db.groupMember.count()).toBe(0);
+  const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([['FOREIGN1','Foreign','Student','',group.code]],'groups')),scheme.id);expect(uploaded.data.status).toBe('INVALID');expect(await db.groupMember.count()).toBe(0);
   }finally{for(const table of ['TeachingGroup','GroupScheme','SchoolClass','Subject','AcademicYear','Student','StudentNumberCounter','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[schoolId]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"='school')`);}
  });
  it('rolls back import/audit together and rechecks session role after parsing',async()=>{
-  const {a,scheme,group,student}=await groupFixture(),bytes=await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups')),uploaded=await groupFile(a,bytes,scheme.id);
+  const {a,scheme,group,student}=await groupFixture(),bytes=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),uploaded=await groupFile(a,bytes,scheme.id);
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT deny_group_import_audit CHECK ("action"<>'GROUP_IMPORT_COMPLETED') NOT VALID`);
   try{expect((await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.groupMember.count()).toBe(0);expect((await db.groupImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT deny_group_import_audit');}
   expect((await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(201);
@@ -1193,7 +1194,7 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
  it('wipes multipart buffers on both successful and failed parsing',async()=>{
   const {a,scheme,group,student}=await groupFixture(),service=app.get(require('../apps/api/dist/group-import').GroupImportService),real=service.upload.bind(service),captured:Buffer[]=[];
   vi.spyOn(service,'upload').mockImplementation(async(req:any,file:any,id:any)=>{captured.push(file.buffer);return real(req,file,id);});
-  expect((await groupFile(a,Buffer.from('not-xlsx'),scheme.id)).status).toBe(400);expect((await groupFile(a,await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups')),scheme.id)).status).toBe(201);expect(captured).toHaveLength(2);expect(captured.every(b=>b.every(n=>n===0))).toBe(true);
+  expect((await groupFile(a,Buffer.from('not-xlsx'),scheme.id)).status).toBe(400);expect((await groupFile(a,await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),scheme.id)).status).toBe(201);expect(captured).toHaveLength(2);expect(captured.every(b=>b.every(n=>n===0))).toBe(true);
  });
  it('protects active teacher sources and year/subject/class metadata with safe domain errors',async()=>{
   const {a,year,schoolClass,subject,teacher}=await groupFixture();
@@ -1298,35 +1299,171 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   await expect(db.groupMember.create({data:{...m,id:randomUUID(),schoolId:'foreign'}})).rejects.toBeDefined();
  });
  it('previews encrypted assignments, confirms atomically/idempotently and repeats as unchanged',async()=>{
-  const {a,scheme,group,student}=await groupFixture();const bytes=await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups'));expect(await xlsx.parseInWorker(bytes,'groups')).toEqual([[student.studentNo,group.code,'2026-09-01']]);
+  const {a,scheme,group,student}=await groupFixture();const bytes=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups'));expect(await xlsx.parseInWorker(bytes,'groups')).toEqual([groupRow(student,group.code)]);
   const upload=await groupFile(a,bytes,scheme.id);expect(upload.status).toBe(201);expect(upload.data.status).toBe('READY');expect(await db.groupMember.count()).toBe(0);const stored=await db.groupImport.findUnique({where:{id:upload.data.id}});expect(stored.encryptedPreview).not.toContain(student.studentNo);
-  const preview=(await a.send('/imports/groups/'+upload.data.id)).data;expect(preview.items).toEqual([{row:2,studentNo:student.studentNo,groupCode:group.code,startDate:'2026-09-01'}]);expect(JSON.stringify(preview)).not.toContain(guardianBody.phone);
+  const preview=(await a.send('/imports/groups/'+upload.data.id)).data;expect(preview.items).toEqual([{row:2,studentNo:student.studentNo,lastName:student.lastName,firstName:student.firstName,middleName:student.middleName||'',groupCode:group.code,startDate:'2026-09-01',endDate:'2027-06-01'}]);expect(JSON.stringify(preview)).not.toContain(guardianBody.phone);
   const results=await Promise.all([a.send('/imports/groups/'+upload.data.id+'/confirm','POST',{version:1}),a.send('/imports/groups/'+upload.data.id+'/confirm','POST',{version:1})]);expect(results[0].data).toEqual(results[1].data);expect(results[0].data.accepted).toBe(1);expect(await db.groupMember.count()).toBe(1);expect((await db.groupImport.findUnique({where:{id:upload.data.id}})).encryptedPreview).toBeNull();
   const again=await groupFile(a,bytes,scheme.id);expect(again.data.status).toBe('READY');expect((await a.send('/imports/groups/'+again.data.id+'/confirm','POST',{version:1})).data).toMatchObject({accepted:0,unchanged:1});
  });
  it('rejects invalid rows, conflicting existing groups and aggregate import capacity without saving partial rows',async()=>{
   const {a,scheme,group,student,schoolClass}=await groupFixture(1);const second=(await admitStudent(a,await createStudent(a),schoolClass)).data.student;
-  for(const rows of [[[student.studentNo,group.code,'2026-09-01'],[second.studentNo,group.code,'2026-09-01']],[[student.studentNo,group.code,'2026-09-01'],['ABSENT',group.code,'2026-09-01']],[[student.studentNo,group.code,'2026-02-30']],[[student.studentNo,group.code,'2026-09-01'],[student.studentNo,group.code,'2026-09-01']]]){
+  for(const rows of [[groupRow(student,group.code),groupRow(second,group.code)],[groupRow(student,group.code),['ABSENT','Suniy','Missing','',group.code]],[[student.studentNo,'Wrong identity',student.firstName,'',group.code]],[groupRow(student,group.code),groupRow(student,group.code)]]){
    const upload=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(upload.data.status).toBe('INVALID');expect((await a.send('/imports/groups/'+upload.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.groupMember.count()).toBe(0);
   }
  });
  it('binds imports to exact actor/session, expires/cancels safely and rechecks changed group versions',async()=>{
-  const {a,scheme,group,student}=await groupFixture();const bytes=await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups')),upload=await groupFile(a,bytes,scheme.id);const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
+  const {a,scheme,group,student}=await groupFixture();const bytes=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),upload=await groupFile(a,bytes,scheme.id);const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
   for(const [path,method] of [['/imports/groups/'+upload.data.id,'GET'],['/imports/groups/'+upload.data.id+'/confirm','POST'],['/imports/groups/'+upload.data.id+'/cancel','POST']])expect((await other.send(path,method,method==='POST'?{version:1}:undefined)).status).toBe(404);
   expect((await a.send('/groups/'+group.id,'PATCH',{version:group.version,code:group.code,name:'Yangilangan suniy',level:group.level,capacity:group.capacity,active:true})).status).toBe(200);expect((await a.send('/imports/groups/'+upload.data.id+'/confirm','POST',{version:1})).data.code).toBe('IMPORT_CHANGED');expect(await db.groupMember.count()).toBe(0);
   const again=await groupFile(a,bytes,scheme.id);expect((await a.send('/imports/groups/'+again.data.id+'/cancel','POST',{version:1})).status).toBe(201);expect((await a.send('/imports/groups/'+again.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect((await db.groupImport.findUnique({where:{id:again.data.id}})).encryptedPreview).toBeNull();
   await fixtures.groupImport.update({where:{id:upload.data.id},data:{expiresAt:new Date(Date.now()-1)}});expect((await a.send('/imports/groups/'+upload.data.id)).status).toBe(410);
  });
  it('rejects forged spreadsheets, formulas, macros and non-Excel types while wiping upload buffers',async()=>{
-  const {a,scheme,group,student}=await groupFixture();const valid=await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups'));
-  for(const [bytes,name] of [[valid,'groups.csv'],[Buffer.from('pretend excel'),'groups.xlsx'],[await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'students')),'groups.xlsx']] as const)expect((await groupFile(a,bytes,scheme.id,name)).status).toBe(400);
-  const formula=xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups');formula['xl/worksheets/sheet2.xml']=formula['xl/worksheets/sheet2.xml'].replace('<is>','<f>1+1</f><is>');expect((await groupFile(a,await xlsx.zipParts(formula),scheme.id)).data.code).toBe('IMPORT_STRUCTURE');
-  const macro=xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups');macro['xl/vbaProject.bin']='unsafe';expect((await groupFile(a,await xlsx.zipParts(macro),scheme.id)).data.code).toBe('IMPORT_STRUCTURE');
+  const {a,scheme,group,student}=await groupFixture();const valid=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups'));
+  for(const [bytes,name] of [[valid,'groups.csv'],[Buffer.from('pretend excel'),'groups.xlsx'],[await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'students')),'groups.xlsx']] as const)expect((await groupFile(a,bytes,scheme.id,name)).status).toBe(400);
+  const formula=xlsx.templateParts([groupRow(student,group.code)],'groups');formula['xl/worksheets/sheet2.xml']=formula['xl/worksheets/sheet2.xml'].replace('<is>','<f>1+1</f><is>');expect((await groupFile(a,await xlsx.zipParts(formula),scheme.id)).data.code).toBe('IMPORT_STRUCTURE');
+  const macro=xlsx.templateParts([groupRow(student,group.code)],'groups');macro['xl/vbaProject.bin']='unsafe';expect((await groupFile(a,await xlsx.zipParts(macro),scheme.id)).data.code).toBe('IMPORT_STRUCTURE');
  });
  it('restores import slots after parser errors and enforces shared parallel/rate limits',async()=>{
   const {a,scheme,group,student}=await groupFixture(),service=app.get(require('../apps/api/dist/group-import').GroupImportService),slots=app.get(require('../apps/api/dist/import-upload').ImportUploadSlots),session=await db.session.findFirst({where:{userId:directorId}}),actor=await db.user.findUnique({where:{id:directorId}}),req={actor,sessionId:session.id};
-  const bytes=await xlsx.zipParts(xlsx.templateParts([[student.studentNo,group.code,'2026-09-01']],'groups'));
+  const bytes=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups'));
   await slots.reserve(req,'teacher');expect((await groupFile(a,bytes,scheme.id)).status).toBe(429);slots.release(req);
   expect((await groupFile(a,Buffer.from('not zip'),scheme.id)).status).toBe(400);for(let i=0;i<4;i++)expect((await groupFile(a,bytes,scheme.id)).status).toBe(201);expect((await groupFile(a,bytes,scheme.id)).status).toBe(429);
+ });
+});
+
+async function internalFixture(pupils=4){
+ const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,500);
+ const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;
+ const teachers=[]; for(let i=0;i<5;i++)teachers.push(await createStaff(a,{employeeNo:String(i+1).padStart(5,'0'),subjectIds:[subject.id]}));
+ const students=[]; for(let i=0;i<pupils;i++)students.push((await admitStudent(a,await createStudent(a),schoolClass)).data.student);
+ const scheme=(await a.send('/groups/schemes','POST',{academicYearId:year.id,subjectId:subject.id,code:'INTERNAL',name:'Suniy sinf ichida',mode:'INTERNAL_GROUP',classIds:[schoolClass.id],...groupDates})).data;
+ const body={schemeId:scheme.id,code:'G1',name:'Guruh 1',capacity:2,teacherId:teachers[0].id,...groupDates};
+ return {a,year,schoolClass,subject,teachers,students,scheme,body};
+}
+const groupUpdate=(g:any,extra:Record<string,unknown>={})=>({code:g.code,name:g.name,level:g.level,capacity:g.capacity,active:g.active,version:g.version,...extra});
+describe('internal groups: actual class budget, distinct teachers, deletion and import identity',()=>{
+ it('reserves 12+12 seats for 24 pupils and refuses a third or an increased capacity',async()=>{
+  const {a,scheme,body,teachers}=await internalFixture(24);
+  const first=(await a.send('/groups','POST',{...body,capacity:12})).data;
+  let budget=(await a.send('/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31')).data;
+  expect(budget).toMatchObject({pupils:24,reserved:12,remaining:12});expect(budget.unavailableTeacherIds).toEqual([teachers[0].id]);
+  const second=await a.send('/groups','POST',{...body,code:'G2',capacity:12,teacherId:teachers[1].id});expect(second.status).toBe(201);
+  expect((await a.send('/groups','POST',{...body,code:'G3',capacity:1,teacherId:teachers[2].id})).data.code).toBe('GROUP_CLASS_CAPACITY');
+  expect((await a.send('/groups/'+first.id,'PATCH',groupUpdate(first,{capacity:13}))).data.code).toBe('GROUP_CLASS_CAPACITY');
+  budget=(await a.send('/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31')).data;expect(budget.remaining).toBe(0);
+  expect((await a.send('/groups/'+first.id,'PATCH',groupUpdate(first,{capacity:6}))).status).toBe(200);
+  expect((await a.send('/groups','POST',{...body,code:'G3',capacity:6,teacherId:teachers[2].id})).status).toBe(201);
+  expect(await db.teachingGroup.count()).toBe(3);
+ });
+ it('permits four groups of six for 24 pupils',async()=>{
+  const {a,body,teachers}=await internalFixture(24);
+  for(let i=0;i<4;i++)expect((await a.send('/groups','POST',{...body,code:'G'+(i+1),capacity:6,teacherId:teachers[i].id})).status).toBe(201);
+  expect((await a.send('/groups','POST',{...body,code:'G5',capacity:1,teacherId:teachers[4].id})).data.code).toBe('GROUP_CLASS_CAPACITY');
+ });
+ it('prevents duplicate internal teachers on create/change and permits the same teacher in another class',async()=>{
+  const {a,year,schoolClass,subject,scheme,body,teachers}=await internalFixture();
+  const first=(await a.send('/groups','POST',body)).data;
+  expect((await a.send('/groups','POST',{...body,code:'G2'})).data.code).toBe('GROUP_TEACHER_DUPLICATE');
+  const second=(await a.send('/groups','POST',{...body,code:'G2',teacherId:teachers[1].id})).data;
+  expect((await a.send('/groups/'+second.id+'/teacher','POST',{version:second.version,teacherId:teachers[0].id,date:groupToday(),reason:'Suniy boshqa oqituvchi'})).data.code).toBe('GROUP_TEACHER_DUPLICATE');
+  expect((await a.send('/groups/'+second.id+'/teacher','POST',{version:second.version,teacherId:teachers[2].id,date:groupToday(),reason:'Suniy boshqa oqituvchi'})).status).toBe(201);
+  const another=(await a.send('/academic/classes','POST',{...classFields,code:'7-B',label:'B',academicYearId:year.id})).data;
+  await admitStudent(a,await createStudent(a),another);
+  const otherScheme=(await a.send('/groups/schemes','POST',{academicYearId:year.id,subjectId:subject.id,code:'OTHER_CLASS',name:'Other',mode:'INTERNAL_GROUP',classIds:[another.id],...groupDates})).data;
+  expect((await a.send('/groups','POST',{...body,schemeId:otherScheme.id,capacity:1})).status).toBe(201);
+  expect((await a.send('/groups/schemes/'+scheme.id+'/availability?startDate='+groupToday()+'&endDate=2027-05-31&excludeGroupId='+second.id)).data.unavailableTeacherIds).toEqual([teachers[0].id]);
+ });
+ it('serializes concurrent capacity reservations and checks overlapping rather than disjoint periods',async()=>{
+  const {a,body,teachers}=await internalFixture(2);
+  const results=await Promise.all([a.send('/groups','POST',body),a.send('/groups','POST',{...body,code:'G2',teacherId:teachers[1].id})]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+  expect((await a.send('/groups','POST',{...body,code:'LATER',capacity:2,teacherId:teachers[2].id,startDate:'2027-06-01',endDate:'2027-06-02'})).status).toBe(400);
+ });
+ it('enforces capacity and duplicate teacher rules even through direct runtime database writes',async()=>{
+  const {a,scheme,body,teachers}=await internalFixture();const first=(await a.send('/groups','POST',body)).data;
+  const second=(await a.send('/groups','POST',{...body,code:'G2',capacity:1,teacherId:teachers[1].id})).data;
+  const data={schoolId:'school',schemeId:scheme.id,code:'BAD',name:'Bad',capacity:2,startDate:new Date(groupDates.startDate),endDate:new Date('2027-06-01')};
+  await expect(db.teachingGroup.create({data})).rejects.toBeDefined();
+  await expect(db.teachingGroup.update({where:{id:first.id},data:{capacity:4}})).rejects.toBeDefined();
+  const third=await db.teachingGroup.create({data:{...data,code:'RAW',capacity:1}});
+  await expect(db.groupTeacherAssignment.create({data:{schoolId:'school',groupId:third.id,teacherId:teachers[0].id,startDate:new Date(groupToday()),endDate:new Date('2027-06-01')}})).rejects.toBeDefined();
+  expect(await db.teachingGroup.count()).toBe(3);expect(await db.groupTeacherAssignment.count()).toBe(2);
+ });
+ it('cancels only unused groups, frees their budget and keeps an auditable teacher history',async()=>{
+  const {a,scheme,body}=await internalFixture();const g=(await a.send('/groups','POST',body)).data;
+  const deleted=await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy notogri guruhni bekor qilish'});expect(deleted.status).toBe(201);expect(deleted.data.deletedAt).toBeTruthy();
+  expect((await a.send('/groups?schemeId='+scheme.id)).data.items).toHaveLength(0);
+  const history=(await a.send('/groups/'+g.id)).data;expect(history.teachers).toHaveLength(1);expect(history.teachers[0].startDate).toBe(history.teachers[0].endDate);
+  expect((await a.send('/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31')).data.remaining).toBe(4);
+  expect((await a.send('/groups/'+g.id,'PATCH',groupUpdate(g))).status).toBe(404);
+  const record=await db.auditEvent.findFirst({where:{action:'TEACHING_GROUP_DELETED',entityId:g.id}});expect(record.before).toMatchObject({code:g.code,capacity:2,startDate:'2026-09-01',endDate:'2027-06-01',teacherAssignments:[{teacherId:body.teacherId,startDate:'2026-09-01',endDate:'2027-06-01'}]});expect(record.after).toMatchObject({deleted:true,teacherAssignmentsCancelled:1});expect(record.reason).toBe('Suniy notogri guruhni bekor qilish');
+  await expect(db.teachingGroup.delete({where:{id:g.id}})).rejects.toBeDefined();
+  await expect(db.teachingGroup.update({where:{id:g.id},data:{active:true,deletedAt:null}})).rejects.toBeDefined();
+ });
+ it('rejects deletion of any pupil history and rolls back deletion if the audit cannot be written',async()=>{
+  const {a,group,student}=await groupFixture();await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[student.id]));let g=(await a.send('/groups/'+group.id)).data;
+  expect((await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy tarixni saqlash'})).data.code).toBe('GROUP_DELETE_USED');
+  await a.send('/groups/'+g.id+'/members/end','POST',membersBody(g,[student.id],groupToday()));g=(await a.send('/groups/'+g.id)).data;
+  expect((await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy tarixni saqlash'})).data.code).toBe('GROUP_DELETE_USED');
+  const unused=(await a.send('/groups','POST',{schemeId:g.schemeId,code:'UNUSED',name:'Unused',capacity:5,teacherId:g.teachers[0].teacher.id,...groupDates})).data;
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_delete_audit CHECK ("action"<>'TEACHING_GROUP_DELETED') NOT VALID`);
+  try {expect((await a.send('/groups/'+unused.id+'/delete','POST',{version:unused.version,reason:'Suniy audit qaytishi'})).status).toBe(500);expect((await db.teachingGroup.findUnique({where:{id:unused.id}})).deletedAt).toBeNull();expect((await db.groupTeacherAssignment.findFirst({where:{groupId:unused.id}})).endDate.toISOString().slice(0,10)).toBe('2027-06-01');} finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_delete_audit');}
+ });
+ it('counts actual pupils, permits disjoint periods and preserves pre-existing over-budget data on upgrade',async()=>{
+  const {a,body,scheme,teachers}=await internalFixture(2);
+  const first=(await a.send('/groups','POST',{...body,endDate:'2026-11-30'})).data;
+  expect((await a.send('/groups','POST',{...body,code:'NEXT',startDate:'2026-12-01'})).status).toBe(201);
+  // Synthetic old data: migration itself adds no destructive cleanup or validated retroactive budget constraint.
+  await migration.query('ALTER TABLE "TeachingGroup" DISABLE TRIGGER internal_group_limits');
+  try{await migration.query('UPDATE "TeachingGroup" SET "capacity"=20 WHERE "id"=$1',[first.id]);}finally{await migration.query('ALTER TABLE "TeachingGroup" ENABLE TRIGGER internal_group_limits');}
+  const old=(await a.send('/groups/'+first.id)).data;
+  expect((await a.send('/groups/'+first.id,'PATCH',groupUpdate(old,{name:'Old data remains'}))).status).toBe(200);
+  const fresh=(await a.send('/groups/'+first.id)).data;
+  expect((await a.send('/groups/'+first.id,'PATCH',groupUpdate(fresh,{capacity:2}))).status).toBe(200);
+  expect((await a.send('/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2026-11-30')).data.remaining).toBe(0);
+ });
+ it('ignores empty cancelled teacher intervals in both availability and database checks',async()=>{
+  const {a,body,scheme,teachers}=await internalFixture();
+  const first=(await a.send('/groups','POST',{...body,startDate:groupToday()})).data;
+  expect((await a.send('/groups/'+first.id+'/teacher','POST',{version:first.version,date:groupToday(),teacherId:teachers[1].id,reason:'Suniy shu kun qayta tanlash'})).status).toBe(201);
+  const available=(await a.send('/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31')).data;
+  expect(available.unavailableTeacherIds).toEqual([teachers[1].id]);
+  expect((await a.send('/groups','POST',{...body,code:'G2'})).status).toBe(201);
+ });
+ it('refuses empty-class reservations and raw concurrent writes cannot overbook seats',async()=>{
+  const {a,body,scheme,schoolClass}=await internalFixture(0);
+  expect((await a.send('/groups','POST',{...body,capacity:1})).data.code).toBe('GROUP_CLASS_CAPACITY');
+  await admitStudent(a,await createStudent(a),schoolClass);
+  const data={schoolId:'school',schemeId:scheme.id,name:'Raw race',capacity:1,startDate:new Date(groupDates.startDate),endDate:new Date('2027-06-01')};
+  const results=await Promise.allSettled([db.teachingGroup.create({data:{...data,code:'RACE1'}}),db.teachingGroup.create({data:{...data,code:'RACE2'}})]);
+  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);expect(await db.teachingGroup.count()).toBe(1);
+ });
+ it('protects new endpoints against anonymous users, wrong roles, CSRF, foreign IDs and forged fields',async()=>{
+  const {a,group,scheme}=await groupFixture();const anonymous=new Agent();await anonymous.prepare();
+  const paths=['/groups/'+group.id+'/delete','/groups/schemes/'+scheme.id+'/availability?startDate=2026-09-01&endDate=2027-05-31'];
+  expect((await anonymous.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati'})).status).toBe(401);expect((await anonymous.send(paths[1])).status).toBe(401);
+  for(const extra of [{schoolId:'foreign'},{actorId:teacherId},{deletedAt:'2026-01-01'},{version:group.version+1}])expect((await a.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati',...extra})).status).toBe(extra.version?409:400);
+  expect((await a.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati'},{'x-csrf-token':''})).status).toBe(403);
+  expect((await a.send('/groups/'+randomUUID()+'/delete','POST',{version:0,reason:'Suniy ruxsat nazorati'})).status).toBe(404);
+  expect((await a.send('/groups/schemes/'+randomUUID()+'/availability?startDate=2026-09-01&endDate=2027-05-31')).status).toBe(404);
+  expect((await a.send(paths[1]+'&excludeGroupId='+randomUUID())).status).toBe(404);
+  await migration.query(`UPDATE "User" SET "role"='TEACHER' WHERE "id"=$1`,[directorId]);try{expect((await a.send(paths[1])).status).toBe(403);expect((await a.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati'})).status).toBe(403);}finally{await migration.query(`UPDATE "User" SET "role"='DIRECTOR' WHERE "id"=$1`,[directorId]);}
+ });
+ it('uses group dates for five-column imports and rejects identity mismatches without exposing stored names',async()=>{
+  const {a,scheme,group,student}=await groupFixture();student.firstName='SyntheticPrivateIdentity';await fixtures.student.update({where:{id:student.id},data:{firstName:student.firstName}});const row=groupRow(student,group.code);
+  row[1]='Different person';const invalid=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([row],'groups')),scheme.id);expect(invalid.data.status).toBe('INVALID');
+  const preview=(await a.send('/imports/groups/'+invalid.data.id)).data;expect(preview.issues[0].message).toContain('F.I.Sh.');expect(JSON.stringify(preview.issues)).not.toContain(student.firstName);
+  const upload=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),scheme.id);expect(upload.data.status).toBe('READY');
+  const ready=(await a.send('/imports/groups/'+upload.data.id)).data;expect(ready.items[0]).toMatchObject({startDate:'2026-09-01',endDate:'2027-06-01'});
+  expect((await a.send('/imports/groups/'+upload.data.id+'/confirm','POST',{version:1})).status).toBe(201);
+  const m=await db.groupMember.findFirst();expect(m.startDate).toEqual(new Date(group.startDate));expect(m.endDate).toEqual(new Date(group.endDate));
+  const legacy=xlsx.templateParts([],'groups');legacy['xl/worksheets/sheet1.xml']=legacy['xl/worksheets/sheet1.xml'].replace('maktabcrm:groups:v2','maktabcrm:groups:v1');expect((await groupFile(a,await xlsx.zipParts(legacy),scheme.id)).data.code).toBe('IMPORT_STRUCTURE');
+ });
+ it('keeps unassigned and each group partition independently paginated without leaking contacts',async()=>{
+  const {a,scheme,body,teachers,students}=await internalFixture();const g1=(await a.send('/groups','POST',body)).data,g2=(await a.send('/groups','POST',{...body,code:'G2',teacherId:teachers[1].id})).data;
+  await a.send('/groups/'+g1.id+'/members','POST',membersBody(g1,[students[0].id]));await a.send('/groups/'+g2.id+'/members','POST',membersBody(g2,[students[1].id]));
+  const upper=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=UNASSIGNED&limit=1')).data,first=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=ASSIGNED&groupId='+g1.id)).data,second=(await a.send('/groups/schemes/'+scheme.id+'/roster?state=ASSIGNED&groupId='+g2.id)).data;
+  expect(upper.total).toBe(2);expect(upper.hasNext).toBe(true);expect(first.items.map(r=>r.id)).toEqual([students[0].id]);expect(second.items.map(r=>r.id)).toEqual([students[1].id]);
+  for(const payload of [upper,first,second])expect(JSON.stringify(payload)).not.toMatch(/birthDate|guardian|phone|email|password|totp/);
  });
 });

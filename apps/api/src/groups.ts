@@ -28,9 +28,14 @@ import {
   schemeSelect,
   teacherFor,
   teacherSelect,
+  internalBudget,
+  teacherConflicts,
+  checkInternalTeacher,
 } from "./group-rules";
 import {
   CloseBody,
+  DeleteGroupBody,
+  AvailabilityQuery,
   GroupBody,
   GroupUpdate,
   HistoryQuery,
@@ -49,7 +54,10 @@ export type AssignmentRow = {
   row: number;
   studentNo: string;
   groupCode: string;
-  startDate: string;
+  startDate?: string;
+  lastName?: string;
+  firstName?: string;
+  middleName?: string;
 };
 export type AssignmentIssue = { row: number; column: string; message: string };
 type Assignment = {
@@ -122,7 +130,8 @@ export class GroupService {
     });
     if (!row) throw new NotFoundException();
     await this.scheme(tx, schoolId, row.schemeId, editable);
-    if (editable && !row.active) throw new GroupError("GROUP_SOURCE");
+    if (editable && (!row.active || row.deletedAt))
+      throw new GroupError("GROUP_SOURCE");
     return row;
   }
   async record(
@@ -376,6 +385,25 @@ export class GroupService {
         dates = period(b.startDate, b.endDate);
       if (dates.startDate < scheme.startDate || dates.endDate > scheme.endDate)
         throw new GroupError("GROUP_PERIOD", 400);
+      if (scheme.mode === "INTERNAL_GROUP") {
+        const budget = await internalBudget(
+          tx,
+          req.actor.schoolId,
+          scheme.id,
+          dates.startDate,
+          dates.endDate,
+        );
+        if (b.capacity > budget.remaining)
+          throw new GroupError("GROUP_CLASS_CAPACITY");
+      }
+      await checkInternalTeacher(
+        tx,
+        req.actor.schoolId,
+        scheme,
+        b.teacherId,
+        dates.startDate,
+        dates.endDate,
+      );
       await teacherFor(
         tx,
         req.actor.schoolId,
@@ -423,8 +451,47 @@ export class GroupService {
   updateGroup(req: AuthRequest, id: string, b: GroupUpdate) {
     return this.write(req, async (tx) => {
       const old = await this.group(tx, req.actor.schoolId, id);
-      await this.scheme(tx, req.actor.schoolId, old.schemeId, true);
+      const scheme = await this.scheme(
+        tx,
+        req.actor.schoolId,
+        old.schemeId,
+        true,
+      );
+      if (old.deletedAt) throw new NotFoundException();
       this.academic.version(old, b.version);
+      if (
+        scheme.mode === "INTERNAL_GROUP" &&
+        b.active &&
+        (!old.active || b.capacity > old.capacity)
+      ) {
+        const budget = await internalBudget(
+          tx,
+          req.actor.schoolId,
+          scheme.id,
+          old.startDate,
+          old.endDate,
+          id,
+        );
+        if (b.capacity > budget.remaining)
+          throw new GroupError("GROUP_CLASS_CAPACITY");
+      }
+      if (b.active && !old.active && scheme.mode === "INTERNAL_GROUP") {
+        const teachers = await tx.groupTeacherAssignment.findMany({
+          where: { groupId: id, schoolId: req.actor.schoolId },
+          select: { teacherId: true, startDate: true, endDate: true },
+        });
+        for (const t of teachers)
+          if (t.startDate < t.endDate)
+            await checkInternalTeacher(
+              tx,
+              req.actor.schoolId,
+              scheme,
+              t.teacherId,
+              t.startDate,
+              t.endDate,
+              id,
+            );
+      }
       if (
         !b.active &&
         (await tx.groupMember.count({
@@ -497,6 +564,15 @@ export class GroupService {
       const date = actionDate(b.date);
       if (b.date !== schoolToday() || date < g.startDate || date >= g.endDate)
         throw new GroupError("GROUP_HISTORY");
+      await checkInternalTeacher(
+        tx,
+        req.actor.schoolId,
+        s,
+        b.teacherId,
+        date,
+        g.endDate,
+        id,
+      );
       await teacherFor(
         tx,
         req.actor.schoolId,
@@ -543,6 +619,103 @@ export class GroupService {
       });
     });
   }
+  async availability(req: AuthRequest, schemeId: string, q: AvailabilityQuery) {
+    const dates = period(q.startDate, q.endDate),
+      s = await this.scheme(this.db, req.actor.schoolId, schemeId);
+    if (dates.startDate < s.startDate || dates.endDate > s.endDate)
+      throw new GroupError("GROUP_PERIOD", 400);
+    if (q.excludeGroupId) {
+      const g = await this.group(this.db, req.actor.schoolId, q.excludeGroupId);
+      if (g.schemeId !== schemeId || g.deletedAt) throw new NotFoundException();
+    }
+    if (s.mode !== "INTERNAL_GROUP")
+      return {
+        pupils: null,
+        reserved: null,
+        remaining: 500,
+        unavailableTeacherIds: [],
+      };
+    return {
+      ...(await internalBudget(
+        this.db,
+        req.actor.schoolId,
+        schemeId,
+        dates.startDate,
+        dates.endDate,
+        q.excludeGroupId,
+      )),
+      unavailableTeacherIds: await teacherConflicts(
+        this.db,
+        req.actor.schoolId,
+        schemeId,
+        dates.startDate,
+        dates.endDate,
+        q.excludeGroupId,
+      ),
+    };
+  }
+  deleteGroup(req: AuthRequest, id: string, b: DeleteGroupBody) {
+    return this.write(req, async (tx) => {
+      const g = await this.group(tx, req.actor.schoolId, id);
+      const s = await this.scheme(tx, req.actor.schoolId, g.schemeId, true);
+      if (g.deletedAt) throw new NotFoundException();
+      this.academic.version(g, b.version);
+      if (
+        await tx.groupMember.count({
+          where: { groupId: id, schoolId: req.actor.schoolId },
+        })
+      )
+        throw new GroupError("GROUP_DELETE_USED");
+      const assignments = await tx.groupTeacherAssignment.findMany({
+        where: { groupId: id, schoolId: req.actor.schoolId },
+      });
+      // An unused group is cancelled, not physically erased; audit and teacher history remain.
+      for (const a of assignments)
+        if (a.endDate > a.startDate)
+          await tx.groupTeacherAssignment.update({
+            where: { id: a.id },
+            data: { endDate: a.startDate },
+          });
+      const row = await tx.teachingGroup.update({
+        where: { id, schoolId: req.actor.schoolId },
+        data: {
+          active: false,
+          deletedAt: new Date(),
+          version: { increment: 1 },
+        },
+        select: groupSelect,
+      });
+      await this.record(
+        tx,
+        req,
+        "TEACHING_GROUP_DELETED",
+        id,
+        {
+          deleted: true,
+          schemeId: s.id,
+          teacherAssignmentsCancelled: assignments.filter(
+            (a) => a.startDate < a.endDate,
+          ).length,
+        },
+        {
+          code: g.code,
+          name: g.name,
+          capacity: g.capacity,
+          active: g.active,
+          startDate: stamp(g.startDate),
+          endDate: stamp(g.endDate),
+          teacherAssignments: assignments.map((a) => ({
+            id: a.id,
+            teacherId: a.teacherId,
+            startDate: stamp(a.startDate),
+            endDate: stamp(a.endDate),
+          })),
+        },
+        b.reason,
+      );
+      return row;
+    });
+  }
   async validateRows(
     tx: Prisma.TransactionClient,
     schoolId: string,
@@ -568,7 +741,7 @@ export class GroupService {
           ok = false;
         }
       try {
-        actionDate(r.startDate);
+        if (r.startDate !== undefined) actionDate(r.startDate);
       } catch {
         issues.push({
           row: r.row,
@@ -605,20 +778,70 @@ export class GroupService {
       existingStart: Date | null;
       existingEnd: Date | null;
       teacherCovered: boolean;
+      lastName?: string;
+      firstName?: string;
+      middleName?: string;
+      storedLastName: string;
+      storedFirstName: string;
+      storedMiddleName: string;
+      groupStart: Date;
+      groupEnd: Date;
     };
     const sources = valid.length
       ? await tx.$queryRaw<
           Source[]
-        >`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(valid)}::jsonb) AS x("row" int,"studentNo" text,"groupCode" text,"startDate" date))
-   SELECT i.*,s."id" AS "studentId",g."id" AS "groupId",g."schemeId",g."capacity",e."id" AS "enrollmentId",p."id" AS "planId",LEAST(e."endDate",p."endDate",g."endDate") AS "endDate",m."groupId" AS "existingGroupId",m."startDate" AS "existingStart",m."endDate" AS "existingEnd",COALESCE((SELECT range_agg(daterange(a."startDate",a."endDate",'[)')) @> daterange(i."startDate",LEAST(e."endDate",p."endDate",g."endDate"),'[)') FROM "GroupTeacherAssignment" a WHERE a."groupId"=g."id" AND a."schoolId"=${schoolId} AND a."startDate"<a."endDate"),false) AS "teacherCovered"
-   FROM input i LEFT JOIN "Student" s ON s."studentNo"=i."studentNo" AND s."schoolId"=${schoolId} AND s."status"='ACTIVE'
-   LEFT JOIN "TeachingGroup" g ON g."schemeId"=${schemeId}::uuid AND g."schoolId"=${schoolId} AND g."code"=i."groupCode" AND g."active" AND g."startDate"<=i."startDate" AND g."endDate">i."startDate"
-   LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=i."startDate" AND e."endDate">i."startDate"
-   LEFT JOIN "ClassTeachingPlan" p ON p."schemeId"=${schemeId}::uuid AND p."schoolId"=${schoolId} AND p."classId"=e."classId" AND p."startDate"<=i."startDate" AND p."endDate">i."startDate"
-   LEFT JOIN LATERAL (SELECT "groupId","startDate","endDate" FROM "GroupMember" WHERE "schemeId"=${schemeId}::uuid AND "schoolId"=${schoolId} AND "studentId"=s."id" AND "startDate"<LEAST(e."endDate",p."endDate",g."endDate") AND "endDate">i."startDate" AND "startDate"<"endDate" ORDER BY "startDate" LIMIT 1) m ON TRUE ORDER BY i."row"`
+        >`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(valid)}::jsonb) AS x("row" int,"studentNo" text,"groupCode" text,"startDate" date,"lastName" text,"firstName" text,"middleName" text)),resolved AS (
+    SELECT x.*,COALESCE(x."startDate",g."startDate") AS "resolvedStart",g."id" AS "resolvedGroup" FROM input x LEFT JOIN "TeachingGroup" g ON g."schemeId"=${schemeId}::uuid AND g."schoolId"=${schoolId} AND g."code"=x."groupCode" AND g."active" AND g."deletedAt" IS NULL)
+   SELECT i."row",i."studentNo",i."groupCode",i."lastName",i."firstName",i."middleName",i."resolvedStart" AS "startDate",g."startDate" AS "groupStart",g."endDate" AS "groupEnd",s."lastName" AS "storedLastName",s."firstName" AS "storedFirstName",s."middleName" AS "storedMiddleName",s."id" AS "studentId",g."id" AS "groupId",g."schemeId",g."capacity",e."id" AS "enrollmentId",p."id" AS "planId",LEAST(e."endDate",p."endDate",g."endDate") AS "endDate",m."groupId" AS "existingGroupId",m."startDate" AS "existingStart",m."endDate" AS "existingEnd",COALESCE((SELECT range_agg(daterange(a."startDate",a."endDate",'[)')) @> daterange(i."resolvedStart",LEAST(e."endDate",p."endDate",g."endDate"),'[)') FROM "GroupTeacherAssignment" a WHERE a."groupId"=g."id" AND a."schoolId"=${schoolId} AND a."startDate"<a."endDate"),false) AS "teacherCovered"
+   FROM resolved i LEFT JOIN "Student" s ON s."studentNo"=i."studentNo" AND s."schoolId"=${schoolId} AND s."status"='ACTIVE'
+   LEFT JOIN "TeachingGroup" g ON g."id"=i."resolvedGroup" AND g."startDate"<=i."resolvedStart" AND g."endDate">i."resolvedStart"
+   LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=i."resolvedStart" AND e."endDate">i."resolvedStart"
+   LEFT JOIN "ClassTeachingPlan" p ON p."schemeId"=${schemeId}::uuid AND p."schoolId"=${schoolId} AND p."classId"=e."classId" AND p."startDate"<=i."resolvedStart" AND p."endDate">i."resolvedStart"
+   LEFT JOIN LATERAL (SELECT "groupId","startDate","endDate" FROM "GroupMember" WHERE "schemeId"=${schemeId}::uuid AND "schoolId"=${schoolId} AND "studentId"=s."id" AND "startDate"<LEAST(e."endDate",p."endDate",g."endDate") AND "endDate">i."resolvedStart" AND "startDate"<"endDate" ORDER BY "startDate" LIMIT 1) m ON TRUE ORDER BY i."row"`
       : [];
     const bodies: Assignment[] = [];
+    const sameName = (value: string | undefined) =>
+      (value || "")
+        .normalize("NFC")
+        .trim()
+        .replace(/[‘’ʻʼ`]/g, "'")
+        .replace(/\s+/g, " ")
+        .toLocaleLowerCase("uz");
     for (const r of sources) {
+      if (
+        r.lastName != null &&
+        (!r.lastName.trim() ||
+          !r.firstName?.trim() ||
+          [r.lastName, r.firstName, r.middleName].some(
+            (v, i) =>
+              sameName(v) !==
+              sameName(
+                [r.storedLastName, r.storedFirstName, r.storedMiddleName][i],
+              ),
+          ))
+      ) {
+        issues.push({
+          row: r.row,
+          column: "oquvchi_raqami",
+          message:
+            "O‘quvchi raqami va F.I.Sh. mavjud kartaga mos emas. Ma’lumotlarni tekshiring.",
+        });
+        continue;
+      }
+      if (
+        r.lastName != null &&
+        (r.startDate > dateOnly(schoolToday()) ||
+          !r.endDate ||
+          r.endDate.getTime() !== r.groupEnd?.getTime())
+      ) {
+        issues.push({
+          row: r.row,
+          column: "guruh_kodi",
+          message:
+            "Guruh sanalari o‘quvchining sinf davriga mos bo‘lsin; boshlanish kelajakda bo‘lmasin.",
+        });
+        continue;
+      }
       if (
         !r.studentId ||
         !r.groupId ||
@@ -838,7 +1061,10 @@ export class GroupService {
   async roster(req: AuthRequest, schemeId: string, q: RosterQuery) {
     await this.scheme(this.db, req.actor.schoolId, schemeId);
     const date = actionDate(q.date || schoolToday());
-    if (q.groupId) await this.group(this.db, req.actor.schoolId, q.groupId);
+    if (q.groupId) {
+      const g = await this.group(this.db, req.actor.schoolId, q.groupId);
+      if (g.schemeId !== schemeId || g.deletedAt) throw new NotFoundException();
+    }
     const query = Prisma.sql`FROM "Student" s JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${req.actor.schoolId} AND e."startDate"<=${date}::date AND e."endDate">${date}::date JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=${req.actor.schoolId}
    JOIN "ClassTeachingPlan" p ON p."classId"=c."id" AND p."schoolId"=${req.actor.schoolId} AND p."schemeId"=${schemeId}::uuid AND p."startDate"<=${date}::date AND p."endDate">${date}::date
    LEFT JOIN "GroupMember" m ON m."studentId"=s."id" AND m."schemeId"=${schemeId}::uuid AND m."schoolId"=${req.actor.schoolId} AND m."startDate"<=${date}::date AND m."endDate">${date}::date LEFT JOIN "TeachingGroup" g ON g."id"=m."groupId" AND g."schoolId"=${req.actor.schoolId}
@@ -975,6 +1201,13 @@ export class GroupController {
   ) {
     return this.service.roster(r, id, q);
   }
+  @Get("schemes/:id/availability") availability(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: AvailabilityQuery,
+  ) {
+    return this.service.availability(r, id, q);
+  }
   @Get("plans") async plans(@Req() r: AuthRequest, @Query() q: ListQuery) {
     const where: Prisma.ClassTeachingPlanWhereInput = {
       schoolId: r.actor.schoolId,
@@ -1030,6 +1263,7 @@ export class GroupController {
   }
   @Get() async groups(@Req() r: AuthRequest, @Query() q: ListQuery) {
     const where: Prisma.TeachingGroupWhereInput = {
+      deletedAt: null,
       schoolId: r.actor.schoolId,
       ...(q.schemeId ? { schemeId: q.schemeId } : {}),
       ...(q.academicYearId
@@ -1077,6 +1311,13 @@ export class GroupController {
     @Body() b: GroupUpdate,
   ) {
     return this.service.updateGroup(r, id, b);
+  }
+  @Post(":id/delete") delete(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: DeleteGroupBody,
+  ) {
+    return this.service.deleteGroup(r, id, b);
   }
   @Post(":id/teacher") teacher(
     @Req() r: AuthRequest,

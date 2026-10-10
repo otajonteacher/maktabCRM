@@ -50,6 +50,7 @@ export type Scheme = {
 export type Group = {
   id: string;
   schemeId: string;
+  deletedAt: string | null;
   code: string;
   name: string;
   level: string;
@@ -116,7 +117,7 @@ export async function downloadGroupTemplate() {
   const url = URL.createObjectURL(await response.blob()),
     link = document.createElement("a");
   link.href = url;
-  link.download = "guruhlar-v1.xlsx";
+  link.download = "guruhlar-v2.xlsx";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -127,4 +128,30 @@ export async function teachers(subjectId: string, signal?: AbortSignal) {
       { signal },
     )
   ).items;
+}
+
+export type GroupAvailability = {
+  pupils: number | null;
+  reserved: number | null;
+  remaining: number;
+  unavailableTeacherIds: string[];
+};
+export function groupAvailability(
+  scheme: Scheme,
+  startDate: string,
+  endDate: string,
+  excludeGroupId?: string,
+  signal?: AbortSignal,
+) {
+  return api<GroupAvailability>(
+    "/groups/schemes/" +
+      scheme.id +
+      "/availability?" +
+      new URLSearchParams({
+        startDate,
+        endDate,
+        ...(excludeGroupId ? { excludeGroupId } : {}),
+      }),
+    { signal },
+  );
 }
