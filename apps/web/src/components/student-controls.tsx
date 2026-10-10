@@ -12,7 +12,6 @@ import {
   today,
 } from "@/lib/students";
 type Draft = {
-  studentNo: string;
   lastName: string;
   firstName: string;
   middleName: string;
@@ -20,7 +19,6 @@ type Draft = {
   gender: StudentGender;
 };
 const blank: Draft = {
-  studentNo: "",
   lastName: "",
   firstName: "",
   middleName: "",
@@ -127,7 +125,6 @@ export function ProfileForm({
   const [draft, setDraft] = useState<Draft>(
       row
         ? {
-            studentNo: row.studentNo,
             lastName: row.lastName,
             firstName: row.firstName,
             middleName: row.middleName,
@@ -176,18 +173,13 @@ export function ProfileForm({
       )}
       <fieldset disabled={busy} className="student-fields">
         <div className="staff-form-grid">
-          <label>
-            Ichki o‘quvchi raqami
-            <input
-              required
-              maxLength={40}
-              pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,39}"
-              value={draft.studentNo}
-              onChange={(e) =>
-                setDraft({ ...draft, studentNo: e.target.value })
-              }
-            />
-          </label>
+          <div>
+            <span>Ichki o‘quvchi raqami</span>
+            <p>{row ? row.studentNo : "Saqlashda avtomatik beriladi"}</p>
+            <p className="muted student-note">
+              Raqam doimiy saqlanadi va boshqa o‘quvchiga berilmaydi.
+            </p>
+          </div>
           <label>
             Jins
             <select

@@ -20,17 +20,17 @@ Avval o‘quv yili, sinf, fan va xona ma’lumotlari, keyin xodim va o‘quvchi 
 6. **«Tasdiqlab saqlash»**: server vakolat, import egasi, muddati, bog‘lanishlar va joriy baza holatini qayta tekshiradi; yozuvlar va audit tranzaksiyada saqlanadi.
 7. Yakuniy natijada qabul/rad soni va import holati ko‘rinadi. Aloqa uzilganda ayni ishning natijasi tekshiriladi; fayl ko‘r-ko‘rona qayta import qilinmaydi.
 
-Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopiq. «Faqat to‘g‘ri qatorlar» va mavjud kartalarni ommaviy yangilash boshlang‘ich rejimga kirmaydi; keyin alohida boshqariladigan imkoniyat bo‘lishi mumkin. Bir xil ishni takror tasdiqlash ayni natijani qaytaradi; bir xil faylni yangi ish sifatida yuklashda ham domenning noyob raqamlari va jadval kalitlari dublikatni to‘sadi.
+Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopiq. «Faqat to‘g‘ri qatorlar» va mavjud kartalarni ommaviy yangilash boshlang‘ich rejimga kirmaydi; keyin alohida boshqariladigan imkoniyat bo‘lishi mumkin. Bir xil ishni takror tasdiqlash ayni natijani qaytaradi; yangi o‘quvchi importida bir xil tekshirilgan qatorlar to‘plamini yana saqlashni maktab/yil qamrovidagi doimiy HMAC qaydi to‘sadi; xodimlar va jadval uchun domenning noyob raqamlari/kalitlari tekshiriladi.
 
 ## 3. Namuna fayllar va maydonlar
 
 [namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi va o‘quvchi v1 shablonlari himoyalangan ilova endpointlaridan olinadi.
 
-### O‘quvchilar — oquvchilar-v1.xlsx
+### O‘quvchilar — oquvchilar-v3.xlsx
 
 | Ustun | Qoidasi |
 |---|---|
-| oquvchi_raqami | Majburiy, maktabda yagona ichki raqam; matn |
+| oquvchi_raqami | CREATE rejimida bo‘sh; tasdiqlashda baza doimiy MAKTAB raqamini beradi. CONTACTS rejimida mavjud kartaning raqami majburiy |
 | familiya, ism | Majburiy, har biri 1–100 belgi |
 | ota_ismi | Ixtiyoriy, 100 belgigacha |
 | tugilgan_sana | Faol sinfga qabul uchun majburiy; YYYY-MM-DD; kelajak sana emas |
@@ -135,3 +135,13 @@ O‘quvchi shabloni A–P orasidagi aniq 16 ustun bilan v2. Qo‘shimcha sakkiz 
 ZIP hajmi, 5 soniya, 128 MiB worker, parallel yuklash, makros/formula/tashqi havola/yashirin satrlarni rad etish saqlanadi. XML tugun va sharedString soni faqat ayni server tanlagan ustunlar soni × 5001 qator chegarasiga mos hisoblanadi. Filtr xizmat nomi faqat ayni shablonning oxirgi ustunigacha ruxsatli; boshqa diapazonlar qabul qilinmaydi. Eski v1 shablonlar va ishlar qayta yuklashni talab qiladi.
 
 CONTACTS mavjud o‘quvchilarni profil yoki sinf tarixini o‘zgartirmasdan to‘ldiradi; raqam va shaxsiy identifikatsiya maydonlari mosligi, mavjud kontakt konflikti, holat o‘zgarishlari, idempotentlik va audit rollback serverda tekshiriladi. Barcha kontakt qiymatlari import preview javobidan chiqariladi; karta tafsiloti auth/rol/maktab qamrovi bilan himoyalangan.
+
+## 8. Avtomatik ichki raqam — v3
+
+A–P ustunlari saqlanadi; `maktabcrm:students:v3` shabloni CREATE uchun bo‘sh raqam, CONTACTS uchun mavjud raqam talab qiladi. Eski v1/v2 fayl yoki tasdiqlanmagan preview yangi qoidalar bilan saqlanmaydi. Yangi namunaga qiymatlarni ko‘chirib qayta tekshirish kerak.
+
+Bazadagi maktab hisoblagichi qator qulfi bilan avtomatik ajratadi. Runtime raqamni INSERT/UPDATE qila olmaydi va hisoblagichni o‘qish, kamaytirish, o‘chirish yoki TRUNCATE vakolatiga ega emas. Raqam va maktab identifikatori DB triggerda ham o‘zgarmas. Ishonchli migrator mavjud identifikatorlarni tiklay olsa ham hisoblagich faqat yuqoriga moslashadi; ilovaning yaratish APIlari bunday maydonni rad etadi.
+
+Raqam faqat tasdiqlangan yozuvda ajratiladi. Import barcha profillar, bog‘lanishlar, sinf tarixi, hisoblagich va zarur audit bilan bitta tranzaksiyada. Xatoda hech bir yangi karta saqlanmaydi. Parallel tasdiqlash hamda bir xil tekshirilgan qatorlar/yilni yangi ish sifatida qayta saqlash doimiy `StudentCreationReceipt` orqali cheklanadi. Unda F.I.Sh. yoki kontakt qiymatlari saqlanmaydi: ajratilgan kalitli HMAC, maktab va import IDsi bor; TTL tozalashi uni o‘chirmaydi. Runtime qaydni UPDATE/DELETE/TRUNCATE qila olmaydi. F.I.Sh. o‘zi noyob kalit emas; aynan takrorlangan fayl qatori rad etiladi, bir xil ismli alohida o‘quvchilar avtomatik birlashtirilmaydi.
+
+CREATE qaydi yil va normalizatsiyalangan o‘quvchi profil to‘plamiga bog‘lanadi. Qator tartibi, vasiy telefoni yoki sinf ma’lumotini almashtirib shu to‘plamni qayta yaratish rad etiladi; mavjud kontakt uchun CONTACTS, sinf uchun karta tarixi ishlatiladi.

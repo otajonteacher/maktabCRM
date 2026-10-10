@@ -34,7 +34,7 @@ Excelda filtrni o‘chirgan bo‘lsangiz ham, dastur filtr diapazonining ichki x
 
 ## O‘quvchi va bitta ota-ona/vasiy faylini tayyorlash
 
-1. **O‘quvchilar** sahifasida o‘quv yilini va **Import rejimi**ni tanlang. **Excel namunasini olish** orqali yangi `oquvchilar-v2.xlsx`ni oling. Eski v1 fayldagi dastlabki sakkiz ustunni yangi shablonning **Malumotlar** varag‘iga qiymatlar sifatida ko‘chirishingiz mumkin; vasiy ustunlarini ham to‘ldiring. Eski v1 shablon bu oqimda qabul qilinmaydi.
+1. **O‘quvchilar** sahifasida o‘quv yilini va **Import rejimi**ni tanlang. **Excel namunasini olish** orqali yangi `oquvchilar-v3.xlsx`ni oling. Eski v1/v2 fayldagi dastlabki sakkiz ustunni yangi shablonning **Malumotlar** varag‘iga qiymatlar sifatida ko‘chirishingiz mumkin; vasiy ustunlarini ham to‘ldiring. Eski v1/v2 shablon bu oqimda qabul qilinmaydi. Yangi kartalar uchun A ustunidagi raqamlarni bo‘shating; mavjud kartaga vasiy qo‘shishda ularni saqlang.
 2. Ustunlar tartibini o‘zgartirmang:
 
 | O‘quvchi ustunlari — A–H | Vasiy ustunlari — I–P |
@@ -48,9 +48,9 @@ Excelda filtrni o‘chirgan bo‘lsangiz ham, dastur filtr diapazonining ichki x
 | `sinf_kodi` | `vasiy_email` |
 | `qabul_sana` | `vasiy_telegram` |
 
-3. Barcha kataklar matn bo‘lsin. O‘quvchi raqami faylda yagona; familiya/ism majburiy, otasining ismi ixtiyoriy. Sanalar YYYY-MM-DD; jins `OGIL`, `QIZ` yoki bo‘sh.
+3. Barcha kataklar matn bo‘lsin. Yangi kartalarda `oquvchi_raqami` bo‘sh bo‘lsin; mavjud kartalarga vasiy qo‘shishda kartaning raqami yoziladi va faylda takrorlanmasin. Familiya/ism majburiy, otasining ismi ixtiyoriy. Sanalar YYYY-MM-DD; jins `OGIL`, `QIZ` yoki bo‘sh.
 4. Vasiy familiyasi, ismi, qarindoshligi (`OTA`, `ONA`, `VASIY`) va asosiy telefoni majburiy. Telefon `+` va 8–15 raqamdan iborat xalqaro formatda yoziladi, bo‘sh joysiz. Vasiy otasining ismi, qo‘shimcha telefon, email va Telegram ixtiyoriy: ma’lumot bo‘lmasa katakni **bo‘sh** qoldiring; «Kiritilmagan» yoki «Ulanmagan» deb yozmang. Telegram faqat `@username`; URL, bot tokeni yoki chat IDsi kiritilmaydi. Manzil saqlanishi botga ulanish va xabar olish roziligini bermaydi.
-5. **Yangi o‘quvchilar va vasiylari** rejimida raqam bazada mavjud bo‘lmasin. Sinfga qabul uchun `sinf_kodi`, `qabul_sana` va tug‘ilgan sanani to‘ldiring. Sinf tanlangan yilning faol sinfi, qabul sanasi esa shu yil chegaralarida va kelajakda bo‘lmagan sana bo‘lsin. Faqat kartani ochish uchun sinf kodi va qabul sanasini ikkalasini bo‘sh qoldiring. O‘quvchi va vasiy bir tranzaksiyada saqlanadi.
+5. **Yangi o‘quvchilar va vasiylari** rejimida `oquvchi_raqami` ustunini bo‘sh qoldiring. Tasdiqlab saqlashda baza `MAKTAB1`, `MAKTAB2` tartibida doimiy raqam beradi. Hisoblagich barcha mavjud, shu jumladan bitirgan va chiqarilgan kartalarning eng katta MAKTAB raqamidan davom etadi. Raqam tahrirlanmaydi, yilda qayta boshlanmaydi va boshqa o‘quvchiga berilmaydi. Sinfga qabul uchun `sinf_kodi`, `qabul_sana` va tug‘ilgan sanani to‘ldiring. Sinf tanlangan yilning faol sinfi, qabul sanasi esa shu yil chegaralarida va kelajakda bo‘lmagan sana bo‘lsin. Faqat kartani ochish uchun sinf kodi va qabul sanasini ikkalasini bo‘sh qoldiring. O‘quvchi va vasiy bir tranzaksiyada saqlanadi.
 6. **Mavjud o‘quvchilarga vasiy qo‘shish** rejimini avval import qilingan o‘quvchilar uchun tanlang. O‘quvchi raqami o‘zgarmasin; F.I.Sh., tug‘ilgan sana va jins kartaga mos bo‘lsin. Sinf kodi/qabul sanasi bu rejimda o‘qilmaydi va tarixga tegilmaydi. Yangi o‘quvchi kartasi yaratilmaydi. Karta vasiysiz bo‘lsa bitta vasiy qo‘shiladi; aynan shu vasiy mavjud bo‘lsa **o‘zgarishsiz** hisoblanadi. Boshqa yoki farqli vasiy mavjud bo‘lsa xato beriladi: import uni avtomatik almashtirmaydi. Tahrirni o‘quvchi kartasida bajaring.
 7. Namuna import qilinmaydi. Formulalar, makroslar, yashirin qatorlar, ortiqcha ustunlar yoki qo‘shimcha obyektlar qo‘shmang. Login, parol, akkaunt yoki huquqlar bu faylga kirmaydi. Importdan oldin filtrni o‘chirib, barcha satrlarni oching.
 
@@ -67,3 +67,5 @@ Tekshirilgan ishda uning o‘quv yili va rejimi ko‘rsatiladi. Keyingi tanlovla
 Limitlar: 5 MiB yuklash, 50 MiB ochilgan arxiv, 5 000 qator, 5 soniyalik cheklangan worker; 15 daqiqada 5 tekshirish. Makros/formula/tashqi resurs bajarilmaydi. Original fayl saqlanmaydi yoki qayta yuklab berilmaydi; tekshiruvdan so‘ng xotira bufferi tozalanadi. Faqat tekshirilgan qatorlar vaqtincha shifrlangan previewda bo‘ladi. Akkaunt, login, parol yoki huquq import qilinmaydi.
 
 Import xavfsizligi [EXCEL-IMPORT.md](EXCEL-IMPORT.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) bo‘yicha sinovdan o‘tkaziladi. Bu malware imzo skaneri emas; dependency yangilanishlari, server himoyasi va monitoring zarur.
+
+Bir xil yangi kartalar importini qayta tasdiqlash ayni natijani qaytaradi. Tasdiqlangan bir xil qatorlar to‘plamini yangi import ishi sifatida qayta yuborish rad etiladi; bu qayd oldindan ko‘rishning 30 daqiqalik muddati tugagach ham saqlanadi. Tekshirish yoki bekor qilish hali o‘quvchi raqamini ajratmaydi.

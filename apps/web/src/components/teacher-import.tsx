@@ -134,7 +134,7 @@ export function TeacherImport({
     const url = URL.createObjectURL(await response.blob()),
       a = document.createElement("a");
     a.href = url;
-    a.download = student ? "oquvchilar-v2.xlsx" : "oqituvchilar-v1.xlsx";
+    a.download = student ? "oquvchilar-v3.xlsx" : "oqituvchilar-v1.xlsx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -204,14 +204,14 @@ export function TeacherImport({
         {student
           ? mode === "CONTACTS"
             ? "Mavjud kartalar o‘quvchi raqami orqali topiladi. F.I.Sh., tug‘ilgan sana va jins kartaga mos bo‘lsin. Yangi o‘quvchi yaratilmaydi; sinf va qabul sanasi o‘zgarmaydi. Kartadagi vasiy almashtirilmaydi."
-            : "Yangi o‘quvchi bilan bitta vasiy qo‘shiladi. Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini yuqorida tanlang. Jins: OGIL, QIZ yoki bo‘sh."
+            : "Yangi o‘quvchi bilan bitta vasiy qo‘shiladi. oquvchi_raqami ustunini bo‘sh qoldiring: ichki raqam saqlashda avtomatik beriladi. Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini yuqorida tanlang. Jins: OGIL, QIZ yoki bo‘sh."
           : "Faqat yangi o‘qituvchi kartalari. Fan kodlarini O‘quv tuzilmasidan oling."}{" "}
         Faylni «Malumotlar» varag‘ida to‘ldiring. Barcha kataklar matn, sanalar
         YYYY-MM-DD. Makros, formula va tashqi bog‘lanishlar qabul qilinmaydi.
       </p>
       {student && (
         <p className="muted student-note">
-          Yangi v2 namunadan foydalaning. Vasiy familiyasi, ismi, qarindoshligi
+          Yangi v3 namunadan foydalaning. Vasiy familiyasi, ismi, qarindoshligi
           (OTA / ONA / VASIY) va asosiy telefon majburiy. Qo‘shimcha telefon,
           email va Telegram ixtiyoriy. Vasiy kontaktlari tasdiqlashdan keyin
           faqat o‘quvchi kartasida ko‘rinadi; kirish huquqi berilmaydi.
@@ -332,7 +332,12 @@ export function TeacherImport({
                     {preview.rows.map((row) => (
                       <tr key={row.row}>
                         <td>{row.row}</td>
-                        <td>{row.values[0]}</td>
+                        <td>
+                          {row.values[0] ||
+                            (student && job.mode === "CREATE"
+                              ? "Avtomatik beriladi"
+                              : "—")}
+                        </td>
                         <td>
                           {row.values.slice(1, 4).filter(Boolean).join(" ")}
                         </td>
