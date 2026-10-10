@@ -31,7 +31,7 @@ Bog‘lanish sabab bilan direktor tomonidan alohida tasdiqlanadi. Yangi yagona k
 
 ## Excel oqimi
 
-Direktor **O‘quvchilar** sahifasida o‘quv yilini tanlaydi va `oquvchilar-v2.xlsx` shablonini ilovadan oladi. Versiya `maktabcrm:students:v2`; o‘qituvchi shabloni o‘quvchi endpointiga qabul qilinmaydi. O‘n olti ustun [foydalanish yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md)da keltirilgan.
+Direktor **O‘quvchilar** sahifasida o‘quv yilini tanlaydi va `oquvchilar-v3.xlsx` shablonini ilovadan oladi. Versiya `maktabcrm:students:v3`; o‘qituvchi shabloni o‘quvchi endpointiga qabul qilinmaydi. O‘n olti ustun [foydalanish yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md)da keltirilgan.
 
 `sinf_kodi` va `qabul_sana` birgalikda to‘ldiriladi. Ikkalasi bo‘sh bo‘lsa faqat READY kartasi; to‘ldirilsa tug‘ilgan sana, aynan tanlangan yilning faol sinfi, sana va barcha qatorlarning yig‘ma sig‘imi tekshiriladi. O‘quv yili serverdagi import ishiga bog‘lanadi; keyin interfeys tanlovini almashtirish tasdiqlanadigan ish yilini o‘zgartirmaydi.
 
@@ -100,3 +100,22 @@ Yakuniy tekshiruv dalillari:
 - `npm run build`: API va Next.js production build o‘tdi. `npm run typecheck --workspaces` o‘tdi. Yangi migratsiyalar alohida test bazasida va lokal sun’iy development bazasida bajarildi; foydalanuvchining lokal PostgreSQL bazasiga ulanish bo‘lmagan.
 - Haqiqiy lokal Chromiumda birgalikda qo‘shish, ixtiyoriy kontaktlarni tahrirlash, bitta kontakt, faqat kartada ko‘rinish, faol tab va ArrowLeft/ArrowRight/Home/End tekshirildi. Ilovadan yuklangan v2 shablon mustaqil openpyxl bilan 28 sun’iy eski o‘quvchi uchun to‘ldirilib, preview sahifalari, tasdiq va sahifa qayta ochilganda ishning CONTACTS rejimi tiklanishi sinovdan o‘tdi. Sinf tarixi o‘zgarmadi. 1440/390/320 px ko‘rinishlar vizual ko‘rib chiqildi; gorizontal chiqish, JavaScript xatosi, tashqi so‘rov yoki browser storage yozuvi yo‘q. Ismdagi HTMLga o‘xshash matn bajarilmadi.
 - Windows Microsoft Excel dasturi va production deploy bu tekshiruvlarga kirmaydi; shaxsiy maktab fayllari sinovga ishlatilmadi.
+
+## Doimiy avtomatik raqam va tartib
+
+Qo‘lda yangi karta yaratishda raqam kiritilmaydi; tahrirda raqam o‘qish uchun ko‘rinadi. `studentNo` create/PATCH DTOga kirmaydi va API orqali ustidan yozish rad etiladi. `StudentNumberCounter` migratsiyada barcha mavjud MAKTAB raqamlarining eng kattasidan keyingi qiymatga o‘rnatiladi; raqamlar/IDlar va eski kartalar o‘zgarmaydi. INSERT trigger yangi raqamni beradi, UPDATE trigger identifikator/maktabni almashtirishni taqiqlaydi. Counter runtimega yopiq; Studentning raqam ustunida INSERT/UPDATE vakolati bekor qilinadi. Bitirgan/chiqarilgan o‘quvchi raqami saqlanadi va qayta ishlatilmaydi; tiklash eski kartada bajariladi. Sinf yoki o‘quv yili almashganda raqam saqlanadi.
+
+Ro‘yxat butun maktab qamrovini avval sinfning sonli grade, label, shift/code; keyin ichki raqam prefiksi va oxirgi son qismi bo‘yicha saralaydi, so‘ng sahifalaydi. `MAKTAB2 < MAKTAB9 < MAKTAB10 < MAKTAB19 < MAKTAB100`; F.I.Sh. raqam tartibini o‘zgartirmaydi. Eski boshqa prefiksli raqamlar ham saqlanadi va prefiks/son bo‘yicha barqaror saralanadi. Sinfsiz kartalar oxirida. Jurnalning kelajakdagi sinf ichidagi tartib raqami bu doimiy maktab identifikatoridan alohida.
+
+Excelning v3 CREATE rejimida A ustuni bo‘sh, CONTACTS rejimida hozirgi raqam majburiy. Yangi raqam previewda va bekor qilingan ishda ajratilmaydi, saqlashda ajratiladi. Profil UUIDlari serverda oldindan berilgani uchun importdagi har bir vasiy va sinf tarixi o‘z qatorining o‘quvchisiga bog‘lanadi. Counter va doimiy HMAC import qaydi biznes yozuv/audit bilan birga rollback qiladi.
+
+Avtomatik raqamlash tekshiruvlari (2026-10-10):
+
+- `npm test`: 7 faylda 120 sinov. Haqiqiy migratsiya oldidan 528 sun’iy karta, jumladan bitirgan/chiqarilgan kartalar yaratilgan; migratsiya ularning barcha qiymat va IDlarini saqlagan, keyingi raqam 529.
+- Bir vaqtdagi 30 to‘g‘ridan-to‘g‘ri runtime INSERT turli raqam oladi. Noto‘g‘ri maktab FKsi rad etiladi; API o‘z maktab qamrovida qoladi. Counterga SELECT/UPDATE/DELETE/TRUNCATE va raqamga INSERT/UPDATE vakolati yopiq. Trusted migrator UPDATE ham raqamni almashtira olmaydi.
+- Qo‘lda yaratish/import umumiy hisoblagichdan foydalanadi; raqam previewda ajratilmaydi. Chiqarish/bitirish/tiklash va profil tahriri raqamni saqlaydi. Sinf va tabiiy son tartibi sahifa chegaralarida tekshirildi.
+- 5000 ta yangi karta+vasiy va 200 sinfga qabul importi o‘tdi. 528 eski kartaning CONTACTS rejimi regressiyasi o‘tdi. Parallel confirm/idempotentlik, bir xil CREATE ishini qayta yuklash, TTLdan keyingi doimiy qayd va audit xatosida counter/qayd/biznes rollback tekshirildi.
+- API/web production build va ikkala workspace TypeScript tekshiruvi o‘tdi. Migratsiya alohida sintetik lokal dev bazada ham qo‘llandi.
+- Haqiqiy Chromiumda raqamsiz qo‘lda yaratish, raqamni saqlaydigan profil tahriri, himoyalangan v3 shablonni yuklab mustaqil openpyxl bilan qayta saqlash, uch qatorli raqamsiz import va har qatorning o‘z vasiysiga bog‘lanishi tekshirildi. Preview «Avtomatik beriladi» ko‘rsatadi; rosterda kontaktlar yo‘q, takroriy yuklash rad etiladi. 1440/390/320 px ko‘rinishlarda gorizontal chiqish, tashqi so‘rov, browser storage yozuvi yoki JavaScript xatosi yo‘q.
+
+Bu dalillar sun’iy lokal bazalardan; Windows Microsoft Excel ilovasi va production deploy bu bosqichda sinovdan o‘tkazilmadi. Haqiqiy maktab ma’lumotlari test yoki Gitga ko‘chirilmadi.

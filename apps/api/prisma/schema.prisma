@@ -29,6 +29,8 @@ model School {
   students Student[]
   guardians Guardian[]
   studentImports StudentImport[]
+  studentNumberCounter StudentNumberCounter?
+  studentCreationReceipts StudentCreationReceipt[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -233,7 +235,7 @@ model Student {
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   userId String? @unique @db.Uuid
   user User? @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
-  studentNo String
+  studentNo String @default(dbgenerated("NULL::text"))
   lastName String
   firstName String
   middleName String @default("")
@@ -250,6 +252,19 @@ model Student {
   @@unique([userId, schoolId])
   @@index([schoolId, status, createdAt, id])
   @@index([importId])
+}
+model StudentNumberCounter {
+  schoolId String @id
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  nextValue Decimal @default(1) @db.Decimal(35, 0)
+}
+model StudentCreationReceipt {
+  schoolId String
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  contentHash String
+  importId String @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([schoolId, contentHash])
 }
 model ClassEnrollment {
   id String @id @default(uuid()) @db.Uuid

@@ -76,17 +76,12 @@ export class StudentError extends HttpException {
 }
 const Trim = () =>
   Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
-const Code = () =>
-  Transform(({ value }) =>
-    typeof value === "string" ? value.trim().toUpperCase() : value,
-  );
 class Names {
   @Trim() @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
   @Trim() @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
   @Trim() @IsString() @MaxLength(100) middleName = "";
 }
 export class StudentBody extends Names {
-  @Code() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,39}$/) studentNo!: string;
   @IsOptional()
   @Matches(/^(?:19|20)\d{2}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
@@ -262,7 +257,6 @@ export class StudentService {
     if (body.birthDate && body.birthDate > schoolToday())
       throw new StudentError("STUDENT_DATE");
     return {
-      studentNo: body.studentNo,
       lastName: body.lastName,
       firstName: body.firstName,
       middleName: body.middleName,
@@ -797,7 +791,9 @@ export class StudentController {
         WITH roster AS (
           SELECT s."id", ROW_NUMBER() OVER (ORDER BY c."grade" ASC NULLS LAST,
             c."label" ASC NULLS LAST,c."shift" ASC NULLS LAST,c."code" ASC NULLS LAST,
-            s."lastName",s."firstName",s."middleName",s."studentNo",s."id") AS position
+            regexp_replace(s."studentNo", '[0-9]+$', ''),
+            substring(s."studentNo" FROM '[0-9]+$')::numeric ASC NULLS LAST,
+            s."studentNo",s."id") AS position
           FROM "Student" s
           LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=s."schoolId"
             AND e."startDate"<=${today}::date AND e."endDate">${today}::date

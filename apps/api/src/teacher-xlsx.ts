@@ -19,7 +19,7 @@ export const HEADERS = [
   "ish_boshlash_sana",
   "fan_kodlari",
 ];
-export const STUDENT_TEMPLATE_VERSION = "maktabcrm:students:v2";
+export const STUDENT_TEMPLATE_VERSION = "maktabcrm:students:v3";
 export const STUDENT_HEADERS = [
   "oquvchi_raqami",
   "familiya",
@@ -118,6 +118,9 @@ export function templateParts(
             [
               "Mavjud kartalarda o‘quvchi raqami, F.I.Sh., tug‘ilgan sana va jins mos bo‘lsin. Sinf tarixi o‘zgarmaydi; mavjud vasiy almashtirilmaydi.",
             ],
+            [
+              "Yangi kartalar: oquvchi_raqami ustunini bo‘sh qoldiring. Raqam saqlashda avtomatik beriladi, o‘zgarmaydi va qayta ishlatilmaydi. Mavjud kartaga vasiy qo‘shishda hozirgi raqamni yozing.",
+            ],
           ]
         : []),
     ]),
@@ -126,7 +129,7 @@ export function templateParts(
       headers,
       kind === "students"
         ? [
-            "00001",
+            "",
             "O‘rinov",
             "Namuna",
             "",
