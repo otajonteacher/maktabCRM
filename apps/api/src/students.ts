@@ -470,6 +470,7 @@ export class StudentService {
       where: { studentId: id, schoolId: req.actor.schoolId },
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     });
+    const groupMembershipsEnded=last&&date<last.endDate?await tx.groupMember.count({where:{schoolId:req.actor.schoolId,enrollmentId:last.id,endDate:{gt:date},NOT:{startDate:{equals:tx.groupMember.fields.endDate}}}}):0;
     if (last) {
       if (
         date < last.startDate ||
@@ -520,6 +521,7 @@ export class StudentService {
         startDate: body.startDate,
         endDate: target.endDate.toISOString().slice(0, 10),
         status: "ACTIVE",
+        groupMembershipsEnded,
       },
       reason: body.reason,
     });
@@ -551,6 +553,7 @@ export class StudentService {
         orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       });
       const date = dateOnly(body.date);
+      const groupMembershipsEnded=last&&date<last.endDate?await tx.groupMember.count({where:{schoolId:req.actor.schoolId,enrollmentId:last.id,endDate:{gt:date},NOT:{startDate:{equals:tx.groupMember.fields.endDate}}}}):0;
       if (last) {
         if (
           date < last.startDate ||
@@ -576,7 +579,7 @@ export class StudentService {
         action: "STUDENT_STATUS_CHANGED",
         entityId: id,
         before: snapshot(old),
-        after: { ...snapshot(row), date: body.date },
+        after: { ...snapshot(row), date: body.date,groupMembershipsEnded },
         reason: body.reason,
       });
       return row;

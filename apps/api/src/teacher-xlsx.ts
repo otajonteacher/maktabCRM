@@ -1,5 +1,5 @@
 import { ZipFile } from "yazl";
-import { worksheet, workbookStyles } from "./xlsx-workbook";
+import { worksheet, workbookStyles, workbookParts } from "./xlsx-workbook";
 import { fromBuffer, Entry } from "yauzl";
 import { SaxesParser } from "saxes";
 import { crc32 } from "node:zlib";
@@ -39,12 +39,16 @@ export const STUDENT_HEADERS = [
   "vasiy_email",
   "vasiy_telegram",
 ];
-type ImportKind = "teachers" | "students";
+export const GROUP_TEMPLATE_VERSION = "maktabcrm:groups:v1";
+export const GROUP_HEADERS = ["oquvchi_raqami", "guruh_kodi", "boshlanish_sana"];
+type ImportKind = "teachers" | "students" | "groups";
 function schema(kind: ImportKind) {
   if (kind === "teachers")
     return { headers: HEADERS, version: TEMPLATE_VERSION };
   if (kind === "students")
     return { headers: STUDENT_HEADERS, version: STUDENT_TEMPLATE_VERSION };
+  if (kind === "groups")
+    return { headers: GROUP_HEADERS, version: GROUP_TEMPLATE_VERSION };
   throw Error("Unknown import schema");
 }
 export const XLSX_LIMIT = 5 * 1024 * 1024;
@@ -67,6 +71,11 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if (kind === "groups") return workbookParts([
+    {name:"Yoriqnoma",xml:worksheet([[version],["Malumotlar varag‘ini A2 dan to‘ldiring. Barcha kataklar matn."],["Tanlangan sxemadagi mavjud guruh kodlari va o‘quvchi raqamlarini yozing."],["Boshlanish sanasi YYYY-MM-DD, kelajakda bo‘lmasin. 5000 qatorgacha."],["Faqat taqsimlash: boshqa guruhdagi o‘quvchini ko‘chirish alohida tasdiqlanadi."],["Formula, makros, tashqi havola, filtr va yashirin satrlar qabul qilinmaydi."]],[110])},
+    {name:"Malumotlar",xml:worksheet([headers,...rows],[24,24,24])},
+    {name:"Namuna",xml:worksheet([headers,["MAKTAB1","DARAJA1","2026-09-01"]],[24,24,24])},
+  ],1);
   const widths =
     kind === "students"
       ? [22, 24, 22, 28, 20, 12, 16, 20, 24, 22, 28, 22, 24, 26, 32, 26]
@@ -169,6 +178,7 @@ export async function zipParts(
 }
 export const teacherTemplate = () => zipParts(templateParts());
 export const studentTemplate = () => zipParts(templateParts([], "students"));
+export const groupTemplate = () => zipParts(templateParts([], "groups"));
 type Node = {
   name: string;
   uri: string;

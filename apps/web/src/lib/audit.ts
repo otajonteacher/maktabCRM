@@ -49,6 +49,19 @@ export const actionNames: Record<string, string> = {
   GUARDIAN_LINK_REVOKED: "Vasiy bog‘lanishi bekor qilindi",
   STUDENT_IMPORT_CHECKED: "O‘quvchilar importi tekshirildi",
   STUDENT_IMPORT_COMPLETED: "O‘quvchilar importi saqlandi",
+  GROUP_SCHEME_CREATED: "Guruh sxemasi yaratildi",
+  GROUP_SCHEME_UPDATED: "Guruh sxemasi o‘zgardi",
+  CLASS_TEACHING_PLAN_CREATED: "Fan rejasi yaratildi",
+  CLASS_TEACHING_PLAN_ENDED: "Fan rejasi yakunlandi",
+  TEACHING_GROUP_CREATED: "Guruh yaratildi",
+  TEACHING_GROUP_UPDATED: "Guruh o‘zgardi",
+  GROUP_TEACHER_CHANGED: "Guruh o‘qituvchisi almashdi",
+  GROUP_MEMBERS_ADDED: "O‘quvchilar guruhga biriktirildi",
+  GROUP_MEMBERS_MOVED: "O‘quvchilar boshqa guruhga ko‘chirildi",
+  GROUP_MEMBERS_ENDED: "Guruh a’zoligi yakunlandi",
+  GROUP_IMPORT_CHECKED: "Guruh taqsimlash fayli tekshirildi",
+  GROUP_IMPORT_COMPLETED: "Guruh taqsimlash importi saqlandi",
+  GROUP_IMPORT_CANCELLED: "Guruh taqsimlash importi bekor qilindi",
 };
 export const roleNames: Record<string, string> = {
   DIRECTOR: "Direktor",
@@ -70,7 +83,7 @@ export const fieldNames: Record<string, string> = {
   contactChanged: "Telefon o‘zgartirildi",
   total: "Qatorlar",
   errors: "Xatolar",
-  accepted: "Saqlangan kartalar",
+  accepted: "Saqlangan yozuvlar",
   name: "Nom",
   shortName: "Qisqa nom",
   slogan: "Shior",
@@ -88,6 +101,15 @@ export const fieldNames: Record<string, string> = {
   shift: "Smena",
   mainRoomId: "Asosiy xona IDsi",
   academicYearId: "O‘quv yili IDsi",
+  groupMembershipsEnded: "Yakunlangan guruh a’zoliklari",
+  membersEnded: "Yakunlangan a’zoliklar",
+  schemeId: "Sxema IDsi",
+  teacherId: "O‘qituvchi IDsi",
+  subjectId: "Fan IDsi",
+  classIds: "Sinflar IDlari",
+  studentIds: "O‘quvchilar IDlari",
+  fromGroupId: "Oldingi guruh IDsi",
+  level: "Daraja",
 };
 Object.assign(fieldNames, {
   students: "O‘quvchilar soni",
@@ -110,8 +132,8 @@ Object.assign(fieldNames, {
   secondaryPhone: "Qo‘shimcha telefon",
   email: "Email",
   telegram: "Telegram",
-  mode: "Import rejimi",
-  unchanged: "O‘zgarishsiz kartalar",
+  mode: "Rejim",
+  unchanged: "O‘zgarishsiz yozuvlar",
 });
 const valueNames: Record<string, string> = {
   ALL: "Barcha o‘quvchilar",
@@ -144,6 +166,10 @@ const valueNames: Record<string, string> = {
   MOTHER: "Ona",
   FATHER: "Ota",
   GUARDIAN: "Vasiy",
+  WHOLE_CLASS: "Butun sinf",
+  INTERNAL_GROUP: "Sinf ichidagi guruh",
+  LEVEL_GROUP: "Daraja guruhi",
+  CANCELLED: "Bekor qilingan",
 };
 export function displayValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -161,6 +187,7 @@ export function changes(event: Audit) {
         "gender",
         "relationship",
         "scope",
+        "mode",
       ].includes(key) &&
       typeof value === "string"
     )

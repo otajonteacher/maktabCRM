@@ -31,6 +31,7 @@ model School {
   studentImports StudentImport[]
   studentNumberCounter StudentNumberCounter?
   studentCreationReceipts StudentCreationReceipt[]
+  groupSchemes GroupScheme[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -54,6 +55,7 @@ model User {
   guardian Guardian?
   studentImports StudentImport[]
   guardianConfirmations StudentGuardian[]
+  groupImports GroupImport[]
   @@unique([id, schoolId])
 }
 model Session {
@@ -142,6 +144,7 @@ model AcademicYear {
   terms Term[]
   classes SchoolClass[]
   studentImports StudentImport[]
+  groupSchemes GroupScheme[]
   @@unique([id, schoolId])
   @@unique([schoolId, name])
 }
@@ -170,6 +173,8 @@ model Subject {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   assignments StaffSubject[]
+  groupSchemes GroupScheme[]
+  teachingPlans ClassTeachingPlan[]
   @@unique([id, schoolId])
   @@unique([schoolId, code])
 }
@@ -205,6 +210,7 @@ model SchoolClass {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   enrollments ClassEnrollment[]
   @@unique([id, schoolId])
+  teachingPlans ClassTeachingPlan[]
   @@unique([academicYearId, code])
   @@unique([academicYearId, grade, label, shift])
   @@index([schoolId, academicYearId])
@@ -247,6 +253,7 @@ model Student {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   enrollments ClassEnrollment[]
   guardians StudentGuardian[]
+  groupMemberships GroupMember[]
   @@unique([id, schoolId])
   @@unique([schoolId, studentNo])
   @@unique([userId, schoolId])
@@ -277,6 +284,8 @@ model ClassEnrollment {
   endDate DateTime @db.Date
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@index([classId, startDate, endDate])
+  groupMemberships GroupMember[]
+  @@unique([id, schoolId])
   @@index([studentId, startDate])
 }
 model Guardian {
@@ -369,6 +378,8 @@ model StaffProfile {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   subjects StaffSubject[]
+  groupAssignments GroupTeacherAssignment[]
+  teachingPlans ClassTeachingPlan[]
   @@unique([id, schoolId])
   @@index([importId])
   @@unique([schoolId, employeeNo])
@@ -410,6 +421,131 @@ model TeacherImport {
   total Int @default(0)
   errors Int @default(0)
   accepted Int @default(0)
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@index([actorId, status])
+}
+
+enum TeachingMode {
+  WHOLE_CLASS
+  INTERNAL_GROUP
+  LEVEL_GROUP
+}
+model GroupScheme {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYearId String @db.Uuid
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  subjectId String @db.Uuid
+  subject Subject @relation(fields: [subjectId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  code String
+  name String
+  mode TeachingMode
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  plans ClassTeachingPlan[]
+  groups TeachingGroup[]
+  imports GroupImport[]
+  @@unique([id, schoolId])
+  @@unique([academicYearId, code])
+  @@index([schoolId, academicYearId, active, createdAt, id])
+}
+model ClassTeachingPlan {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  classId String @db.Uuid
+  schoolClass SchoolClass @relation(fields: [classId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  subjectId String @db.Uuid
+  subject Subject @relation(fields: [subjectId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  schemeId String? @db.Uuid
+  scheme GroupScheme? @relation(fields: [schemeId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  teacherId String? @db.Uuid
+  teacher StaffProfile? @relation(fields: [teacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  mode TeachingMode
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  members GroupMember[]
+  @@unique([id, schemeId, schoolId])
+  @@index([schoolId, classId, subjectId, startDate, endDate])
+}
+model TeachingGroup {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  schemeId String @db.Uuid
+  scheme GroupScheme @relation(fields: [schemeId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  code String
+  name String
+  level String @default("")
+  capacity Int
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  teachers GroupTeacherAssignment[]
+  members GroupMember[]
+  @@unique([id, schoolId])
+  @@unique([id, schemeId, schoolId])
+  @@unique([schemeId, code])
+  @@index([schoolId, schemeId, active, createdAt, id])
+}
+model GroupTeacherAssignment {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  groupId String @db.Uuid
+  group TeachingGroup @relation(fields: [groupId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  teacherId String @db.Uuid
+  teacher StaffProfile @relation(fields: [teacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([groupId, startDate, endDate])
+  @@index([teacherId, endDate])
+}
+model GroupMember {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  schemeId String @db.Uuid
+  groupId String @db.Uuid
+  group TeachingGroup @relation(fields: [groupId, schemeId, schoolId], references: [id, schemeId, schoolId], onDelete: Restrict)
+  planId String @db.Uuid
+  plan ClassTeachingPlan @relation(fields: [planId, schemeId, schoolId], references: [id, schemeId, schoolId], onDelete: Restrict)
+  studentId String @db.Uuid
+  student Student @relation(fields: [studentId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  enrollmentId String @db.Uuid
+  enrollment ClassEnrollment @relation(fields: [enrollmentId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([groupId, startDate, endDate])
+  @@index([schoolId, schemeId, studentId, startDate, endDate])
+  @@index([enrollmentId])
+  @@index([planId])
+}
+model GroupImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  sessionId String @db.Uuid
+  schemeId String @db.Uuid
+  scheme GroupScheme @relation(fields: [schemeId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  status TeacherImportStatus @default(VALIDATING)
+  sourceHash String
+  templateVersion String
+  encryptedPreview String?
+  total Int @default(0)
+  errors Int @default(0)
+  accepted Int @default(0)
+  unchanged Int @default(0)
   failureCode String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   expiresAt DateTime @db.Timestamptz(3)

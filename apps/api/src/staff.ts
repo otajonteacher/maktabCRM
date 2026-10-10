@@ -35,6 +35,7 @@ import { AcademicService } from "./academic";
 import { Database } from "./database";
 import { audit } from "./audit";
 import { AuthRequest, Director } from "./security";
+import { assertTeacherSources } from './group-sources';
 const Trim = () =>
   Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
 const Code = () =>
@@ -214,6 +215,7 @@ export class StaffService {
       if (!old.active) throw new StaffError("STAFF_ARCHIVED", 409);
       const retained = old.subjects.map((s) => s.subject.id);
       await this.subjects(tx, req.actor.schoolId, body, retained);
+      await assertTeacherSources(tx,req.actor.schoolId,id,{active:old.active,kind:body.kind,startDate:new Date(body.startDate+'T00:00:00Z'),endDate:old.endDate,subjectIds:body.subjectIds});
       await tx.staffSubject.updateMany({
         where: {
           staffId: id,
@@ -263,6 +265,7 @@ export class StaffService {
       if (endDate && endDate < old.startDate.toISOString().slice(0, 10))
         throw new StaffError("STAFF_DATES");
       // The database trigger revokes a linked account on archive; restoring a card never restores account access.
+      if(archiving)await assertTeacherSources(tx,req.actor.schoolId,id,{active:false,kind:old.kind,startDate:old.startDate,endDate:new Date(endDate+'T00:00:00Z'),subjectIds:old.subjects.map(s=>s.subject.id)});
       const row = await tx.staffProfile.update({
         where: { id, schoolId: req.actor.schoolId, version: body.version },
         data: {

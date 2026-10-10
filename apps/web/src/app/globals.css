@@ -247,3 +247,18 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 
 .student-filters{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto auto}.student-filters label{min-width:0}.student-export-button{gap:5px;padding-inline:12px;min-height:44px}.student-export-button>svg:first-child{color:#168452}.export-spinner{animation:export-spin 1s linear infinite}@keyframes export-spin{to{transform:rotate(360deg)}}@media(max-width:900px){.student-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.student-filters>label:first-child{grid-column:1/-1}}@media(max-width:700px){.student-filters{grid-template-columns:minmax(0,1fr) auto}.student-filters>label{grid-column:1/-1}}@media(prefers-reduced-motion:reduce){.export-spinner{animation:none}}
 .student-filters>.button{grid-column:auto}.student-filters>.student-export-button{justify-self:end;width:auto}
+.group-scheme-select{display:block;max-width:650px}
+.group-scheme-info{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:20px;padding:18px;background:var(--surface-soft,#f6f5fc);border-radius:12px}
+.group-scheme-info p{margin:8px 0 0}
+.group-class-options{display:flex;flex-wrap:wrap;gap:12px;max-height:240px;overflow:auto;padding:8px 0}
+.group-class-options label{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--border,#e8e5f2);border-radius:10px}
+.group-class-options input,.group-assignment-bar input,.data-table input[type=checkbox]{width:18px;height:18px;accent-color:var(--primary,#7046e8);padding:0}
+.group-roster-filters{display:grid;grid-template-columns:160px minmax(150px,1.4fr) minmax(140px,1fr) minmax(140px,1fr) auto;align-items:end;gap:12px;margin:20px 0}
+.group-assignment-bar{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:14px;margin:20px 0;padding:16px;background:var(--surface-soft,#f6f5fc);border-radius:12px}
+.group-assignment-bar>label{min-width:220px;flex:1;max-width:400px}
+.group-selection-summary{max-height:180px;overflow:auto;padding:12px 16px;border:1px solid var(--border,#e8e5f2);border-radius:12px}
+.group-teacher-history{max-height:200px;overflow:auto;margin-bottom:24px}
+.group-selection-summary p{margin:6px 0}
+.academic-tabs button:has(svg){display:flex;gap:8px;align-items:center}
+@media(max-width:1100px){.group-roster-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.group-roster-filters>.button{justify-self:start}}
+@media(max-width:600px){.group-roster-filters{grid-template-columns:minmax(0,1fr)}.group-scheme-info{align-items:stretch;flex-direction:column}.group-assignment-bar>label{min-width:0;max-width:none;width:100%}.group-assignment-bar .inline-actions{width:100%;flex-wrap:wrap}.academic-tabs button:has(svg){gap:4px}.group-class-options label{padding:8px 10px}}

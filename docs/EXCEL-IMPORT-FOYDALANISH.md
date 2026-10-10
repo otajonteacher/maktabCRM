@@ -77,3 +77,10 @@ Limitlar: 5 MiB yuklash, 50 MiB ochilgan arxiv, 5 000 qator, 5 soniyalik cheklan
 Import xavfsizligi [EXCEL-IMPORT.md](EXCEL-IMPORT.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) bo‘yicha sinovdan o‘tkaziladi. Bu malware imzo skaneri emas; dependency yangilanishlari, server himoyasi va monitoring zarur.
 
 Bir xil yangi kartalar importini qayta tasdiqlash ayni natijani qaytaradi. Tasdiqlangan bir xil qatorlar to‘plamini yangi import ishi sifatida qayta yuborish rad etiladi; bu qayd oldindan ko‘rishning 30 daqiqalik muddati tugagach ham saqlanadi. Tekshirish yoki bekor qilish hali o‘quvchi raqamini ajratmaydi.
+
+
+## Guruhlarga taqsimlash — v1
+
+**Guruhlar** bo‘limida o‘quv yili va sxemani tanlang; guruhlarni avval yarating. Shu sxemaning Excel namunasini oling: `guruhlar-v1.xlsx`, `Malumotlar` varag‘i, `oquvchi_raqami`, `guruh_kodi`, `boshlanish_sana` ustunlari. Uchala qiymat matn, sana YYYY-MM-DD va kelajakda bo‘lmasin. Raqam/kod mavjud bo‘lishi shart; bu oqim yangi o‘quvchi/guruh yaratmaydi va ichki raqamni o‘zgartirmaydi.
+
+Faylni tekshiring, barcha xatolarni tuzating, keyin taqsimlashni tasdiqlang. Bitta xato bo‘lsa ham hech bir qator saqlanmaydi. Bir xil a’zolik qayta import qilinsa dublikat yaratilmaydi. Boshqa guruhga ko‘chirish uchun jadvaldagi alohida **Ko‘chirish** amali va sabab ishlatiladi. 5 MiB/5 000 qator, 30 daqiqalik preview, matn/ZIP/XML va vakolat himoyalari amal qiladi. [To‘liq yo‘riqnoma va cheklovlar](GURUHLAR-TEKSHIRUV.md).

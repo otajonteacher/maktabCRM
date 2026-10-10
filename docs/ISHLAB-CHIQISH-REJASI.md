@@ -65,3 +65,10 @@ Keyingi qism 2-bosqichdagi asosiy ma’lumotlar bo‘ladi:
 5. 3-bosqichdagi guruh/jadval moduli tayyor bo‘lganda jadval Excel importi ulanadi; to‘qnashuvlar tekshirilib, qoralama yaratiladi, e’lon qilish alohida amal.
 
 Foydalanuvchining faqat Excel qabul qilish va zararli faylni API orqali ham rad etish talabi [EXCEL-IMPORT.md](EXCEL-IMPORT.md), TZ 24.1 va majburiy xavfsizlik siyosatiga qo‘shildi. Saqlangan v0.1 namunalar qoralama; amaldagi o‘quvchi/o‘qituvchi v1 shablonlari ilovadan olinadi. Keyingi o‘quv jarayoni qismi — aralash daraja guruhlari va dars jadvali; yangi kod ham majburiy xavfsizlik tekshiruvlaridan o‘tadi.
+
+
+## Guruhlar — 2026-10-10
+
+[Guruhlar va fan rejasi](GURUHLAR-TEKSHIRUV.md) direktor uchun ulandi: butun sinf, bir sinf ichidagi guruh va bir nechta sinfdan daraja guruhi; o‘qituvchi/a’zolik tarixi, sig‘im, qo‘lda biriktirish/ko‘chirish/yakunlash va himoyalangan Excel taqsimlash. O‘quvchining doimiy raqami va asosiy sinfi guruh taqsimlashida o‘zgarmaydi. Sinf qabuli/fan rejasi yopilsa bog‘liq a’zoliklar yakunlanadi. Guruh ro‘yxatiga vasiy kontaktlari yoki tug‘ilgan sana chiqarilmaydi.
+
+Keyingi qism — **dars jadvali**: butun sinf va guruhlarning fan/o‘qituvchi davrlariga tayangan qoralama, xona/sinf/guruh/o‘qituvchi vaqt to‘qnashuvlari, tekshirilgan Excel orqali jadval qoralamasi va alohida e’lon qilish. Hozirgi guruh moduli jadval to‘qnashuvlari tekshirildi degani emas. Davomat, baholar/jurnal, login berish va moliya keyingi qismlar bo‘lib qoladi.

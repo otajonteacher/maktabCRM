@@ -1,0 +1,719 @@
+"use client";
+import { FormEvent, useEffect, useState } from "react";
+import { Button } from "./button";
+import { Dialog, Reason, useAction } from "./student-controls";
+import { api } from "@/lib/api";
+import { SchoolClass, SchoolYear, today } from "@/lib/students";
+import {
+  Group,
+  GroupDetail,
+  Scheme,
+  Plan,
+  Subject,
+  Person,
+  teachers,
+  fullName,
+  inclusiveEnd,
+  dateValue,
+  modeNames,
+  periodText,
+} from "@/lib/groups";
+export type ConfigKind =
+  | "scheme"
+  | "scheme-edit"
+  | "group"
+  | "group-edit"
+  | "plan";
+const titles: Record<ConfigKind, string> = {
+  scheme: "Guruh sxemasini yaratish",
+  "scheme-edit": "Sxemani tahrirlash",
+  group: "Guruh yaratish",
+  "group-edit": "Guruhni tahrirlash",
+  plan: "Butun sinf uchun fan rejasi",
+};
+export function GroupConfig({
+  kind,
+  year,
+  scheme,
+  row,
+  classes,
+  subjects,
+  onSaved,
+  onClose,
+}: {
+  kind: ConfigKind;
+  year: SchoolYear;
+  scheme?: Scheme;
+  row?: Group;
+  classes: SchoolClass[];
+  subjects: Subject[];
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const action = useAction(),
+    edit = kind.endsWith("-edit");
+  const [subjectId, setSubjectId] = useState(
+    scheme?.subjectId || subjects[0]?.id || "",
+  );
+  const [mode, setMode] = useState<"INTERNAL_GROUP" | "LEVEL_GROUP">(
+    "INTERNAL_GROUP",
+  );
+  const [classIds, setClassIds] = useState<string[]>([]),
+    [eligible, setEligible] = useState<Person[]>([]),
+    [teacherError, setTeacherError] = useState(""),
+    [loading, setLoading] = useState(false);
+  const needsTeacher = kind === "group" || kind === "plan";
+  useEffect(() => {
+    if (!needsTeacher || !subjectId) return;
+    const c = new AbortController();
+    setLoading(true);
+    setEligible([]);
+    setTeacherError("");
+    teachers(subjectId, c.signal)
+      .then((v) => {
+        if (!c.signal.aborted) setEligible(v);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setTeacherError(
+            e instanceof Error ? e.message : "O‘qituvchilar yuklanmadi.",
+          );
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => c.abort();
+  }, [subjectId, needsTeacher]);
+  const base = row || scheme;
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const str = (key: string) => String(f.get(key) || "");
+    await action.run(async () => {
+      let path = "/groups",
+        method = "POST";
+      let body: Record<string, unknown> = {};
+      if (kind === "scheme" || kind === "scheme-edit") {
+        path = "/groups/schemes" + (edit ? "/" + scheme!.id : "");
+        body = {
+          code: str("code"),
+          name: str("name"),
+          ...(edit
+            ? { version: scheme!.version, active: str("active") === "true" }
+            : {
+                academicYearId: year.id,
+                subjectId,
+                mode,
+                classIds,
+                startDate: str("startDate"),
+                endDate: str("endDate"),
+              }),
+        };
+      }
+      if (kind === "group" || kind === "group-edit") {
+        path = "/groups" + (edit ? "/" + row!.id : "");
+        body = {
+          code: str("code"),
+          name: str("name"),
+          level: str("level"),
+          capacity: Number(str("capacity")),
+          ...(edit
+            ? { version: row!.version, active: str("active") === "true" }
+            : {
+                schemeId: scheme!.id,
+                teacherId: str("teacherId"),
+                startDate: str("startDate"),
+                endDate: str("endDate"),
+              }),
+        };
+      }
+      if (kind === "plan") {
+        path = "/groups/plans";
+        body = {
+          classId: str("classId"),
+          subjectId,
+          teacherId: str("teacherId"),
+          startDate: str("startDate"),
+          endDate: str("endDate"),
+        };
+      }
+      if (edit) method = "PATCH";
+      await api(path, { method, body: JSON.stringify(body) });
+      onSaved();
+    });
+  }
+  return (
+    <Dialog title={titles[kind]} onClose={onClose}>
+      <form aria-busy={action.busy} onSubmit={save}>
+        {action.error && (
+          <p className="alert error" role="alert">
+            {action.error}
+          </p>
+        )}
+        <p className="muted">
+          {year.name}
+          {scheme ? " · " + scheme.subject.name + " · " + scheme.name : ""}
+        </p>
+        <fieldset className="student-fields" disabled={action.busy}>
+          <div className="staff-form-grid">
+            {kind !== "plan" && (
+              <>
+                <label>
+                  Kod
+                  <input
+                    name="code"
+                    required
+                    maxLength={40}
+                    pattern="[A-Za-z0-9]([A-Za-z0-9_]|-)*"
+                    defaultValue={base?.code || ""}
+                  />
+                </label>
+                <label>
+                  Nomi
+                  <input
+                    name="name"
+                    required
+                    maxLength={100}
+                    defaultValue={base?.name || ""}
+                  />
+                </label>
+              </>
+            )}
+            {(kind === "scheme" || kind === "plan") && (
+              <label>
+                Fan
+                <select
+                  required
+                  aria-label="Fan"
+                  value={subjectId}
+                  onChange={(e) => setSubjectId(e.target.value)}
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {s.code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {kind === "scheme" && (
+              <label>
+                O‘qitish tartibi
+                <select
+                  aria-label="O‘qitish tartibi"
+                  value={mode}
+                  onChange={(e) => {
+                    setMode(e.target.value as typeof mode);
+                    setClassIds([]);
+                  }}
+                >
+                  <option value="INTERNAL_GROUP">Sinf ichidagi guruh</option>
+                  <option value="LEVEL_GROUP">
+                    Daraja guruhi — bir nechta sinf
+                  </option>
+                </select>
+              </label>
+            )}
+            {kind === "plan" && (
+              <label>
+                Sinf
+                <select required aria-label="Sinf" name="classId">
+                  <option value="">Sinfni tanlang</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {(kind === "group" || kind === "group-edit") && (
+              <>
+                <label>
+                  Daraja / izoh (ixtiyoriy)
+                  <input
+                    name="level"
+                    maxLength={100}
+                    defaultValue={row?.level || ""}
+                  />
+                </label>
+                <label>
+                  Guruh sig‘imi
+                  <input
+                    required
+                    type="number"
+                    name="capacity"
+                    min={1}
+                    max={500}
+                    defaultValue={row?.capacity || 20}
+                  />
+                </label>
+              </>
+            )}
+            {needsTeacher && (
+              <label>
+                O‘qituvchi
+                <select
+                  name="teacherId"
+                  aria-label="O‘qituvchi"
+                  required
+                  disabled={loading || !!teacherError}
+                  key={subjectId + String(loading)}
+                >
+                  <option value="">
+                    {loading ? "Yuklanmoqda…" : "O‘qituvchini tanlang"}
+                  </option>
+                  {eligible.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {fullName(p)} · {p.employeeNo}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!edit && (
+              <>
+                <label>
+                  Boshlanish sanasi
+                  <input
+                    required
+                    name="startDate"
+                    type="date"
+                    min={dateValue(scheme?.startDate || year.startDate)}
+                    max={
+                      scheme
+                        ? inclusiveEnd(scheme.endDate)
+                        : dateValue(year.endDate)
+                    }
+                    defaultValue={dateValue(
+                      scheme?.startDate || year.startDate,
+                    )}
+                  />
+                </label>
+                <label>
+                  Tugash sanasi (shu kun ham kiradi)
+                  <input
+                    required
+                    name="endDate"
+                    type="date"
+                    min={dateValue(scheme?.startDate || year.startDate)}
+                    max={
+                      scheme
+                        ? inclusiveEnd(scheme.endDate)
+                        : dateValue(year.endDate)
+                    }
+                    defaultValue={
+                      scheme
+                        ? inclusiveEnd(scheme.endDate)
+                        : dateValue(year.endDate)
+                    }
+                  />
+                </label>
+              </>
+            )}
+            {edit && (
+              <label>
+                Holat
+                <select
+                  name="active"
+                  aria-label="Holat"
+                  defaultValue={String(base?.active)}
+                >
+                  <option value="true">Faol</option>
+                  <option value="false">Arxiv</option>
+                </select>
+              </label>
+            )}
+          </div>
+          {kind === "scheme" && (
+            <section className="student-section">
+              <h3>
+                {mode === "INTERNAL_GROUP"
+                  ? "Bitta sinfni tanlang"
+                  : "Sxemaga kiradigan sinflarni tanlang"}
+              </h3>
+              <div className="group-class-options">
+                {classes.map((c) => (
+                  <label key={c.id}>
+                    <input
+                      type={mode === "INTERNAL_GROUP" ? "radio" : "checkbox"}
+                      name="class-choice"
+                      checked={classIds.includes(c.id)}
+                      onChange={(e) =>
+                        setClassIds(
+                          mode === "INTERNAL_GROUP"
+                            ? [c.id]
+                            : e.target.checked
+                              ? [...classIds, c.id]
+                              : classIds.filter((id) => id !== c.id),
+                        )
+                      }
+                    />
+                    {c.code}
+                  </label>
+                ))}
+              </div>
+              <p className="muted">
+                Bir sinf va fan uchun bir davrda bitta o‘qitish tartibi amal
+                qiladi. Tanlangan sinflar uchun fan rejasi birga yaratiladi.
+              </p>
+            </section>
+          )}
+          {teacherError && (
+            <p className="alert error" role="alert">
+              {teacherError}
+            </p>
+          )}
+          {needsTeacher && !loading && !teacherError && !eligible.length && (
+            <p className="alert error">
+              Bu fanga biriktirilgan faol o‘qituvchi yo‘q. Avval Xodimlar
+              bo‘limidan fanini belgilang.
+            </p>
+          )}
+          {edit && (
+            <p className="muted">
+              Davr va fan tarixi saqlanadi. Kelgusi fan rejasi yoki a’zoligi bor
+              yozuv arxivlanmaydi.
+            </p>
+          )}
+          <div className="form-actions">
+            <Button secondary type="button" onClick={onClose}>
+              Bekor qilish
+            </Button>
+            <Button
+              disabled={
+                loading ||
+                !!teacherError ||
+                (needsTeacher && !eligible.length) ||
+                (kind === "scheme" && !classIds.length)
+              }
+            >
+              {action.busy ? "Saqlanmoqda…" : "Saqlash"}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </Dialog>
+  );
+}
+export type MembershipAction = {
+  kind: "add" | "move" | "end";
+  studentIds: string[];
+  names: string[];
+  sourceId?: string;
+  targetId: string;
+  date: string;
+};
+export function GroupAction({
+  request,
+  plan,
+  teacherGroup,
+  scheme,
+  onSaved,
+  onClose,
+}: {
+  request?: MembershipAction;
+  plan?: Plan;
+  teacherGroup?: Group;
+  scheme?: Scheme;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const action = useAction(),
+    [reason, setReason] = useState(""),
+    [snapshot, setSnapshot] = useState<{
+      target: GroupDetail;
+      source?: GroupDetail;
+    } | null>(null),
+    [error, setError] = useState(""),
+    [eligible, setEligible] = useState<Person[]>([]);
+  const title = plan
+    ? "Fan rejasini yakunlash"
+    : teacherGroup
+      ? "O‘qituvchini almashtirish"
+      : request?.kind === "move"
+        ? "O‘quvchilarni ko‘chirish"
+        : request?.kind === "end"
+          ? "A’zolikni yakunlash"
+          : "O‘quvchilarni biriktirish";
+  useEffect(() => {
+    const c = new AbortController();
+    async function load() {
+      if (plan) return;
+      const id = teacherGroup?.id || request!.targetId;
+      const target = await api<GroupDetail>("/groups/" + id, {
+        signal: c.signal,
+      });
+      const source = request?.sourceId
+        ? await api<GroupDetail>("/groups/" + request.sourceId, {
+            signal: c.signal,
+          })
+        : undefined;
+      const people = teacherGroup
+        ? await teachers(scheme!.subjectId, c.signal)
+        : [];
+      if (!c.signal.aborted) {
+        setSnapshot({ target, source });
+        setEligible(people);
+      }
+    }
+    load().catch((e) => {
+      if (!c.signal.aborted)
+        setError(e instanceof Error ? e.message : "Ma’lumot yuklanmadi.");
+    });
+    return () => c.abort();
+  }, [request, plan, teacherGroup, scheme]);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    await action.run(async () => {
+      let path: string, body: Record<string, unknown>;
+      if (plan) {
+        path = "/groups/plans/" + plan.id + "/end";
+        body = { version: plan.version, date: today(), reason };
+      } else if (teacherGroup) {
+        path = "/groups/" + teacherGroup.id + "/teacher";
+        body = {
+          version: snapshot!.target.version,
+          date: today(),
+          teacherId: String(form.get("teacherId")),
+          reason,
+        };
+      } else {
+        path =
+          "/groups/" +
+          request!.targetId +
+          "/members" +
+          (request!.kind === "add"
+            ? ""
+            : request!.kind === "move"
+              ? "/move"
+              : "/end");
+        body = {
+          version: snapshot!.target.version,
+          date: request!.date,
+          studentIds: request!.studentIds,
+          reason,
+          ...(request!.kind === "move"
+            ? {
+                fromGroupId: request!.sourceId,
+                fromVersion: snapshot!.source!.version,
+              }
+            : {}),
+        };
+      }
+      await api(path, { method: "POST", body: JSON.stringify(body) });
+      onSaved();
+    });
+  }
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <form onSubmit={save} aria-busy={action.busy}>
+        {(error || action.error) && (
+          <p className="alert error" role="alert">
+            {error || action.error}
+          </p>
+        )}
+        {!plan && !snapshot && !error && <p>Yuklanmoqda…</p>}
+        <fieldset
+          className="student-fields"
+          disabled={action.busy || !!error || (!plan && !snapshot)}
+        >
+          {plan ? (
+            <>
+              <p>
+                <strong>
+                  {plan.schoolClass.code} · {plan.subject.name}
+                </strong>
+              </p>
+              <p className="muted">
+                {periodText(plan.startDate, plan.endDate)}
+              </p>
+              <p>
+                Reja bugundan yakunlanadi. Unga tegishli guruh a’zoliklari ham
+                yakunlanadi. Tarix o‘chmaydi.
+              </p>
+            </>
+          ) : teacherGroup ? (
+            <>
+              <p>
+                <strong>
+                  {snapshot?.target.code} · {snapshot?.target.name}
+                </strong>
+              </p>
+              <p>
+                Oldingi o‘qituvchi davri bugundan yakunlanadi. Yangi o‘qituvchi
+                guruh davri oxirigacha biriktiriladi.
+              </p>
+              <label>
+                Yangi o‘qituvchi
+                <select name="teacherId" aria-label="Yangi o‘qituvchi" required>
+                  <option value="">Tanlang</option>
+                  {eligible.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {fullName(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <>
+              <p>
+                <strong>{request!.names.length} ta o‘quvchi</strong> · Amal
+                sanasi: {request!.date}
+              </p>
+              <p>
+                {snapshot?.source && `${snapshot.source.code} → `}
+                {snapshot?.target.code}
+              </p>
+              <div className="group-selection-summary">
+                {request!.names.map((name, i) => (
+                  <p key={request!.studentIds[i]}>{name}</p>
+                ))}
+              </div>
+              <p className="muted">
+                {request!.kind === "add"
+                  ? "A’zolik sinf, fan rejasi va guruhning tugash sanalarigacha amal qiladi."
+                  : request!.kind === "move"
+                    ? "Eski a’zolik yakunlanadi va yangi guruhga birga ko‘chiriladi."
+                    : "Tanlangan o‘quvchilarning shu guruhdagi a’zoligi bugundan yakunlanadi."}{" "}
+                Asosiy sinf va ichki raqam saqlanadi.
+              </p>
+            </>
+          )}
+          <Reason value={reason} onChange={setReason} />
+          <div className="form-actions">
+            <Button secondary type="button" onClick={onClose}>
+              Bekor qilish
+            </Button>
+            <Button>{action.busy ? "Saqlanmoqda…" : "Tasdiqlash"}</Button>
+          </div>
+        </fieldset>
+      </form>
+    </Dialog>
+  );
+}
+export function GroupHistory({
+  id,
+  onClose,
+}: {
+  id: string;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<GroupDetail | null>(null),
+    [history, setHistory] = useState<
+      | import("@/lib/groups").OffsetPage<import("@/lib/groups").HistoryRow>
+      | null
+    >(null),
+    [page, setPage] = useState(1),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(true);
+  useEffect(() => {
+    const c = new AbortController();
+    setBusy(true);
+    setError("");
+    setHistory(null);
+    Promise.all([
+      api<GroupDetail>("/groups/" + id, { signal: c.signal }),
+      api<typeof history>("/groups/" + id + "/history?page=" + page, {
+        signal: c.signal,
+      }),
+    ])
+      .then(([detail, rows]) => {
+        if (!c.signal.aborted) {
+          setData(detail);
+          setHistory(rows);
+        }
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setError(e instanceof Error ? e.message : "Yuklanmadi.");
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setBusy(false);
+      });
+    return () => c.abort();
+  }, [id, page]);
+  return (
+    <Dialog title="Guruh va a’zolik tarixi" onClose={onClose}>
+      {error && (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      )}
+      {busy && <p>Yuklanmoqda…</p>}
+      {data && (
+        <>
+          <h3>
+            {data.code} · {data.name}
+          </h3>
+          <p className="muted">
+            {data.members} ta joriy a’zolik / {data.capacity} o‘rin ·{" "}
+            {periodText(data.startDate, data.endDate)}
+          </p>
+          <h3>O‘qituvchilar tarixi</h3>
+          <div className="group-teacher-history">
+            {data.teachers.map((t) => (
+              <p key={t.id}>
+                <strong>{fullName(t.teacher)}</strong>
+                <br />
+                <span className="muted">
+                  {periodText(t.startDate, t.endDate)}
+                </span>
+              </p>
+            ))}
+          </div>
+        </>
+      )}
+      {history && (
+        <>
+          <h3>O‘quvchilar tarixi</h3>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Ichki raqam</th>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>A’zolik davri</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.items.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.student.studentNo}</td>
+                    <td>{fullName(r.student)}</td>
+                    <td>{r.plan.schoolClass.code}</td>
+                    <td>{periodText(r.startDate, r.endDate)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="pagination">
+            <span>
+              {history.total} ta · {page}-sahifa
+            </span>
+            <div>
+              <Button
+                secondary
+                disabled={busy || page === 1}
+                onClick={() => setPage((v) => v - 1)}
+              >
+                Oldingi
+              </Button>
+              <Button
+                secondary
+                disabled={busy || !history.hasNext}
+                onClick={() => setPage((v) => v + 1)}
+              >
+                Keyingi
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
