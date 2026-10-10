@@ -101,8 +101,16 @@ Object.assign(fieldNames, {
   financialAccess: "Moliyaviy ma’lumot vakolati",
   notifications: "Bildirishnomalar",
   revoked: "Bog‘lanish bekor qilindi",
+  guardianAttached: "Vasiy biriktirildi",
+  secondaryPhone: "Qo‘shimcha telefon",
+  email: "Email",
+  telegram: "Telegram",
+  mode: "Import rejimi",
+  unchanged: "O‘zgarishsiz kartalar",
 });
 const valueNames: Record<string, string> = {
+  CREATE: "Yangi o‘quvchilar",
+  CONTACTS: "Mavjud kartalarga vasiy qo‘shish",
   TEACHER: "O‘qituvchi",
   STAFF: "Boshqa xodim",
   READY: "Tayyor",

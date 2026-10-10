@@ -497,18 +497,23 @@ describe('teacher import reference integrity and volume boundary',()=>{
 
 const studentBody={studentNo:'00001',lastName:'Sinov',firstName:'O‘quvchi',middleName:'',birthDate:'2013-01-15',gender:'MALE'};
 const guardianBody={lastName:'Sinov',firstName:'Vasiy',middleName:'',phone:'+998900000000'};
+const guardianContact={...guardianBody,relationship:'FATHER',secondaryPhone:'',email:'',telegram:''};
+const studentCreate={...studentBody,guardian:guardianContact};
+const contactRow=['Sinov','Vasiy','','OTA','+998900000000','','',''];
+// Simulate profiles created before contacts became required; no real student data.
+async function legacyStudent(number='00001'){return db.student.create({data:{schoolId:'school',...studentBody,studentNo:number,birthDate:new Date(studentBody.birthDate)}});}
 async function studentClass(a:Agent,capacity=25,code='7-A'){const year=await setupYear(a);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);const result=await a.send('/academic/classes','POST',{...classFields,code,label:code.split('-')[1]||'A',capacity,academicYearId:year.id});expect(result.status).toBe(201);return {year,schoolClass:result.data};}
-async function createStudent(a:Agent,number='00001'){const result=await a.send('/students','POST',{...studentBody,studentNo:number});expect(result.status).toBe(201);return result.data;}
+async function createStudent(a:Agent,number='00001'){const result=await a.send('/students','POST',{...studentCreate,studentNo:number});expect(result.status).toBe(201);return result.data;}
 async function admitStudent(a:Agent,student:any,schoolClass:any,date='2026-09-01'){return a.send('/students/'+student.id+'/enroll','POST',{version:student.version,classId:schoolClass.id,startDate:date,reason:'Qabul tasdiqlandi sinov'});}
-async function sendStudentFile(a:Agent,bytes:Buffer,yearId:string,name='students.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/students?academicYearId='+yearId,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
-const studentRow=['00001','Sinov','O‘quvchi','','2013-01-15','OGIL','7-A','2026-09-01'];
+async function sendStudentFile(a:Agent,bytes:Buffer,yearId:string,name='students.xlsx',headers:Record<string,string>={},mode='CREATE'){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/students?academicYearId='+yearId+'&mode='+mode,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
+const studentRow=['00001','Sinov','O‘quvchi','','2013-01-15','OGIL','7-A','2026-09-01',...contactRow];
 describe('students: authorization, minimum personal data, admission history and guardians',()=>{
  it('denies anonymous and every non-director role on all profile, contact, history and import routes',async()=>{
   const id=randomUUID(),anonymous=new Agent();await anonymous.prepare();
   const reads=['/students','/students/summary','/students/'+id,'/students/'+id+'/similar','/students/'+id+'/enrollments','/students/'+id+'/guardians','/guardians','/guardians/'+id,'/imports/students/template','/imports/students/current','/imports/students/'+id];
   for(const path of reads)expect((await anonymous.send(path)).status).toBe(401);
   const raw=token(),teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const unauthorized=new Agent();await unauthorized.prepare();unauthorized.cookies.set('maktab_session',raw);
-  try{for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',[role,teacherId]);for(const path of reads)expect((await unauthorized.send(path)).status).toBe(403);for(const path of ['/students','/students/'+id+'/enroll','/students/'+id+'/state','/guardians','/students/'+id+'/guardians','/students/'+id+'/guardians/'+id+'/revoke','/imports/students/'+id+'/confirm','/imports/students/'+id+'/cancel'])expect((await unauthorized.send(path,'POST',{})).status).toBe(403);for(const path of ['/students/'+id,'/guardians/'+id])expect((await unauthorized.send(path,'PATCH',{})).status).toBe(403);}}
+  try{for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT']){await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',[role,teacherId]);for(const path of reads)expect((await unauthorized.send(path)).status).toBe(403);for(const path of ['/students','/students/'+id+'/enroll','/students/'+id+'/state','/guardians','/students/'+id+'/guardians','/students/'+id+'/contact','/students/'+id+'/guardians/'+id+'/revoke','/imports/students/'+id+'/confirm','/imports/students/'+id+'/cancel'])expect((await unauthorized.send(path,'POST',{})).status).toBe(403);for(const path of ['/students/'+id,'/guardians/'+id])expect((await unauthorized.send(path,'PATCH',{})).status).toBe(403);}}
   finally{await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[teacherId]);}
  });
  it('rejects CSRF, overposting, invalid dates and malformed query inputs without leaking values',async()=>{
@@ -523,14 +528,14 @@ describe('students: authorization, minimum personal data, admission history and 
   const list=(await a.send('/students')).data;expect(list.items[0].birthDate).toBeUndefined();expect(list.items[0].userId).toBeUndefined();expect((await a.send('/students/'+row.id)).data.birthDate.slice(0,10)).toBe(studentBody.birthDate);
   const guardian=(await a.send('/guardians','POST',guardianBody)).data;expect((await a.send('/guardians')).data.items[0].phone).toBeUndefined();expect((await a.send('/guardians/'+guardian.id)).data.phone).toBe(guardianBody.phone);
   const audits=await db.auditEvent.findMany({where:{entityId:{in:[row.id,guardian.id]}},select:{before:true,after:true,reason:true}});expect(JSON.stringify(audits)).not.toContain(studentBody.birthDate);expect(JSON.stringify(audits)).not.toContain(guardianBody.phone);
-  expect((await a.send('/students','POST',studentBody)).status).toBe(409);expect(await db.student.count()).toBe(1);
+  expect((await a.send('/students','POST',studentCreate)).status).toBe(409);expect(await db.student.count()).toBe(1);
  });
  it('warns on matching names and birth dates without merging profiles or returning birth dates',async()=>{
   const {a}=await enrolled(),first=await createStudent(a,'00001'),second=await createStudent(a,'00002');const result=(await a.send('/students/'+first.id+'/similar')).data;expect(result.items.map((row:any)=>row.id)).toEqual([second.id]);expect(result.items[0].birthDate).toBeUndefined();expect(await db.student.count()).toBe(2);
-  const noDate=(await a.send('/students','POST',{...studentBody,studentNo:'00003',birthDate:null})).data;expect((await a.send('/students/'+noDate.id+'/similar')).data.items).toEqual([]);
+  const noDate=(await a.send('/students','POST',{...studentCreate,studentNo:'00003',birthDate:null})).data;expect((await a.send('/students/'+noDate.id+'/similar')).data.items).toEqual([]);
  });
  it('requires birth dates and validates school/calendar/date before admitting',async()=>{
-  const {a}=await enrolled(),{schoolClass}=await studentClass(a);const row=(await a.send('/students','POST',{...studentBody,birthDate:null})).data;
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a);const row=(await a.send('/students','POST',{...studentCreate,birthDate:null})).data;
   expect((await admitStudent(a,row,schoolClass)).data.code).toBe('STUDENT_BIRTH');let updated=(await a.send('/students/'+row.id,'PATCH',{...studentBody,version:row.version})).data;
   for(const startDate of ['2026-08-31','2027-06-01','2099-01-01'])expect((await admitStudent(a,updated,schoolClass,startDate)).status).toBe(400);
   const result=await admitStudent(a,updated,schoolClass);expect(result.status).toBe(201);expect(result.data.student.status).toBe('ACTIVE');expect(result.data.enrollment.endDate.slice(0,10)).toBe('2027-06-01');
@@ -572,7 +577,7 @@ describe('students: authorization, minimum personal data, admission history and 
   expect((await a.send('/students/'+row.id+'/guardians','POST',{version:0,guardianId:unknown,relationship:'MOTHER',primaryContact:false,financialAccess:false,notifications:false,reason:'Unknown reference must fail'})).status).toBe(404);expect((await a.send('/students')).data.total).toBe(1);
  });
  it('confirms shared guardians explicitly, blocks duplicate/primary links and preserves revoked history',async()=>{
-  const {a}=await enrolled(),first=await createStudent(a,'00001'),second=await createStudent(a,'00002');const guardian=(await a.send('/guardians','POST',guardianBody)).data,parentAccounts=await db.user.count({where:{role:'PARENT'}});
+  const {a}=await enrolled(),first=await legacyStudent('00001'),second=await legacyStudent('00002');const guardian=(await a.send('/guardians','POST',guardianBody)).data,parentAccounts=await db.user.count({where:{role:'PARENT'}});
   const linkBody={guardianId:guardian.id,relationship:'MOTHER',primaryContact:true,financialAccess:false,notifications:false,reason:'Vasiylik hujjati tasdiqlandi'};
   const linked=await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,version:0});expect(linked.status).toBe(201);expect((await a.send('/students/'+second.id+'/guardians','POST',{...linkBody,version:0})).status).toBe(201);expect(await db.user.count({where:{role:'PARENT'}})).toBe(parentAccounts);
   expect((await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,version:1})).status).toBe(409);const links=(await a.send('/students/'+first.id+'/guardians')).data.items;expect(links[0].financialAccess).toBe(false);expect(links[0].guardian.phone).toBe(guardianBody.phone);expect(links[0].confirmedById).toBeUndefined();
@@ -583,7 +588,7 @@ describe('students: authorization, minimum personal data, admission history and 
  });
  it('rolls back profile, enrollment and guardian changes if required audit fails',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),row=await createStudent(a);await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT student_reject_audit CHECK ("action" NOT IN (\'STUDENT_ENROLLED\',\'GUARDIAN_CREATED\',\'STUDENT_UPDATED\')) NOT VALID');
-  try{expect((await admitStudent(a,row,schoolClass)).status).toBe(500);expect(await db.classEnrollment.count()).toBe(0);expect((await db.student.findUnique({where:{id:row.id}})).status).toBe('READY');expect((await a.send('/guardians','POST',guardianBody)).status).toBe(500);expect(await db.guardian.count()).toBe(0);expect((await a.send('/students/'+row.id,'PATCH',{...studentBody,firstName:'Rollback',version:row.version})).status).toBe(500);expect((await db.student.findUnique({where:{id:row.id}})).firstName).toBe(studentBody.firstName);}
+  try{expect((await admitStudent(a,row,schoolClass)).status).toBe(500);expect(await db.classEnrollment.count()).toBe(0);expect((await db.student.findUnique({where:{id:row.id}})).status).toBe('READY');expect((await a.send('/guardians','POST',guardianBody)).status).toBe(500);expect(await db.guardian.count()).toBe(1);expect((await a.send('/students/'+row.id,'PATCH',{...studentBody,firstName:'Rollback',version:row.version})).status).toBe(500);expect((await db.student.findUnique({where:{id:row.id}})).firstName).toBe(studentBody.firstName);}
   finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT student_reject_audit');}
  });
  it('paginates 200 cards in eight pages and searches across the full authorized list',async()=>{
@@ -592,20 +597,20 @@ describe('students: authorization, minimum personal data, admission history and 
 });
 describe('student XLSX import: same strict worker, encrypted preview and atomic admission',()=>{
  it('handles 5000 new READY cards and 200 admissions with atomic confirmation',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),'Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'']);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);
+  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),'Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
  });
  it('previews and confirms Office-saved students with class membership, minimum audit and idempotency',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'H'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
-  const job=await db.studentImport.findUnique({where:{id:result.data.id}});expect(job.encryptedPreview).not.toContain(studentRow[4]);expect(job.encryptedPreview).not.toContain(studentRow[1]);const preview=await a.send('/imports/students/'+job.id);expect(preview.data.rows[0].values).toEqual(studentRow);
+  const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'P'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
+  const job=await db.studentImport.findUnique({where:{id:result.data.id}});expect(job.encryptedPreview).not.toContain(studentRow[4]);expect(job.encryptedPreview).not.toContain(studentRow[1]);const preview=await a.send('/imports/students/'+job.id);expect(preview.data.rows[0].values).toEqual(studentRow.slice(0,8));
   const confirmations=await Promise.all([a.send('/imports/students/'+job.id+'/confirm','POST',{version:1}),a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})]);expect(confirmations.every(r=>r.status===201&&r.data.accepted===1)).toBe(true);expect(await db.student.count()).toBe(1);expect(await db.classEnrollment.count()).toBe(1);expect(await db.user.count()).toBe(before);expect((await db.studentImport.findUnique({where:{id:job.id}})).encryptedPreview).toBeNull();expect((await a.send('/imports/students/'+job.id)).data.rows).toEqual([]);
   expect((await a.send('/imports/students/'+job.id)).data.academicYear.name).toBe(year.name);
-  const record=await db.auditEvent.findFirst({where:{entityId:job.id,action:'STUDENT_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','status']);
+  const record=await db.auditEvent.findFirst({where:{entityId:job.id,action:'STUDENT_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','mode','status','unchanged']);
  });
  it('allows account-free READY profiles and preserves unknown gender, leading zeros and empty Malumotlar messages',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a);const rows=[['00002','Sinov','Tayyor','','','','','']];expect((await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([],'students')),year.id)).data.code).toBe('IMPORT_EMPTY');const result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(result.data.status).toBe('READY');expect((await a.send('/imports/students/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(201);const row=await db.student.findFirst();expect(row.studentNo).toBe('00002');expect(row.status).toBe('READY');expect(row.gender).toBe('UNKNOWN');expect(await db.classEnrollment.count()).toBe(0);
+  const {a}=await enrolled(),{year}=await studentClass(a);const rows=[['00002','Sinov','Tayyor','','','','','',...contactRow]];expect((await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([],'students')),year.id)).data.code).toBe('IMPORT_EMPTY');const result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(result.data.status).toBe('READY');expect((await a.send('/imports/students/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(201);const row=await db.student.findFirst();expect(row.studentNo).toBe('00002');expect(row.status).toBe('READY');expect(row.gender).toBe('UNKNOWN');expect(await db.classEnrollment.count()).toBe(0);
  });
  it('rejects malformed dates, unknown gender, class/year mismatch, duplicate numbers and excess capacity before save',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a,1);const rows=[studentRow,[...studentRow],['00003','Sinov','Noto‘g‘ri','','2013-02-30','OTHER','9-X','2099-01-01']];let result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(result.data.status).toBe('INVALID');expect((await a.send('/imports/students/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+  const {a}=await enrolled(),{year}=await studentClass(a,1);const rows=[studentRow,[...studentRow],['00003','Sinov','Noto‘g‘ri','','2013-02-30','OTHER','9-X','2099-01-01',...contactRow]];let result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(result.data.status).toBe('INVALID');expect((await a.send('/imports/students/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(409);
   result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow,['00002',...studentRow.slice(1)]],'students')),year.id);expect(result.data.status).toBe('INVALID');const preview=(await a.send('/imports/students/'+result.data.id)).data;expect(preview.issues.every((i:any)=>i.column==='sinf_kodi')).toBe(true);expect(await db.student.count()).toBe(0);
  });
  it('rechecks class capacity after preview without partial writes',async()=>{
@@ -626,5 +631,148 @@ describe('student XLSX import: same strict worker, encrypted preview and atomic 
  });
  it('rolls back an entire import if its completion audit fails',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a),result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow],'students')),year.id);await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT student_import_audit_reject CHECK ("action"<>\'STUDENT_IMPORT_COMPLETED\') NOT VALID');try{expect((await a.send('/imports/students/'+result.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.student.count()).toBe(0);expect(await db.classEnrollment.count()).toBe(0);expect((await db.studentImport.findUnique({where:{id:result.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT student_import_audit_reject');}
+ });
+});
+
+describe('single guardian contacts and safe student backfill',()=>{
+ it('creates pupil and one contact atomically, requires only key contact fields, and exposes contacts only in the card',async()=>{
+  const {a}=await enrolled(),users=await db.user.count();
+  const guardian={...guardianContact,secondaryPhone:'+998900000001',email:'synthetic.guardian@example.com',telegram:'@synthetic_guardian'};
+  const result=await a.send('/students','POST',{...studentCreate,guardian});expect(result.status).toBe(201);
+  const links=(await a.send('/students/'+result.data.id+'/guardians')).data;
+  expect(links.activeCount).toBe(1);expect(links.items[0].guardian).toMatchObject(guardianBody);
+  expect(links.items[0].guardian).toMatchObject({email:guardian.email,secondaryPhone:guardian.secondaryPhone,telegram:guardian.telegram});
+  expect(links.items[0]).toMatchObject({relationship:'FATHER',primaryContact:true,financialAccess:false,notifications:false});
+  expect(await db.user.count()).toBe(users);
+  for(const path of ['/students','/students/'+result.data.id,'/students/summary','/guardians']){
+   const response=JSON.stringify((await a.send(path)).data);for(const value of [guardian.phone,guardian.secondaryPhone,guardian.email,guardian.telegram])expect(response).not.toContain(value);
+  }
+  const audit=await db.auditEvent.findFirst({where:{entityId:result.data.id,action:'STUDENT_CREATED'}});expect(JSON.stringify(audit.after)).not.toContain(guardian.email);
+  expect((await a.send('/students','POST',{...studentCreate,studentNo:'00002',guardian:{lastName:'Sinov',firstName:'Ixtiyoriy',phone:guardian.phone,relationship:'MOTHER'}})).status).toBe(201);
+  expect(await db.guardian.count()).toBe(2);
+ });
+ it('rejects absent/invalid contacts, nested rights injection and unsafe addresses without writes or value leaks',async()=>{
+  const {a}=await enrolled();expect((await a.send('/students','POST',studentBody)).status).toBe(400);
+  for(const guardian of [null,[],{...guardianContact,phone:''},{...guardianContact,phone:'not-a-phone'},
+   {...guardianContact,phone:'x'.repeat(30)},{...guardianContact,relationship:'OTHER'},
+   {...guardianContact,email:'invalid-address'},{...guardianContact,secondaryPhone:'not-a-phone'},
+   {...guardianContact,telegram:'javascript:alert(1)'},{...guardianContact,telegram:'https://evil.invalid'},
+   {...guardianContact,financialAccess:true},{...guardianContact,notifications:true},{...guardianContact,userId:teacherId},
+   {...guardianContact,confirmedById:directorId},{...guardianContact,schoolId:'foreign'}]){
+    const result=await a.send('/students','POST',{...studentCreate,guardian});expect(result.status).toBe(400);expect(JSON.stringify(result.data)).not.toContain(guardianContact.phone);
+  }
+  expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);
+ });
+ it('adds the missing contact to a legacy pupil in one versioned write and guards scope, CSRF and single-contact concurrency',async()=>{
+  const {a}=await enrolled(),row=await legacyStudent(),body={guardian:guardianContact,version:row.version,reason:'Sun’iy kontakt tasdiqlash'};
+  expect((await a.send('/students/'+row.id+'/contact','POST',body,{'x-csrf-token':''})).status).toBe(403);
+  expect((await a.send('/students/'+randomUUID()+'/contact','POST',body)).status).toBe(404);
+  expect((await a.send('/students/'+row.id+'/contact','POST',{...body,guardian:{...guardianContact,financialAccess:true}})).status).toBe(400);
+  const result=await Promise.all([a.send('/students/'+row.id+'/contact','POST',body),a.send('/students/'+row.id+'/contact','POST',body)]);
+  expect(result.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.guardian.count()).toBe(1);expect(await db.studentGuardian.count()).toBe(1);
+  expect((await a.send('/students/'+row.id+'/contact','POST',{...body,version:1})).data.code).toBe('GUARDIAN_LINK');
+  const other=(await a.send('/guardians','POST',{...guardianBody,firstName:'Ikkinchi'})).data;
+  await expect(db.studentGuardian.create({data:{schoolId:'school',studentId:row.id,guardianId:other.id,relationship:'FATHER',primaryContact:false,financialAccess:false,notifications:false,confirmedById:directorId}})).rejects.toBeDefined();
+  expect((await a.send('/students/'+row.id+'/guardians','POST',{guardianId:other.id,relationship:'MOTHER',primaryContact:false,financialAccess:false,notifications:false,version:1,reason:'Ikkinchi kontakt kiritish sinovi'})).status).toBe(409);
+ });
+ it('updates optional contact fields safely, checks guardian version and leaves contact values out of audit',async()=>{
+  const {a}=await enrolled(),row=await createStudent(a),link=(await a.send('/students/'+row.id+'/guardians')).data.items[0],id=link.guardian.id;
+  const body={...guardianBody,secondaryPhone:'+998900000001',email:'edit.contact@example.com',telegram:'@synthetic_edit',active:true,version:0};
+  expect((await a.send('/guardians/'+id,'PATCH',body)).status).toBe(200);expect((await a.send('/guardians/'+id,'PATCH',body)).status).toBe(409);expect((await a.send('/guardians/'+id,'PATCH',{...body,phone:'',version:1})).status).toBe(400);
+  expect((await a.send('/students/'+row.id+'/guardians')).data.items[0].guardian.email).toBe(body.email);
+  const record=await db.auditEvent.findFirst({where:{entityId:id,action:'GUARDIAN_UPDATED'},orderBy:{sequence:'desc'}});
+  expect(record.after.changedFields).toEqual(expect.arrayContaining(['secondaryPhone','email','telegram']));
+  for(const value of [body.phone,body.secondaryPhone,body.email,body.telegram])expect(JSON.stringify(record.after)).not.toContain(value);
+ });
+ it('rolls back both pupil and contact when the create audit fails',async()=>{
+  const {a}=await enrolled();await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT guardian_create_atomic CHECK ("action"<>\'STUDENT_CREATED\') NOT VALID');
+  try{expect((await a.send('/students','POST',studentCreate)).status).toBe(500);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.studentGuardian.count()).toBe(0);}
+  finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT guardian_create_atomic');}
+ });
+ it('fills existing pupils without duplicates or touching profile/class history, with idempotent confirmation and reupload',async()=>{
+  const {a}=await enrolled(),{year,schoolClass}=await studentClass(a);let pupil=await legacyStudent();pupil=(await admitStudent(a,pupil,schoolClass)).data.student;
+  const before=await db.classEnrollment.findMany(),users=await db.user.count();
+  const bytes=await xlsx.zipParts(xlsx.templateParts([studentRow],'students'));
+  const job=await sendStudentFile(a,bytes,year.id,'contacts.xlsx',{},'CONTACTS');expect(job.data.status).toBe('READY');expect(job.data.mode).toBe('CONTACTS');
+  const preview=(await a.send('/imports/students/'+job.data.id)).data;expect(preview.rows[0].values).toHaveLength(8);expect(preview.rows[0].hasGuardian).toBe(true);expect(JSON.stringify(preview)).not.toContain(guardianBody.phone);
+  const saved=await Promise.all([a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1}),a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})]);
+  expect(saved[0].data).toEqual(saved[1].data);expect(saved[0].data).toMatchObject({accepted:1,unchanged:0,mode:'CONTACTS'});
+  expect(await db.student.count()).toBe(1);expect(await db.guardian.count()).toBe(1);expect(await db.studentGuardian.count()).toBe(1);
+  expect(await db.classEnrollment.findMany()).toEqual(before);expect(await db.user.count()).toBe(users);
+  const again=await sendStudentFile(a,bytes,year.id,'contacts.xlsx',{},'CONTACTS');expect(again.data.status).toBe('READY');
+  expect((await a.send('/imports/students/'+again.data.id+'/confirm','POST',{version:1})).data).toMatchObject({accepted:0,unchanged:1});
+  expect(await db.guardian.count()).toBe(1);expect(await db.studentGuardian.count()).toBe(1);
+ });
+ it('does not overwrite another pupil identity, unknown numbers or existing contacts; one invalid row prevents all writes',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a);await legacyStudent();await createStudent(a,'00002');
+  for(const rows of [
+   [[...studentRow.slice(0,2),'Boshqa',...studentRow.slice(3)]],
+   [['ABSENT',...studentRow.slice(1)]],
+   [studentRow,['00002',...studentRow.slice(1,8),'Boshqa',...studentRow.slice(9)]],
+   [studentRow,[...studentRow]],
+  ]){
+   const job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id,'contacts.xlsx',{},'CONTACTS');expect(job.data.status).toBe('INVALID');expect((await a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+  }
+  expect(await db.student.count()).toBe(2);expect(await db.guardian.count()).toBe(1);expect(await db.studentGuardian.count()).toBe(1);
+ });
+ it('rejects stale backfill previews after contact assignment or pupil/guardian edits',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a),pupil=await legacyStudent(),bytes=await xlsx.zipParts(xlsx.templateParts([studentRow],'students'));
+  const job=await sendStudentFile(a,bytes,year.id,'contacts.xlsx',{},'CONTACTS');expect(job.data.status).toBe('READY');
+  expect((await a.send('/students/'+pupil.id+'/contact','POST',{version:0,guardian:guardianContact,reason:'Sun’iy parallel to‘ldirish'})).status).toBe(201);
+  expect((await a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.guardian.count()).toBe(1);
+  const next=await sendStudentFile(a,bytes,year.id,'contacts.xlsx',{},'CONTACTS');expect(next.data.status).toBe('READY');
+  const guardian=(await a.send('/students/'+pupil.id+'/guardians')).data.items[0].guardian;
+  expect((await a.send('/guardians/'+guardian.id,'PATCH',{...guardianBody,phone:'+998900000001',active:true,version:guardian.version})).status).toBe(200);
+  expect((await a.send('/imports/students/'+next.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+ });
+ it('rolls back every backfilled contact and pupil version if import audit fails',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a);const pupil=await legacyStudent();await legacyStudent('00002');
+  const rows=[studentRow,['00002',...studentRow.slice(1)]],job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id,'contacts.xlsx',{},'CONTACTS');expect(job.data.status).toBe('READY');
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT contact_import_atomic CHECK ("action"<>\'STUDENT_IMPORT_COMPLETED\') NOT VALID');
+  try{expect((await a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.guardian.count()).toBe(0);expect(await db.studentGuardian.count()).toBe(0);expect((await db.student.findUnique({where:{id:pupil.id}})).version).toBe(0);expect((await db.studentImport.findUnique({where:{id:job.data.id}})).status).toBe('READY');}
+  finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT contact_import_atomic');}
+ });
+ it('validates all contact columns and keeps formulas forbidden in the extended student worksheet',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a);const invalid=[...studentRow];invalid[11]='OTHER';invalid[12]='0123';invalid[13]='invalid';invalid[14]='invalid';invalid[15]='https://evil.invalid';
+  const job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([invalid],'students')),year.id);expect(job.data.status).toBe('INVALID');const preview=(await a.send('/imports/students/'+job.data.id)).data;
+  expect(preview.issues.map(i=>i.column)).toEqual(expect.arrayContaining(['vasiy_qarindoshligi','vasiy_telefon','vasiy_qoshimcha_telefon','vasiy_email','vasiy_telegram']));
+  const parts=xlsx.templateParts([studentRow],'students');parts['xl/worksheets/sheet2.xml']=parts['xl/worksheets/sheet2.xml'].replace('<c r="P2"','<f>HYPERLINK("https://evil.invalid/")</f><c r="P2"');
+  expect((await sendStudentFile(a,await xlsx.zipParts(parts),year.id)).data.code).toBe('IMPORT_STRUCTURE');expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);
+ });
+ it('sorts whole classes numerically across pages, then names, with unassigned profiles last',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a),codes=['11-B','2-B','1-B','10-B','1-A'];
+  for(const code of codes){const [grade,label]=code.split('-');expect((await a.send('/academic/classes','POST',{...classFields,grade:Number(grade),label,code,academicYearId:year.id})).status).toBe(201);}
+  const rows=codes.flatMap((code,i)=>Array.from({length:7},(_,n)=>['S'+i+n,'Sinov','Ism_'+(6-n),'','2013-01-15','OGIL',code,'2026-09-01',...contactRow]));
+  const job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(job.data.status).toBe('READY');expect((await a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(201);await createStudent(a,'UNASSIGNED');
+  let cursor:string|null=null,items:any[]=[];do{const result=(await a.send('/students?limit=9'+(cursor?'&cursor='+cursor:''))).data;expect(result.total).toBe(36);items.push(...result.items);cursor=result.nextCursor;}while(cursor);
+  expect(items.map(r=>r.enrollments[0]?.schoolClass.code||'')).toEqual(['1-A','1-B','2-B','10-B','11-B'].flatMap(c=>Array(7).fill(c)).concat(''));
+  expect(new Set(items.map(r=>r.id)).size).toBe(36);expect(items.slice(0,7).map(r=>r.firstName)).toEqual(Array.from({length:7},(_,i)=>'Ism_'+i));
+  const firstClass=(await a.send('/academic/classes?limit=100')).data.items.find(c=>c.code==='1-A');expect((await a.send('/students?classId='+firstClass.id)).data.total).toBe(7);
+  for(const q of ["%' OR 1=1 --",'%','_']){const result=(await a.send('/students?q='+encodeURIComponent(q))).data;expect(result.total).toBe(q==='_'?35:0);expect(result.items.length).toBe(q==='_'?25:0);}
+  expect((await a.send('/students?cursor='+randomUUID())).data.items).toEqual([]);
+ });
+});
+
+describe('contact backfill volume and extended schema boundaries',()=>{
+ it('fills 528 pre-existing synthetic profiles in one import without creating pupils or class history',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a);
+  const rows=Array.from({length:528},(_,i)=>[String(i).padStart(6,'0'),'Sun’iy','Oquvchi_'+i,'','2013-01-15','OGIL','7-A','2026-09-01',...contactRow]);
+  await db.student.createMany({data:rows.map(r=>({schoolId:'school',studentNo:r[0],lastName:r[1],firstName:r[2],middleName:r[3],birthDate:new Date(r[4]),gender:'MALE'}))});
+  const ids=(await db.student.findMany({select:{id:true},orderBy:{id:'asc'}})).map(s=>s.id),users=await db.user.count();
+  const job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id,'contacts.xlsx',{},'CONTACTS');
+  expect(job.data.status).toBe('READY');expect((await a.send('/imports/students/'+job.data.id+'/confirm','POST',{version:1})).data).toMatchObject({accepted:528,unchanged:0});
+  expect((await db.student.findMany({select:{id:true},orderBy:{id:'asc'}})).map(s=>s.id)).toEqual(ids);
+  expect(await db.guardian.count()).toBe(528);expect(await db.studentGuardian.count({where:{importId:job.data.id}})).toBe(528);expect(await db.classEnrollment.count()).toBe(0);expect(await db.user.count()).toBe(users);
+  expect(await db.studentGuardian.count({where:{OR:[{financialAccess:true},{notifications:true}]}})).toBe(0);
+ });
+ it('rejects a seventeenth cell and filter scope beyond the new P column',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a);
+  const parts=xlsx.templateParts([studentRow.concat('unexpected')],'students');
+  expect((await sendStudentFile(a,await xlsx.zipParts(parts),year.id)).data.code).toBe('IMPORT_STRUCTURE');
+  const extra=withFilterMetadata(xlsx.templateParts([studentRow],'students'),'Q');
+  expect((await sendStudentFile(a,await xlsx.zipParts(extra),year.id)).data.code).toBe('IMPORT_STRUCTURE');
+  const legacy=xlsx.templateParts([studentRow],'students');legacy['xl/worksheets/sheet1.xml']=legacy['xl/worksheets/sheet1.xml'].replace('maktabcrm:students:v2','maktabcrm:students:v1');
+  expect((await sendStudentFile(a,await xlsx.zipParts(legacy),year.id)).data.code).toBe('IMPORT_STRUCTURE');
+  expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);
  });
 });

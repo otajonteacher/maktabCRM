@@ -127,3 +127,11 @@ Import tayyor deb hisoblanishi uchun quyidagilar bajariladi; bu ro‘yxat hozir 
 10. Bir ishning ikki parallel/takror tasdig‘i bitta natija beradi; tranzaksiya xatosida biznes yozuvlari va zarur audit qisman qolmaydi. Bir faylni qayta upload qilish ham domen kalitlari bilan dublikat yaratmaydi.
 11. Sirlar/shaxsiy qatorlar Git, browser bundle, oddiy log, ochiq fayl URLsi va ruxsatsiz xato/natija hisobotiga chiqmaydi; TTL bo‘yicha private vaqtinchalik ma’lumot tozalanadi.
 12. Zarur build/typecheck, modul funksional sinovlari, parser paketlarining zaifliklari va namuna fayllarning xavfsiz tuzilishi tekshiriladi.
+
+## 7. O‘quvchi va vasiy v2 shartnomasi — 2026-10-10
+
+O‘quvchi shabloni A–P orasidagi aniq 16 ustun bilan v2. Qo‘shimcha sakkiz maydon kontakt ma’lumotlari; moliyaviy huquq, bildirishnoma roziligi, akkaunt yoki bot ulanishi fayldan qabul qilinmaydi. Aniq ustunlar va ikkita rejim [foydalanish yo‘riqnomasida](EXCEL-IMPORT-FOYDALANISH.md).
+
+ZIP hajmi, 5 soniya, 128 MiB worker, parallel yuklash, makros/formula/tashqi havola/yashirin satrlarni rad etish saqlanadi. XML tugun va sharedString soni faqat ayni server tanlagan ustunlar soni × 5001 qator chegarasiga mos hisoblanadi. Filtr xizmat nomi faqat ayni shablonning oxirgi ustunigacha ruxsatli; boshqa diapazonlar qabul qilinmaydi. Eski v1 shablonlar va ishlar qayta yuklashni talab qiladi.
+
+CONTACTS mavjud o‘quvchilarni profil yoki sinf tarixini o‘zgartirmasdan to‘ldiradi; raqam va shaxsiy identifikatsiya maydonlari mosligi, mavjud kontakt konflikti, holat o‘zgarishlari, idempotentlik va audit rollback serverda tekshiriladi. Barcha kontakt qiymatlari import preview javobidan chiqariladi; karta tafsiloti auth/rol/maktab qamrovi bilan himoyalangan.

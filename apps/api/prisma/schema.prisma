@@ -274,6 +274,9 @@ model Guardian {
   firstName String
   middleName String @default("")
   phone String @default("")
+  secondaryPhone String @default("")
+  email String @default("")
+  telegram String @default("")
   active Boolean @default(true)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -288,6 +291,7 @@ model StudentGuardian {
   studentId String @db.Uuid
   student Student @relation(fields: [studentId, schoolId], references: [id, schoolId], onDelete: Restrict)
   guardianId String @db.Uuid
+  importId String? @db.Uuid
   guardian Guardian @relation(fields: [guardianId, schoolId], references: [id, schoolId], onDelete: Restrict)
   relationship GuardianRelationship
   primaryContact Boolean @default(false)
@@ -299,6 +303,7 @@ model StudentGuardian {
   validTo DateTime? @db.Timestamptz(3)
   @@index([studentId, validTo])
   @@index([guardianId, validTo])
+  @@index([importId])
 }
 model StudentImport {
   id String @id @default(uuid()) @db.Uuid
@@ -312,6 +317,8 @@ model StudentImport {
   status TeacherImportStatus @default(VALIDATING)
   sourceHash String
   templateVersion String
+  mode String @default("CREATE")
+  unchanged Int @default(0)
   encryptedPreview String?
   total Int @default(0)
   errors Int @default(0)

@@ -16,10 +16,13 @@ import { Transform, Type } from "class-transformer";
 import {
   IsBoolean,
   IsDateString,
+  IsDefined,
+  IsEmail,
   IsEnum,
   IsIn,
   IsInt,
   IsOptional,
+  IsObject,
   IsString,
   IsUUID,
   Matches,
@@ -27,6 +30,8 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from "class-validator";
 import {
   GuardianRelationship,
@@ -56,9 +61,10 @@ const messages = {
   STUDENT_STATE:
     "Bu holatdan tanlangan amalga o‘tish mumkin emas. Qayta qabul uchun kartani avval qabulga tayyor holatga tiklang.",
   GUARDIAN_LINK:
-    "Bu vasiy allaqachon bog‘langan yoki asosiy aloqa mavjud. Avval eski bog‘lanishni bekor qiling.",
+    "O‘quvchiga bitta faol ota-ona yoki vasiy bog‘lanadi. Avval eski bog‘lanishni bekor qiling.",
   GUARDIAN_IN_USE:
     "Vasiy faol o‘quvchi bog‘lanishlariga ega. Avval ularni bekor qiling.",
+  GUARDIAN_PHONE: "Vasiyni bog‘lashdan oldin asosiy telefonini kiriting.",
 } as const;
 export class StudentError extends HttpException {
   constructor(
@@ -112,6 +118,46 @@ export class GuardianBody extends Names {
   @MaxLength(20)
   @Matches(/^(?:|\+[1-9][0-9]{7,14})$/)
   phone = "";
+  @Trim()
+  @IsString()
+  @MaxLength(20)
+  @Matches(/^(?:|\+[1-9][0-9]{7,14})$/)
+  secondaryPhone = "";
+  @Trim()
+  @IsString()
+  @MaxLength(254)
+  @ValidateIf((_object, value) => value !== "")
+  @IsEmail({ allow_utf8_local_part: false })
+  email = "";
+  @Trim()
+  @IsString()
+  @MaxLength(33)
+  @Matches(/^(?:|@[A-Za-z][A-Za-z0-9_]{4,31})$/)
+  telegram = "";
+}
+export class GuardianContact extends GuardianBody {
+  @Trim()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(20)
+  @Matches(/^\+[1-9][0-9]{7,14}$/)
+  declare phone: string;
+  @IsIn(["FATHER", "MOTHER", "GUARDIAN"])
+  relationship!: GuardianRelationship;
+}
+class StudentCreate extends StudentBody {
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => GuardianContact)
+  guardian!: GuardianContact;
+}
+class ContactBody extends ReasonBody {
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => GuardianContact)
+  guardian!: GuardianContact;
 }
 class GuardianUpdate extends GuardianBody {
   @IsInt() @Min(0) version!: number;
@@ -119,7 +165,7 @@ class GuardianUpdate extends GuardianBody {
 }
 class GuardianLinkBody extends ReasonBody {
   @IsUUID() guardianId!: string;
-  @IsEnum(GuardianRelationship) relationship!: GuardianRelationship;
+  @IsIn(["FATHER", "MOTHER", "GUARDIAN"]) relationship!: GuardianRelationship;
   @IsBoolean() primaryContact!: boolean;
   @IsBoolean() financialAccess!: boolean;
   @IsBoolean() notifications!: boolean;
@@ -159,7 +205,13 @@ const guardianSelect = {
   active: true,
   version: true,
 } as const;
-const guardianDetail = { ...guardianSelect, phone: true } as const;
+const guardianDetail = {
+  ...guardianSelect,
+  phone: true,
+  secondaryPhone: true,
+  email: true,
+  telegram: true,
+} as const;
 const enrollmentSelect = {
   id: true,
   startDate: true,
@@ -218,21 +270,90 @@ export class StudentService {
       gender: body.gender,
     };
   }
-  create(req: AuthRequest, body: StudentBody) {
+  contactData(body: GuardianBody) {
+    return {
+      lastName: body.lastName,
+      firstName: body.firstName,
+      middleName: body.middleName,
+      phone: body.phone,
+      secondaryPhone: body.secondaryPhone,
+      email: body.email,
+      telegram: body.telegram,
+    };
+  }
+  async attachContact(
+    tx: Prisma.TransactionClient,
+    req: AuthRequest,
+    studentId: string,
+    body: GuardianContact,
+  ) {
+    if (
+      await tx.studentGuardian.count({
+        where: { studentId, schoolId: req.actor.schoolId, validTo: null },
+      })
+    )
+      throw new StudentError("GUARDIAN_LINK", 409);
+    const guardian = await tx.guardian.create({
+      data: { schoolId: req.actor.schoolId, ...this.contactData(body) },
+      select: { id: true },
+    });
+    await tx.studentGuardian.create({
+      data: {
+        schoolId: req.actor.schoolId,
+        studentId,
+        guardianId: guardian.id,
+        relationship: body.relationship,
+        primaryContact: true,
+        financialAccess: false,
+        notifications: false,
+        confirmedById: req.actor.id,
+      },
+    });
+    return guardian.id;
+  }
+  create(req: AuthRequest, body: StudentCreate) {
     return this.academic.write(req, async (tx) => {
       const row = await tx.student.create({
         data: { schoolId: req.actor.schoolId, ...this.data(body) },
         select: detailSelect,
       });
+      await this.attachContact(tx, req, row.id, body.guardian);
       await audit(tx, {
         actorId: req.actor.id,
         actorName: req.actor.name,
         actorRole: req.actor.role,
         action: "STUDENT_CREATED",
         entityId: row.id,
-        after: snapshot(row),
+        after: { ...snapshot(row), guardianAttached: true },
       });
       return row;
+    });
+  }
+  addContact(req: AuthRequest, id: string, body: ContactBody) {
+    return this.academic.write(req, async (tx) => {
+      const student = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(student, body.version);
+      const guardianId = await this.attachContact(tx, req, id, body.guardian);
+      await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { version: { increment: 1 } },
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "GUARDIAN_LINK_CONFIRMED",
+        entityId: id,
+        after: {
+          guardianId,
+          relationship: body.guardian.relationship,
+          primaryContact: true,
+          financialAccess: false,
+          notifications: false,
+        },
+        reason: body.reason,
+      });
+      return { id };
     });
   }
   update(req: AuthRequest, id: string, body: StudentUpdate) {
@@ -452,10 +573,7 @@ export class StudentService {
       const row = await tx.guardian.create({
         data: {
           schoolId: req.actor.schoolId,
-          lastName: body.lastName,
-          firstName: body.firstName,
-          middleName: body.middleName,
-          phone: body.phone,
+          ...this.contactData(body),
         },
         select: guardianDetail,
       });
@@ -474,24 +592,16 @@ export class StudentService {
     return this.academic.write(req, async (tx) => {
       const old = await this.guardian(tx, req.actor.schoolId, id);
       this.academic.version(old, body.version);
-      if (
-        !body.active &&
-        (await tx.studentGuardian.count({
-          where: {
-            guardianId: id,
-            schoolId: req.actor.schoolId,
-            validTo: null,
-          },
-        }))
-      )
+      const linked = await tx.studentGuardian.count({
+        where: { guardianId: id, schoolId: req.actor.schoolId, validTo: null },
+      });
+      if (!body.active && linked)
         throw new StudentError("GUARDIAN_IN_USE", 409);
+      if (!body.phone && linked) throw new StudentError("GUARDIAN_PHONE");
       const row = await tx.guardian.update({
         where: { id, schoolId: req.actor.schoolId, version: body.version },
         data: {
-          lastName: body.lastName,
-          firstName: body.firstName,
-          middleName: body.middleName,
-          phone: body.phone,
+          ...this.contactData(body),
           active: body.active,
           version: { increment: 1 },
         },
@@ -502,6 +612,9 @@ export class StudentService {
         "firstName",
         "middleName",
         "phone",
+        "secondaryPhone",
+        "email",
+        "telegram",
       ].filter(
         (key) => old[key as keyof typeof old] !== row[key as keyof typeof row],
       );
@@ -527,16 +640,13 @@ export class StudentService {
         body.guardianId,
       );
       if (!guardian.active) throw new StudentError("GUARDIAN_LINK");
+      if (!guardian.phone) throw new StudentError("GUARDIAN_PHONE");
       if (
         await tx.studentGuardian.count({
           where: {
             studentId: id,
             schoolId: req.actor.schoolId,
             validTo: null,
-            OR: [
-              { guardianId: guardian.id },
-              ...(body.primaryContact ? [{ primaryContact: true }] : []),
-            ],
           },
         })
       )
@@ -547,7 +657,7 @@ export class StudentService {
           studentId: id,
           guardianId: guardian.id,
           relationship: body.relationship,
-          primaryContact: body.primaryContact,
+          primaryContact: true,
           financialAccess: body.financialAccess,
           notifications: body.notifications,
           confirmedById: req.actor.id,
@@ -677,50 +787,51 @@ export class StudentController {
   }
   @Get() async list(@Req() req: AuthRequest, @Query() q: StudentQuery) {
     const today = dateOnly(schoolToday());
-    const where: Prisma.StudentWhereInput = {
-      schoolId: req.actor.schoolId,
-      ...(q.status ? { status: q.status } : {}),
-      ...(q.q
-        ? {
-            OR: [
-              { studentNo: { contains: q.q, mode: "insensitive" } },
-              { lastName: { contains: q.q, mode: "insensitive" } },
-              { firstName: { contains: q.q, mode: "insensitive" } },
-              { middleName: { contains: q.q, mode: "insensitive" } },
-            ],
-          }
-        : {}),
-      ...(q.classId
-        ? {
+    const [rows, total] = await this.db.$transaction(
+      async (tx) => {
+        // Order the entire scoped roster before pagination, not just the displayed
+        // page. Numeric grade keeps 2 before 10; unassigned profiles come last.
+        const [ordered] = await tx.$queryRaw<
+          { ids: string[]; total: number }[]
+        >`
+        WITH roster AS (
+          SELECT s."id", ROW_NUMBER() OVER (ORDER BY c."grade" ASC NULLS LAST,
+            c."label" ASC NULLS LAST,c."shift" ASC NULLS LAST,c."code" ASC NULLS LAST,
+            s."lastName",s."firstName",s."middleName",s."studentNo",s."id") AS position
+          FROM "Student" s
+          LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=s."schoolId"
+            AND e."startDate"<=${today}::date AND e."endDate">${today}::date
+          LEFT JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=s."schoolId"
+          WHERE s."schoolId"=${req.actor.schoolId}
+            AND (${q.status ?? null}::text IS NULL OR s."status"::text=${q.status ?? null})
+            AND (${q.classId ?? null}::uuid IS NULL OR c."id"=${q.classId ?? null}::uuid)
+            AND (${q.q ?? null}::text IS NULL OR POSITION(LOWER(${q.q ?? null}) IN LOWER(s."studentNo"))>0
+              OR POSITION(LOWER(${q.q ?? null}) IN LOWER(s."lastName"))>0
+              OR POSITION(LOWER(${q.q ?? null}) IN LOWER(s."firstName"))>0
+              OR POSITION(LOWER(${q.q ?? null}) IN LOWER(s."middleName"))>0)
+        ) SELECT ARRAY(SELECT "id" FROM roster
+          WHERE position > CASE WHEN ${q.cursor ?? null}::uuid IS NULL THEN 0
+            ELSE (SELECT position FROM roster WHERE "id"=${q.cursor ?? null}::uuid) END
+          ORDER BY position LIMIT ${q.limit + 1}) AS ids, (SELECT COUNT(*)::int FROM roster) AS total`;
+        const found = await tx.student.findMany({
+          where: { schoolId: req.actor.schoolId, id: { in: ordered.ids } },
+          select: {
+            ...profileSelect,
             enrollments: {
-              some: {
-                classId: q.classId,
-                schoolId: req.actor.schoolId,
-                startDate: { lte: today },
-                endDate: { gt: today },
-              },
+              where: { startDate: { lte: today }, endDate: { gt: today } },
+              select: enrollmentSelect,
+              take: 1,
             },
-          }
-        : {}),
-    };
-    const [rows, total] = await this.db.$transaction([
-      this.db.student.findMany({
-        where,
-        ...paginate(q),
-        select: {
-          ...profileSelect,
-          enrollments: {
-            where: { startDate: { lte: today }, endDate: { gt: today } },
-            select: enrollmentSelect,
-            take: 1,
           },
-        },
-      }),
-      this.db.student.count({ where }),
-    ]);
+        });
+        const byId = new Map(found.map((r) => [r.id, r]));
+        return [ordered.ids.map((id) => byId.get(id)!), ordered.total] as const;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
     return page(rows, q.limit, total);
   }
-  @Post() create(@Req() req: AuthRequest, @Body() body: StudentBody) {
+  @Post() create(@Req() req: AuthRequest, @Body() body: StudentCreate) {
     return this.service.create(req, body);
   }
   @Get(":id") detail(
@@ -794,7 +905,7 @@ export class StudentController {
   ) {
     await this.service.get(this.db, req.actor.schoolId, id);
     const where = { studentId: id, schoolId: req.actor.schoolId };
-    const [rows, total] = await this.db.$transaction([
+    const [rows, total, activeCount] = await this.db.$transaction([
       this.db.studentGuardian.findMany({
         where,
         take: q.limit + 1,
@@ -812,8 +923,9 @@ export class StudentController {
         },
       }),
       this.db.studentGuardian.count({ where }),
+      this.db.studentGuardian.count({ where: { ...where, validTo: null } }),
     ]);
-    return page(rows, q.limit, total);
+    return { ...page(rows, q.limit, total), activeCount };
   }
   @Post(":id/guardians") link(
     @Req() req: AuthRequest,
@@ -821,6 +933,13 @@ export class StudentController {
     @Body() body: GuardianLinkBody,
   ) {
     return this.service.link(req, id, body);
+  }
+  @Post(":id/contact") addContact(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: ContactBody,
+  ) {
+    return this.service.addContact(req, id, body);
   }
   @Post(":id/guardians/:linkId/revoke") unlink(
     @Req() req: AuthRequest,

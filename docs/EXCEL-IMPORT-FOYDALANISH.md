@@ -32,16 +32,29 @@ Yangi shablon ochilganda **Malumotlar** varag‘i tanlanadi. Ro‘yxatingizni ad
 
 Excelda filtrni o‘chirgan bo‘lsangiz ham, dastur filtr diapazonining ichki xizmat nomini saqlab qolishi mumkin. 2026-10-10 moslik tuzatishi bu aniq lokal yozuvni tekshirib olib tashlaydi; kataklarni qayta to‘ldirish shart emas. Faol filtr va yashirilgan satrlar qabul qilinmaydi: **Данные → Фильтр**ni o‘chirib, barcha satr/ustunlarni oching. Tuzatishdan oldingi versiyada xato qolsa, yangi shablonning Malumotlar varag‘iga ma’lumotlarni **qiymatlar sifatida** ko‘chirish ichki xizmat yozuvini olib o‘tmaydi.
 
-## O‘quvchi faylini tayyorlash
+## O‘quvchi va bitta ota-ona/vasiy faylini tayyorlash
 
-1. **O‘quvchilar** sahifasida o‘quv yilini tanlang; sinflar shu yilga tegishli bo‘lsin. **Excel namunasini olish** orqali `oquvchilar-v1.xlsx`ni oling.
-2. **Malumotlar** varag‘idagi sakkiz ustun tartibini saqlang: `oquvchi_raqami`, `familiya`, `ism`, `ota_ismi`, `tugilgan_sana`, `jins`, `sinf_kodi`, `qabul_sana`.
-3. Barcha kataklar matn bo‘lsin. Raqam maktabda va faylda yagona, familiya/ism majburiy, otasining ismi ixtiyoriy. Sana YYYY-MM-DD; jins `OGIL`, `QIZ` yoki bo‘sh.
-4. Sinfga hozir qabul qilmoqchi bo‘lsangiz `sinf_kodi`, `qabul_sana` va tug‘ilgan sanani to‘ldiring. Sinf kodi tanlangan yilning faol sinfi kodi bilan aynan mos bo‘lsin; sinf sig‘imi yetishi kerak. Qabul sanasi kelajakda bo‘lmasligi va yil chegaralariga mos bo‘lishi talab qilinadi.
-5. Faqat kartani ochmoqchi bo‘lsangiz `sinf_kodi` va `qabul_sana`ni ikkalasini bo‘sh qoldiring. Karta **Qabulga tayyor** holatda saqlanadi, keyin kartadan sinfga biriktirasiz.
-6. Namuna import qilinmaydi; formulalar, makroslar yoki qo‘shimcha obyektlar qo‘shmang. Vasiy, telefon, parol yoki login uchun ustun qo‘shmang: vasiy kartasi va direktor tasdig‘i alohida bajariladi.
+1. **O‘quvchilar** sahifasida o‘quv yilini va **Import rejimi**ni tanlang. **Excel namunasini olish** orqali yangi `oquvchilar-v2.xlsx`ni oling. Eski v1 fayldagi dastlabki sakkiz ustunni yangi shablonning **Malumotlar** varag‘iga qiymatlar sifatida ko‘chirishingiz mumkin; vasiy ustunlarini ham to‘ldiring. Eski v1 shablon bu oqimda qabul qilinmaydi.
+2. Ustunlar tartibini o‘zgartirmang:
 
-Tekshirilgan ishda uning o‘quv yili ko‘rsatiladi. Yuqoridagi yil tanlovini keyin almashtirish eski preview yilini o‘zgartirmaydi; boshqa yil uchun qayta tekshiring. [Sinf tarixi va vasiy qoidalari](OQUVCHILAR-TEKSHIRUV.md).
+| O‘quvchi ustunlari — A–H | Vasiy ustunlari — I–P |
+|---|---|
+| `oquvchi_raqami` | `vasiy_familiya` |
+| `familiya` | `vasiy_ism` |
+| `ism` | `vasiy_ota_ismi` |
+| `ota_ismi` | `vasiy_qarindoshligi` |
+| `tugilgan_sana` | `vasiy_telefon` |
+| `jins` | `vasiy_qoshimcha_telefon` |
+| `sinf_kodi` | `vasiy_email` |
+| `qabul_sana` | `vasiy_telegram` |
+
+3. Barcha kataklar matn bo‘lsin. O‘quvchi raqami faylda yagona; familiya/ism majburiy, otasining ismi ixtiyoriy. Sanalar YYYY-MM-DD; jins `OGIL`, `QIZ` yoki bo‘sh.
+4. Vasiy familiyasi, ismi, qarindoshligi (`OTA`, `ONA`, `VASIY`) va asosiy telefoni majburiy. Telefon `+` va 8–15 raqamdan iborat xalqaro formatda yoziladi, bo‘sh joysiz. Vasiy otasining ismi, qo‘shimcha telefon, email va Telegram ixtiyoriy: ma’lumot bo‘lmasa katakni **bo‘sh** qoldiring; «Kiritilmagan» yoki «Ulanmagan» deb yozmang. Telegram faqat `@username`; URL, bot tokeni yoki chat IDsi kiritilmaydi. Manzil saqlanishi botga ulanish va xabar olish roziligini bermaydi.
+5. **Yangi o‘quvchilar va vasiylari** rejimida raqam bazada mavjud bo‘lmasin. Sinfga qabul uchun `sinf_kodi`, `qabul_sana` va tug‘ilgan sanani to‘ldiring. Sinf tanlangan yilning faol sinfi, qabul sanasi esa shu yil chegaralarida va kelajakda bo‘lmagan sana bo‘lsin. Faqat kartani ochish uchun sinf kodi va qabul sanasini ikkalasini bo‘sh qoldiring. O‘quvchi va vasiy bir tranzaksiyada saqlanadi.
+6. **Mavjud o‘quvchilarga vasiy qo‘shish** rejimini avval import qilingan o‘quvchilar uchun tanlang. O‘quvchi raqami o‘zgarmasin; F.I.Sh., tug‘ilgan sana va jins kartaga mos bo‘lsin. Sinf kodi/qabul sanasi bu rejimda o‘qilmaydi va tarixga tegilmaydi. Yangi o‘quvchi kartasi yaratilmaydi. Karta vasiysiz bo‘lsa bitta vasiy qo‘shiladi; aynan shu vasiy mavjud bo‘lsa **o‘zgarishsiz** hisoblanadi. Boshqa yoki farqli vasiy mavjud bo‘lsa xato beriladi: import uni avtomatik almashtirmaydi. Tahrirni o‘quvchi kartasida bajaring.
+7. Namuna import qilinmaydi. Formulalar, makroslar, yashirin qatorlar, ortiqcha ustunlar yoki qo‘shimcha obyektlar qo‘shmang. Login, parol, akkaunt yoki huquqlar bu faylga kirmaydi. Importdan oldin filtrni o‘chirib, barcha satrlarni oching.
+
+Tekshirilgan ishda uning o‘quv yili va rejimi ko‘rsatiladi. Keyingi tanlovlar eski ishning yilini/rejimini o‘zgartirmaydi. Import oldindan ko‘rishida o‘quvchi maydonlari va vasiy kiritilgani ko‘rinadi; vasiy kontaktlari qaytarilmaydi. Saqlangach **Karta → Ota-ona / vasiy**da kontaktlar ko‘rinadi. Bir fayldagi bir xil telefonlar avtomatik shaxs/bog‘lanishga birlashtirilmaydi; mavjud vasiyni qayta ishlatish kartadan direktorning aniq tanlovi bilan amalga oshadi.
 
 ## Tekshirish va saqlash
 
