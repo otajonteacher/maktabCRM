@@ -149,6 +149,14 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .academic-tabs {display:flex;gap:5px;flex-wrap:wrap;background:#eeedf5;border-radius:12px;padding:5px;margin-bottom:20px;width:fit-content}
 .academic-tabs button {border:0;border-radius:8px;padding:10px 17px;color:var(--muted);font-size:13px;font-weight:550}
 .academic-tabs .selected {background:white;color:var(--ink);box-shadow:0 2px 6px #352b580c}
+.student-tabs button[aria-selected="true"] {background:var(--brand);color:#fff;box-shadow:0 3px 10px #352b5826;font-weight:650}
+.student-tabs button:focus-visible {outline:2px solid var(--brand);outline-offset:3px}
+.guardian-details {margin:0;width:100%;min-width:0}
+.guardian-details>div {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr);gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.guardian-details dt {color:var(--muted);font-size:12px}
+.guardian-details dd {margin:0;overflow-wrap:anywhere;font-size:13px}
+.guardian-item>div:first-child {flex:1 1 100%}
+@media(max-width:400px){.guardian-details>div{grid-template-columns:1fr;gap:5px}}
 .inline-actions,.row-actions,.form-actions {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row-actions {gap:15px}
 .row-actions .text-button {font-size:12px;white-space:nowrap}

@@ -21,19 +21,28 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import { Response } from "express";
 import { defer, finalize, switchMap } from "rxjs";
 import { Type } from "class-transformer";
-import { IsInt, IsOptional, IsUUID, Max, Min, validate } from "class-validator";
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+  validate,
+} from "class-validator";
 import {
   createCipheriv,
   createDecipheriv,
   createHash,
   hkdfSync,
   randomBytes,
+  randomUUID,
 } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { AuthRequest, Director } from "./security";
 import { Database } from "./database";
 import { AcademicService } from "./academic";
-import { StudentBody, StudentService } from "./students";
+import { GuardianContact, StudentBody, StudentService } from "./students";
 import { audit } from "./audit";
 import { StudentGender } from "@prisma/client";
 import { dateOnly, nextDate, schoolToday } from "./student-rules";
@@ -80,7 +89,17 @@ type ImportedStudent = {
   classId: string | null;
   admissionDate: string | null;
   endDate: string | null;
+  guardian: GuardianContact;
+  studentId: string | null;
+  studentVersion: number | null;
+  guardianVersion: number | null;
+  guardianId: string | null;
+  unchanged: boolean;
 };
+type ImportMode = "CREATE" | "CONTACTS";
+const same = (a: string, b: string) =>
+  a.normalize("NFC").trim().toLocaleLowerCase("uz") ===
+  b.normalize("NFC").trim().toLocaleLowerCase("uz");
 const normalizedHash = (bodies: ImportedStudent[]) =>
   createHash("sha256").update(canonical(bodies)).digest("hex");
 const previewKey = Buffer.from(
@@ -120,11 +139,14 @@ class PageQuery {
 }
 class UploadQuery {
   @IsUUID() academicYearId!: string;
+  @IsIn(["CREATE", "CONTACTS"]) mode: ImportMode = "CREATE";
 }
 class ConfirmBody {
   @IsInt() @Min(1) @Max(1) version!: number;
 }
 const reportSelect = {
+  mode: true,
+  unchanged: true,
   academicYearId: true,
   academicYear: { select: { name: true } },
   id: true,
@@ -168,9 +190,10 @@ export class StudentImportService implements OnModuleDestroy {
     schoolId: string,
     rows: Row[],
     academicYearId: string,
+    mode: ImportMode = "CREATE",
   ) {
     const year = await this.academic.year(tx, schoolId, academicYearId);
-    this.academic.editable(year.status);
+    if (mode === "CREATE") this.academic.editable(year.status);
     const classes = await tx.schoolClass.findMany({
       where: {
         schoolId,
@@ -186,8 +209,38 @@ export class StudentImportService implements OnModuleDestroy {
         schoolId,
         studentNo: { in: rows.map((r) => r.values[0].trim().toUpperCase()) },
       },
-      select: { studentNo: true },
+      select: {
+        id: true,
+        studentNo: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        birthDate: true,
+        gender: true,
+        version: true,
+        guardians: {
+          where: { validTo: null },
+          select: {
+            relationship: true,
+            guardian: {
+              select: {
+                id: true,
+                lastName: true,
+                firstName: true,
+                middleName: true,
+                phone: true,
+                secondaryPhone: true,
+                email: true,
+                telegram: true,
+                version: true,
+                active: true,
+              },
+            },
+          },
+        },
+      },
     });
+    const existingByNumber = new Map(existing.map((s) => [s.studentNo, s]));
     const occupied = new Set(existing.map((s) => s.studentNo)),
       seen = new Set<string>(),
       issues: Issue[] = [],
@@ -204,6 +257,14 @@ export class StudentImportService implements OnModuleDestroy {
         genderText,
         classCode,
         date,
+        guardianLastName,
+        guardianFirstName,
+        guardianMiddleName,
+        relationshipText,
+        phone,
+        secondaryPhone,
+        email,
+        telegram,
       ] = row.values.map((v) => v.trim());
       const studentNo = number.toUpperCase(),
         gender = genderText.toUpperCase();
@@ -220,6 +281,51 @@ export class StudentImportService implements OnModuleDestroy {
               ? StudentGender.FEMALE
               : StudentGender.UNKNOWN,
       });
+      const guardian = Object.assign(new GuardianContact(), {
+        lastName: guardianLastName,
+        firstName: guardianFirstName,
+        middleName: guardianMiddleName,
+        relationship:
+          (
+            { OTA: "FATHER", ONA: "MOTHER", VASIY: "GUARDIAN" } as Record<
+              string,
+              string
+            >
+          )[relationshipText.toUpperCase()] || relationshipText,
+        phone,
+        secondaryPhone,
+        email,
+        telegram,
+      });
+      const contactErrors = await validate(guardian, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        validationError: { target: false, value: false },
+      });
+      const contactColumns: Record<string, number> = {
+        lastName: 8,
+        firstName: 9,
+        middleName: 10,
+        relationship: 11,
+        phone: 12,
+        secondaryPhone: 13,
+        email: 14,
+        telegram: 15,
+      };
+      for (const error of contactErrors)
+        issue(
+          row,
+          contactColumns[error.property] ?? 8,
+          error.property === "relationship"
+            ? "Qarindoshlik OTA, ONA yoki VASIY bo‘lsin."
+            : error.property === "phone" || error.property === "secondaryPhone"
+              ? "Telefon xalqaro formatda bo‘lsin: + va 8–15 raqam; asosiy telefon majburiy."
+              : error.property === "email"
+                ? "Email manzilini to‘g‘ri yozing yoki bo‘sh qoldiring."
+                : error.property === "telegram"
+                  ? "Telegram @username ko‘rinishida bo‘lsin yoki bo‘sh qoldiring; havola kiritmang."
+                  : "Vasiy maydoni formati yoki uzunligi noto‘g‘ri. Ism va familiya majburiy.",
+        );
       const errors = await validate(profile, {
         whitelist: true,
         forbidNonWhitelisted: true,
@@ -245,44 +351,112 @@ export class StudentImportService implements OnModuleDestroy {
         issue(row, 4, "Tug‘ilgan sana kelajakda bo‘lmasin.");
       if (gender && !["OGIL", "QIZ"].includes(gender))
         issue(row, 5, "Jins OGIL, QIZ yoki bo‘sh bo‘lsin.");
-      if (seen.has(studentNo) || occupied.has(studentNo))
+      if (seen.has(studentNo) || (mode === "CREATE" && occupied.has(studentNo)))
         issue(row, 0, "O‘quvchi raqami faylda yoki bazada takrorlangan.");
       seen.add(studentNo);
-      const target = byCode.get(classCode.toUpperCase());
-      if (Boolean(classCode) !== Boolean(date))
-        issue(
-          row,
-          6,
-          "Sinf kodi va qabul sanasini birga to‘ldiring yoki ikkalasini bo‘sh qoldiring.",
-        );
-      if (classCode && !target)
-        issue(row, 6, "Tanlangan o‘quv yilidagi faol sinf kodini kiriting.");
-      if (classCode && !birthDate)
-        issue(row, 4, "Sinfga qabul uchun tug‘ilgan sana kerak.");
-      let validDate = false;
-      if (/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(date)) {
-        const parsed = dateOnly(date);
-        validDate =
-          Number.isFinite(parsed.getTime()) &&
-          parsed.toISOString().slice(0, 10) === date &&
-          parsed >= year.startDate &&
-          parsed <= year.endDate &&
-          date <= schoolToday() &&
-          (!birthDate || date >= birthDate);
+      const current = existingByNumber.get(studentNo);
+      let unchanged = false;
+      if (mode === "CONTACTS") {
+        if (!current)
+          issue(
+            row,
+            0,
+            "Bu raqamli o‘quvchi mavjud emas. Yangi kartalar rejimidan foydalaning.",
+          );
+        else {
+          if (
+            !same(current.lastName, lastName) ||
+            !same(current.firstName, firstName) ||
+            !same(current.middleName, middleName) ||
+            (current.birthDate?.toISOString().slice(0, 10) || "") !==
+              birthDate ||
+            current.gender !== profile.gender
+          )
+            issue(
+              row,
+              0,
+              "Raqamga tegishli o‘quvchining F.I.Sh., tug‘ilgan sanasi yoki jinsi mos emas. Karta ma’lumotlarini tekshiring.",
+            );
+          if (current.guardians.length) {
+            const link = current.guardians[0],
+              g = link.guardian;
+            unchanged =
+              current.guardians.length === 1 &&
+              g.active &&
+              link.relationship === guardian.relationship &&
+              [
+                "lastName",
+                "firstName",
+                "middleName",
+                "phone",
+                "secondaryPhone",
+                "email",
+                "telegram",
+              ].every((key) =>
+                same(
+                  g[key as keyof typeof g] as string,
+                  guardian[key as keyof GuardianContact] as string,
+                ),
+              );
+            if (!unchanged)
+              issue(
+                row,
+                8,
+                "Kartada vasiy mavjud. Import uni almashtirmaydi; o‘quvchi kartasida tahrirlang yoki eski bog‘lanishni bekor qiling.",
+              );
+          }
+        }
       }
-      if (date && !validDate)
-        issue(
-          row,
-          7,
-          "Qabul sanasi haqiqiy, kelajakda bo‘lmagan va o‘quv yiliga mos YYYY-MM-DD matni bo‘lsin.",
-        );
+      const target = byCode.get(classCode.toUpperCase());
+      if (mode === "CREATE") {
+        if (Boolean(classCode) !== Boolean(date))
+          issue(
+            row,
+            6,
+            "Sinf kodi va qabul sanasini birga to‘ldiring yoki ikkalasini bo‘sh qoldiring.",
+          );
+        if (classCode && !target)
+          issue(row, 6, "Tanlangan o‘quv yilidagi faol sinf kodini kiriting.");
+        if (classCode && !birthDate)
+          issue(row, 4, "Sinfga qabul uchun tug‘ilgan sana kerak.");
+        let validDate = false;
+        if (/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(date)) {
+          const parsed = dateOnly(date);
+          validDate =
+            Number.isFinite(parsed.getTime()) &&
+            parsed.toISOString().slice(0, 10) === date &&
+            parsed >= year.startDate &&
+            parsed <= year.endDate &&
+            date <= schoolToday() &&
+            (!birthDate || date >= birthDate);
+        }
+        if (date && !validDate)
+          issue(
+            row,
+            7,
+            "Qabul sanasi haqiqiy, kelajakda bo‘lmagan va o‘quv yiliga mos YYYY-MM-DD matni bo‘lsin.",
+          );
+      }
       bodies.push({
         profile,
-        classId: target?.id ?? null,
-        admissionDate: date || null,
-        endDate: target
-          ? nextDate(year.endDate).toISOString().slice(0, 10)
-          : null,
+        classId: mode === "CREATE" ? (target?.id ?? null) : null,
+        admissionDate: mode === "CREATE" ? date || null : null,
+        endDate:
+          mode === "CREATE" && target
+            ? nextDate(year.endDate).toISOString().slice(0, 10)
+            : null,
+        guardian,
+        studentId: mode === "CONTACTS" ? (current?.id ?? null) : null,
+        studentVersion: mode === "CONTACTS" ? (current?.version ?? null) : null,
+        guardianId:
+          mode === "CONTACTS"
+            ? (current?.guardians[0]?.guardian.id ?? null)
+            : null,
+        guardianVersion:
+          mode === "CONTACTS"
+            ? (current?.guardians[0]?.guardian.version ?? null)
+            : null,
+        unchanged,
       });
     }
     if (!issues.length) {
@@ -329,6 +503,7 @@ export class StudentImportService implements OnModuleDestroy {
     req: AuthRequest,
     file: { originalname: string; size: number; buffer: Buffer } | undefined,
     academicYearId: string,
+    mode: ImportMode = "CREATE",
   ) {
     if (
       !file ||
@@ -363,6 +538,7 @@ export class StudentImportService implements OnModuleDestroy {
         req.actor.schoolId,
         records,
         academicYearId,
+        mode,
       );
       const job = await tx.studentImport.create({
         data: {
@@ -372,6 +548,7 @@ export class StudentImportService implements OnModuleDestroy {
           academicYearId,
           sourceHash: hash,
           templateVersion: TEMPLATE_VERSION,
+          mode,
           status: result.issues.length ? "INVALID" : "READY",
           total: records.length,
           errors: result.issues.length,
@@ -397,7 +574,12 @@ export class StudentImportService implements OnModuleDestroy {
         actorRole: req.actor.role,
         action: "STUDENT_IMPORT_CHECKED",
         entityId: job.id,
-        after: { status: job.status, total: job.total, errors: job.errors },
+        after: {
+          status: job.status,
+          total: job.total,
+          errors: job.errors,
+          mode,
+        },
       });
       return { ...job, version: 1 };
     });
@@ -444,7 +626,20 @@ export class StudentImportService implements OnModuleDestroy {
       ),
       version: 1,
       page,
-      rows: preview?.rows.slice((page - 1) * 25, page * 25) ?? [],
+      // Only pupil fields are returned in preview. Guardian contacts are read
+      // through the authorized pupil card, never the roster/import/audit UI.
+      rows:
+        preview?.rows
+          .slice((page - 1) * 25, page * 25)
+          .map((r) => ({
+            row: r.row,
+            values: r.values.slice(0, 8),
+            hasGuardian: Boolean(
+              r.values[8]?.trim() &&
+              r.values[9]?.trim() &&
+              r.values[12]?.trim(),
+            ),
+          })) ?? [],
       issues: preview?.issues.slice((page - 1) * 200, page * 200) ?? [],
       rowPages: Math.ceil(job.total / 25),
       issuePages: Math.ceil(job.errors / 200),
@@ -454,7 +649,13 @@ export class StudentImportService implements OnModuleDestroy {
     return this.academic.write(req, async (tx) => {
       const job = await this.owned(tx, req, id);
       if (job.status === "COMPLETED")
-        return { id, status: job.status, accepted: job.accepted };
+        return {
+          id,
+          status: job.status,
+          accepted: job.accepted,
+          unchanged: job.unchanged,
+          mode: job.mode,
+        };
       if (job.status !== "READY" || !job.encryptedPreview)
         throw new StudentImportError("IMPORT_INVALID", 409);
       const preview = unseal(id, job.encryptedPreview);
@@ -469,6 +670,7 @@ export class StudentImportService implements OnModuleDestroy {
         req.actor.schoolId,
         preview.rows,
         job.academicYearId,
+        job.mode as ImportMode,
       );
       if (
         checked.issues.length ||
@@ -477,38 +679,86 @@ export class StudentImportService implements OnModuleDestroy {
         throw new StudentImportError("IMPORT_CHANGED", 409);
       // Keep each statement below PostgreSQL's parameter limit and serialize adapter queries in this transaction.
       const created: { id: string; studentNo: string }[] = [];
-      for (let start = 0; start < checked.bodies.length; start += 1000) {
-        created.push(
-          ...(await tx.student.createManyAndReturn({
-            data: checked.bodies.slice(start, start + 1000).map((body) => ({
-              schoolId: req.actor.schoolId,
-              importId: id,
-              ...this.students.data(body.profile),
-              status: body.classId ? ("ACTIVE" as const) : ("READY" as const),
+      if (job.mode === "CREATE") {
+        for (let start = 0; start < checked.bodies.length; start += 1000) {
+          created.push(
+            ...(await tx.student.createManyAndReturn({
+              data: checked.bodies.slice(start, start + 1000).map((body) => ({
+                schoolId: req.actor.schoolId,
+                importId: id,
+                ...this.students.data(body.profile),
+                status: body.classId ? ("ACTIVE" as const) : ("READY" as const),
+              })),
+              select: { id: true, studentNo: true },
             })),
-            select: { id: true, studentNo: true },
-          })),
-        );
+          );
+        }
+        const byNumber = new Map(created.map((s) => [s.studentNo, s.id]));
+        const enrollments = checked.bodies
+          .filter((b) => b.classId)
+          .map((body) => ({
+            schoolId: req.actor.schoolId,
+            studentId: byNumber.get(body.profile.studentNo)!,
+            classId: body.classId!,
+            startDate: dateOnly(body.admissionDate!),
+            endDate: dateOnly(body.endDate!),
+          }));
+        for (let start = 0; start < enrollments.length; start += 1000)
+          await tx.classEnrollment.createMany({
+            data: enrollments.slice(start, start + 1000),
+          });
       }
       const byNumber = new Map(created.map((s) => [s.studentNo, s.id]));
-      const enrollments = checked.bodies
-        .filter((b) => b.classId)
-        .map((body) => ({
-          schoolId: req.actor.schoolId,
-          studentId: byNumber.get(body.profile.studentNo)!,
-          classId: body.classId!,
-          startDate: dateOnly(body.admissionDate!),
-          endDate: dateOnly(body.endDate!),
+      const additions = checked.bodies
+        .filter((b) => !b.unchanged)
+        .map((b) => ({
+          body: b,
+          id: randomUUID(),
+          studentId:
+            job.mode === "CREATE"
+              ? byNumber.get(b.profile.studentNo)!
+              : b.studentId!,
         }));
-      for (let start = 0; start < enrollments.length; start += 1000)
-        await tx.classEnrollment.createMany({
-          data: enrollments.slice(start, start + 1000),
+      for (let start = 0; start < additions.length; start += 1000) {
+        const batch = additions.slice(start, start + 1000);
+        await tx.guardian.createMany({
+          data: batch.map((a) => ({
+            id: a.id,
+            schoolId: req.actor.schoolId,
+            ...this.students.contactData(a.body.guardian),
+          })),
         });
+        await tx.studentGuardian.createMany({
+          data: batch.map((a) => ({
+            schoolId: req.actor.schoolId,
+            studentId: a.studentId,
+            guardianId: a.id,
+            importId: id,
+            relationship: a.body.guardian.relationship,
+            primaryContact: true,
+            financialAccess: false,
+            notifications: false,
+            confirmedById: req.actor.id,
+          })),
+        });
+        if (job.mode === "CONTACTS")
+          await tx.student.updateMany({
+            where: {
+              schoolId: req.actor.schoolId,
+              id: { in: batch.map((a) => a.studentId) },
+            },
+            data: { version: { increment: 1 } },
+          });
+      }
+      const accepted =
+        job.mode === "CREATE" ? created.length : additions.length;
+      const unchanged = checked.bodies.length - additions.length;
       await tx.studentImport.update({
         where: { id },
         data: {
           status: "COMPLETED",
-          accepted: created.length,
+          accepted,
+          unchanged,
           encryptedPreview: null,
         },
       });
@@ -518,9 +768,9 @@ export class StudentImportService implements OnModuleDestroy {
         actorRole: req.actor.role,
         action: "STUDENT_IMPORT_COMPLETED",
         entityId: id,
-        after: { status: "COMPLETED", accepted: created.length },
+        after: { status: "COMPLETED", accepted, unchanged, mode: job.mode },
       });
-      return { id, status: "COMPLETED", accepted: created.length };
+      return { id, status: "COMPLETED", accepted, unchanged, mode: job.mode };
     });
   }
   cancel(req: AuthRequest, id: string) {
@@ -567,7 +817,7 @@ export class StudentImportController {
       .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
       .setHeader(
         "Content-Disposition",
-        'attachment; filename="oquvchilar-v1.xlsx"',
+        'attachment; filename="oquvchilar-v2.xlsx"',
       );
     res.send(bytes);
   }
@@ -590,7 +840,7 @@ export class StudentImportController {
     file: { originalname: string; size: number; buffer: Buffer } | undefined,
     @Query() query: UploadQuery,
   ) {
-    return this.imports.upload(req, file, query.academicYearId);
+    return this.imports.upload(req, file, query.academicYearId, query.mode);
   }
   @Get("current") async current(@Req() req: AuthRequest) {
     return { job: await this.imports.current(req) };

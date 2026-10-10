@@ -3,6 +3,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "./button";
+import { blankGuardian, GuardianFields } from "./guardian-fields";
 import {
   Page,
   StudentDetail,
@@ -138,6 +139,7 @@ export function ProfileForm({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const held = useRef(false);
+  const [guardian, setGuardian] = useState(blankGuardian);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (held.current) return;
@@ -153,6 +155,7 @@ export function ProfileForm({
             ...draft,
             birthDate: draft.birthDate || null,
             ...(row ? { version: row.version } : {}),
+            ...(!row ? { guardian } : {}),
           }),
         },
       );
@@ -225,6 +228,21 @@ export function ProfileForm({
             />
           </label>
         </div>
+        {!row && (
+          <section className="student-section">
+            <h3>Ota-ona / vasiy</h3>
+            <p className="muted">
+              Bitta asosiy aloqa shaxsini kiriting. Ism, familiya va telefon
+              majburiy. Kontakt kiritilishi kabinet yoki moliyaviy kirish
+              huquqini bermaydi.
+            </p>
+            <GuardianFields value={guardian} onChange={setGuardian} />
+            <p className="muted student-note">
+              Telegram manzili kontakt sifatida saqlanadi; botga ulanish hali
+              tasdiqlanmagan.
+            </p>
+          </section>
+        )}
       </fieldset>
       <p className="muted student-note">
         Tug‘ilgan sana sinfga qabul qilishda talab qilinadi. Yangi karta qabulga

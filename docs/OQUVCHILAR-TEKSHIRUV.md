@@ -1,6 +1,6 @@
 # O‘quvchilar — amalga oshirilgan modul va tekshiruvlar
 
-**Sana:** 2026-10-09, Asia/Tashkent. Direktor kabinetining navbatdagi qismi. [Majburiy xavfsizlik siyosati](XAVFSIZLIK.md) va [Excel shartnomasi](EXCEL-IMPORT.md) amal qiladi.
+**Sana:** 2026-10-10, Asia/Tashkent. Direktor kabinetining navbatdagi qismi. [Majburiy xavfsizlik siyosati](XAVFSIZLIK.md) va [Excel shartnomasi](EXCEL-IMPORT.md) amal qiladi.
 
 ## Qamrov
 
@@ -23,15 +23,15 @@ Kelajakdagi qabulni rejalashtirish, keyingi yilga ommaviy ko‘chirish va daraja
 
 ## Ota-ona / vasiy
 
-Vasiy kartasi F.I.Sh. va ixtiyoriy xalqaro telefon raqamini oladi. Kontaktlar umumiy vasiy qidiruviga chiqmaydi; faqat ruxsatli karta yoki o‘quvchining vasiylari tafsilotida qaytariladi. Bir vasiy bir nechta farzandga, bir o‘quvchi bir nechta vasiyga bog‘lanishi mumkin.
+Yangi o‘quvchi kartasi bitta ota-ona/vasiy bilan bir tranzaksiyada yaratiladi: familiya, ism, asosiy xalqaro telefon va FATHER/MOTHER/GUARDIAN qarindoshligi majburiy. Otasining ismi, qo‘shimcha telefon, email va Telegram ixtiyoriy. Telegram faqat tekshirilgan @username matni; bot bog‘lanishi emas. Kontaktlar ro‘yxat, qidiruv, dashboard, o‘quvchi asosiy detaili yoki import previewga chiqmaydi; interfeysda faqat o‘quvchi kartasining Ota-ona / vasiy bo‘limida ko‘rinadi. Bir vasiy bir nechta farzandga aniq tasdiq bilan bog‘lanishi mumkin. Har bir o‘quvchiga bitta faol kontakt; yangi INSERTlar server va Student qatorini qulflaydigan DB trigger bilan cheklanadi. Migratsiya eski bir nechta bog‘lanishni o‘chirmaydi; qo‘shishdan oldin ortiqcha faol bog‘lanishlar kartada bekor qilinadi.
 
-Bog‘lanish sabab bilan direktor tomonidan alohida tasdiqlanadi. Asosiy aloqa, moliyaviy ma’lumot vakolati va bildirishnomalar standart holatda o‘chiq. Bir o‘quvchida faqat bitta amaldagi asosiy aloqa bo‘ladi. Bog‘lanish bekor qilinganda tarix, tasdiqlagan shaxs va amal sanalari saqlanadi; bog‘lanish o‘chirilmaydi. Amaldagi bog‘lanishi bor vasiy kartasini faolsizlantirish rad etiladi.
+Bog‘lanish sabab bilan direktor tomonidan alohida tasdiqlanadi. Yangi yagona kontakt avtomatik asosiy aloqa bo‘ladi; moliyaviy ma’lumot vakolati va bildirishnomalar standart holatda o‘chiq. Bir o‘quvchida faqat bitta amaldagi asosiy aloqa bo‘ladi. Bog‘lanish bekor qilinganda tarix, tasdiqlagan shaxs va amal sanalari saqlanadi; bog‘lanish o‘chirilmaydi. Amaldagi bog‘lanishi bor vasiy kartasini faolsizlantirish rad etiladi.
 
 **Profil yoki bog‘lanish yaratish login akkaunti yaratmaydi.** Ota-ona kabineti hali yo‘q. Keyinchalik akkaunt berish alohida nazoratli oqim bo‘ladi; har bir farzand/ma’lumot so‘rovida faol akkaunt, maktab, faol vasiy va amaldagi tasdiqlangan bog‘lanish tekshirilishi kerak. Hozir tasdiqlangan moliyaviy flag tayyor moliya endpointi yoki ota-ona sessiyasi mavjudligini anglatmaydi. Vasiy kontaktini tahrirlash uning barcha bog‘langan farzandlaridagi shu kartaga ta’sir qiladi.
 
 ## Excel oqimi
 
-Direktor **O‘quvchilar** sahifasida o‘quv yilini tanlaydi va `oquvchilar-v1.xlsx` shablonini ilovadan oladi. Versiya `maktabcrm:students:v1`; o‘qituvchi shabloni o‘quvchi endpointiga qabul qilinmaydi. Sakkiz ustun [foydalanish yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md)da keltirilgan.
+Direktor **O‘quvchilar** sahifasida o‘quv yilini tanlaydi va `oquvchilar-v2.xlsx` shablonini ilovadan oladi. Versiya `maktabcrm:students:v2`; o‘qituvchi shabloni o‘quvchi endpointiga qabul qilinmaydi. O‘n olti ustun [foydalanish yo‘riqnomasi](EXCEL-IMPORT-FOYDALANISH.md)da keltirilgan.
 
 `sinf_kodi` va `qabul_sana` birgalikda to‘ldiriladi. Ikkalasi bo‘sh bo‘lsa faqat READY kartasi; to‘ldirilsa tug‘ilgan sana, aynan tanlangan yilning faol sinfi, sana va barcha qatorlarning yig‘ma sig‘imi tekshiriladi. O‘quv yili serverdagi import ishiga bog‘lanadi; keyin interfeys tanlovini almashtirish tasdiqlanadigan ish yilini o‘zgartirmaydi.
 
@@ -82,3 +82,21 @@ npm run dev
 ```
 
 `npm run dev` Prisma clientni avtomatik generatsiya qiladi. Bu modulda yangi paket yo‘q; toza checkoutda `npm ci` zarur, mavjud checkoutdagi lockfile o‘zgarmagan bo‘lsa qayta o‘rnatish shart emas. `.env`, baza va mavjud direktorni qayta yaratmang. Yangi migratsiya eski ma’lumotlarni tozalamasdan jadvallar/himoyalarni qo‘shadi. Hostingda kengaytma o‘rnatish bloklangan bo‘lsa, migratsiyani superuser bilan ilovani ishga tushirish orqali chetlab o‘tmang: migratsiya bosqichida `btree_gist`ni DB administratori o‘rnatadi.
+
+### 2026-10-10 — bitta vasiy bilan yaratish va mavjud kartalarni to‘ldirish
+
+- `202610100001_guardian_contacts` va `202610100002_guardian_import_trace` migratsiyalari Guardian kontakt maydonlari va StudentImport rejimi/o‘zgarishsiz sonini qo‘shadi. Mavjud kartalar, kontaktlar, kirish huquqlari va tarix o‘chirilmaydi; yangi maydonlar bo‘sh qiymatda. Production yoki lokal yangilashda `npm run db:migrate` bajariladi; bazani reset qilish kerak emas.
+- `POST /students` ichidagi `guardian` haqiqiy obyekt va majburiy; ichki maydonlar ham whitelist/format bilan tekshiriladi. O‘quvchi + kontakt + bog‘lanish + audit atomar. Vasiysiz eski kartaga `POST /students/:id/contact` orqali versiya/sabab bilan atomar kontakt qo‘shiladi. Akkaunt yaratilmaydi, financialAccess/notifications false; primaryContact true.
+- XLSX v2 CREATE va CONTACTS rejimlari aniq ajratilgan, rejim ishda saqlanadi. CONTACTS raqam bilan mavjud o‘quvchini topadi, F.I.Sh./tug‘ilgan sana/jins mosligini tekshiradi. Mavjud vasiy bir xil bo‘lsa o‘zgarishsiz; farqli bo‘lsa xato. Confirm profil/vasiy ID-versiyalarini va bazani yana tekshiradi; previewdan keyingi o‘zgarishlarda tasdiqlash rad etiladi. Qisman import yo‘q.
+- Vasiy preview maydonlari shifrlangan server snapshotida qoladi; browserga faqat dastlabki sakkiz o‘quvchi maydoni va hasGuardian holati qaytariladi. Audit faqat maydon nomlari/sonlar/IDlar; telefon, email yoki Telegram qiymatlari emas. StudentGuardian.importId server bergan import IDsi orqali o‘zgargan kartalarni snapshot TTL tugagandan keyin ham completion auditga bog‘laydi; mijoz uni kiritishi/o‘zgartirishi mumkin emas.
+- Roster uchun qamrovli parametrli SQL butun to‘plamni avval sinfning sonli grade, label, shift/code va F.I.Sh. bo‘yicha tartiblaydi, keyin sahifalaydi. Hozir sinfsiz kartalar oxirida. Qidiruvdagi %/_ literal hisoblanadi; count ham ayni to‘plamdan. RepeatableRead bir sahifadagi IDs/count/detailni bitta snapshotda ushlab turadi.
+- Karta menyusi aria-selected va brand fon orqali faol holatni ko‘rsatadi; klaviaturada ArrowLeft/ArrowRight/Home/End ishlaydi.
+
+Yakuniy tekshiruv dalillari:
+
+- `npm test`: 7 fayl, **111 sinov o‘tdi**. Yangi majburiy nested kontakt, optional maydonlar, malformed/overposted huquqlar va manzillar, bitta faol kontakt, eskirgan versiyalar, profil/audit rollback, mavjud kontaktni almashtirmaslik va qayta import idempotentligi tekshirildi.
+- 5 000 yangi o‘quvchi + 5 000 vasiy + 200 qabul atomar import qilindi. Alohida 528 sun’iy eski profil CONTACTS bilan to‘ldirildi: o‘quvchi IDlari saqlandi, yangi o‘quvchi/akkaunt yoki sinf tarixi yaratilmagan, barcha yangi bog‘lanishlarda financialAccess/notifications false va server importId mavjud.
+- Butun roster sinfning sonli grade/label va ism bo‘yicha bir nechta sahifada tekshirildi: 1-A → 1-B → 2-B → 10-B → 11-B → sinfsiz. Qidiruv, limit, yagona IDlar va parametrli SQL salbiy matnlari tekshirildi.
+- `npm run build`: API va Next.js production build o‘tdi. `npm run typecheck --workspaces` o‘tdi. Yangi migratsiyalar alohida test bazasida va lokal sun’iy development bazasida bajarildi; foydalanuvchining lokal PostgreSQL bazasiga ulanish bo‘lmagan.
+- Haqiqiy lokal Chromiumda birgalikda qo‘shish, ixtiyoriy kontaktlarni tahrirlash, bitta kontakt, faqat kartada ko‘rinish, faol tab va ArrowLeft/ArrowRight/Home/End tekshirildi. Ilovadan yuklangan v2 shablon mustaqil openpyxl bilan 28 sun’iy eski o‘quvchi uchun to‘ldirilib, preview sahifalari, tasdiq va sahifa qayta ochilganda ishning CONTACTS rejimi tiklanishi sinovdan o‘tdi. Sinf tarixi o‘zgarmadi. 1440/390/320 px ko‘rinishlar vizual ko‘rib chiqildi; gorizontal chiqish, JavaScript xatosi, tashqi so‘rov yoki browser storage yozuvi yo‘q. Ismdagi HTMLga o‘xshash matn bajarilmadi.
+- Windows Microsoft Excel dasturi va production deploy bu tekshiruvlarga kirmaydi; shaxsiy maktab fayllari sinovga ishlatilmadi.

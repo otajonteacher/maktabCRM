@@ -32,6 +32,9 @@ export type Guardian = {
   active: boolean;
   version: number;
   phone?: string;
+  secondaryPhone?: string;
+  email?: string;
+  telegram?: string;
 };
 export type GuardianLink = {
   id: string;
@@ -68,6 +71,9 @@ export type SchoolClass = {
   academicYearId: string;
   active: boolean;
   capacity: number;
+  grade: number;
+  label: string;
+  shift: string;
 };
 export const studentName = (row: {
   lastName: string;

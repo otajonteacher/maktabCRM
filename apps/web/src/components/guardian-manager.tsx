@@ -5,6 +5,11 @@ import { api } from "@/lib/api";
 import { Button } from "./button";
 import { Pagination, Reason, useAction } from "./student-controls";
 import {
+  blankGuardian,
+  GuardianDraft,
+  GuardianFields,
+} from "./guardian-fields";
+import {
   Guardian,
   GuardianLink,
   Page,
@@ -19,10 +24,13 @@ export function GuardianPanel({
   row: StudentDetail;
   onSaved: () => Promise<void>;
 }) {
-  const [links, setLinks] = useState<Page<GuardianLink>>({
+  const [links, setLinks] = useState<
+      Page<GuardianLink> & { activeCount: number }
+    >({
       items: [],
       total: 0,
       nextCursor: null,
+      activeCount: 0,
     }),
     [cursors, setCursors] = useState<(string | null)[]>([null]),
     [q, setQ] = useState(""),
@@ -30,7 +38,6 @@ export function GuardianPanel({
     [selected, setSelected] = useState<Guardian | null>(null),
     [editing, setEditing] = useState<Guardian | null | undefined>(undefined),
     [relationship, setRelationship] = useState("MOTHER"),
-    [primaryContact, setPrimary] = useState(false),
     [financialAccess, setFinancial] = useState(false),
     [notifications, setNotifications] = useState(false),
     [reason, setReason] = useState(""),
@@ -40,7 +47,7 @@ export function GuardianPanel({
   const action = useAction();
   useEffect(() => {
     const controller = new AbortController();
-    api<Page<GuardianLink>>(
+    api<Page<GuardianLink> & { activeCount: number }>(
       "/students/" +
         row.id +
         "/guardians?limit=25" +
@@ -54,7 +61,7 @@ export function GuardianPanel({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [row.id, cursors]);
+  }, [row.id, row.version, cursors]);
   async function search() {
     const result = await api<Page<Guardian>>(
       "/guardians?active=true&limit=25&q=" + encodeURIComponent(q),
@@ -74,25 +81,43 @@ export function GuardianPanel({
         </p>
       )}
       <section>
-        <h3>Ota-onalar / vasiylar</h3>
+        <h3>Ota-ona / vasiy</h3>
         <p className="muted student-note">
-          Vasiy bir nechta farzandga bog‘lanishi mumkin. Har bir bog‘lanish va
-          huquq direktor tomonidan alohida tasdiqlanadi.
+          Bitta faol ota-ona yoki vasiy. Kontaktlar faqat shu kartada ko‘rinadi.
+          Telegram manzilini saqlash botga ulanish yoki xabar olish roziligini
+          bermaydi.
         </p>
         <div className="guardian-list">
           {links.items.map((link) => (
             <article key={link.id} className="guardian-item">
               <div>
-                <strong>{studentName(link.guardian)}</strong>
-                <small>
-                  {relationshipNames[link.relationship]} ·{" "}
-                  {link.validTo
-                    ? "Bog‘lanish bekor qilingan"
-                    : link.primaryContact
-                      ? "Asosiy aloqa"
-                      : "Qo‘shimcha aloqa"}
-                </small>
-                <span>{link.guardian.phone || "Telefon ko‘rsatilmagan"}</span>
+                <strong>
+                  {link.validTo ? "Avvalgi bog‘lanish" : "Asosiy aloqa shaxsi"}
+                </strong>
+                <dl className="guardian-details">
+                  {[
+                    ["F.I.Sh.", studentName(link.guardian)],
+                    ["Qarindoshligi", relationshipNames[link.relationship]],
+                    ["Telefon", link.guardian.phone || "Kiritilmagan"],
+                    [
+                      "Qo‘shimcha telefon",
+                      link.guardian.secondaryPhone || "Kiritilmagan",
+                    ],
+                    ["Email", link.guardian.email || "Kiritilmagan"],
+                    [
+                      "Telegram",
+                      link.guardian.telegram
+                        ? `${link.guardian.telegram} · botga ulanmagan`
+                        : "Ulanmagan",
+                    ],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {link.validTo && <small>Bog‘lanish bekor qilingan</small>}
                 <small>
                   Moliyaviy ko‘rish: {link.financialAccess ? "Ha" : "Yo‘q"} ·
                   Bildirishnoma: {link.notifications ? "Ha" : "Yo‘q"}
@@ -191,15 +216,16 @@ export function GuardianPanel({
           <GuardianForm
             key={editing?.id || "new"}
             row={editing || undefined}
+            student={!editing ? row : undefined}
             onCancel={() => setEditing(undefined)}
             onSaved={async (value) => {
               setEditing(undefined);
-              setSelected(value);
-              if (editing) await onSaved();
+              if (editing) setSelected(value);
+              await onSaved();
             }}
           />
         </section>
-      ) : (
+      ) : links.activeCount === 0 ? (
         <section className="student-section">
           <div className="card-heading">
             <h3>Vasiyni bog‘lash</h3>
@@ -262,7 +288,7 @@ export function GuardianPanel({
                       version: row.version,
                       guardianId: selected.id,
                       relationship,
-                      primaryContact,
+                      primaryContact: true,
                       financialAccess,
                       notifications,
                       reason,
@@ -284,22 +310,16 @@ export function GuardianPanel({
                     value={relationship}
                     onChange={(e) => setRelationship(e.target.value)}
                   >
-                    {Object.entries(relationshipNames).map(([key, name]) => (
-                      <option key={key} value={key}>
-                        {name}
-                      </option>
-                    ))}
+                    {Object.entries(relationshipNames)
+                      .filter(([key]) => key !== "OTHER")
+                      .map(([key, name]) => (
+                        <option key={key} value={key}>
+                          {name}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <div className="guardian-permissions">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={primaryContact}
-                      onChange={(e) => setPrimary(e.target.checked)}
-                    />
-                    Asosiy aloqa
-                  </label>
                   <label>
                     <input
                       type="checkbox"
@@ -326,25 +346,32 @@ export function GuardianPanel({
             </form>
           )}
         </section>
-      )}
+      ) : null}
     </>
   );
 }
 function GuardianForm({
   row,
+  student,
   onSaved,
   onCancel,
 }: {
   row?: Guardian;
+  student?: StudentDetail;
   onSaved: (value: Guardian) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState<GuardianDraft>({
+    ...blankGuardian,
     lastName: row?.lastName || "",
     firstName: row?.firstName || "",
     middleName: row?.middleName || "",
     phone: row?.phone || "",
+    secondaryPhone: row?.secondaryPhone || "",
+    email: row?.email || "",
+    telegram: row?.telegram || "",
   });
+  const [reason, setReason] = useState("");
   const action = useAction();
   return (
     <form
@@ -353,13 +380,26 @@ function GuardianForm({
         e.preventDefault();
         void action.run(async () => {
           const value = await api<Guardian>(
-            "/guardians" + (row ? "/" + row.id : ""),
+            student
+              ? "/students/" + student.id + "/contact"
+              : "/guardians/" + row!.id,
             {
               method: row ? "PATCH" : "POST",
-              body: JSON.stringify({
-                ...draft,
-                ...(row ? { version: row.version, active: row.active } : {}),
-              }),
+              body: JSON.stringify(
+                student
+                  ? { version: student.version, guardian: draft, reason }
+                  : {
+                      lastName: draft.lastName,
+                      firstName: draft.firstName,
+                      middleName: draft.middleName,
+                      phone: draft.phone,
+                      secondaryPhone: draft.secondaryPhone,
+                      email: draft.email,
+                      telegram: draft.telegram,
+                      version: row!.version,
+                      active: row!.active,
+                    },
+              ),
             },
           );
           await onSaved(value);
@@ -372,25 +412,18 @@ function GuardianForm({
         </p>
       )}
       <fieldset disabled={action.busy} className="student-fields">
-        <div className="staff-form-grid">
-          {(["lastName", "firstName", "middleName", "phone"] as const).map(
-            (key, i) => (
-              <label key={key}>
-                {["Familiya", "Ism", "Otasining ismi", "Telefon"][i]}
-                <input
-                  required={i < 2}
-                  maxLength={key === "phone" ? 20 : 100}
-                  type={key === "phone" ? "tel" : "text"}
-                  placeholder={key === "phone" ? "+998901234567" : undefined}
-                  value={draft[key]}
-                  onChange={(e) =>
-                    setDraft({ ...draft, [key]: e.target.value })
-                  }
-                />
-              </label>
-            ),
-          )}
-        </div>
+        {row && (
+          <p className="muted student-note">
+            Bu vasiy boshqa farzandga ham bog‘langan bo‘lsa, kontakt tahriri
+            uning kartasida ham aks etadi.
+          </p>
+        )}
+        <GuardianFields
+          value={draft}
+          onChange={setDraft}
+          relationship={!!student}
+        />
+        {student && <Reason value={reason} onChange={setReason} />}
       </fieldset>
       <div className="form-actions">
         <Button

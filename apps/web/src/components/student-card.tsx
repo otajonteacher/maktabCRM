@@ -102,15 +102,47 @@ export function StudentCard({
               <span className="status-pill">{statusNames[row.status]}</span>
             </div>
           </div>
-          <div className="academic-tabs student-tabs">
+          <div
+            className="academic-tabs student-tabs"
+            role="tablist"
+            aria-label="O‘quvchi kartasi bo‘limlari"
+          >
             {[
               ["profile", "Ma’lumotlar"],
               ["classes", "Sinf va tarix"],
-              ["guardians", "Ota-onalar / vasiylar"],
+              ["guardians", "Ota-ona / vasiy"],
             ].map(([key, name]) => (
               <button
                 key={key}
-                className={tab === key ? "active" : ""}
+                className={tab === key ? "selected" : ""}
+                role="tab"
+                aria-selected={tab === key}
+                aria-controls={`student-panel-${key}`}
+                id={`student-tab-${key}`}
+                tabIndex={tab === key ? 0 : -1}
+                onKeyDown={(e) => {
+                  const tabs = Array.from(
+                    e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+                      '[role="tab"]',
+                    ),
+                  );
+                  const i = tabs.indexOf(e.currentTarget);
+                  const target =
+                    e.key === "ArrowRight"
+                      ? tabs[(i + 1) % tabs.length]
+                      : e.key === "ArrowLeft"
+                        ? tabs[(i + tabs.length - 1) % tabs.length]
+                        : e.key === "Home"
+                          ? tabs[0]
+                          : e.key === "End"
+                            ? tabs.at(-1)
+                            : null;
+                  if (target) {
+                    e.preventDefault();
+                    target.click();
+                    target.focus();
+                  }
+                }}
                 onClick={(e) => {
                   if (
                     e.currentTarget
@@ -126,68 +158,75 @@ export function StudentCard({
               </button>
             ))}
           </div>
-          {tab === "profile" &&
-            (editing ? (
-              <ProfileForm
-                key={row.version}
+          <div
+            role="tabpanel"
+            id={`student-panel-${tab}`}
+            aria-labelledby={`student-tab-${tab}`}
+          >
+            {tab === "profile" &&
+              (editing ? (
+                <ProfileForm
+                  key={row.version}
+                  row={row}
+                  onCancel={() => setEditing(false)}
+                  onSaved={(result) => {
+                    setRow(result);
+                    setEditing(false);
+                    void changed();
+                  }}
+                />
+              ) : (
+                <>
+                  <dl className="student-details">
+                    <div>
+                      <dt>F.I.Sh.</dt>
+                      <dd>{studentName(row)}</dd>
+                    </div>
+                    <div>
+                      <dt>Tug‘ilgan sana</dt>
+                      <dd>
+                        {row.birthDate
+                          ? shortDate(row.birthDate)
+                          : "Ko‘rsatilmagan"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Jins</dt>
+                      <dd>{genderNames[row.gender]}</dd>
+                    </div>
+                  </dl>
+                  {similar.items.length > 0 && (
+                    <div className="alert student-duplicate" role="status">
+                      <strong>O‘xshash kartalar topildi</strong>
+                      <p>
+                        Ism, familiya va tug‘ilgan sana bir xil:{" "}
+                        {similar.items.map((s) => s.studentNo).join(", ")}
+                        {similar.more ? " va boshqalar" : ""}. Alohida
+                        o‘quvchilar bo‘lishi mumkin; kartalar avtomatik
+                        birlashtirilmaydi.
+                      </p>
+                    </div>
+                  )}
+                  <Button secondary onClick={() => setEditing(true)}>
+                    <Pencil size={16} />
+                    Tahrirlash
+                  </Button>
+                  <StateForm key={row.version} row={row} onSaved={changed} />
+                </>
+              ))}
+            {tab === "classes" && (
+              <EnrollmentPanel
+                key={revision}
                 row={row}
-                onCancel={() => setEditing(false)}
-                onSaved={(result) => {
-                  setRow(result);
-                  setEditing(false);
-                  void changed();
-                }}
+                years={years}
+                initialYearId={initialYearId}
+                onSaved={changed}
               />
-            ) : (
-              <>
-                <dl className="student-details">
-                  <div>
-                    <dt>F.I.Sh.</dt>
-                    <dd>{studentName(row)}</dd>
-                  </div>
-                  <div>
-                    <dt>Tug‘ilgan sana</dt>
-                    <dd>
-                      {row.birthDate
-                        ? shortDate(row.birthDate)
-                        : "Ko‘rsatilmagan"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Jins</dt>
-                    <dd>{genderNames[row.gender]}</dd>
-                  </div>
-                </dl>
-                {similar.items.length > 0 && (
-                  <div className="alert student-duplicate" role="status">
-                    <strong>O‘xshash kartalar topildi</strong>
-                    <p>
-                      Ism, familiya va tug‘ilgan sana bir xil:{" "}
-                      {similar.items.map((s) => s.studentNo).join(", ")}
-                      {similar.more ? " va boshqalar" : ""}. Alohida o‘quvchilar
-                      bo‘lishi mumkin; kartalar avtomatik birlashtirilmaydi.
-                    </p>
-                  </div>
-                )}
-                <Button secondary onClick={() => setEditing(true)}>
-                  <Pencil size={16} />
-                  Tahrirlash
-                </Button>
-                <StateForm key={row.version} row={row} onSaved={changed} />
-              </>
-            ))}
-          {tab === "classes" && (
-            <EnrollmentPanel
-              key={revision}
-              row={row}
-              years={years}
-              initialYearId={initialYearId}
-              onSaved={changed}
-            />
-          )}
-          {tab === "guardians" && (
-            <GuardianPanel key={revision} row={row} onSaved={changed} />
-          )}
+            )}
+            {tab === "guardians" && (
+              <GuardianPanel key={revision} row={row} onSaved={changed} />
+            )}
+          </div>
         </>
       )}
     </Dialog>

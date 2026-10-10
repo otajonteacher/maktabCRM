@@ -22,7 +22,7 @@ describe("strict Microsoft Office save metadata compatibility", () => {
       ["teachers", "G", row],
       [
         "students",
-        "H",
+        "P",
         [
           "00002",
           "Sinov",
@@ -32,6 +32,14 @@ describe("strict Microsoft Office save metadata compatibility", () => {
           "OGIL",
           "7-A",
           "2026-09-01",
+          "Sinov",
+          "Vasiy",
+          "",
+          "ONA",
+          "+998900000000",
+          "",
+          "",
+          "",
         ],
       ],
     ] as const) {

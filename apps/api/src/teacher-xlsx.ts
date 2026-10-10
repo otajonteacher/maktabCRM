@@ -19,7 +19,7 @@ export const HEADERS = [
   "ish_boshlash_sana",
   "fan_kodlari",
 ];
-export const STUDENT_TEMPLATE_VERSION = "maktabcrm:students:v1";
+export const STUDENT_TEMPLATE_VERSION = "maktabcrm:students:v2";
 export const STUDENT_HEADERS = [
   "oquvchi_raqami",
   "familiya",
@@ -29,6 +29,14 @@ export const STUDENT_HEADERS = [
   "jins",
   "sinf_kodi",
   "qabul_sana",
+  "vasiy_familiya",
+  "vasiy_ism",
+  "vasiy_ota_ismi",
+  "vasiy_qarindoshligi",
+  "vasiy_telefon",
+  "vasiy_qoshimcha_telefon",
+  "vasiy_email",
+  "vasiy_telegram",
 ];
 type ImportKind = "teachers" | "students";
 function schema(kind: ImportKind) {
@@ -97,8 +105,21 @@ export function templateParts(
       [
         kind === "teachers"
           ? "Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."
-          : "Ko‘pi bilan 5000 qator. Faqat yangi o‘quvchi kartasi; login yoki vasiy huquqi berilmaydi.",
+          : "Ko‘pi bilan 5000 qator. CRMda yangi karta yoki mavjud kartalarga vasiy qo‘shish rejimini tanlang. Login yoki vasiy huquqi berilmaydi.",
       ],
+      ...(kind === "students"
+        ? [
+            [
+              "Bitta vasiy: familiya, ism, qarindoshlik (OTA, ONA, VASIY), xalqaro telefon majburiy. Otasining ismi, qo‘shimcha telefon, email, Telegram ixtiyoriy.",
+            ],
+            [
+              "Telegram faqat @username; bu botga ulanish yoki xabar olish roziligi emas.",
+            ],
+            [
+              "Mavjud kartalarda o‘quvchi raqami, F.I.Sh., tug‘ilgan sana va jins mos bo‘lsin. Sinf tarixi o‘zgarmaydi; mavjud vasiy almashtirilmaydi.",
+            ],
+          ]
+        : []),
     ]),
     "xl/worksheets/sheet2.xml": worksheet([headers, ...rows]),
     "xl/worksheets/sheet3.xml": worksheet([
@@ -113,6 +134,14 @@ export function templateParts(
             "OGIL",
             "7-A",
             "2026-09-01",
+            "O‘rinov",
+            "Vasiy namuna",
+            "",
+            "OTA",
+            "+998900000000",
+            "",
+            "vasiy@example.com",
+            "",
           ]
         : [
             "00001",
@@ -184,7 +213,7 @@ function xml(data: Buffer, part: string, columns: number): Node {
           a.value === "_xlnm._FilterDatabase",
       );
     if (
-      ++count > 200000 ||
+      ++count > Math.max(200000, columns * 5001 * 3 + 15000) ||
       stack.length >= 24 ||
       (tag.local === "definedName" && !filterName) ||
       [
@@ -318,7 +347,7 @@ function stripOfficeMetadata(root: Node, part: string, columns: number) {
           attributes(range, ["name", "localSheetId", "hidden"]);
           const scope = range.attrs.localSheetId;
           const match =
-            /^(?:'(Yoriqnoma|Malumotlar|Namuna)'|(Yoriqnoma|Malumotlar|Namuna))!\$A\$1:\$([A-H])\$([1-9][0-9]{0,3})$/.exec(
+            /^(?:'(Yoriqnoma|Malumotlar|Namuna)'|(Yoriqnoma|Malumotlar|Namuna))!\$A\$1:\$([A-P])\$([1-9][0-9]{0,3})$/.exec(
               range.text,
             );
           const sheetName = match?.[1] || match?.[2];
@@ -835,7 +864,10 @@ export async function parseTeacherXlsx(
           .join(""),
       )
     : [];
-  if (shared.length > 40000 || shared.some((s) => s.length > 2000))
+  if (
+    shared.length > Math.max(40000, headers.length * 5001 + 1000) ||
+    shared.some((s) => s.length > 2000)
+  )
     throw Error("Shared strings");
   const data = new Map<string, string[][]>();
   const used = new Set<string>();

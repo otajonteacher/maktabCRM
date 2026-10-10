@@ -103,7 +103,16 @@ export function StudentManager() {
       controller.signal,
     )
       .then((items) => {
-        if (!controller.signal.aborted) setClasses(items);
+        if (!controller.signal.aborted)
+          setClasses(
+            items.sort(
+              (a, b) =>
+                a.grade - b.grade ||
+                a.label.localeCompare(b.label, "uz", { numeric: true }) ||
+                a.shift.localeCompare(b.shift) ||
+                a.code.localeCompare(b.code, "uz", { numeric: true }),
+            ),
+          );
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
@@ -162,7 +171,8 @@ export function StudentManager() {
           <div>
             <h2>O‘quvchilar ro‘yxati</h2>
             <p className="muted">
-              Kartalar, sinf tarixi va ota-onalar / vasiylar
+              Sinflar bo‘yicha tartib: 1 → 11; sinf ichida F.I.Sh. bo‘yicha.
+              Biriktirilmagan kartalar oxirida.
             </p>
           </div>
           <div className="staff-actions">
