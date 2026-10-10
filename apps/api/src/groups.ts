@@ -631,15 +631,25 @@ export class GroupService {
       const g = await this.group(this.db, req.actor.schoolId, q.excludeGroupId);
       if (g.schemeId !== schemeId || g.deletedAt) throw new NotFoundException();
     }
+    const defaults = await this.groupDefaults(req.actor.schoolId, s);
     if (s.mode !== "INTERNAL_GROUP")
       return {
+        defaults,
         pupils: null,
         reserved: null,
         remaining: 500,
         unavailableTeacherIds: [],
-        teacherUsage: await teacherUsage(this.db, req.actor.schoolId, schemeId, dates.startDate, dates.endDate, q.excludeGroupId),
+        teacherUsage: await teacherUsage(
+          this.db,
+          req.actor.schoolId,
+          schemeId,
+          dates.startDate,
+          dates.endDate,
+          q.excludeGroupId,
+        ),
       };
     return {
+      defaults,
       ...(await internalBudget(
         this.db,
         req.actor.schoolId,
@@ -659,27 +669,82 @@ export class GroupService {
       ),
     };
   }
+  async groupDefaults(
+    schoolId: string,
+    s: Awaited<ReturnType<GroupService["scheme"]>>,
+  ) {
+    // Include archived/deleted groups: their identities and sequence positions stay reserved.
+    let sequence =
+      (await this.db.teachingGroup.count({
+        where: { schoolId, schemeId: s.id },
+      })) + 1;
+    let code: string;
+    do {
+      const suffix = "_" + sequence;
+      code = s.code.slice(0, 40 - suffix.length) + suffix;
+      if (
+        !(await this.db.teachingGroup.findFirst({
+          where: { schoolId, schemeId: s.id, code },
+          select: { id: true },
+        }))
+      )
+        break;
+      sequence++;
+    } while (true);
+    const ordinals = [
+      "",
+      "birinchi",
+      "ikkinchi",
+      "uchinchi",
+      "to‘rtinchi",
+      "beshinchi",
+      "oltinchi",
+      "yettinchi",
+      "sakkizinchi",
+      "to‘qqizinchi",
+      "o‘ninchi",
+    ];
+    const label = s.mode === "LEVEL_GROUP" ? "daraja" : "guruh";
+    const ending = ` — ${ordinals[sequence] ? ordinals[sequence] + " " + label : sequence + "-" + label}`;
+    const classes = [...s.plans]
+      .sort((a, b) =>
+        a.schoolClass.code.localeCompare(b.schoolClass.code, "uz", {
+          numeric: true,
+        }),
+      )
+      .map((p) => p.schoolClass.code)
+      .join(", ");
+    const prefix = `${s.subject.name} — ${classes}`;
+    return {
+      code,
+      name: prefix.slice(0, 100 - ending.length) + ending,
+      sequence,
+    };
+  }
   deleteGroup(req: AuthRequest, id: string, b: DeleteGroupBody) {
     return this.write(req, async (tx) => {
       const g = await this.group(tx, req.actor.schoolId, id);
       const s = await this.scheme(tx, req.actor.schoolId, g.schemeId, true);
       if (g.deletedAt) throw new NotFoundException();
       this.academic.version(g, b.version);
+      const date = dateOnly(schoolToday());
       if (
-        await tx.groupMember.count({
-          where: { groupId: id, schoolId: req.actor.schoolId },
-        })
+        (
+          await tx.$queryRaw<
+            { count: number }[]
+          >`SELECT COUNT(*)::int count FROM "GroupMember" WHERE "groupId"=${id}::uuid AND "schoolId"=${req.actor.schoolId} AND "startDate"<"endDate" AND "endDate">${date}::date`
+        )[0].count
       )
         throw new GroupError("GROUP_DELETE_USED");
       const assignments = await tx.groupTeacherAssignment.findMany({
         where: { groupId: id, schoolId: req.actor.schoolId },
       });
-      // An unused group is cancelled, not physically erased; audit and teacher history remain.
+      // Hide the empty group, retain pupil history and end only unfinished teacher periods.
       for (const a of assignments)
-        if (a.endDate > a.startDate)
+        if (a.endDate > date && a.endDate > a.startDate)
           await tx.groupTeacherAssignment.update({
             where: { id: a.id },
-            data: { endDate: a.startDate },
+            data: { endDate: a.startDate > date ? a.startDate : date },
           });
       const row = await tx.teachingGroup.update({
         where: { id, schoolId: req.actor.schoolId },
@@ -699,8 +764,12 @@ export class GroupService {
           deleted: true,
           schemeId: s.id,
           teacherAssignmentsCancelled: assignments.filter(
-            (a) => a.startDate < a.endDate,
+            (a) => a.startDate >= date && a.startDate < a.endDate,
           ).length,
+          teacherAssignmentsEnded: assignments.filter(
+            (a) => a.startDate < date && a.endDate > date,
+          ).length,
+          date: stamp(date),
         },
         {
           code: g.code,
@@ -1071,13 +1140,21 @@ export class GroupService {
       if (g.schemeId !== schemeId || g.deletedAt) throw new NotFoundException();
     }
     const query = rosterRelation(req.actor.schoolId, schemeId, date, q);
-    const [items, count] = await this.db.$transaction([
+    const [items, count, members] = await this.db.$transaction([
       this.db.$queryRaw<unknown[]>(
         Prisma.sql`SELECT s."id",s."studentNo",s."lastName",s."firstName",s."middleName",s."status"::text,c."code" AS "classCode",g."id" AS "groupId",g."code" AS "groupCode",m."startDate",m."endDate" ${query} ORDER BY c."grade",c."label",regexp_replace(s."studentNo",'[0-9]+$',''),substring(s."studentNo" FROM '[0-9]+$')::numeric ASC NULLS LAST,s."studentNo",s."id" LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
       ),
       this.db.$queryRaw<{ total: number }[]>(
         Prisma.sql`SELECT COUNT(*)::int total ${query}`,
       ),
+      this.db.groupMember.count({
+        where: {
+          schoolId: req.actor.schoolId,
+          groupId: q.groupId || "00000000-0000-0000-0000-000000000000",
+          startDate: { lte: date },
+          endDate: { gt: date },
+        },
+      }),
     ]);
     return {
       items,
@@ -1086,6 +1163,7 @@ export class GroupService {
       limit: q.limit,
       hasNext: q.page * q.limit < count[0].total,
       date: stamp(date),
+      members: q.groupId ? members : null,
     };
   }
   async history(req: AuthRequest, id: string, q: HistoryQuery) {
@@ -1149,6 +1227,11 @@ export class GroupService {
           endDate: { gt: date },
         },
       }),
+      blockingMembers: (
+        await this.db.$queryRaw<
+          { count: number }[]
+        >`SELECT COUNT(*)::int count FROM "GroupMember" WHERE "groupId"=${id}::uuid AND "schoolId"=${req.actor.schoolId} AND "startDate"<"endDate" AND "endDate">${date}::date`
+      )[0].count,
     };
   }
 }
@@ -1286,11 +1369,28 @@ export class GroupController {
       this.db.teachingGroup.findMany({
         where,
         ...pagination(q),
-        select: groupSelect,
+        select: {
+          ...groupSelect,
+          _count: {
+            select: {
+              members: {
+                where: {
+                  schoolId: r.actor.schoolId,
+                  startDate: { lte: dateOnly(schoolToday()) },
+                  endDate: { gt: dateOnly(schoolToday()) },
+                },
+              },
+            },
+          },
+        },
       }),
       this.db.teachingGroup.count({ where }),
     ]);
-    return pages(items, q, total);
+    return pages(
+      items.map(({ _count, ...g }) => ({ ...g, members: _count.members })),
+      q,
+      total,
+    );
   }
   @Post() create(@Req() r: AuthRequest, @Body() b: GroupBody) {
     return this.service.createGroup(r, b);

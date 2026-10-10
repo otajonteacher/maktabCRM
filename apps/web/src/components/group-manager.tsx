@@ -421,7 +421,12 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                             {g.name}
                           </td>
                           <td>{g.level || "—"}</td>
-                          <td>{g.capacity}</td>
+                          <td>
+                            <GroupOccupancy
+                              capacity={g.capacity}
+                              members={g.members}
+                            />
+                          </td>
                           <td>{periodText(g.startDate, g.endDate)}</td>
                           <td>
                             <span
@@ -624,6 +629,34 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
     </>
   );
 }
+function GroupOccupancy({
+  capacity,
+  members,
+}: {
+  capacity: number;
+  members?: number | null;
+}) {
+  return (
+    <div className="group-occupancy">
+      <span>
+        Sig‘im: <strong>{capacity}</strong>
+      </span>
+      {members != null && (
+        <>
+          <small>
+            Biriktirilgan: {members} · Bo‘sh: {Math.max(0, capacity - members)}
+          </small>
+          <progress
+            value={members}
+            max={capacity}
+            aria-label={`Guruh bandligi: ${members} / ${capacity}`}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function GroupRosterTable({
   tableGroup,
   query,
@@ -641,12 +674,14 @@ function GroupRosterTable({
   revision: number;
   onSaved: () => void;
 }) {
-  const [rows, setRows] = useState<OffsetPage<RosterRow> | null>(null),
+  const [rows, setRows] = useState<
+      (OffsetPage<RosterRow> & { members: number | null }) | null
+    >(null),
     [page, setPage] = useState(1),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
-    [target, setTarget] = useState(""),
+    [target, setTarget] = useState(tableGroup?.id || ""),
     [request, setRequest] = useState<MembershipAction | null>(null),
     [expanded, setExpanded] = useState(false);
   const filter = {
@@ -660,7 +695,7 @@ function GroupRosterTable({
     setError("");
     setSelected([]);
     setRows(null);
-    api<OffsetPage<RosterRow>>(
+    api<OffsetPage<RosterRow> & { members: number | null }>(
       "/groups/schemes/" +
         scheme.id +
         "/roster?" +
@@ -724,7 +759,7 @@ function GroupRosterTable({
           : "Biriktirilmagan o‘quvchilar"
       }
     >
-      <div className="card-heading">
+      <header className="group-roster-heading">
         <div>
           <h3>
             {tableGroup
@@ -738,7 +773,13 @@ function GroupRosterTable({
               : "Tanlangan sxemadagi sinflar"}
           </p>
         </div>
-      </div>
+        {tableGroup && (
+          <GroupOccupancy
+            capacity={tableGroup.capacity}
+            members={rows?.members}
+          />
+        )}
+      </header>
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -763,6 +804,12 @@ function GroupRosterTable({
                 onChange={(e) => setTarget(e.target.value)}
               >
                 <option value="">Guruhni tanlang</option>
+                {tableGroup &&
+                  !available.some((g) => g.id === tableGroup.id) && (
+                    <option value={tableGroup.id} disabled>
+                      {tableGroup.code} · {tableGroup.name}
+                    </option>
+                  )}
                 {available.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.code} · {g.name}

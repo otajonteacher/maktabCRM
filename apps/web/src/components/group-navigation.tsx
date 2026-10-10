@@ -15,7 +15,7 @@ export function GroupNavigation({
   mode: GroupMode;
   navigate: (path: string) => void;
 }) {
-  const [open, setOpen] = useState(active);
+  const [open, setOpen] = useState(true);
   useEffect(() => {
     if (active) setOpen(true);
   }, [active]);

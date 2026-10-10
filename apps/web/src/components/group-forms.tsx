@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { Dialog, Reason, useAction } from "./student-controls";
 import { api } from "@/lib/api";
@@ -58,6 +58,9 @@ export function GroupConfig({
 }) {
   const action = useAction(),
     edit = kind.endsWith("-edit");
+  const [code, setCode] = useState(edit ? (row || scheme)?.code || "" : ""),
+    [name, setName] = useState(edit ? (row || scheme)?.name || "" : "");
+  const editedNames = useRef({ code: false, name: false });
   const [subjectId, setSubjectId] = useState(
     scheme?.subjectId || subjects[0]?.id || "",
   );
@@ -98,6 +101,10 @@ export function GroupConfig({
       .then((v) => {
         if (c.signal.aborted) return;
         setAvailability(v);
+        if (kind === "group") {
+          if (!editedNames.current.code) setCode(v.defaults.code);
+          if (!editedNames.current.name) setName(v.defaults.name);
+        }
         if (kind === "group" && needsBudget)
           setCapacity(String(Math.min(500, v.remaining)));
       })
@@ -135,7 +142,6 @@ export function GroupConfig({
       });
     return () => c.abort();
   }, [subjectId, needsTeacher]);
-  const base = edit ? row || scheme : undefined;
   const subjectName =
     subjects.find((s) => s.id === subjectId)?.name ||
     scheme?.subject.name ||
@@ -227,7 +233,11 @@ export function GroupConfig({
                     required
                     maxLength={40}
                     pattern="[A-Za-z0-9]([A-Za-z0-9_]|-)*"
-                    defaultValue={base?.code || ""}
+                    value={code}
+                    onChange={(e) => {
+                      editedNames.current.code = true;
+                      setCode(e.target.value);
+                    }}
                     placeholder={
                       kind === "scheme"
                         ? mode === "LEVEL_GROUP"
@@ -245,7 +255,11 @@ export function GroupConfig({
                     name="name"
                     required
                     maxLength={100}
-                    defaultValue={base?.name || ""}
+                    value={name}
+                    onChange={(e) => {
+                      editedNames.current.name = true;
+                      setName(e.target.value);
+                    }}
                     placeholder={nameHint}
                   />
                 </label>
@@ -405,7 +419,7 @@ export function GroupConfig({
                 <select
                   name="active"
                   aria-label="Holat"
-                  defaultValue={String(base?.active)}
+                  defaultValue={String((row || scheme)?.active)}
                 >
                   <option value="true">Faol</option>
                   <option value="false">Arxiv</option>
@@ -878,7 +892,23 @@ export function DeleteGroup({
   onClose: () => void;
 }) {
   const action = useAction(),
-    [reason, setReason] = useState("");
+    [reason, setReason] = useState(""),
+    [detail, setDetail] = useState<GroupDetail | null>(null),
+    [loadingError, setLoadingError] = useState("");
+  useEffect(() => {
+    const c = new AbortController();
+    api<GroupDetail>("/groups/" + group.id, { signal: c.signal })
+      .then((v) => {
+        if (!c.signal.aborted) setDetail(v);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setLoadingError(
+            e instanceof Error ? e.message : "Guruh holati yuklanmadi.",
+          );
+      });
+    return () => c.abort();
+  }, [group.id]);
   return (
     <Dialog title="Guruhni o‘chirish" onClose={onClose}>
       <form
@@ -900,10 +930,26 @@ export function DeleteGroup({
           </strong>
         </p>
         <p className="muted">
-          Faqat o‘quvchi biriktirish tarixi bo‘lmagan guruh o‘chiriladi.
-          Ro‘yxatdan olinadi va sig‘imi bo‘shaydi; amal hamda o‘qituvchi tarixi
-          saqlanadi. Ishlatilgan guruhni arxivlash kerak.
+          Guruh bo‘sh bo‘lsa, sabab yozib o‘chirishingiz mumkin. Guruh
+          ro‘yxatdan olinadi va sig‘imi bo‘shaydi; oldingi o‘quvchi, o‘qituvchi
+          hamda o‘zgarishlar tarixi saqlanadi.
         </p>
+        {!detail && !loadingError && (
+          <p role="status">Guruh holati tekshirilmoqda…</p>
+        )}
+        {loadingError && (
+          <p role="alert" className="alert error">
+            {loadingError}
+          </p>
+        )}
+        {!!detail?.blockingMembers && (
+          <p role="alert" className="alert error">
+            Guruhda {detail.blockingMembers} ta amaldagi yoki kelgusi a’zolik
+            bor. Avval o‘quvchilarni taqsimlash jadvalida boshqa guruhga
+            ko‘chiring yoki a’zoliklarini yakunlang. Keyin guruhni
+            o‘chirishingiz mumkin.
+          </p>
+        )}
         {action.error && (
           <p className="alert error" role="alert">
             {action.error}
@@ -915,7 +961,7 @@ export function DeleteGroup({
             <Button secondary type="button" onClick={onClose}>
               Bekor qilish
             </Button>
-            <Button>
+            <Button disabled={!detail || !!detail.blockingMembers}>
               {action.busy ? "O‘chirilmoqda…" : "O‘chirishni tasdiqlash"}
             </Button>
           </div>

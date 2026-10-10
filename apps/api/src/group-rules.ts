@@ -24,7 +24,7 @@ const messages = {
   GROUP_CLASS_CAPACITY:
     "Guruhlarning jami sig‘imi sinfdagi faol o‘quvchilar sonidan oshmasin. Qolgan sig‘imni tekshiring.",
   GROUP_DELETE_USED:
-    "O‘quvchi biriktirish tarixi bor guruh o‘chirilmaydi. A’zoliklarni yakunlab guruhni arxivlang.",
+    "Guruhda amaldagi yoki kelgusi a’zoliklar bor. Avval o‘quvchilarni boshqa guruhga ko‘chiring yoki a’zoliklarini yakunlang, keyin o‘chiring.",
   GROUP_GUARD:
     "Bog‘lanish, sana yoki tarix chekloviga zid amal rad etildi. Ro‘yxatni yangilang.",
   GROUP_EXPORT_LIMIT:
