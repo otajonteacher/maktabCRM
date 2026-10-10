@@ -1,4 +1,5 @@
 import { ZipFile } from "yazl";
+import { worksheet, workbookStyles } from "./xlsx-workbook";
 import { fromBuffer, Entry } from "yauzl";
 import { SaxesParser } from "saxes";
 import { crc32 } from "node:zlib";
@@ -61,101 +62,94 @@ const DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const THM = "http://schemas.microsoft.com/office/thememl/2012/main";
 const ALLOWED_PART =
   /^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|theme\/theme1\.xml|worksheets\/sheet[1-3]\.xml))$/;
-const esc = (v: string) =>
-  v.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[c]!,
-  );
-const cell = (value: string, index: number, row: number) =>
-  `<c r="${String.fromCharCode(65 + index)}${row}" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
-function worksheet(rows: string[][]) {
-  return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${SS}"><cols><col min="1" max="${rows[0]?.length || 7}" width="25" customWidth="1" style="1"/></cols><sheetData>${rows.map((values, i) => `<row r="${i + 1}">${values.map((v, n) => cell(v, n, i + 1)).join("")}</row>`).join("")}</sheetData></worksheet>`;
-}
 export function templateParts(
   rows: string[][] = [],
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  const widths =
+    kind === "students"
+      ? [22, 24, 22, 28, 20, 12, 16, 20, 24, 22, 28, 22, 24, 26, 32, 26]
+      : [22, 24, 22, 28, 24, 24, 28];
   return {
     "[Content_Types].xml": `<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${[1, 2, 3].map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OFFICE}officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml": `<workbook xmlns="${SS}" xmlns:r="${OFFICE.slice(0, -1)}"><bookViews><workbookView activeTab="1"/></bookViews><sheets>${["Yoriqnoma", "Malumotlar", "Namuna"].map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId4" Type="${OFFICE}styles" Target="styles.xml"/>${[1, 2, 3].map((i) => `<Relationship Id="rId${i}" Type="${OFFICE}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}</Relationships>`,
-    "xl/styles.xml": `<styleSheet xmlns="${SS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-    "xl/worksheets/sheet1.xml": worksheet([
-      [version],
-      ["Malumotlar varag‘ini to‘ldiring. Namuna import qilinmaydi."],
+    "xl/styles.xml": workbookStyles,
+    "xl/worksheets/sheet1.xml": worksheet(
       [
-        kind === "teachers"
-          ? "Barcha kataklar matn; sanalar YYYY-MM-DD. Fan kodlari: nuqtali vergul bilan."
-          : "Barcha kataklar matn; sanalar YYYY-MM-DD. Jins: OGIL, QIZ yoki bo‘sh.",
+        [version],
+        ["Malumotlar varag‘ini to‘ldiring. Namuna import qilinmaydi."],
+        [
+          kind === "teachers"
+            ? "Barcha kataklar matn; sanalar YYYY-MM-DD. Fan kodlari: nuqtali vergul bilan."
+            : "Barcha kataklar matn; sanalar YYYY-MM-DD. Jins: OGIL, QIZ yoki bo‘sh.",
+        ],
+        [
+          kind === "teachers"
+            ? "Telefon +998 bilan yozilishi mumkin. Login yoki parol kiritmang."
+            : "Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini CRMda tanlang.",
+        ],
+        [
+          kind === "teachers"
+            ? "Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."
+            : "Ko‘pi bilan 5000 qator. CRMda yangi karta yoki mavjud kartalarga vasiy qo‘shish rejimini tanlang. Login yoki vasiy huquqi berilmaydi.",
+        ],
+        ...(kind === "students"
+          ? [
+              [
+                "Bitta vasiy: familiya, ism, qarindoshlik (OTA, ONA, VASIY), xalqaro telefon majburiy. Otasining ismi, qo‘shimcha telefon, email, Telegram ixtiyoriy.",
+              ],
+              [
+                "Telegram faqat @username; bu botga ulanish yoki xabar olish roziligi emas.",
+              ],
+              [
+                "Mavjud kartalarda o‘quvchi raqami, F.I.Sh., tug‘ilgan sana va jins mos bo‘lsin. Sinf tarixi o‘zgarmaydi; mavjud vasiy almashtirilmaydi.",
+              ],
+              [
+                "Yangi kartalar: oquvchi_raqami ustunini bo‘sh qoldiring. Raqam saqlashda avtomatik beriladi, o‘zgarmaydi va qayta ishlatilmaydi. Mavjud kartaga vasiy qo‘shishda hozirgi raqamni yozing.",
+              ],
+            ]
+          : []),
       ],
+      [110],
+    ),
+    "xl/worksheets/sheet2.xml": worksheet([headers, ...rows], widths),
+    "xl/worksheets/sheet3.xml": worksheet(
       [
-        kind === "teachers"
-          ? "Telefon +998 bilan yozilishi mumkin. Login yoki parol kiritmang."
-          : "Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini CRMda tanlang.",
+        headers,
+        kind === "students"
+          ? [
+              "",
+              "O‘rinov",
+              "Namuna",
+              "",
+              "2014-01-15",
+              "OGIL",
+              "7-A",
+              "2026-09-01",
+              "O‘rinov",
+              "Vasiy namuna",
+              "",
+              "OTA",
+              "+998900000000",
+              "",
+              "vasiy@example.com",
+              "",
+            ]
+          : [
+              "00001",
+              "O‘rinov",
+              "Namuna",
+              "",
+              "+998901234567",
+              "2026-09-01",
+              "ENGLISH",
+            ],
       ],
-      [
-        kind === "teachers"
-          ? "Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."
-          : "Ko‘pi bilan 5000 qator. CRMda yangi karta yoki mavjud kartalarga vasiy qo‘shish rejimini tanlang. Login yoki vasiy huquqi berilmaydi.",
-      ],
-      ...(kind === "students"
-        ? [
-            [
-              "Bitta vasiy: familiya, ism, qarindoshlik (OTA, ONA, VASIY), xalqaro telefon majburiy. Otasining ismi, qo‘shimcha telefon, email, Telegram ixtiyoriy.",
-            ],
-            [
-              "Telegram faqat @username; bu botga ulanish yoki xabar olish roziligi emas.",
-            ],
-            [
-              "Mavjud kartalarda o‘quvchi raqami, F.I.Sh., tug‘ilgan sana va jins mos bo‘lsin. Sinf tarixi o‘zgarmaydi; mavjud vasiy almashtirilmaydi.",
-            ],
-            [
-              "Yangi kartalar: oquvchi_raqami ustunini bo‘sh qoldiring. Raqam saqlashda avtomatik beriladi, o‘zgarmaydi va qayta ishlatilmaydi. Mavjud kartaga vasiy qo‘shishda hozirgi raqamni yozing.",
-            ],
-          ]
-        : []),
-    ]),
-    "xl/worksheets/sheet2.xml": worksheet([headers, ...rows]),
-    "xl/worksheets/sheet3.xml": worksheet([
-      headers,
-      kind === "students"
-        ? [
-            "",
-            "O‘rinov",
-            "Namuna",
-            "",
-            "2014-01-15",
-            "OGIL",
-            "7-A",
-            "2026-09-01",
-            "O‘rinov",
-            "Vasiy namuna",
-            "",
-            "OTA",
-            "+998900000000",
-            "",
-            "vasiy@example.com",
-            "",
-          ]
-        : [
-            "00001",
-            "O‘rinov",
-            "Namuna",
-            "",
-            "+998901234567",
-            "2026-09-01",
-            "ENGLISH",
-          ],
-    ]),
+      widths,
+    ),
   };
 }
 export async function zipParts(

@@ -898,7 +898,7 @@ export class StudentImportController {
       .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
       .setHeader(
         "Content-Disposition",
-        'attachment; filename="oquvchilar-v2.xlsx"',
+        'attachment; filename="oquvchilar-v3.xlsx"',
       );
     res.send(bytes);
   }

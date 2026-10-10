@@ -103,7 +103,7 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
       ],
       [
         "xl/worksheets/sheet2.xml",
-        '<row r="1">',
+        '<row r="1" ht="42" customHeight="1">',
         '<row r="1"><c r="H1" t="inlineStr"><is><t>role</t></is></c>',
       ],
       ["xl/worksheets/sheet2.xml", "xodim_raqami", "role"],

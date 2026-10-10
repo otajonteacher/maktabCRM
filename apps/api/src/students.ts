@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   HttpException,
@@ -11,7 +12,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
+import { Response } from "express";
+import { StudentExportRequest, StudentExportService } from "./student-export";
+import { XLSX_MIME } from "./xlsx-workbook";
 import { Transform, Type } from "class-transformer";
 import {
   IsBoolean,
@@ -747,7 +752,26 @@ export class StudentController {
   constructor(
     private readonly db: Database,
     private readonly service: StudentService,
+    private readonly exports: StudentExportService,
   ) {}
+  @Post("export") async export(
+    @Req() req: AuthRequest,
+    @Body() _body: StudentExportRequest,
+    @Res() res: Response,
+  ) {
+    if (Object.keys(req.query).length) throw new BadRequestException();
+    const result = await this.exports.export(req);
+    const clear = () => result.bytes.fill(0);
+    res.once("finish", clear);
+    res.once("close", clear);
+    res
+      .type(XLSX_MIME)
+      .setHeader(
+        "Content-Disposition",
+        `attachment; filename="${result.filename}"`,
+      );
+    res.send(result.bytes);
+  }
   @Get("summary") async summary(@Req() req: AuthRequest) {
     const grouped = await this.db.student.groupBy({
       by: ["status", "gender"],

@@ -19,6 +19,14 @@ O‘quvchi moduli yangi migratsiyani talab qiladi. `.env`, bazani yoki direktorn
 
 Amaldagi `npm run dev` Prisma clientni avval avtomatik generatsiya qiladi. Eski versiyada `npm ci`dan keyin client topilmasa, yuqoridagi `npm run db:generate`ni alohida bajaring.
 
+Faqat 2026-10-10 dagi Excel eksporti/bezagi yangilanishi uchun yangi paket yoki migratsiya yo‘q. Oldingi migratsiyalar qo‘llangan bo‘lsa, Ctrl+C → `git switch main` → `git pull --ff-only` → `npm run dev` yetarli.
+
+## Excel ko‘rinishi va eksport
+
+Ilovadan olingan amaldagi o‘qituvchi v1 va o‘quvchi v3 namunalarida sarlavha ko‘k, yozuv oq/qalin, ustun kengliklari ma’lumotga mos. Birinchi qator qotirilgan; tayyor ma’lumot qatorlarida yupqa chegaralar va navbatma-navbat och fon bor. Bo‘sh **Malumotlar** varag‘iga ma’lumotni A2 dan kiriting. Ustunlarning standart formati matn bo‘lib qoladi: sanalar, telefonlar va boshlang‘ich nollar avtomatik formula yoki raqamga aylantirilmaydi. Boshqa fayldan ko‘chirayotganda **qiymatlar sifatida** joylang va matn formatini saqlang.
+
+O‘quvchilar sahifasidagi **Qidirish** yonida Excel va yuklab olish belgili tugma bor. U filtr va sahifadan qat’i nazar maktabning barcha kartalarini amaldagi vasiylari bilan yuklaydi. [Eksport yo‘riqnomasi](OQUVCHILAR-EKSPORT.md). Eksportdagi 21 ta o‘qish uchun qulay ustun importdagi 16 ustunli v3 shabloniga mos emas; import uchun **Excel namunasini olish** tugmasidan foydalaning.
+
 ## O‘qituvchi faylini tayyorlash
 
 1. **Xodimlar → Excel namunasini olish** orqali `oqituvchilar-v1.xlsx`ni oling.
