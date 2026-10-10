@@ -1,0 +1,881 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpException,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
+import { Transform, Type } from "class-transformer";
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from "class-validator";
+import {
+  GuardianRelationship,
+  Prisma,
+  StudentGender,
+  StudentStatus,
+} from "@prisma/client";
+import { Database } from "./database";
+import { AcademicService } from "./academic";
+import { AuthRequest, Director } from "./security";
+import { audit } from "./audit";
+import {
+  dateOnly,
+  enrollmentPeak,
+  nextDate,
+  schoolToday,
+} from "./student-rules";
+const messages = {
+  STUDENT_DATE:
+    "Tug‘ilgan yoki qabul sanasini tekshiring. Sana kelajakda bo‘lmasin.",
+  STUDENT_BIRTH: "Sinfga qabul qilish uchun tug‘ilgan sana kerak.",
+  STUDENT_CLASS:
+    "Faol sinf va ochiq o‘quv yilini tanlang. Qabul sanasi o‘quv yiliga mos bo‘lsin.",
+  STUDENT_CAPACITY: "Tanlangan davrda sinfda bo‘sh o‘rin qolmagan.",
+  STUDENT_HISTORY:
+    "Sinf tarixi mavjud. O‘tish sanasi oxirgi qabul sanasidan keyin bo‘lsin; yopilgan tarixni qayta yozish mumkin emas.",
+  STUDENT_STATE:
+    "Bu holatdan tanlangan amalga o‘tish mumkin emas. Qayta qabul uchun kartani avval qabulga tayyor holatga tiklang.",
+  GUARDIAN_LINK:
+    "Bu vasiy allaqachon bog‘langan yoki asosiy aloqa mavjud. Avval eski bog‘lanishni bekor qiling.",
+  GUARDIAN_IN_USE:
+    "Vasiy faol o‘quvchi bog‘lanishlariga ega. Avval ularni bekor qiling.",
+} as const;
+export class StudentError extends HttpException {
+  constructor(
+    readonly code: keyof typeof messages,
+    status = 400,
+  ) {
+    super({ code, message: messages[code] }, status);
+  }
+}
+const Trim = () =>
+  Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
+const Code = () =>
+  Transform(({ value }) =>
+    typeof value === "string" ? value.trim().toUpperCase() : value,
+  );
+class Names {
+  @Trim() @IsString() @MinLength(1) @MaxLength(100) lastName!: string;
+  @Trim() @IsString() @MinLength(1) @MaxLength(100) firstName!: string;
+  @Trim() @IsString() @MaxLength(100) middleName = "";
+}
+export class StudentBody extends Names {
+  @Code() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,39}$/) studentNo!: string;
+  @IsOptional()
+  @Matches(/^(?:19|20)\d{2}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  birthDate?: string | null;
+  @IsEnum(StudentGender) gender: StudentGender = StudentGender.UNKNOWN;
+}
+class StudentUpdate extends StudentBody {
+  @IsInt() @Min(0) version!: number;
+}
+class ReasonBody {
+  @IsInt() @Min(0) version!: number;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+}
+class EnrollmentBody extends ReasonBody {
+  @IsUUID() classId!: string;
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  startDate!: string;
+}
+class StateBody extends ReasonBody {
+  @IsIn(["READY", "PAUSED", "WITHDRAWN", "GRADUATED"]) status!: StudentStatus;
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  date!: string;
+}
+export class GuardianBody extends Names {
+  @Trim()
+  @IsString()
+  @MaxLength(20)
+  @Matches(/^(?:|\+[1-9][0-9]{7,14})$/)
+  phone = "";
+}
+class GuardianUpdate extends GuardianBody {
+  @IsInt() @Min(0) version!: number;
+  @IsBoolean() active!: boolean;
+}
+class GuardianLinkBody extends ReasonBody {
+  @IsUUID() guardianId!: string;
+  @IsEnum(GuardianRelationship) relationship!: GuardianRelationship;
+  @IsBoolean() primaryContact!: boolean;
+  @IsBoolean() financialAccess!: boolean;
+  @IsBoolean() notifications!: boolean;
+}
+class ListQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 25;
+  @IsOptional() @IsUUID() cursor?: string;
+  @IsOptional() @Trim() @IsString() @MaxLength(100) q?: string;
+}
+class StudentQuery extends ListQuery {
+  @IsOptional() @IsEnum(StudentStatus) status?: StudentStatus;
+  @IsOptional() @IsUUID() classId?: string;
+}
+class GuardianQuery extends ListQuery {
+  @IsOptional() @IsIn(["true", "false"]) active?: string;
+}
+class EnrollmentQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 25;
+  @IsOptional() @IsUUID() cursor?: string;
+}
+const profileSelect = {
+  id: true,
+  studentNo: true,
+  lastName: true,
+  firstName: true,
+  middleName: true,
+  gender: true,
+  status: true,
+  version: true,
+} as const;
+const detailSelect = { ...profileSelect, birthDate: true } as const;
+const guardianSelect = {
+  id: true,
+  lastName: true,
+  firstName: true,
+  middleName: true,
+  active: true,
+  version: true,
+} as const;
+const guardianDetail = { ...guardianSelect, phone: true } as const;
+const enrollmentSelect = {
+  id: true,
+  startDate: true,
+  endDate: true,
+  schoolClass: {
+    select: {
+      id: true,
+      code: true,
+      academicYearId: true,
+      academicYear: { select: { name: true } },
+    },
+  },
+} as const;
+const paginate = (q: ListQuery) => ({
+  take: q.limit + 1,
+  ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+  orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+});
+const page = <T extends { id: string }>(
+  rows: T[],
+  limit: number,
+  total: number,
+) => ({
+  items: rows.slice(0, limit),
+  total,
+  nextCursor: rows.length > limit ? rows[limit - 1].id : null,
+});
+const snapshot = (row: {
+  studentNo: string;
+  status: StudentStatus;
+  gender: StudentGender;
+}) => ({ studentNo: row.studentNo, status: row.status, gender: row.gender });
+@Injectable()
+export class StudentService {
+  constructor(
+    private readonly db: Database,
+    private readonly academic: AcademicService,
+  ) {}
+  async get(tx: Prisma.TransactionClient, schoolId: string, id: string) {
+    const row = await tx.student.findFirst({
+      where: { id, schoolId },
+      select: detailSelect,
+    });
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+  data(body: StudentBody) {
+    if (body.birthDate && body.birthDate > schoolToday())
+      throw new StudentError("STUDENT_DATE");
+    return {
+      studentNo: body.studentNo,
+      lastName: body.lastName,
+      firstName: body.firstName,
+      middleName: body.middleName,
+      birthDate: body.birthDate ? dateOnly(body.birthDate) : null,
+      gender: body.gender,
+    };
+  }
+  create(req: AuthRequest, body: StudentBody) {
+    return this.academic.write(req, async (tx) => {
+      const row = await tx.student.create({
+        data: { schoolId: req.actor.schoolId, ...this.data(body) },
+        select: detailSelect,
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "STUDENT_CREATED",
+        entityId: row.id,
+        after: snapshot(row),
+      });
+      return row;
+    });
+  }
+  update(req: AuthRequest, id: string, body: StudentUpdate) {
+    return this.academic.write(req, async (tx) => {
+      const old = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(old, body.version);
+      const data = this.data(body);
+      const first = await tx.classEnrollment.findFirst({
+        where: { studentId: id, schoolId: req.actor.schoolId },
+        orderBy: { startDate: "asc" },
+        select: { startDate: true },
+      });
+      if (first && (!data.birthDate || data.birthDate > first.startDate))
+        throw new StudentError("STUDENT_BIRTH");
+      const row = await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { ...data, version: { increment: 1 } },
+        select: detailSelect,
+      });
+      const changedFields = [
+        "lastName",
+        "firstName",
+        "middleName",
+        "birthDate",
+      ].filter(
+        (key) =>
+          String(old[key as keyof typeof old]) !==
+          String(row[key as keyof typeof row]),
+      );
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "STUDENT_UPDATED",
+        entityId: id,
+        before: snapshot(old),
+        after: { ...snapshot(row), changedFields },
+      });
+      return row;
+    });
+  }
+  async classFor(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    classId: string,
+    startDate: string,
+  ) {
+    const schoolClass = await tx.schoolClass.findFirst({
+      where: { id: classId, schoolId },
+      select: {
+        id: true,
+        capacity: true,
+        active: true,
+        academicYearId: true,
+        academicYear: {
+          select: { startDate: true, endDate: true, status: true },
+        },
+      },
+    });
+    const date = dateOnly(startDate);
+    if (
+      !schoolClass ||
+      !schoolClass.active ||
+      !["ACTIVE", "DRAFT"].includes(schoolClass.academicYear.status) ||
+      date < schoolClass.academicYear.startDate ||
+      date > schoolClass.academicYear.endDate
+    )
+      throw new StudentError("STUDENT_CLASS");
+    if (startDate > schoolToday()) throw new StudentError("STUDENT_DATE");
+    return {
+      ...schoolClass,
+      endDate: nextDate(schoolClass.academicYear.endDate),
+    };
+  }
+  enroll(req: AuthRequest, id: string, body: EnrollmentBody) {
+    return this.academic.write(req, async (tx) => {
+      const old = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(old, body.version);
+      if (["WITHDRAWN", "GRADUATED"].includes(old.status))
+        throw new StudentError("STUDENT_STATE");
+      if (!old.birthDate) throw new StudentError("STUDENT_BIRTH");
+      const date = dateOnly(body.startDate);
+      if (date < old.birthDate) throw new StudentError("STUDENT_DATE");
+      const target = await this.classFor(
+        tx,
+        req.actor.schoolId,
+        body.classId,
+        body.startDate,
+      );
+      const last = await tx.classEnrollment.findFirst({
+        where: { studentId: id, schoolId: req.actor.schoolId },
+        orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      });
+      if (last) {
+        if (
+          date < last.startDate ||
+          (last.classId === target.id && date < last.endDate) ||
+          (date < last.endDate && last.endDate <= dateOnly(schoolToday()))
+        )
+          throw new StudentError("STUDENT_HISTORY");
+        if (date < last.endDate)
+          await tx.classEnrollment.update({
+            where: { id: last.id },
+            data: { endDate: date },
+          });
+      }
+      if (
+        (await enrollmentPeak(tx, target.id, date, target.endDate)) >=
+        target.capacity
+      )
+        throw new StudentError("STUDENT_CAPACITY", 409);
+      await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { status: "ACTIVE", version: { increment: 1 } },
+      });
+      const enrollment = await tx.classEnrollment.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          studentId: id,
+          classId: target.id,
+          startDate: date,
+          endDate: target.endDate,
+        },
+        select: enrollmentSelect,
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: last ? "STUDENT_CLASS_CHANGED" : "STUDENT_ENROLLED",
+        entityId: id,
+        before: last
+          ? {
+              classId: last.classId,
+              startDate: last.startDate.toISOString().slice(0, 10),
+              endDate: last.endDate.toISOString().slice(0, 10),
+            }
+          : snapshot(old),
+        after: {
+          classId: target.id,
+          startDate: body.startDate,
+          endDate: target.endDate.toISOString().slice(0, 10),
+          status: "ACTIVE",
+        },
+        reason: body.reason,
+      });
+      return {
+        student: await this.get(tx, req.actor.schoolId, id),
+        enrollment,
+      };
+    });
+  }
+  state(req: AuthRequest, id: string, body: StateBody) {
+    return this.academic.write(req, async (tx) => {
+      const old = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(old, body.version);
+      if (
+        body.date > schoolToday() ||
+        (old.birthDate && dateOnly(body.date) < old.birthDate)
+      )
+        throw new StudentError("STUDENT_DATE");
+      if (
+        old.status === body.status ||
+        (body.status === "READY" &&
+          !["WITHDRAWN", "GRADUATED", "PAUSED"].includes(old.status)) ||
+        (body.status === "PAUSED" && old.status !== "ACTIVE") ||
+        (["WITHDRAWN", "GRADUATED"].includes(old.status) &&
+          body.status !== "READY")
+      )
+        throw new StudentError("STUDENT_STATE");
+      const last = await tx.classEnrollment.findFirst({
+        where: { studentId: id, schoolId: req.actor.schoolId },
+        orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      });
+      const date = dateOnly(body.date);
+      if (last) {
+        if (
+          date < last.startDate ||
+          (body.status === "READY" && date < last.endDate) ||
+          (date < last.endDate && last.endDate <= dateOnly(schoolToday()))
+        )
+          throw new StudentError("STUDENT_HISTORY");
+        if (date < last.endDate)
+          await tx.classEnrollment.update({
+            where: { id: last.id },
+            data: { endDate: date },
+          });
+      }
+      const row = await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { status: body.status, version: { increment: 1 } },
+        select: detailSelect,
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "STUDENT_STATUS_CHANGED",
+        entityId: id,
+        before: snapshot(old),
+        after: { ...snapshot(row), date: body.date },
+        reason: body.reason,
+      });
+      return row;
+    });
+  }
+  async guardian(tx: Prisma.TransactionClient, schoolId: string, id: string) {
+    const row = await tx.guardian.findFirst({
+      where: { id, schoolId },
+      select: guardianDetail,
+    });
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+  createGuardian(req: AuthRequest, body: GuardianBody) {
+    return this.academic.write(req, async (tx) => {
+      const row = await tx.guardian.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          lastName: body.lastName,
+          firstName: body.firstName,
+          middleName: body.middleName,
+          phone: body.phone,
+        },
+        select: guardianDetail,
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "GUARDIAN_CREATED",
+        entityId: row.id,
+        after: { active: row.active },
+      });
+      return row;
+    });
+  }
+  updateGuardian(req: AuthRequest, id: string, body: GuardianUpdate) {
+    return this.academic.write(req, async (tx) => {
+      const old = await this.guardian(tx, req.actor.schoolId, id);
+      this.academic.version(old, body.version);
+      if (
+        !body.active &&
+        (await tx.studentGuardian.count({
+          where: {
+            guardianId: id,
+            schoolId: req.actor.schoolId,
+            validTo: null,
+          },
+        }))
+      )
+        throw new StudentError("GUARDIAN_IN_USE", 409);
+      const row = await tx.guardian.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: {
+          lastName: body.lastName,
+          firstName: body.firstName,
+          middleName: body.middleName,
+          phone: body.phone,
+          active: body.active,
+          version: { increment: 1 },
+        },
+        select: guardianDetail,
+      });
+      const changedFields = [
+        "lastName",
+        "firstName",
+        "middleName",
+        "phone",
+      ].filter(
+        (key) => old[key as keyof typeof old] !== row[key as keyof typeof row],
+      );
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "GUARDIAN_UPDATED",
+        entityId: id,
+        before: { active: old.active },
+        after: { active: row.active, changedFields },
+      });
+      return row;
+    });
+  }
+  link(req: AuthRequest, id: string, body: GuardianLinkBody) {
+    return this.academic.write(req, async (tx) => {
+      const student = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(student, body.version);
+      const guardian = await this.guardian(
+        tx,
+        req.actor.schoolId,
+        body.guardianId,
+      );
+      if (!guardian.active) throw new StudentError("GUARDIAN_LINK");
+      if (
+        await tx.studentGuardian.count({
+          where: {
+            studentId: id,
+            schoolId: req.actor.schoolId,
+            validTo: null,
+            OR: [
+              { guardianId: guardian.id },
+              ...(body.primaryContact ? [{ primaryContact: true }] : []),
+            ],
+          },
+        })
+      )
+        throw new StudentError("GUARDIAN_LINK", 409);
+      const link = await tx.studentGuardian.create({
+        data: {
+          schoolId: req.actor.schoolId,
+          studentId: id,
+          guardianId: guardian.id,
+          relationship: body.relationship,
+          primaryContact: body.primaryContact,
+          financialAccess: body.financialAccess,
+          notifications: body.notifications,
+          confirmedById: req.actor.id,
+        },
+      });
+      await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { version: { increment: 1 } },
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "GUARDIAN_LINK_CONFIRMED",
+        entityId: id,
+        after: {
+          guardianId: guardian.id,
+          relationship: link.relationship,
+          primaryContact: link.primaryContact,
+          financialAccess: link.financialAccess,
+          notifications: link.notifications,
+        },
+        reason: body.reason,
+      });
+      return { id: link.id };
+    });
+  }
+  unlink(req: AuthRequest, id: string, linkId: string, body: ReasonBody) {
+    return this.academic.write(req, async (tx) => {
+      const student = await this.get(tx, req.actor.schoolId, id);
+      this.academic.version(student, body.version);
+      const link = await tx.studentGuardian.findFirst({
+        where: {
+          id: linkId,
+          studentId: id,
+          schoolId: req.actor.schoolId,
+          validTo: null,
+        },
+      });
+      if (!link) throw new NotFoundException();
+      await tx.studentGuardian.update({
+        where: { id: linkId },
+        data: { validTo: new Date() },
+      });
+      await tx.student.update({
+        where: { id, schoolId: req.actor.schoolId, version: body.version },
+        data: { version: { increment: 1 } },
+      });
+      await audit(tx, {
+        actorId: req.actor.id,
+        actorName: req.actor.name,
+        actorRole: req.actor.role,
+        action: "GUARDIAN_LINK_REVOKED",
+        entityId: id,
+        before: {
+          guardianId: link.guardianId,
+          financialAccess: link.financialAccess,
+          notifications: link.notifications,
+        },
+        after: { revoked: true },
+        reason: body.reason,
+      });
+      return { id: linkId, revoked: true };
+    });
+  }
+}
+@Controller("students")
+@Director()
+export class StudentController {
+  constructor(
+    private readonly db: Database,
+    private readonly service: StudentService,
+  ) {}
+  @Get("summary") async summary(@Req() req: AuthRequest) {
+    const grouped = await this.db.student.groupBy({
+      by: ["status", "gender"],
+      where: { schoolId: req.actor.schoolId },
+      _count: { _all: true },
+    });
+    const count = (status: StudentStatus, gender?: StudentGender) =>
+      grouped
+        .filter((r) => r.status === status && (!gender || r.gender === gender))
+        .reduce((sum, r) => sum + r._count._all, 0);
+    const today = dateOnly(schoolToday());
+    const classes = await this.db.schoolClass.findMany({
+      where: {
+        schoolId: req.actor.schoolId,
+        active: true,
+        academicYear: { status: "ACTIVE" },
+      },
+      select: {
+        id: true,
+        grade: true,
+        capacity: true,
+        _count: {
+          select: {
+            enrollments: {
+              where: { startDate: { lte: today }, endDate: { gt: today } },
+            },
+          },
+        },
+      },
+    });
+    return {
+      total: count("ACTIVE"),
+      boys: count("ACTIVE", "MALE"),
+      girls: count("ACTIVE", "FEMALE"),
+      unknown: count("ACTIVE", "UNKNOWN"),
+      ready: count("READY"),
+      paused: count("PAUSED"),
+      withdrawn: count("WITHDRAWN"),
+      graduated: count("GRADUATED"),
+      occupancy: [
+        { label: "1–4-sinf", from: 1, to: 4 },
+        { label: "5–8-sinf", from: 5, to: 8 },
+        { label: "9–11-sinf", from: 9, to: 11 },
+      ].map((b) => ({
+        label: b.label,
+        students: classes
+          .filter((c) => c.grade >= b.from && c.grade <= b.to)
+          .reduce((n, c) => n + c._count.enrollments, 0),
+        capacity: classes
+          .filter((c) => c.grade >= b.from && c.grade <= b.to)
+          .reduce((n, c) => n + c.capacity, 0),
+      })),
+    };
+  }
+  @Get() async list(@Req() req: AuthRequest, @Query() q: StudentQuery) {
+    const today = dateOnly(schoolToday());
+    const where: Prisma.StudentWhereInput = {
+      schoolId: req.actor.schoolId,
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { studentNo: { contains: q.q, mode: "insensitive" } },
+              { lastName: { contains: q.q, mode: "insensitive" } },
+              { firstName: { contains: q.q, mode: "insensitive" } },
+              { middleName: { contains: q.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+      ...(q.classId
+        ? {
+            enrollments: {
+              some: {
+                classId: q.classId,
+                schoolId: req.actor.schoolId,
+                startDate: { lte: today },
+                endDate: { gt: today },
+              },
+            },
+          }
+        : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.student.findMany({
+        where,
+        ...paginate(q),
+        select: {
+          ...profileSelect,
+          enrollments: {
+            where: { startDate: { lte: today }, endDate: { gt: today } },
+            select: enrollmentSelect,
+            take: 1,
+          },
+        },
+      }),
+      this.db.student.count({ where }),
+    ]);
+    return page(rows, q.limit, total);
+  }
+  @Post() create(@Req() req: AuthRequest, @Body() body: StudentBody) {
+    return this.service.create(req, body);
+  }
+  @Get(":id") detail(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.get(this.db, req.actor.schoolId, id);
+  }
+  @Get(":id/similar") async similar(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    const row = await this.service.get(this.db, req.actor.schoolId, id);
+    if (!row.birthDate) return { items: [], more: false };
+    const items = await this.db.student.findMany({
+      where: {
+        schoolId: req.actor.schoolId,
+        id: { not: id },
+        lastName: { equals: row.lastName, mode: "insensitive" },
+        firstName: { equals: row.firstName, mode: "insensitive" },
+        birthDate: row.birthDate,
+      },
+      take: 11,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: profileSelect,
+    });
+    return { items: items.slice(0, 10), more: items.length > 10 };
+  }
+  @Patch(":id") update(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: StudentUpdate,
+  ) {
+    return this.service.update(req, id, body);
+  }
+  @Post(":id/enroll") enroll(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: EnrollmentBody,
+  ) {
+    return this.service.enroll(req, id, body);
+  }
+  @Post(":id/state") state(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: StateBody,
+  ) {
+    return this.service.state(req, id, body);
+  }
+  @Get(":id/enrollments") async history(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: EnrollmentQuery,
+  ) {
+    await this.service.get(this.db, req.actor.schoolId, id);
+    const where = { studentId: id, schoolId: req.actor.schoolId };
+    const [rows, total] = await this.db.$transaction([
+      this.db.classEnrollment.findMany({
+        where,
+        ...paginate(q),
+        select: enrollmentSelect,
+      }),
+      this.db.classEnrollment.count({ where }),
+    ]);
+    return page(rows, q.limit, total);
+  }
+  @Get(":id/guardians") async guardians(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: EnrollmentQuery,
+  ) {
+    await this.service.get(this.db, req.actor.schoolId, id);
+    const where = { studentId: id, schoolId: req.actor.schoolId };
+    const [rows, total] = await this.db.$transaction([
+      this.db.studentGuardian.findMany({
+        where,
+        take: q.limit + 1,
+        ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+        orderBy: [{ validFrom: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          relationship: true,
+          primaryContact: true,
+          financialAccess: true,
+          notifications: true,
+          validFrom: true,
+          validTo: true,
+          guardian: { select: guardianDetail },
+        },
+      }),
+      this.db.studentGuardian.count({ where }),
+    ]);
+    return page(rows, q.limit, total);
+  }
+  @Post(":id/guardians") link(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: GuardianLinkBody,
+  ) {
+    return this.service.link(req, id, body);
+  }
+  @Post(":id/guardians/:linkId/revoke") unlink(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Param("linkId", new ParseUUIDPipe()) linkId: string,
+    @Body() body: ReasonBody,
+  ) {
+    return this.service.unlink(req, id, linkId, body);
+  }
+}
+@Controller("guardians")
+@Director()
+export class GuardianController {
+  constructor(
+    private readonly db: Database,
+    private readonly service: StudentService,
+  ) {}
+  @Get() async list(@Req() req: AuthRequest, @Query() q: GuardianQuery) {
+    const where: Prisma.GuardianWhereInput = {
+      schoolId: req.actor.schoolId,
+      ...(q.active ? { active: q.active === "true" } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { lastName: { contains: q.q, mode: "insensitive" } },
+              { firstName: { contains: q.q, mode: "insensitive" } },
+              { middleName: { contains: q.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    const [rows, total] = await this.db.$transaction([
+      this.db.guardian.findMany({
+        where,
+        ...paginate(q),
+        select: guardianSelect,
+      }),
+      this.db.guardian.count({ where }),
+    ]);
+    return page(rows, q.limit, total);
+  }
+  @Post() create(@Req() req: AuthRequest, @Body() body: GuardianBody) {
+    return this.service.createGuardian(req, body);
+  }
+  @Get(":id") detail(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.guardian(this.db, req.actor.schoolId, id);
+  }
+  @Patch(":id") update(
+    @Req() req: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: GuardianUpdate,
+  ) {
+    return this.service.updateGuardian(req, id, body);
+  }
+}

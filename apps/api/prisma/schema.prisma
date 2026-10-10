@@ -26,6 +26,9 @@ model School {
   rooms Room[]
   staff StaffProfile[]
   teacherImports TeacherImport[]
+  students Student[]
+  guardians Guardian[]
+  studentImports StudentImport[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -45,6 +48,10 @@ model User {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   staff StaffProfile?
   teacherImports TeacherImport[]
+  student Student?
+  guardian Guardian?
+  studentImports StudentImport[]
+  guardianConfirmations StudentGuardian[]
   @@unique([id, schoolId])
 }
 model Session {
@@ -132,6 +139,7 @@ model AcademicYear {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   terms Term[]
   classes SchoolClass[]
+  studentImports StudentImport[]
   @@unique([id, schoolId])
   @@unique([schoolId, name])
 }
@@ -193,10 +201,126 @@ model SchoolClass {
   active Boolean @default(true)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollments ClassEnrollment[]
+  @@unique([id, schoolId])
   @@unique([academicYearId, code])
   @@unique([academicYearId, grade, label, shift])
   @@index([schoolId, academicYearId])
   @@index([mainRoomId])
+}
+
+enum StudentStatus {
+  READY
+  ACTIVE
+  PAUSED
+  WITHDRAWN
+  GRADUATED
+}
+enum StudentGender {
+  UNKNOWN
+  MALE
+  FEMALE
+}
+enum GuardianRelationship {
+  MOTHER
+  FATHER
+  GUARDIAN
+  OTHER
+}
+model Student {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  userId String? @unique @db.Uuid
+  user User? @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  studentNo String
+  lastName String
+  firstName String
+  middleName String @default("")
+  birthDate DateTime? @db.Date
+  gender StudentGender @default(UNKNOWN)
+  status StudentStatus @default(READY)
+  version Int @default(0)
+  importId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollments ClassEnrollment[]
+  guardians StudentGuardian[]
+  @@unique([id, schoolId])
+  @@unique([schoolId, studentNo])
+  @@unique([userId, schoolId])
+  @@index([schoolId, status, createdAt, id])
+  @@index([importId])
+}
+model ClassEnrollment {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  studentId String @db.Uuid
+  student Student @relation(fields: [studentId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  classId String @db.Uuid
+  schoolClass SchoolClass @relation(fields: [classId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([classId, startDate, endDate])
+  @@index([studentId, startDate])
+}
+model Guardian {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  userId String? @unique @db.Uuid
+  user User? @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  lastName String
+  firstName String
+  middleName String @default("")
+  phone String @default("")
+  active Boolean @default(true)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  students StudentGuardian[]
+  @@unique([id, schoolId])
+  @@index([schoolId, active, createdAt, id])
+  @@unique([userId, schoolId])
+}
+model StudentGuardian {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  studentId String @db.Uuid
+  student Student @relation(fields: [studentId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  guardianId String @db.Uuid
+  guardian Guardian @relation(fields: [guardianId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  relationship GuardianRelationship
+  primaryContact Boolean @default(false)
+  financialAccess Boolean @default(false)
+  notifications Boolean @default(false)
+  confirmedById String @db.Uuid
+  confirmedBy User @relation(fields: [confirmedById, schoolId], references: [id, schoolId], onDelete: Restrict)
+  validFrom DateTime @default(now()) @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  @@index([studentId, validTo])
+  @@index([guardianId, validTo])
+}
+model StudentImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  sessionId String @db.Uuid
+  academicYearId String @db.Uuid
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict, map: "StudentImport_year_school_fkey")
+  status TeacherImportStatus @default(VALIDATING)
+  sourceHash String
+  templateVersion String
+  encryptedPreview String?
+  total Int @default(0)
+  errors Int @default(0)
+  accepted Int @default(0)
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@index([actorId, status])
 }
 
 enum StaffKind {

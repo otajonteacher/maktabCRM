@@ -54,14 +54,14 @@ Har bir bosqich [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) tala
 
 ## Keyingi qism — 2026-10-09
 
-Direktorning kirish/TOTP, maktab brendi, sayqallangan bosh sahifa va filtrli audit tarixi amalga oshirildi; foydalanuvchi ko‘rinishni ma’qulladi. [O‘quv tuzilmasi](OQUV-TUZILMASI.md): yil/chorak, fan/xona va sinflar direktor uchun API, interfeys, migratsiya, audit va sinovlari bilan ulandi. O‘quv jarayoni, o‘quvchi/xodim kartalari, moliya hamda Excel importi hali amalga oshirilmagan.
+Direktorning kirish/TOTP, maktab brendi, sayqallangan bosh sahifa va filtrli audit tarixi amalga oshirildi; foydalanuvchi ko‘rinishni ma’qulladi. [O‘quv tuzilmasi](OQUV-TUZILMASI.md): yil/chorak, fan/xona va sinflar direktor uchun API, interfeys, migratsiya, audit va sinovlari bilan ulandi. [Xodimlar](XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](OQUVCHILAR-TEKSHIRUV.md) profillari, sinf tarixi/vasiy tasdiqlari va ikkala Excel importi amalga oshirildi. Akkaunt berish va yordamchi vakolatlari alohida keyingi ish; profil yaratish avtomatik login yoki huquq bermaydi. Guruh/jadval, davomat, baholar va moliya hali amalga oshirilmagan.
 
 Keyingi qism 2-bosqichdagi asosiy ma’lumotlar bo‘ladi:
 
 1. O‘quv yili/choraklar, sinflar, fanlar va xonalar — amalga oshirildi; keyingi import va jadval uchun ma’lumot asoslari.
-2. Xodim/o‘qituvchi kartalari, fan biriktirish va boshqaruv vakolatlari. Profil bilan login akkaunti ajratiladi.
-3. O‘quvchi kartalari, sinfga sana bilan qabul, vasiy bog‘lanishlari va o‘quvchi hisoblagichlari. Vasiyga kirish alohida nazoratli amal.
-4. Shu kartalar uchun `.xlsx` shablon → tekshirish → oldindan ko‘rish → tasdiqlash importi; qo‘lda kiritish ham qoladi. Import APIlari va himoyalari modul bilan birga sinovdan o‘tkaziladi.
+2. Xodim/o‘qituvchi kartalari va fan biriktirish — amalga oshirildi. Profil bilan login akkaunti ajratilgan; akkaunt berish va yordamchi vakolatlari hali ulanmagan.
+3. O‘quvchi kartalari, sinfga sana bilan qabul, vasiy bog‘lanishlari va o‘quvchi hisoblagichlari — amalga oshirildi. Vasiyga login kirishi alohida keyingi nazoratli amal.
+4. Shu kartalar uchun `.xlsx` shablon → tekshirish → oldindan ko‘rish → tasdiqlash importi — amalga oshirildi; qo‘lda kiritish ham ishlaydi. Qat’iy worker, vakolat, preview va atomar yozish himoyalari sinovdan o‘tkazildi.
 5. 3-bosqichdagi guruh/jadval moduli tayyor bo‘lganda jadval Excel importi ulanadi; to‘qnashuvlar tekshirilib, qoralama yaratiladi, e’lon qilish alohida amal.
 
-Foydalanuvchining faqat Excel qabul qilish va zararli faylni API orqali ham rad etish talabi [EXCEL-IMPORT.md](EXCEL-IMPORT.md), TZ 24.1 va majburiy xavfsizlik siyosatiga qo‘shildi. Namuna fayllar hozircha v0.1 qoralama shartnoma; ular ishlaydigan import endpointi borligini anglatmaydi.
+Foydalanuvchining faqat Excel qabul qilish va zararli faylni API orqali ham rad etish talabi [EXCEL-IMPORT.md](EXCEL-IMPORT.md), TZ 24.1 va majburiy xavfsizlik siyosatiga qo‘shildi. Saqlangan v0.1 namunalar qoralama; amaldagi o‘quvchi/o‘qituvchi v1 shablonlari ilovadan olinadi. Keyingi o‘quv jarayoni qismi — aralash daraja guruhlari va dars jadvali; yangi kod ham majburiy xavfsizlik tekshiruvlaridan o‘tadi.

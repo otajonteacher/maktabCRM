@@ -19,6 +19,25 @@ export const HEADERS = [
   "ish_boshlash_sana",
   "fan_kodlari",
 ];
+export const STUDENT_TEMPLATE_VERSION = "maktabcrm:students:v1";
+export const STUDENT_HEADERS = [
+  "oquvchi_raqami",
+  "familiya",
+  "ism",
+  "ota_ismi",
+  "tugilgan_sana",
+  "jins",
+  "sinf_kodi",
+  "qabul_sana",
+];
+type ImportKind = "teachers" | "students";
+function schema(kind: ImportKind) {
+  if (kind === "teachers")
+    return { headers: HEADERS, version: TEMPLATE_VERSION };
+  if (kind === "students")
+    return { headers: STUDENT_HEADERS, version: STUDENT_TEMPLATE_VERSION };
+  throw Error("Unknown import schema");
+}
 export const XLSX_LIMIT = 5 * 1024 * 1024;
 const SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -51,7 +70,11 @@ const cell = (value: string, index: number, row: number) =>
 function worksheet(rows: string[][]) {
   return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${SS}"><cols><col min="1" max="${rows[0]?.length || 7}" width="25" customWidth="1" style="1"/></cols><sheetData>${rows.map((values, i) => `<row r="${i + 1}">${values.map((v, n) => cell(v, n, i + 1)).join("")}</row>`).join("")}</sheetData></worksheet>`;
 }
-export function templateParts(rows: string[][] = []): Record<string, string> {
+export function templateParts(
+  rows: string[][] = [],
+  kind: ImportKind = "teachers",
+): Record<string, string> {
+  const { headers, version } = schema(kind);
   return {
     "[Content_Types].xml": `<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${[1, 2, 3].map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OFFICE}officeDocument" Target="xl/workbook.xml"/></Relationships>`,
@@ -59,26 +82,47 @@ export function templateParts(rows: string[][] = []): Record<string, string> {
     "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId4" Type="${OFFICE}styles" Target="styles.xml"/>${[1, 2, 3].map((i) => `<Relationship Id="rId${i}" Type="${OFFICE}worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}</Relationships>`,
     "xl/styles.xml": `<styleSheet xmlns="${SS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     "xl/worksheets/sheet1.xml": worksheet([
-      [TEMPLATE_VERSION],
+      [version],
       ["Malumotlar varag‘ini to‘ldiring. Namuna import qilinmaydi."],
       [
-        "Barcha kataklar matn; sanalar YYYY-MM-DD. Fan kodlari: nuqtali vergul bilan.",
+        kind === "teachers"
+          ? "Barcha kataklar matn; sanalar YYYY-MM-DD. Fan kodlari: nuqtali vergul bilan."
+          : "Barcha kataklar matn; sanalar YYYY-MM-DD. Jins: OGIL, QIZ yoki bo‘sh.",
       ],
-      ["Telefon +998 bilan yozilishi mumkin. Login yoki parol kiritmang."],
-      ["Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."],
-    ]),
-    "xl/worksheets/sheet2.xml": worksheet([HEADERS, ...rows]),
-    "xl/worksheets/sheet3.xml": worksheet([
-      HEADERS,
       [
-        "00001",
-        "O‘rinov",
-        "Namuna",
-        "",
-        "+998901234567",
-        "2026-09-01",
-        "ENGLISH",
+        kind === "teachers"
+          ? "Telefon +998 bilan yozilishi mumkin. Login yoki parol kiritmang."
+          : "Sinf kodi va qabul sanasini birga yozing yoki ikkalasini bo‘sh qoldiring. O‘quv yilini CRMda tanlang.",
       ],
+      [
+        kind === "teachers"
+          ? "Ko‘pi bilan 5000 qator. Faqat yangi o‘qituvchi profili yaratiladi."
+          : "Ko‘pi bilan 5000 qator. Faqat yangi o‘quvchi kartasi; login yoki vasiy huquqi berilmaydi.",
+      ],
+    ]),
+    "xl/worksheets/sheet2.xml": worksheet([headers, ...rows]),
+    "xl/worksheets/sheet3.xml": worksheet([
+      headers,
+      kind === "students"
+        ? [
+            "00001",
+            "O‘rinov",
+            "Namuna",
+            "",
+            "2014-01-15",
+            "OGIL",
+            "7-A",
+            "2026-09-01",
+          ]
+        : [
+            "00001",
+            "O‘rinov",
+            "Namuna",
+            "",
+            "+998901234567",
+            "2026-09-01",
+            "ENGLISH",
+          ],
     ]),
   };
 }
@@ -98,6 +142,7 @@ export async function zipParts(
   });
 }
 export const teacherTemplate = () => zipParts(templateParts());
+export const studentTemplate = () => zipParts(templateParts([], "students"));
 type Node = {
   name: string;
   uri: string;
@@ -579,7 +624,11 @@ function cells(
   }
   return result;
 }
-export async function parseTeacherXlsx(buffer: Buffer): Promise<string[][]> {
+export async function parseTeacherXlsx(
+  buffer: Buffer,
+  kind: ImportKind = "teachers",
+): Promise<string[][]> {
+  const { headers, version } = schema(kind);
   const parts = await unpack(buffer);
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
@@ -751,19 +800,22 @@ export async function parseTeacherXlsx(buffer: Buffer): Promise<string[][]> {
       cells(
         get(ref.target),
         shared,
-        name === "Yoriqnoma" ? 1 : 7,
+        name === "Yoriqnoma" ? 1 : headers.length,
         name === "Malumotlar" ? 5001 : 100,
       ),
     );
   }
-  if (data.get("Yoriqnoma")?.[0]?.[0] !== TEMPLATE_VERSION)
-    throw Error("Version");
+  if (data.get("Yoriqnoma")?.[0]?.[0] !== version) throw Error("Version");
   const rows = data.get("Malumotlar")!;
-  if (JSON.stringify(rows[0]) !== JSON.stringify(HEADERS))
+  if (JSON.stringify(rows[0]) !== JSON.stringify(headers))
     throw Error("Headers");
   return rows.slice(1);
 }
-export function parseInWorker(buffer: Buffer): Promise<string[][]> {
+export function parseInWorker(
+  buffer: Buffer,
+  kind: ImportKind = "teachers",
+): Promise<string[][]> {
+  schema(kind);
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       __filename.endsWith(".js")
@@ -771,7 +823,7 @@ export function parseInWorker(buffer: Buffer): Promise<string[][]> {
         : resolvePath(__dirname, "../dist/teacher-xlsx.js"),
       {
         execArgv: [],
-        workerData: buffer,
+        workerData: { buffer, kind },
         resourceLimits: {
           maxOldGenerationSizeMb: 128,
           maxYoungGenerationSizeMb: 16,
@@ -799,7 +851,7 @@ export function parseInWorker(buffer: Buffer): Promise<string[][]> {
   });
 }
 if (!isMainThread && parentPort) {
-  parseTeacherXlsx(Buffer.from(workerData))
+  parseTeacherXlsx(Buffer.from(workerData.buffer), workerData.kind)
     .then((rows) => parentPort!.postMessage({ ok: true, rows }))
     .catch(() => parentPort!.postMessage({ ok: false }));
 }

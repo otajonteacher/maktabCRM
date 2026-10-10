@@ -1,6 +1,6 @@
 # Excel import — talab va qabul shartnomasi
 
-**Sana:** 2026-10-09. **Holat:** o‘qituvchi v1 endpointlari va himoyalari implementatsiya qilindi; [tekshiruv dalili](XODIMLAR-TEKSHIRUV.md). O‘quvchi/jadval importi hali implementatsiya qilinmagan.
+**Sana:** 2026-10-09. **Holat:** o‘qituvchi va o‘quvchi v1 endpointlari va himoyalari implementatsiya qilindi; [xodimlar](XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](OQUVCHILAR-TEKSHIRUV.md) tekshiruv dalillari. Jadval importi hali implementatsiya qilinmagan.
 
 **Asos:** TZ v1.1 24.1; foydalanuvchining o‘quvchi, o‘qituvchi va dars jadvali uchun namuna Excel, faqat Excel qabul qilish va API orqali zararli faylni rad etish ko‘rsatmasi. [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) har bir implementatsiya va sinovda majburiy.
 
@@ -24,9 +24,9 @@ Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopi
 
 ## 3. Namuna fayllar va maydonlar
 
-[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. Yakuniy model/API bilan maydonlar moslashtirilgach ilova versiyalangan shablonni yaratadi. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi v1 shabloni himoyalangan ilova endpointidan olinadi.
+[namunalar](namunalar/) ichidagi **v0.1** fayllar qoralama shartnoma: haqiqiy foydalanuvchi ma’lumoti yo‘q, Malumotlar varag‘i bo‘sh, Namuna varag‘i alohida. v0.1 qoralamalari amaldagi importga mos emas; o‘qituvchi va o‘quvchi v1 shablonlari himoyalangan ilova endpointlaridan olinadi.
 
-### O‘quvchilar — oquvchilar-v0.1.xlsx
+### O‘quvchilar — oquvchilar-v1.xlsx
 
 | Ustun | Qoidasi |
 |---|---|
@@ -38,9 +38,9 @@ Boshlang‘ich rejim: barcha qatorlar to‘g‘ri bo‘lmaguncha tasdiqlash yopi
 | sinf_kodi | Faol sinfga qabul uchun mavjud sinf kodi; o‘quv yili interfeysdagi ruxsatli tanlovdan |
 | qabul_sana | Sinfga qabul uchun majburiy; YYYY-MM-DD; o‘quv yili va tarixga mos |
 
-F.I.Sh.ning o‘zi dublikat kaliti emas. Mavjud raqam ustidan yozilmaydi. O‘quvchining bir davrda ikki faol sinfga a’zoligi taqiqlanadi. Vasiy kartasi va tasdiqlanadigan bog‘lanish alohida oqim; import ota-onaga yashirin kirish vakolati bermaydi.
+Sinf kodi va qabul sanasi ikkalasi bo‘sh bo‘lsa faqat qabulga tayyor karta ochiladi; bittasi to‘ldirilsa ikkalasi talab qilinadi. Tanlangan yil server import ishida saqlanadi. F.I.Sh.ning o‘zi dublikat kaliti emas. Mavjud raqam ustidan yozilmaydi. O‘quvchining bir davrda ikki faol sinfga a’zoligi taqiqlanadi. Vasiy kartasi va tasdiqlanadigan bog‘lanish alohida oqim; import ota-onaga yashirin kirish vakolati bermaydi.
 
-### O‘qituvchilar — oqituvchilar-v0.1.xlsx
+### O‘qituvchilar — oqituvchilar-v1.xlsx
 
 | Ustun | Qoidasi |
 |---|---|
@@ -103,7 +103,7 @@ Bu limitlar xavfsiz real fayllar va chegaraviy sinov bilan tekshiriladi; tekshir
 
 - Shablon olish, upload, preview, progress/xatolar, natija va confirm yo‘llarining har biri autentifikatsiya hamda import vakolatini tekshiradi. Cookie orqali o‘zgartirishlarda CSRF va Origin himoyasi saqlanadi.
 - Import ishini yaratgan shaxs va maktab server sessiyasidan olinadi. Boshqa import IDsi, eski sessiya yoki huquqi bekor qilingan foydalanuvchi orqali preview/confirm/xato hisobotiga kirish taqiqlanadi.
-- Qabul qilingan fayl private karantinga tasodifiy ID bilan saqlanadi; public/static katalog, ommaviy URL yoki mijozga storage yo‘li yo‘q. Vaqtinchalik qator ma’lumotlari ham private; oddiy log va browser localStoragega yozilmaydi.
+- Qabul qilingan fayl tekshirish vaqtida private RAM bufferida; disk/public katalog yoki ommaviy URL yo‘q. Tekshirishdan keyin buffer tozalanadi; original fayl saqlanmaydi. Vaqtinchalik qator ma’lumotlari shifrlangan previewda; oddiy log va browser localStoragega yozilmaydi.
 - Tasdiqlash server saqlagan, tekshirilgan fayl hashiga, shablon versiyasi va normallashtirilgan natijaga bog‘langan. Browser previewni yoki fayl mazmunini almashtirib yozuv saqlata olmaydi; o‘zgarish qayta tekshiruv talab qiladi.
 - Confirmda joriy vakolat va mavjud baza holati qayta tekshiriladi. Idempotentlik, noyob kalitlar va tranzaksiya parallel dublikat/tarixni buzishga yo‘l qo‘ymaydi.
 - Login/parol, role/permission, securityVersion, actorId, audit, tasdiqlovchi, vasiy kirish doirasi va jadval nashr holati fayldan berilmaydi. Moliya yoki boshlang‘ich qarz bu shablonlarga kirmaydi.

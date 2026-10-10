@@ -5,6 +5,7 @@ import {IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUU
 import {Database} from './database';
 import {audit} from './audit';
 import {AuthRequest, Director} from './security';
+import {dateOnly,enrollmentPeak,nextDate,schoolToday} from './student-rules';
 
 const messages = {
   DATE_RANGE: 'Boshlanish sanasi tugash sanasidan keyin bo‘lmasin.',
@@ -18,6 +19,8 @@ const messages = {
   CLOSE_TERMS: 'O‘quv yilini yopishdan oldin barcha choraklarni yoping.',
   ROOM_UNSUITABLE: 'Xona faol bo‘lishi va sig‘imi sinf sig‘imidan kam bo‘lmasligi kerak.',
   ROOM_IN_USE: 'Bu xona faol sinfga biriktirilgan. Avval biriktirishni yoki sinf sig‘imini o‘zgartiring.',
+  CLASS_IN_USE: 'Sinfda o‘quvchilar bor. Avval ularni o‘tkazing; sig‘im o‘quvchilar sonidan kam bo‘lmasin.',
+  YEAR_ENROLLMENTS: 'O‘quv yili sanalari o‘quvchilarning saqlangan sinf tarixini qamrab olishi kerak.',
   DUPLICATE: 'Shu nom, kod yoki tartibdagi yozuv mavjud. Boshqa qiymat tanlang.',
   STALE: 'Yozuv boshqa oynada o‘zgargan. Yangilab, qayta tahrirlang.',
   REFERENCE: 'Tanlangan o‘quv yili yoki xona topilmadi.',
@@ -193,6 +196,7 @@ export class AcademicController {
       if(old.status==='ACTIVE'&&['DRAFT','ARCHIVED'].includes(body.status))throw new AcademicError('YEAR_TRANSITION',409);
       if(body.status==='ACTIVE'&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},status:'ACTIVE'}}))throw new AcademicError('ACTIVE_YEAR_EXISTS',409);
       if(await tx.term.count({where:{academicYearId:id,OR:[{startDate:{lt:dates.startDate}},{endDate:{gt:dates.endDate}}]}}))throw new AcademicError('TERM_OUTSIDE');
+      if(await tx.classEnrollment.count({where:{schoolClass:{academicYearId:id},OR:[{startDate:{lt:dates.startDate}},{endDate:{gt:nextDate(dates.endDate)}}]}}))throw new AcademicError('YEAR_ENROLLMENTS',409);
       if(body.status==='CLOSED'&&await tx.term.count({where:{academicYearId:id,status:{not:'CLOSED'}}}))throw new AcademicError('CLOSE_TERMS',409);
       return this.service.record(tx,req,'ACADEMIC_YEAR_UPDATED',await tx.academicYear.update({where:{id},data:{...dates,status:body.status,version:{increment:1}},select:yearSelect}),old);
     });
@@ -254,6 +258,6 @@ export class AcademicController {
   }
   @Patch('classes/:id')
   updateClass(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:ClassUpdate) {
-    return this.service.write(req,async tx=>{const old=await tx.schoolClass.findFirst({where:{id,schoolId:req.actor.schoolId},select:classSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);await this.service.room(tx,req.actor.schoolId,body.mainRoomId,body.capacity);return this.service.record(tx,req,'CLASS_UPDATED',await tx.schoolClass.update({where:{id},data:{code:body.code,grade:body.grade,label:body.label,shift:body.shift,capacity:body.capacity,mainRoomId:body.mainRoomId??null,active:body.active,version:{increment:1}},select:classSelect}),old);});
+    return this.service.write(req,async tx=>{const old=await tx.schoolClass.findFirst({where:{id,schoolId:req.actor.schoolId},select:classSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);await this.service.room(tx,req.actor.schoolId,body.mainRoomId,body.capacity);const today=dateOnly(schoolToday());if(!body.active&&await tx.classEnrollment.count({where:{classId:id,endDate:{gt:today},startDate:{lt:nextDate(year.endDate)}}})||await enrollmentPeak(tx,id,today,nextDate(year.endDate))>body.capacity)throw new AcademicError('CLASS_IN_USE',409);return this.service.record(tx,req,'CLASS_UPDATED',await tx.schoolClass.update({where:{id},data:{code:body.code,grade:body.grade,label:body.label,shift:body.shift,capacity:body.capacity,mainRoomId:body.mainRoomId??null,active:body.active,version:{increment:1}},select:classSelect}),old);});
   }
 }
