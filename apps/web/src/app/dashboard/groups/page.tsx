@@ -1,4 +1,2 @@
-import { Dashboard } from "@/components/dashboard";
-export default function GroupsPage() {
-  return <Dashboard page="groups" />;
-}
+import { redirect } from "next/navigation";
+export default function GroupsPage() { redirect("/dashboard/groups/internal"); }

@@ -10,6 +10,8 @@ import {
   BookOpen,
   UserRoundCog,
   Trash2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SchoolYear, SchoolClass, Page, today } from "@/lib/students";
@@ -25,6 +27,8 @@ import {
   periodText,
   dateValue,
   currentPeriod,
+  GroupMode,
+  schemeHeading,
 } from "@/lib/groups";
 import { catalog, Pagination } from "./student-controls";
 import { Button } from "./button";
@@ -36,8 +40,13 @@ import {
   MembershipAction,
   DeleteGroup,
 } from "./group-forms";
+import { GroupExportButton } from "./group-export-button";
 import { GroupImport } from "./group-import";
-export function GroupManager() {
+export function GroupManager({
+  mode = "INTERNAL_GROUP",
+}: {
+  mode?: GroupMode;
+}) {
   const [years, setYears] = useState<SchoolYear[]>([]),
     [yearId, setYearId] = useState(""),
     [loading, setLoading] = useState(true),
@@ -80,9 +89,14 @@ export function GroupManager() {
       <section className="card academic-card">
         <div className="card-heading">
           <div>
-            <h2>Guruhlar va fan rejasi</h2>
+            <h2>
+              {mode === "LEVEL_GROUP" ? "Daraja guruhlari" : "Sinf guruhlari"}{" "}
+              va fan rejasi
+            </h2>
             <p className="muted">
-              Butun sinf, sinf ichidagi guruh va daraja bo‘yicha taqsimlash
+              {mode === "LEVEL_GROUP"
+                ? "Bir nechta sinf o‘quvchilarini daraja bo‘yicha taqsimlash"
+                : "Bitta sinf o‘quvchilarini ichki guruhlarga taqsimlash"}
             </p>
           </div>
           <Button
@@ -122,11 +136,17 @@ export function GroupManager() {
           sxemasida bir davrda bitta guruhga biriktirish mumkin.
         </p>
       </section>
-      {year && <GroupWorkspace key={yearId + ":" + revision} year={year} />}
+      {year && (
+        <GroupWorkspace
+          key={mode + ":" + yearId + ":" + revision}
+          year={year}
+          mode={mode}
+        />
+      )}
     </>
   );
 }
-function GroupWorkspace({ year }: { year: SchoolYear }) {
+function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
   const [tab, setTab] = useState<"schemes" | "plans">("schemes"),
     [classes, setClasses] = useState<SchoolClass[]>([]),
     [subjects, setSubjects] = useState<Subject[]>([]),
@@ -165,7 +185,10 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
     Promise.all([
       catalog<SchoolClass>("/academic/classes?yearId=" + year.id, c.signal),
       catalog<Subject>("/academic/subjects?active=true", c.signal),
-      catalog<Scheme>("/groups/schemes?academicYearId=" + year.id, c.signal),
+      catalog<Scheme>(
+        "/groups/schemes?academicYearId=" + year.id + "&mode=" + mode,
+        c.signal,
+      ),
     ])
       .then(([cls, sub, sc]) => {
         if (!c.signal.aborted) {
@@ -195,7 +218,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
         if (!c.signal.aborted) setBusy(false);
       });
     return () => c.abort();
-  }, [year.id, revision]);
+  }, [year.id, revision, mode]);
   useEffect(() => {
     if (!schemeId) {
       setGroups([]);
@@ -324,7 +347,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
                 </option>
                 {schemes.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.subject.name} · {s.code} · {s.name}
+                    {schemeHeading(s)} · {s.code}
                     {s.active ? "" : " · Arxiv"}
                   </option>
                 ))}
@@ -334,6 +357,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
               <div className="group-scheme-info">
                 <div>
                   <span className="badge">{modeNames[scheme.mode]}</span>
+                  <p>Sxema nomi: {scheme.name}</p>
                   <p>
                     {scheme.plans.map((p) => p.schoolClass.code).join(", ")}
                   </p>
@@ -363,7 +387,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
               <section className="card academic-card">
                 <div className="card-heading">
                   <div>
-                    <h2>{scheme.name} · Guruhlar</h2>
+                    <h2>{schemeHeading(scheme)}</h2>
                     <p className="muted">
                       Daraja, sig‘im, o‘qituvchi va a’zolik tarixi
                     </p>
@@ -377,7 +401,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
                   </Button>
                 </div>
                 <div className="table-scroll">
-                  <table className="data-table">
+                  <table className="data-table group-compact-table">
                     <thead>
                       <tr>
                         <th>Kod / nom</th>
@@ -500,7 +524,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
             </Button>
           </div>
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table group-compact-table">
               <thead>
                 <tr>
                   <th>Sinf</th>
@@ -562,6 +586,7 @@ function GroupWorkspace({ year }: { year: SchoolYear }) {
         <GroupConfig
           key={config.kind + (config.row?.id || "")}
           {...config}
+          initialMode={mode}
           year={year}
           scheme={scheme}
           classes={classes}
@@ -622,7 +647,8 @@ function GroupRosterTable({
     [error, setError] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
     [target, setTarget] = useState(""),
-    [request, setRequest] = useState<MembershipAction | null>(null);
+    [request, setRequest] = useState<MembershipAction | null>(null),
+    [expanded, setExpanded] = useState(false);
   const filter = {
     ...query,
     state: tableGroup ? "ASSIGNED" : "UNASSIGNED",
@@ -633,6 +659,7 @@ function GroupRosterTable({
     setBusy(true);
     setError("");
     setSelected([]);
+    setRows(null);
     api<OffsetPage<RosterRow>>(
       "/groups/schemes/" +
         scheme.id +
@@ -664,6 +691,7 @@ function GroupRosterTable({
       });
     return () => c.abort();
   }, [scheme.id, query, tableGroup?.id, page, revision]);
+  const visibleRows = rows?.items.slice(0, expanded ? 25 : 8) || [];
   const picked = rows?.items.filter((r) => selected.includes(r.id)) || [],
     sources = [...new Set(picked.map((r) => r.groupId))],
     source = sources.length === 1 ? sources[0] : null,
@@ -705,7 +733,9 @@ function GroupRosterTable({
             {!busy && rows ? `(${rows.total})` : ""}
           </h3>
           <p className="muted">
-            Tanlangan sxemadagi sinflar · 25 tadan ko‘rsatiladi
+            {rows
+              ? `${rows.total} ta o‘quvchi · ${visibleRows.length} tasi ko‘rsatilmoqda`
+              : "Tanlangan sxemadagi sinflar"}
           </p>
         </div>
       </div>
@@ -774,24 +804,36 @@ function GroupRosterTable({
               >
                 Yakunlash
               </Button>
+              <GroupExportButton
+                schemeId={scheme.id}
+                date={query.date}
+                q={query.q}
+                scope={tableGroup ? "GROUP" : "UNASSIGNED"}
+                groupId={tableGroup?.id}
+                onError={setError}
+                disabled={busy}
+              />
             </div>
           </div>
           <div className="table-scroll">
-            <table className="data-table">
+            <table
+              id={"group-table-" + (tableGroup?.id || "unassigned")}
+              className="data-table group-compact-table"
+            >
               <thead>
                 <tr>
                   <th>
                     <input
                       type="checkbox"
-                      aria-label="Sahifadagi barcha o‘quvchilarni tanlash"
-                      disabled={!editable || !rows?.items.length}
+                      aria-label="Ko‘rinayotgan o‘quvchilarni tanlash"
+                      disabled={!editable || !visibleRows.length}
                       checked={
-                        !!rows?.items.length &&
-                        selected.length === rows.items.length
+                        !!visibleRows.length &&
+                        visibleRows.every((r) => selected.includes(r.id))
                       }
                       onChange={(e) =>
                         setSelected(
-                          e.target.checked ? rows!.items.map((r) => r.id) : [],
+                          e.target.checked ? visibleRows.map((r) => r.id) : [],
                         )
                       }
                     />
@@ -803,7 +845,7 @@ function GroupRosterTable({
                 </tr>
               </thead>
               <tbody>
-                {rows?.items.map((r) => (
+                {visibleRows.map((r) => (
                   <tr key={r.id}>
                     <td>
                       <input
@@ -830,13 +872,45 @@ function GroupRosterTable({
             </table>
           </div>
 
+          {(rows?.items.length || 0) > 8 && (
+            <Button
+              secondary
+              type="button"
+              className="group-expand-button"
+              aria-expanded={expanded}
+              aria-controls={"group-table-" + (tableGroup?.id || "unassigned")}
+              onClick={() => {
+                setExpanded((v) => !v);
+                setSelected([]);
+              }}
+            >
+              {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              {expanded
+                ? "8 ta qatorgacha qisqartirish"
+                : `Yana ${rows!.items.length - 8} ta o‘quvchini ko‘rsatish`}
+            </Button>
+          )}
           <Pagination
             total={rows?.total || 0}
-            count={rows?.items.length || 0}
+            count={visibleRows.length}
             index={page}
             busy={busy}
-            previous={page > 1 ? () => setPage((v) => v - 1) : undefined}
-            next={rows?.hasNext ? () => setPage((v) => v + 1) : undefined}
+            previous={
+              page > 1
+                ? () => {
+                    setExpanded(false);
+                    setPage((v) => v - 1);
+                  }
+                : undefined
+            }
+            next={
+              rows?.hasNext
+                ? () => {
+                    setExpanded(false);
+                    setPage((v) => v + 1);
+                  }
+                : undefined
+            }
           />
         </>
       )}
@@ -863,7 +937,8 @@ function GroupRoster(props: {
   onSaved: () => void;
 }) {
   const [query, setQuery] = useState({ date: today(), q: "" }),
-    [draft, setDraft] = useState(query);
+    [draft, setDraft] = useState(query),
+    [exportError, setExportError] = useState("");
   return (
     <section className="card academic-card">
       <div className="card-heading">
@@ -871,10 +946,22 @@ function GroupRoster(props: {
           <h2>O‘quvchilarni taqsimlash</h2>
           <p className="muted">
             Biriktirilmaganlar yuqorida, har bir guruh alohida jadvalda. Har
-            jadval 25 tadan ko‘rsatiladi.
+            jadval dastlab 8 qator bilan ochiladi; sahifada 25 tagacha ko‘rish
+            mumkin.
           </p>
         </div>
+        <GroupExportButton
+          schemeId={props.scheme.id}
+          date={query.date}
+          scope="ALL"
+          onError={setExportError}
+        />
       </div>
+      {exportError && (
+        <p className="alert error" role="alert">
+          {exportError}
+        </p>
+      )}
       <form
         className="group-roster-filters group-partition-filters"
         onSubmit={(e) => {

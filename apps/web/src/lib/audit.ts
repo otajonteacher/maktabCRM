@@ -54,6 +54,7 @@ export const actionNames: Record<string, string> = {
   CLASS_TEACHING_PLAN_CREATED: "Fan rejasi yaratildi",
   CLASS_TEACHING_PLAN_ENDED: "Fan rejasi yakunlandi",
   TEACHING_GROUP_CREATED: "Guruh yaratildi",
+  GROUP_EXPORT_PREPARED: "Guruhlar uchun Excel eksporti tayyorlandi",
   TEACHING_GROUP_DELETED: "Foydalanilmagan guruh o‘chirildi",
   TEACHING_GROUP_UPDATED: "Guruh o‘zgardi",
   GROUP_TEACHER_CHANGED: "Guruh o‘qituvchisi almashdi",

@@ -13,6 +13,7 @@ import {StudentImportController,StudentImportService,StudentImportError} from '.
 import { Database } from './database';
 import { StudentExportService, StudentExportError } from './student-export';
 import {GroupController,GroupService} from './groups';
+import {GroupExportController,GroupExportService} from './group-export';
 import {GroupError} from './group-rules';
 import {GroupImportController,GroupImportService,GroupImportError} from './group-import';
 import { AuthController, AuthService } from './auth';
@@ -29,7 +30,7 @@ class SafeErrors implements ExceptionFilter {
     host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
   }
 }
-@Module({controllers: [HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController], providers: [Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+@Module({controllers: [HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
 export class AppModule {}
 export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});
