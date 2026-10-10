@@ -77,6 +77,7 @@ type Snapshot = {
   sourceHash: string;
   rows: AssignmentRow[];
   checkedHash: string;
+  periods: Record<number, { startDate: string; endDate: string }>;
   issues: { row: number; column: string; message: string }[];
 };
 function seal(id: string, value: Snapshot) {
@@ -198,8 +199,10 @@ export class GroupImportService implements OnModuleDestroy {
     const rows = raw.map((values, i) => ({
         row: i + 2,
         studentNo: values[0].normalize("NFC").trim().toUpperCase(),
-        groupCode: values[1].trim().toUpperCase(),
-        startDate: values[2].trim(),
+        lastName: values[1].normalize("NFC").trim(),
+        firstName: values[2].normalize("NFC").trim(),
+        middleName: values[3].normalize("NFC").trim(),
+        groupCode: values[4].trim().toUpperCase(),
       })),
       id = randomUUID(),
       sourceHash = digest(file.buffer.toString("base64"));
@@ -230,6 +233,12 @@ export class GroupImportService implements OnModuleDestroy {
             version: GROUP_TEMPLATE_VERSION,
             sourceHash,
             rows,
+            periods: Object.fromEntries(
+              checked.bodies.map((b) => [
+                b.row,
+                { startDate: b.startDate, endDate: b.endDate },
+              ]),
+            ),
             issues: checked.issues,
             checkedHash: checked.checkedHash,
           }),
@@ -296,7 +305,9 @@ export class GroupImportService implements OnModuleDestroy {
     return {
       ...row,
       page,
-      items: snapshot.rows.slice((page - 1) * 25, page * 25),
+      items: snapshot.rows
+        .slice((page - 1) * 25, page * 25)
+        .map((r) => ({ ...r, ...snapshot.periods[r.row] })),
       issues: snapshot.issues.slice((page - 1) * 50, page * 50),
       hasNext:
         page * 25 < snapshot.rows.length || page * 50 < snapshot.issues.length,
@@ -404,7 +415,7 @@ export class GroupImportController {
       .type(XLSX_MIME)
       .setHeader(
         "Content-Disposition",
-        'attachment; filename="guruhlar-v1.xlsx"',
+        'attachment; filename="guruhlar-v2.xlsx"',
       );
     res.send(bytes);
   }

@@ -39,8 +39,8 @@ export const STUDENT_HEADERS = [
   "vasiy_email",
   "vasiy_telegram",
 ];
-export const GROUP_TEMPLATE_VERSION = "maktabcrm:groups:v1";
-export const GROUP_HEADERS = ["oquvchi_raqami", "guruh_kodi", "boshlanish_sana"];
+export const GROUP_TEMPLATE_VERSION = "maktabcrm:groups:v2";
+export const GROUP_HEADERS = ["oquvchi_raqami", "familiya", "ism", "otasining_ismi", "guruh_kodi"];
 type ImportKind = "teachers" | "students" | "groups";
 function schema(kind: ImportKind) {
   if (kind === "teachers")
@@ -72,9 +72,9 @@ export function templateParts(
 ): Record<string, string> {
   const { headers, version } = schema(kind);
   if (kind === "groups") return workbookParts([
-    {name:"Yoriqnoma",xml:worksheet([[version],["Malumotlar varag‘ini A2 dan to‘ldiring. Barcha kataklar matn."],["Tanlangan sxemadagi mavjud guruh kodlari va o‘quvchi raqamlarini yozing."],["Boshlanish sanasi YYYY-MM-DD, kelajakda bo‘lmasin. 5000 qatorgacha."],["Faqat taqsimlash: boshqa guruhdagi o‘quvchini ko‘chirish alohida tasdiqlanadi."],["Formula, makros, tashqi havola, filtr va yashirin satrlar qabul qilinmaydi."]],[110])},
-    {name:"Malumotlar",xml:worksheet([headers,...rows],[24,24,24])},
-    {name:"Namuna",xml:worksheet([headers,["MAKTAB1","DARAJA1","2026-09-01"]],[24,24,24])},
+    {name:"Yoriqnoma",xml:worksheet([[version],["Malumotlar varag‘ini A2 dan to‘ldiring. Barcha kataklar matn."],["Tanlangan sxemadagi mavjud guruh kodlari va o‘quvchi raqamlarini yozing."],["Raqam va F.I.Sh. kartaga mos bo‘lsin. Sanalar guruhdan olinadi. 5000 qatorgacha."],["Faqat taqsimlash: boshqa guruhdagi o‘quvchini ko‘chirish alohida tasdiqlanadi."],["Formula, makros, tashqi havola, filtr va yashirin satrlar qabul qilinmaydi."]],[110])},
+    {name:"Malumotlar",xml:worksheet([headers,...rows],[24,26,24,30,24])},
+    {name:"Namuna",xml:worksheet([headers,["MAKTAB1","O‘rinov","Namuna","Sinov o‘g‘li","DARAJA1"]],[24,26,24,30,24])},
   ],1);
   const widths =
     kind === "students"

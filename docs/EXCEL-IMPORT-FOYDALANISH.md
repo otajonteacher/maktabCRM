@@ -79,8 +79,8 @@ Import xavfsizligi [EXCEL-IMPORT.md](EXCEL-IMPORT.md) va [XAVFSIZLIK.md](XAVFSIZ
 Bir xil yangi kartalar importini qayta tasdiqlash ayni natijani qaytaradi. Tasdiqlangan bir xil qatorlar to‘plamini yangi import ishi sifatida qayta yuborish rad etiladi; bu qayd oldindan ko‘rishning 30 daqiqalik muddati tugagach ham saqlanadi. Tekshirish yoki bekor qilish hali o‘quvchi raqamini ajratmaydi.
 
 
-## Guruhlarga taqsimlash — v1
+## Guruhlarga taqsimlash — v2
 
-**Guruhlar** bo‘limida o‘quv yili va sxemani tanlang; guruhlarni avval yarating. Shu sxemaning Excel namunasini oling: `guruhlar-v1.xlsx`, `Malumotlar` varag‘i, `oquvchi_raqami`, `guruh_kodi`, `boshlanish_sana` ustunlari. Uchala qiymat matn, sana YYYY-MM-DD va kelajakda bo‘lmasin. Raqam/kod mavjud bo‘lishi shart; bu oqim yangi o‘quvchi/guruh yaratmaydi va ichki raqamni o‘zgartirmaydi.
+**Guruhlar** bo‘limida o‘quv yili va sxemani tanlang; guruhlarni avval yarating. Shu sxemaning Excel namunasini oling: `guruhlar-v2.xlsx`, `Malumotlar` varag‘i, `oquvchi_raqami`, `familiya`, `ism`, `otasining_ismi`, `guruh_kodi` ustunlari. Barcha qiymatlar matn. F.I.Sh. kartadagi yozuvga mos bo‘lsin; otasining ismi kartada bo‘sh bo‘lsa shu katak ham bo‘sh qoladi. Sanalar yozilmaydi: guruhdagi davr olinadi. Guruh boshlanishi kelajakda bo‘lmasin, o‘quvchining sinf/reja/o‘qituvchi davri guruh davrini qamrasin. Eski v1 namunasini ishlatmang. Raqam/kod mavjud bo‘lishi shart; bu oqim yangi o‘quvchi/guruh yaratmaydi va ichki raqamni o‘zgartirmaydi.
 
 Faylni tekshiring, barcha xatolarni tuzating, keyin taqsimlashni tasdiqlang. Bitta xato bo‘lsa ham hech bir qator saqlanmaydi. Bir xil a’zolik qayta import qilinsa dublikat yaratilmaydi. Boshqa guruhga ko‘chirish uchun jadvaldagi alohida **Ko‘chirish** amali va sabab ishlatiladi. 5 MiB/5 000 qator, 30 daqiqalik preview, matn/ZIP/XML va vakolat himoyalari amal qiladi. [To‘liq yo‘riqnoma va cheklovlar](GURUHLAR-TEKSHIRUV.md).

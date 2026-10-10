@@ -18,7 +18,11 @@ type Job = {
     row: number;
     studentNo: string;
     groupCode: string;
-    startDate: string;
+    lastName: string;
+    firstName: string;
+    middleName: string;
+    startDate?: string;
+    endDate?: string;
   }[];
   issues?: { row: number; column: string; message: string }[];
   page?: number;
@@ -151,8 +155,9 @@ export function GroupImport({
       <p className="muted">
         Faqat mavjud o‘quvchilarni shu sxemadagi guruhlarga biriktiradi. Asosiy
         sinf va ichki raqam o‘zgarmaydi. Ko‘chirish uchun yuqoridagi
-        «Ko‘chirish» amalidan foydalaning. Barcha kataklar matn, sana YYYY-MM-DD
-        bo‘lsin.
+        «Ko‘chirish» amalidan foydalaning. Besh ustun: oquvchi_raqami, familiya,
+        ism, otasining_ismi, guruh_kodi. Barcha kataklar matn. Sanalar guruhdan
+        olinadi; raqam va F.I.Sh. kartaga mos bo‘lsin.
       </p>
       {(error || action.error) && (
         <p className="alert error" role="alert">
@@ -252,8 +257,9 @@ export function GroupImport({
                     <tr>
                       <th>Satr</th>
                       <th>Ichki raqam</th>
+                      <th>F.I.Sh.</th>
                       <th>Guruh kodi</th>
-                      <th>Boshlanish sanasi</th>
+                      <th>Guruh davri</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -261,8 +267,21 @@ export function GroupImport({
                       <tr key={r.row}>
                         <td>{r.row}</td>
                         <td>{r.studentNo}</td>
+                        <td>
+                          {[r.lastName, r.firstName, r.middleName]
+                            .filter(Boolean)
+                            .join(" ")}
+                        </td>
                         <td>{r.groupCode}</td>
-                        <td>{r.startDate}</td>
+                        <td>
+                          {r.startDate && r.endDate
+                            ? r.startDate +
+                              " — " +
+                              new Date(new Date(r.endDate).getTime() - 86400000)
+                                .toISOString()
+                                .slice(0, 10)
+                            : "—"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -262,3 +262,12 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .academic-tabs button:has(svg){display:flex;gap:8px;align-items:center}
 @media(max-width:1100px){.group-roster-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.group-roster-filters>.button{justify-self:start}}
 @media(max-width:600px){.group-roster-filters{grid-template-columns:minmax(0,1fr)}.group-scheme-info{align-items:stretch;flex-direction:column}.group-assignment-bar>label{min-width:0;max-width:none;width:100%}.group-assignment-bar .inline-actions{width:100%;flex-wrap:wrap}.academic-tabs button:has(svg){gap:4px}.group-class-options label{padding:8px 10px}}
+
+.group-icon-actions{display:flex;align-items:center;gap:16px;flex-wrap:nowrap}
+.group-icon-actions .text-button{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:1px solid transparent;border-radius:10px}
+.group-icon-actions .text-button:hover:not(:disabled){background:var(--surface-soft,#f6f5fc);border-color:var(--border,#e8e5f2)}
+.group-icon-actions .danger{color:#be294c}
+.group-roster-section{margin-top:24px;border-top:1px solid var(--border,#e8e5f2);padding-top:20px}
+.group-roster-section .card-heading{margin-bottom:0}
+.group-partition-filters{grid-template-columns:160px minmax(150px,1fr) auto}
+@media(max-width:600px){.group-partition-filters{grid-template-columns:minmax(0,1fr)}}

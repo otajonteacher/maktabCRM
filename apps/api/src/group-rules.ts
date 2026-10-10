@@ -19,6 +19,12 @@ const messages = {
     "Tugagan tarixni almashtirib bo‘lmaydi. Amal sanasi boshlanishdan keyin va kelajakda bo‘lmasin.",
   GROUP_IN_USE:
     "Bog‘langan o‘quvchilar yoki kelgusi fan rejimi bor. Avval ularni sana bilan yakunlang.",
+  GROUP_TEACHER_DUPLICATE:
+    "Bu o‘qituvchi shu sinf/fan sxemasining boshqa guruhiga tanlangan davrda biriktirilgan. Boshqa o‘qituvchini tanlang.",
+  GROUP_CLASS_CAPACITY:
+    "Guruhlarning jami sig‘imi sinfdagi faol o‘quvchilar sonidan oshmasin. Qolgan sig‘imni tekshiring.",
+  GROUP_DELETE_USED:
+    "O‘quvchi biriktirish tarixi bor guruh o‘chirilmaydi. A’zoliklarni yakunlab guruhni arxivlang.",
   GROUP_GUARD:
     "Bog‘lanish, sana yoki tarix chekloviga zid amal rad etildi. Ro‘yxatni yangilang.",
 } as const;
@@ -98,6 +104,7 @@ export const schemeSelect = {
   },
 } as const;
 export const groupSelect = {
+  deletedAt: true,
   id: true,
   schemeId: true,
   code: true,
@@ -147,4 +154,48 @@ export async function groupPeak(
     { peak: number }[]
   >`WITH events AS (SELECT GREATEST("startDate",${from}::date) "eventDate",1 delta FROM "GroupMember" WHERE "groupId"=${groupId}::uuid AND "startDate"<${to}::date AND "endDate">${from}::date AND "startDate"<"endDate" UNION ALL SELECT LEAST("endDate",${to}::date),-1 FROM "GroupMember" WHERE "groupId"=${groupId}::uuid AND "startDate"<${to}::date AND "endDate">${from}::date AND "startDate"<"endDate"), totals AS (SELECT SUM(SUM(delta)) OVER (ORDER BY "eventDate") seats FROM events GROUP BY "eventDate") SELECT COALESCE(MAX(seats),0)::int peak FROM totals`;
   return r.peak;
+}
+
+export async function internalBudget(
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  schemeId: string,
+  from: Date,
+  to: Date,
+  exclude: string | null = null,
+) {
+  const [row] = await tx.$queryRaw<
+    { pupils: number; reserved: number; remaining: number }[]
+  >`SELECT * FROM internal_group_budget(${schemeId}::uuid,${schoolId},${from}::date,${to}::date,${exclude}::uuid)`;
+  return row;
+}
+export async function teacherConflicts(
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  schemeId: string,
+  from: Date,
+  to: Date,
+  exclude: string | null = null,
+) {
+  const rows = await tx.$queryRaw<
+    { teacherId: string }[]
+  >`SELECT DISTINCT a."teacherId" FROM "GroupTeacherAssignment" a JOIN "TeachingGroup" g ON g."id"=a."groupId" AND g."schoolId"=a."schoolId" WHERE a."schoolId"=${schoolId} AND g."schemeId"=${schemeId}::uuid AND g."active" AND g."deletedAt" IS NULL AND (${exclude}::uuid IS NULL OR g."id"<>${exclude}::uuid) AND a."startDate"<a."endDate" AND a."startDate"<${to}::date AND a."endDate">${from}::date ORDER BY a."teacherId"`;
+  return rows.map((r) => r.teacherId);
+}
+export async function checkInternalTeacher(
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  scheme: { id: string; mode: string },
+  teacherId: string,
+  from: Date,
+  to: Date,
+  exclude: string | null = null,
+) {
+  if (
+    scheme.mode === "INTERNAL_GROUP" &&
+    (
+      await teacherConflicts(tx, schoolId, scheme.id, from, to, exclude)
+    ).includes(teacherId)
+  )
+    throw new GroupError("GROUP_TEACHER_DUPLICATE");
 }

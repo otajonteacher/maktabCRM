@@ -118,3 +118,11 @@ export class HistoryQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2000) page = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 25;
 }
+
+export class DeleteGroupBody {
+  @IsInt() @Min(0) version!: number;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+}
+export class AvailabilityQuery extends Period {
+  @IsOptional() @IsUUID() excludeGroupId?: string;
+}
