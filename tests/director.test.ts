@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
-import {withOfficeMetadata} from './fixtures/office-xlsx';
+import {withFilterMetadata,withOfficeMetadata} from './fixtures/office-xlsx';
 const require=createRequire(import.meta.url);
 require('reflect-metadata');
 const argon2=require('argon2');
@@ -420,7 +420,7 @@ describe('teacher import: strict data-only XLSX worker and transactional API wit
   const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);
   const empty=await sendFile(a,await xlsx.zipParts(withOfficeMetadata(xlsx.templateParts())));
   expect(empty.status).toBe(400);expect(empty.data.code).toBe('IMPORT_EMPTY');expect(empty.data.message).toContain('«Namuna»');expect(await db.staffProfile.count()).toBe(0);expect(await db.teacherImport.count()).toBe(0);
-  const uploaded=await sendFile(a,await xlsx.zipParts(withOfficeMetadata(xlsx.templateParts([teacherRow]))));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
+  const uploaded=await sendFile(a,await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([teacherRow])))));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
   expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect(await db.staffProfile.count()).toBe(1);
  });
  it('rejects macros, external relationships and XML entities through the actual HTTP upload',async()=>{
@@ -595,7 +595,7 @@ describe('student XLSX import: same strict worker, encrypted preview and atomic 
   const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),'Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'']);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);
  });
  it('previews and confirms Office-saved students with class membership, minimum audit and idempotency',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withOfficeMetadata(xlsx.templateParts([studentRow],'students')));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
+  const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'H'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
   const job=await db.studentImport.findUnique({where:{id:result.data.id}});expect(job.encryptedPreview).not.toContain(studentRow[4]);expect(job.encryptedPreview).not.toContain(studentRow[1]);const preview=await a.send('/imports/students/'+job.id);expect(preview.data.rows[0].values).toEqual(studentRow);
   const confirmations=await Promise.all([a.send('/imports/students/'+job.id+'/confirm','POST',{version:1}),a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})]);expect(confirmations.every(r=>r.status===201&&r.data.accepted===1)).toBe(true);expect(await db.student.count()).toBe(1);expect(await db.classEnrollment.count()).toBe(1);expect(await db.user.count()).toBe(before);expect((await db.studentImport.findUnique({where:{id:job.id}})).encryptedPreview).toBeNull();expect((await a.send('/imports/students/'+job.id)).data.rows).toEqual([]);
   expect((await a.send('/imports/students/'+job.id)).data.academicYear.name).toBe(year.name);
