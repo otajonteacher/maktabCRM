@@ -53,7 +53,7 @@ export function GroupConfig({
   row?: Group;
   classes: SchoolClass[];
   subjects: Subject[];
-  onSaved: () => void;
+  onSaved: (newSchemeId?: string) => void;
   onClose: () => void;
 }) {
   const action = useAction(),
@@ -206,8 +206,11 @@ export function GroupConfig({
         };
       }
       if (edit) method = "PATCH";
-      await api(path, { method, body: JSON.stringify(body) });
-      onSaved();
+      const result = await api<{ id: string }>(path, {
+        method,
+        body: JSON.stringify(body),
+      });
+      onSaved(kind === "scheme" ? result.id : undefined);
     });
   }
   return (

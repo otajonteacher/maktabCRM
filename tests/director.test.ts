@@ -1153,6 +1153,9 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   expect(await db.classTeachingPlan.count()).toBe(1);expect(await db.groupTeacherAssignment.count()).toBe(1);
   expect((await a.send('/academic/years/'+year.id,'PATCH',{name:year.name,startDate:year.startDate.slice(0,10),endDate:year.endDate.slice(0,10),status:'CLOSED',version:year.version})).status).toBe(200);
  });
+ // The end-to-end test also builds ten classes/groups, seeds 5000 pupils and
+ // parses/validates the workbook. Allow slower CI runners time for that setup;
+ // the server's 10-second transaction limit and confirm timing below stay strict.
  it('handles a 5000-row group allocation atomically within the transaction budget',async()=>{
   const {a,year,schoolClass,scheme,group,teacher,groupBody,student,subject}=await groupFixture(500);
   const classIds=[schoolClass.id],codes=[group.code];
@@ -1168,7 +1171,7 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
   const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
- });
+ },60_000);
  it('denies foreign-school IDs/cursors and writes without exposing their pupils or groups',async()=>{
   const {a,year,scheme,group,student,subject}=await groupFixture();const schoolId='group-foreign-'+randomUUID();// This isolated test temporarily permits a second synthetic school to prove service scoping beyond the production singleton guard.
   await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
