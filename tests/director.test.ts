@@ -1138,6 +1138,119 @@ async function groupFixture(capacity=5){
 }
 const membersBody=(group:any,ids:string[],date='2026-09-01')=>({version:group.version,date,studentIds:ids,reason:'Suniy guruh taqsimlash tasdiqi'});
 const groupRow=(student:any,code:string)=>[student.studentNo,student.lastName,student.firstName,student.middleName||'',code];
+describe('scheme management: scoped defaults, retained deletion and plan filters',()=>{
+ async function emptyScheme(startDate=groupDates.startDate){
+  const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,25);
+  const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;
+  const body={academicYearId:year.id,subjectId:subject.id,code:'MATE_7A',name:'Matematika — 7A sinf guruhi',mode:'INTERNAL_GROUP',classIds:[schoolClass.id],...groupDates,startDate};
+  const result=await a.send('/groups/schemes','POST',body);expect(result.status).toBe(201);
+  return {a,year,schoolClass,subject,scheme:result.data,body};
+ }
+ const remove=(a:Agent,s:any)=>a.send('/groups/schemes/'+s.id+'/delete','POST',{version:s.version,reason:'Suniy sxemani yakunlash'});
+ const fresh=async(a:Agent,id:string)=>(await a.send('/groups/schemes')).data.items.find((s:any)=>s.id===id);
+ it('removes a never-used scheme, ends only its plans, reserves its code and audits atomically',async()=>{
+  const {a,year,schoolClass,subject,scheme,body}=await emptyScheme();
+  const other=(await a.send('/academic/subjects','POST',{code:'OTHER',name:'Suniy boshqa fan'})).data,teacher=await createStaff(a,{subjectIds:[other.id]});
+  const plan=(await a.send('/groups/plans','POST',{classId:schoolClass.id,subjectId:other.id,teacherId:teacher.id,...groupDates})).data;
+  expect((await remove(a,scheme)).status).toBe(201);
+  expect((await db.groupScheme.findUnique({where:{id:scheme.id}})).deletedAt).toBeTruthy();
+  expect((await db.classTeachingPlan.findUnique({where:{id:scheme.plans[0].id}})).endDate.toISOString().slice(0,10)).toBe(groupToday());
+  expect((await db.classTeachingPlan.findUnique({where:{id:plan.id}})).endDate.toISOString().slice(0,10)).toBe('2027-06-01');
+  expect((await a.send('/groups/schemes')).data.items).toHaveLength(0);
+  expect((await a.send('/groups/plans')).data.items.map((p:any)=>p.id)).toEqual([plan.id]);
+  expect((await remove(a,scheme)).status).toBe(404);
+  expect((await a.send('/groups/schemes','POST',{...body,startDate:groupToday()})).status).toBe(409);
+  expect((await a.send('/groups/schemes','POST',{...body,code:'REPLACEMENT',startDate:groupToday()})).status).toBe(201);
+  const event=await db.auditEvent.findFirst({where:{entityId:scheme.id,action:'GROUP_SCHEME_DELETED'}});
+  expect(event.actorId).toBe(directorId);expect(event.reason).toBe('Suniy sxemani yakunlash');expect(event.before.code).toBe(scheme.code);expect(event.after.plans[0].oldEndDate).toBe('2027-06-01');expect(event.after.plans[0].endDate).toBe(groupToday());expect(JSON.stringify({before:event.before,after:event.after})).not.toContain(guardianBody.phone);
+ });
+ it('cancels future plans without deleting them or leaving the class/subject period blocked',async()=>{
+  const {a,scheme,body}=await emptyScheme('2027-01-01');expect((await remove(a,scheme)).status).toBe(201);
+  const plan=await db.classTeachingPlan.findUnique({where:{id:scheme.plans[0].id}});expect(plan.startDate).toEqual(plan.endDate);
+  expect((await a.send('/groups/schemes','POST',{...body,code:'FUTURE_REPLACEMENT'})).status).toBe(201);
+ });
+ it('blocks empty active groups and archived groups with unfinished teachers',async()=>{
+  const {a,scheme,group}=await groupFixture();let s=await fresh(a,scheme.id);
+  expect((await remove(a,s)).data.code).toBe('SCHEME_DELETE_USED');
+  await fixtures.teachingGroup.update({where:{id:group.id},data:{active:false}});
+  const g=(await a.send('/groups/'+group.id)).data;
+  s=await fresh(a,scheme.id);expect((await remove(a,s)).data.code).toBe('SCHEME_DELETE_USED');
+  const status=(await a.send('/groups/schemes/'+scheme.id+'/deletion')).data;expect(status.activeGroups).toBe(0);expect(status.teachers).toBe(1);expect(Object.keys(status).sort()).toEqual(['activeGroups','id','members','teachers','version']);
+  expect((await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy bosh guruh'})).status).toBe(201);
+  expect((await remove(a,await fresh(a,scheme.id))).status).toBe(201);
+ });
+ it('preserves finished pupil/teacher history and prevents writes after removal',async()=>{
+  const {a,scheme,group,student,groupBody}=await groupFixture();
+  expect((await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[student.id]))).status).toBe(201);
+  expect((await remove(a,await fresh(a,scheme.id))).data.code).toBe('SCHEME_DELETE_USED');
+  let g=(await a.send('/groups/'+group.id)).data;
+  expect((await a.send('/groups/'+g.id+'/members/end','POST',membersBody(g,[student.id],groupToday()))).status).toBe(201);
+  g=(await a.send('/groups/'+g.id)).data;expect((await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy tugagan guruh'})).status).toBe(201);
+  const members=await db.groupMember.findMany({where:{schemeId:scheme.id}}),teachers=await db.groupTeacherAssignment.findMany({where:{groupId:g.id}});
+  expect((await remove(a,await fresh(a,scheme.id))).status).toBe(201);
+  expect(await db.groupMember.findMany({where:{schemeId:scheme.id}})).toEqual(members);expect(await db.groupTeacherAssignment.findMany({where:{groupId:g.id}})).toEqual(teachers);
+  expect((await a.send('/groups/'+g.id+'/history')).data.items).toHaveLength(1);
+  for(const path of ['/groups/schemes/'+scheme.id+'/roster','/groups/schemes/'+scheme.id+'/deletion'])expect((await a.send(path)).status).toBe(404);
+  expect((await a.send('/groups','POST',{...groupBody,code:'NO_REVIVE'})).status).toBe(404);
+  await expect(fixtures.groupScheme.update({where:{id:scheme.id},data:{active:true,deletedAt:null}})).rejects.toBeDefined();
+  await expect(fixtures.classTeachingPlan.update({where:{id:scheme.plans[0].id},data:{version:{increment:1}}})).rejects.toBeDefined();
+ });
+ it('rolls back plan closure, pending preview cancellation and deletion when audit fails',async()=>{
+  const {a,scheme,group,student}=await groupFixture();const upload=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),scheme.id);expect(upload.data.status).toBe('READY');
+  expect((await a.send('/groups/'+group.id+'/delete','POST',{version:group.version,reason:'Suniy guruhni ochirish'})).status).toBe(201);
+  const s=await fresh(a,scheme.id),plans=await db.classTeachingPlan.findMany({where:{schemeId:scheme.id}}),job=await db.groupImport.findUnique({where:{id:upload.data.id}});
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT deny_scheme_delete_audit CHECK ("action"<>'GROUP_SCHEME_DELETED') NOT VALID`);
+  try{expect((await remove(a,s)).status).toBe(500);expect((await db.groupScheme.findUnique({where:{id:scheme.id}})).deletedAt).toBeNull();expect(await db.classTeachingPlan.findMany({where:{schemeId:scheme.id}})).toEqual(plans);expect(await db.groupImport.findUnique({where:{id:job.id}})).toEqual(job);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT deny_scheme_delete_audit');}
+  expect((await remove(a,s)).status).toBe(201);const ended=await db.groupImport.findUnique({where:{id:job.id}});expect(ended.status).toBe('CANCELLED');expect(ended.encryptedPreview).toBeNull();expect((await a.send('/imports/groups/'+job.id+'/confirm','POST',{version:1})).status).toBe(409);expect((await a.send('/imports/groups/'+job.id)).data.items).toHaveLength(0);
+ });
+ it('rejects missing reasons, stale versions, CSRF, overposting and closed years',async()=>{
+  const {a,scheme,year}=await emptyScheme();const path='/groups/schemes/'+scheme.id+'/delete',body={version:scheme.version,reason:'Suniy xavfsizlik tekshiruvi'};
+  for(const extra of [{reason:''},{reason:'abc'},{reason:'x'.repeat(301)},{actorId:directorId},{schoolId:'other'},{date:groupToday()},{deletedAt:new Date().toISOString()}])expect((await a.send(path,'POST',{...body,...extra})).status).toBe(400);
+  expect((await a.send(path,'POST',{...body,version:99})).status).toBe(409);
+  expect((await a.send(path,'POST',body,{'x-csrf-token':''})).status).toBe(403);expect((await a.send(path,'POST',body,{origin:'https://evil.invalid'})).status).toBe(403);
+  await a.send('/groups/plans/'+scheme.plans[0].id+'/end','POST',{version:0,date:groupToday(),reason:'Suniy reja yakuni'});
+  const y=(await a.send('/academic/years')).data.items.find((v:any)=>v.id===year.id);expect((await a.send('/academic/years/'+y.id,'PATCH',yearUpdate(y,'CLOSED'))).status).toBe(200);
+  expect((await remove(a,await fresh(a,scheme.id))).status).toBe(409);
+  expect((await db.groupScheme.findUnique({where:{id:scheme.id}})).deletedAt).toBeNull();
+ });
+ it('enforces dependency guards in PostgreSQL and serializes create against delete',async()=>{
+  const {a,scheme,group}=await groupFixture();await expect(fixtures.groupScheme.update({where:{id:scheme.id},data:{active:false,deletedAt:new Date()}})).rejects.toBeDefined();
+  expect((await a.send('/groups/'+group.id+'/delete','POST',{version:group.version,reason:'Suniy guruh yakuni'})).status).toBe(201);
+  const s=await fresh(a,scheme.id);const teacher=(await a.send('/groups/'+group.id)).data.teachers[0].teacher;
+  const results=await Promise.all([remove(a,s),a.send('/groups','POST',{schemeId:s.id,code:'RACING',name:'Synthetic race',capacity:5,teacherId:teacher.id,...groupDates})]);
+  expect(results.filter(r=>r.status===201)).toHaveLength(1);
+  const removed=(await db.groupScheme.findUnique({where:{id:scheme.id}})).deletedAt;
+  expect(await db.teachingGroup.count({where:{schemeId:s.id,deletedAt:null,active:true}})).toBe(removed?0:1);
+ });
+ it('suggests names/codes from fan and sorted classes, including reserved codes and long selections',async()=>{
+  const {a,year,schoolClass,subject,scheme}=await emptyScheme();const body={academicYearId:year.id,subjectId:subject.id,mode:'INTERNAL_GROUP',classIds:[schoolClass.id]};
+  const first=await a.send('/groups/schemes/defaults','POST',body);expect(first.status).toBe(201);expect(first.data).toEqual({code:'MATE_7_A',name:'Matematika — 7-A sinf guruhi'});
+  const rus=(await a.send('/academic/subjects','POST',{code:'04',name:'Rus tili'})).data,c=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,grade:9,label:'B',code:'9B'})).data;
+  expect((await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,classIds:[]})).data.code).toBe('RUS_');
+  expect((await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,classIds:[c.id]})).data).toEqual({code:'RUS_9B',name:'Rus tili — 9B sinf guruhi'});
+  const mixed=await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,mode:'LEVEL_GROUP',classIds:[c.id,schoolClass.id]});expect(mixed.data.code).toBe('RUS_7_A_9B');expect(mixed.data.name).toBe('Rus tili — 7-A, 9B daraja guruhlari');
+  await a.send('/groups/schemes/'+scheme.id,'PATCH',{code:first.data.code,name:scheme.name,active:true,version:scheme.version});let s=await fresh(a,scheme.id);expect((await remove(a,s)).status).toBe(201);
+  expect((await a.send('/groups/schemes/defaults','POST',body)).data.code).toBe('MATE_7_A_2');
+  const long=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,grade:8,code:'8'+ 'LONG'.repeat(7),label:'LONG'})).data;
+  const longBody={...body,mode:'LEVEL_GROUP',classIds:[long.id,c.id,schoolClass.id]},one=(await a.send('/groups/schemes/defaults','POST',longBody)).data;
+  expect(one.code.length).toBeLessThanOrEqual(40);expect(one.name.length).toBeLessThanOrEqual(100);
+  expect((await a.send('/groups/schemes/defaults','POST',{...longBody,classIds:[c.id,schoolClass.id,long.id]})).data).toEqual(one);
+ });
+ it('validates defaults scope and rejects forged fields or incompatible classes',async()=>{
+  const {a,year,schoolClass,subject}=await emptyScheme(),body={academicYearId:year.id,subjectId:subject.id,mode:'INTERNAL_GROUP',classIds:[schoolClass.id]};
+  for(const extra of [{actorId:directorId},{schoolId:'other'},{mode:'WHOLE_CLASS'},{classIds:[schoolClass.id,schoolClass.id]},{classIds:'not-array'}])expect((await a.send('/groups/schemes/defaults','POST',{...body,...extra})).status).toBe(400);
+  for(const extra of [{subjectId:randomUUID()},{academicYearId:randomUUID()},{classIds:[randomUUID()]}])expect((await a.send('/groups/schemes/defaults','POST',{...body,...extra})).status).toBe(404);
+  expect((await a.send('/groups/schemes/defaults','POST',body,{'x-csrf-token':''})).status).toBe(403);
+ });
+ it('filters whole-class and grouped plans on the server with minimal teacher DTOs',async()=>{
+  const {a,year,scheme,schoolClass,subject,teacher}=await groupFixture(),c=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,grade:8,code:'8B',label:'B'})).data;
+  const whole=(await a.send('/groups/plans','POST',{classId:c.id,subjectId:subject.id,teacherId:teacher.id,...groupDates})).data;
+  expect((await a.send('/groups/plans?academicYearId='+year.id+'&mode=WHOLE_CLASS&subjectId='+subject.id+'&classId='+c.id)).data.items.map((p:any)=>p.id)).toEqual([whole.id]);
+  const grouped=(await a.send('/groups/plans?schemeId='+scheme.id+'&mode=LEVEL_GROUP&classId='+schoolClass.id)).data;expect(grouped.total).toBe(1);expect(grouped.items[0].teacher).toBeNull();
+  const roster=(await a.send('/groups/plans?mode=WHOLE_CLASS')).data;expect(Object.keys(roster.items[0].teacher).sort()).toEqual(['employeeNo','firstName','id','lastName','middleName']);expect(JSON.stringify(roster)).not.toContain(staffBody.phone);
+  expect((await a.send('/groups/plans?mode=FORGED')).status).toBe(400);expect((await a.send('/groups/plans?subjectId='+randomUUID())).status).toBe(404);
+ });
+});
 async function groupFile(a:Agent,bytes:Buffer,schemeId:string,name='groups.xlsx',headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/groups?schemeId='+schemeId,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 describe('groups: teaching modes, history, strict imports and private scope',()=>{
  it('requires finishing group teachers before source closure and preserves scheme archive after subject closure',async()=>{
@@ -1173,13 +1286,16 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
  },60_000);
  it('denies foreign-school IDs/cursors and writes without exposing their pupils or groups',async()=>{
-  const {a,year,scheme,group,student,subject}=await groupFixture();const schoolId='group-foreign-'+randomUUID();// This isolated test temporarily permits a second synthetic school to prove service scoping beyond the production singleton guard.
+  const {a,year,scheme,group,student,subject,schoolClass}=await groupFixture();const schoolId='group-foreign-'+randomUUID();// This isolated test temporarily permits a second synthetic school to prove service scoping beyond the production singleton guard.
   await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
   try{await fixtures.school.create({data:{id:schoolId}});
   const y=await fixtures.academicYear.create({data:{schoolId,name:'Suniy boshqa maktab',startDate:new Date('2026-09-01'),endDate:new Date('2027-05-31'),status:'ACTIVE'}}),s=await fixtures.subject.create({data:{schoolId,code:'SECRET_SUBJECT',name:'Boshqa maktab fani'}}),c=await fixtures.schoolClass.create({data:{schoolId,academicYearId:y.id,code:'FOREIGN7',grade:7,label:'Z',shift:'MORNING',capacity:30}});
   const sc=await fixtures.groupScheme.create({data:{schoolId,academicYearId:y.id,subjectId:s.id,code:'FOREIGN_SCHEME',name:'Boshqa maktab sxemasi',mode:'LEVEL_GROUP',startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}}),g=await fixtures.teachingGroup.create({data:{schoolId,schemeId:sc.id,code:'FOREIGN_GROUP',name:'Boshqa maktab guruhi',capacity:30,startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}}),p=await fixtures.student.create({data:{schoolId,studentNo:'FOREIGN1',lastName:'PrivateOtherSchool',firstName:'Synthetic'}});
-  for(const path of ['/groups/'+g.id,'/groups/'+g.id+'/history','/groups/schemes/'+sc.id+'/roster'])expect((await a.send(path)).status).toBe(404);
+  for(const path of ['/groups/'+g.id,'/groups/'+g.id+'/history','/groups/schemes/'+sc.id+'/roster','/groups/schemes/'+sc.id+'/deletion'])expect((await a.send(path)).status).toBe(404);
   for(const path of ['/groups?schemeId='+sc.id,'/groups/schemes?academicYearId='+y.id,'/groups/plans?classId='+c.id,'/groups?cursor='+g.id,'/groups/schemes?cursor='+sc.id]){const result=await a.send(path);expect(result.status).toBe(200);expect(JSON.stringify(result.data)).not.toContain('FOREIGN');expect(result.data.items).toHaveLength(0);}
+  expect((await a.send('/groups/schemes/'+sc.id+'/delete','POST',{version:sc.version,reason:'Suniy begona maktab'})).status).toBe(404);
+  expect((await a.send('/groups/schemes/defaults','POST',{academicYearId:year.id,subjectId:s.id,mode:'LEVEL_GROUP',classIds:[schoolClass.id]})).status).toBe(404);
+  expect((await a.send('/groups/plans?subjectId='+s.id)).status).toBe(404);
   expect((await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[p.id]))).status).toBe(409);
   expect((await a.send('/groups/'+g.id+'/members','POST',membersBody(g,[student.id]))).status).toBe(404);
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([['FOREIGN1','Foreign','Student','',group.code]],'groups')),scheme.id);expect(uploaded.data.status).toBe('INVALID');expect(await db.groupMember.count()).toBe(0);
@@ -1209,8 +1325,8 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   expect((await db.staffProfile.findUnique({where:{id:teacher.id}})).active).toBe(true);
  });
  it('requires director authorization on every group/read/history/file/write route',async()=>{
-  const id=randomUUID(),read=['/groups','/groups/plans','/groups/schemes','/groups/teachers?subjectId='+id,'/groups/'+id,'/groups/'+id+'/history','/groups/schemes/'+id+'/roster','/imports/groups/current?schemeId='+id,'/imports/groups/'+id];
-  const writes=['/groups','/groups/schemes','/groups/plans','/groups/plans/'+id+'/end','/groups/'+id+'/teacher','/groups/'+id+'/members','/groups/'+id+'/members/move','/groups/'+id+'/members/end','/imports/groups/'+id+'/confirm','/imports/groups/'+id+'/cancel'];
+  const id=randomUUID(),read=['/groups','/groups/plans','/groups/schemes','/groups/teachers?subjectId='+id,'/groups/'+id,'/groups/'+id+'/history','/groups/schemes/'+id+'/roster','/groups/schemes/'+id+'/deletion','/imports/groups/current?schemeId='+id,'/imports/groups/'+id];
+  const writes=['/groups','/groups/schemes','/groups/schemes/defaults','/groups/schemes/'+id+'/delete','/groups/plans','/groups/plans/'+id+'/end','/groups/'+id+'/teacher','/groups/'+id+'/members','/groups/'+id+'/members/move','/groups/'+id+'/members/end','/imports/groups/'+id+'/confirm','/imports/groups/'+id+'/cancel'];
   const anonymous=new Agent();await anonymous.prepare();for(const path of read)expect((await anonymous.send(path)).status).toBe(401);for(const path of writes)expect((await anonymous.send(path,'POST',{})).status).toBe(401);
   expect((await fetch(base+'/api/imports/groups/template')).status).toBe(401);
   await enrolled();const raw=token(),teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);

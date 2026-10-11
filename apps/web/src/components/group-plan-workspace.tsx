@@ -1,0 +1,336 @@
+"use client";
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { Plus, Search, ArrowUpRight } from "lucide-react";
+import { api } from "@/lib/api";
+import { Page, SchoolClass, SchoolYear, today } from "@/lib/students";
+import {
+  Plan,
+  Subject,
+  modeNames,
+  fullName,
+  dateValue,
+  periodText,
+} from "@/lib/groups";
+import { catalog, Pagination } from "./student-controls";
+import { Button } from "./button";
+import { GroupAction, GroupConfig } from "./group-forms";
+
+export function PlanWorkspace({ year }: { year: SchoolYear }) {
+  const [classes, setClasses] = useState<SchoolClass[]>([]),
+    [subjects, setSubjects] = useState<Subject[]>([]),
+    [choicesBusy, setChoicesBusy] = useState(true),
+    [choiceError, setChoiceError] = useState("");
+  const [filter, setFilter] = useState({
+      classId: "",
+      subjectId: "",
+      mode: "",
+    }),
+    [draft, setDraft] = useState(filter),
+    [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const [plans, setPlans] = useState<Page<Plan> | null>(null),
+    [busy, setBusy] = useState(true),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [revision, setRevision] = useState(0);
+  const [create, setCreate] = useState(false),
+    [closePlan, setClosePlan] = useState<Plan | null>(null);
+  const locked = !["ACTIVE", "DRAFT"].includes(year.status);
+  useEffect(() => {
+    const c = new AbortController();
+    Promise.all([
+      catalog<SchoolClass>("/academic/classes?yearId=" + year.id, c.signal),
+      catalog<Subject>("/academic/subjects", c.signal),
+    ])
+      .then(([cls, sub]) => {
+        if (!c.signal.aborted) {
+          setClasses(
+            cls.sort(
+              (a, b) =>
+                a.grade - b.grade ||
+                a.label.localeCompare(b.label, "uz", { numeric: true }),
+            ),
+          );
+          setSubjects(sub);
+        }
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setChoiceError(
+            e instanceof Error ? e.message : "Tanlovlar yuklanmadi.",
+          );
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setChoicesBusy(false);
+      });
+    return () => c.abort();
+  }, [year.id]);
+  useEffect(() => {
+    const c = new AbortController();
+    setBusy(true);
+    setPlans(null);
+    setError("");
+    api<Page<Plan>>(
+      "/groups/plans?" +
+        new URLSearchParams({
+          academicYearId: year.id,
+          limit: "25",
+          ...(filter.classId ? { classId: filter.classId } : {}),
+          ...(filter.subjectId ? { subjectId: filter.subjectId } : {}),
+          ...(filter.mode ? { mode: filter.mode } : {}),
+          ...(cursors.at(-1) ? { cursor: cursors.at(-1)! } : {}),
+        }),
+      { signal: c.signal },
+    )
+      .then((v) => {
+        if (!c.signal.aborted) setPlans(v);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setError(e instanceof Error ? e.message : "Fan rejasi yuklanmadi.");
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setBusy(false);
+      });
+    return () => c.abort();
+  }, [year.id, filter, cursors, revision]);
+  function saved() {
+    setCreate(false);
+    setClosePlan(null);
+    setNotice("Saqlandi. Amal o‘zgarishlar jurnaliga yozildi.");
+    setCursors([null]);
+    setRevision((v) => v + 1);
+  }
+  function search(e: FormEvent) {
+    e.preventDefault();
+    setCursors([null]);
+    setFilter({ ...draft });
+  }
+  return (
+    <>
+      {locked && (
+        <p className="alert">
+          Bu o‘quv yili yopilgan. Fan rejasi tarixini ko‘rish mumkin.
+        </p>
+      )}
+      {(error || choiceError) && (
+        <p className="alert error" role="alert">
+          {error || choiceError}
+        </p>
+      )}
+      {notice && (
+        <p className="alert success" role="status">
+          {notice}
+        </p>
+      )}
+      <section className="card academic-card">
+        <div className="card-heading">
+          <div>
+            <h2>Sinf va fan bo‘yicha o‘qitish rejasi</h2>
+            <p className="muted">
+              Har bir qator bitta sinf va fan rejasidir. Davrning oxirgi kuni
+              ham hisobga olinadi.
+            </p>
+          </div>
+          <Button
+            disabled={
+              locked ||
+              choicesBusy ||
+              !!choiceError ||
+              !classes.some((c) => c.active) ||
+              !subjects.some((s) => s.active)
+            }
+            onClick={() => setCreate(true)}
+          >
+            <Plus size={16} />
+            Butun sinfga fan biriktirish
+          </Button>
+        </div>
+        <div className="plan-explanation">
+          <p>
+            <strong>Butun sinf</strong>
+            <span>Fan sinfga bitta o‘qituvchi bilan biriktiriladi.</span>
+          </p>
+          <p>
+            <strong>Sinf ichidagi guruh</strong>
+            <span>
+              Bitta sinf guruhlarga ajratiladi; o‘qituvchilar guruhlarda
+              belgilanadi.
+            </span>
+          </p>
+          <p>
+            <strong>Daraja guruhi</strong>
+            <span>
+              Tanlangan sinflar daraja bo‘yicha guruhlanadi; o‘qituvchilar
+              guruhlarda belgilanadi.
+            </span>
+          </p>
+        </div>
+        <form className="plan-filters" onSubmit={search}>
+          <label>
+            Sinf
+            <select
+              aria-label="Reja sinfi"
+              value={draft.classId}
+              disabled={choicesBusy || busy}
+              onChange={(e) => setDraft({ ...draft, classId: e.target.value })}
+            >
+              <option value="">Barcha sinflar</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Fan
+            <select
+              aria-label="Reja fani"
+              value={draft.subjectId}
+              disabled={choicesBusy || busy}
+              onChange={(e) =>
+                setDraft({ ...draft, subjectId: e.target.value })
+              }
+            >
+              <option value="">Barcha fanlar</option>
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            O‘qitish tartibi
+            <select
+              aria-label="Reja tartibi"
+              value={draft.mode}
+              disabled={busy}
+              onChange={(e) => setDraft({ ...draft, mode: e.target.value })}
+            >
+              <option value="">Barcha tartiblar</option>
+              {Object.entries(modeNames).map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button secondary disabled={choicesBusy || busy}>
+            <Search size={16} />
+            Qidirish
+          </Button>
+        </form>
+        {busy && <p role="status">Fan rejasi yuklanmoqda…</p>}
+        <div className="table-scroll">
+          <table className="data-table group-compact-table">
+            <thead>
+              <tr>
+                <th>Sinf</th>
+                <th>Fan</th>
+                <th>O‘qitish tartibi</th>
+                <th>O‘qituvchi</th>
+                <th>Davr</th>
+                <th>Holat</th>
+                <th>Amallar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plans?.items.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.schoolClass.code}</td>
+                  <td>{p.subject.name}</td>
+                  <td>{modeNames[p.mode]}</td>
+                  <td>
+                    {p.teacher
+                      ? fullName(p.teacher)
+                      : "O‘qituvchi guruhlarda belgilanadi"}
+                  </td>
+                  <td>{periodText(p.startDate, p.endDate)}</td>
+                  <td>
+                    <span
+                      className={`badge ${p.startDate < p.endDate && dateValue(p.endDate) > today() ? "success" : ""}`}
+                    >
+                      {p.startDate >= p.endDate
+                        ? "Bekor qilingan"
+                        : dateValue(p.endDate) <= today()
+                          ? "Yakunlangan"
+                          : dateValue(p.startDate) > today()
+                            ? "Rejalashtirilgan"
+                            : "Faol"}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="plan-actions">
+                      {p.schemeId && (
+                        <Link
+                          className="text-button"
+                          href={`/dashboard/groups/${p.mode === "LEVEL_GROUP" ? "level" : "internal"}?schemeId=${p.schemeId}`}
+                        >
+                          Guruhlarni ko‘rish
+                          <ArrowUpRight size={13} />
+                        </Link>
+                      )}
+                      <button
+                        className="text-button"
+                        disabled={
+                          locked ||
+                          busy ||
+                          dateValue(p.endDate) <= today() ||
+                          p.startDate >= p.endDate
+                        }
+                        onClick={() => setClosePlan(p)}
+                      >
+                        Yakunlash
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {plans && !plans.items.length && (
+          <p className="empty">
+            Tanlangan filtr bo‘yicha fan rejasi yo‘q. Butun sinf uchun fan
+            biriktiring yoki guruh sahifasida sxema yarating.
+          </p>
+        )}
+        <Pagination
+          total={plans?.total || 0}
+          count={plans?.items.length || 0}
+          index={cursors.length}
+          busy={busy}
+          previous={
+            cursors.length > 1
+              ? () => setCursors((v) => v.slice(0, -1))
+              : undefined
+          }
+          next={
+            plans?.nextCursor
+              ? () => setCursors((v) => [...v, plans.nextCursor])
+              : undefined
+          }
+        />
+      </section>
+      {create && (
+        <GroupConfig
+          kind="plan"
+          year={year}
+          classes={classes.filter((c) => c.active)}
+          subjects={subjects.filter((s) => s.active)}
+          onSaved={saved}
+          onClose={() => setCreate(false)}
+        />
+      )}
+      {closePlan && (
+        <GroupAction
+          plan={closePlan}
+          onSaved={saved}
+          onClose={() => setClosePlan(null)}
+        />
+      )}
+    </>
+  );
+}

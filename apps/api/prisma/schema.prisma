@@ -447,6 +447,7 @@ model GroupScheme {
   startDate DateTime @db.Date
   endDate DateTime @db.Date
   active Boolean @default(true)
+  deletedAt DateTime? @db.Timestamptz(3)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   plans ClassTeachingPlan[]

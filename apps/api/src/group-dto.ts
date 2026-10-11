@@ -98,7 +98,27 @@ export class ListQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 25;
 }
 export class SchemeListQuery extends ListQuery {
-  @IsOptional() @IsIn(["INTERNAL_GROUP", "LEVEL_GROUP"]) mode?: "INTERNAL_GROUP" | "LEVEL_GROUP";
+  @IsOptional() @IsIn(["INTERNAL_GROUP", "LEVEL_GROUP"]) mode?:
+    | "INTERNAL_GROUP"
+    | "LEVEL_GROUP";
+}
+export class PlanListQuery extends ListQuery {
+  @IsOptional() @IsUUID() subjectId?: string;
+  @IsOptional() @IsIn(["WHOLE_CLASS", "INTERNAL_GROUP", "LEVEL_GROUP"]) mode?:
+    | "WHOLE_CLASS"
+    | "INTERNAL_GROUP"
+    | "LEVEL_GROUP";
+}
+export class SchemeDefaultsBody {
+  @IsUUID() academicYearId!: string;
+  @IsUUID() subjectId!: string;
+  @IsIn(["INTERNAL_GROUP", "LEVEL_GROUP"]) mode!:
+    | "INTERNAL_GROUP"
+    | "LEVEL_GROUP";
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  classIds!: string[];
 }
 export class RosterQuery {
   @IsOptional()
@@ -132,7 +152,8 @@ export class AvailabilityQuery extends Period {
 export class GroupExportBody {
   @IsIn(["ALL", "UNASSIGNED", "GROUP"]) scope!: "ALL" | "UNASSIGNED" | "GROUP";
   @Matches(/^20\d{2}-\d{2}-\d{2}$/)
-  @IsDateString({ strict: true }) date!: string;
+  @IsDateString({ strict: true })
+  date!: string;
   @Trim() @IsString() @MaxLength(100) q = "";
   @IsOptional() @IsUUID() groupId?: string;
 }

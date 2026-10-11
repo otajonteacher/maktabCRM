@@ -25,6 +25,8 @@ const messages = {
     "Guruhlarning jami sig‘imi sinfdagi faol o‘quvchilar sonidan oshmasin. Qolgan sig‘imni tekshiring.",
   GROUP_DELETE_USED:
     "Guruhda amaldagi yoki kelgusi a’zoliklar bor. Avval o‘quvchilarni boshqa guruhga ko‘chiring yoki a’zoliklarini yakunlang, keyin o‘chiring.",
+  SCHEME_DELETE_USED:
+    "Sxemada faol guruh yoki amaldagi/kelgusi biriktirishlar bor. Avval guruhlarni, o‘quvchi va o‘qituvchi biriktirishlarini yakunlang yoki bo‘sh guruhlarni o‘chiring.",
   GROUP_GUARD:
     "Bog‘lanish, sana yoki tarix chekloviga zid amal rad etildi. Ro‘yxatni yangilang.",
   GROUP_EXPORT_LIMIT:

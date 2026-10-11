@@ -6,19 +6,16 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Users,
-  BookOpen,
   UserRoundCog,
   Trash2,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { SchoolYear, SchoolClass, Page, today } from "@/lib/students";
+import { SchoolYear, SchoolClass, today } from "@/lib/students";
 import {
   Group,
   Scheme,
-  Plan,
   Subject,
   RosterRow,
   OffsetPage,
@@ -42,11 +39,15 @@ import {
 } from "./group-forms";
 import { GroupExportButton } from "./group-export-button";
 import { GroupImport } from "./group-import";
+import { PlanWorkspace } from "./group-plan-workspace";
+import { DeleteScheme } from "./delete-scheme";
 import { GroupSchemeCards } from "./group-scheme-cards";
 export function GroupManager({
   mode = "INTERNAL_GROUP",
+  plansOnly = false,
 }: {
   mode?: GroupMode;
+  plansOnly?: boolean;
 }) {
   const [years, setYears] = useState<SchoolYear[]>([]),
     [yearId, setYearId] = useState(""),
@@ -91,19 +92,26 @@ export function GroupManager({
         <div className="card-heading">
           <div>
             <h2>
-              {mode === "LEVEL_GROUP" ? "Daraja guruhlari" : "Sinf guruhlari"}{" "}
-              va fan rejasi
+              {plansOnly
+                ? "Fan rejasi"
+                : mode === "LEVEL_GROUP"
+                  ? "Daraja guruhlari"
+                  : "Sinf guruhlari"}
             </h2>
             <p className="muted">
-              {mode === "LEVEL_GROUP"
-                ? "Bir nechta sinf o‘quvchilarini daraja bo‘yicha taqsimlash"
-                : "Bitta sinf o‘quvchilarini ichki guruhlarga taqsimlash"}
+              {plansOnly
+                ? "Sinfga qaysi fan, qanday tartibda va qaysi davrda o‘qitilishini belgilang"
+                : mode === "LEVEL_GROUP"
+                  ? "Bir nechta sinf o‘quvchilarini daraja bo‘yicha taqsimlash"
+                  : "Bitta sinf o‘quvchilarini ichki guruhlarga taqsimlash"}
             </p>
           </div>
           <Button
             secondary
             disabled={loading}
-            aria-label="Guruhlarni yangilash"
+            aria-label={
+              plansOnly ? "Fan rejasini yangilash" : "Guruhlarni yangilash"
+            }
             onClick={() => setRevision((v) => v + 1)}
           >
             <RefreshCw size={16} />
@@ -133,32 +141,32 @@ export function GroupManager({
           </select>
         </label>
         <p className="muted student-note">
-          O‘quvchining asosiy sinfi va ichki raqami saqlanadi. Har bir fan
-          sxemasida bir davrda bitta guruhga biriktirish mumkin.
+          {plansOnly
+            ? "Butun sinf rejasi shu sahifada yaratiladi. Guruhli reja sxema yaratishda avtomatik qo‘shiladi; o‘qituvchi guruhlarda belgilanadi."
+            : "O‘quvchining asosiy sinfi va ichki raqami saqlanadi. Har bir fan sxemasida bir davrda bitta guruhga biriktirish mumkin."}
         </p>
       </section>
-      {year && (
-        <GroupWorkspace
-          key={mode + ":" + yearId + ":" + revision}
-          year={year}
-          mode={mode}
-        />
-      )}
+      {year &&
+        (plansOnly ? (
+          <PlanWorkspace key={yearId + ":" + revision} year={year} />
+        ) : (
+          <GroupWorkspace
+            key={mode + ":" + yearId + ":" + revision}
+            year={year}
+            mode={mode}
+          />
+        ))}
     </>
   );
 }
 function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
-  const [tab, setTab] = useState<"schemes" | "plans">("schemes"),
-    [classes, setClasses] = useState<SchoolClass[]>([]),
+  const [classes, setClasses] = useState<SchoolClass[]>([]),
     [subjects, setSubjects] = useState<Subject[]>([]),
     [schemes, setSchemes] = useState<Scheme[]>([]),
     [schemeId, setSchemeId] = useState(""),
     [schemeQuery, setSchemeQuery] = useState(""),
     [groups, setGroups] = useState<Group[]>([]),
-    [groupsBusy, setGroupsBusy] = useState(false),
-    [plans, setPlans] = useState<Page<Plan> | null>(null),
-    [plansBusy, setPlansBusy] = useState(true),
-    [cursors, setCursors] = useState<(string | null)[]>([null]);
+    [groupsBusy, setGroupsBusy] = useState(false);
   const [revision, setRevision] = useState(0),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
@@ -168,7 +176,7 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
       row?: Group;
     } | null>(null),
     [teacherGroup, setTeacherGroup] = useState<Group | null>(null),
-    [closePlan, setClosePlan] = useState<Plan | null>(null),
+    [deleteScheme, setDeleteScheme] = useState<Scheme | null>(null),
     [history, setHistory] = useState(""),
     [deleteGroup, setDeleteGroup] = useState<Group | null>(null);
   const locked = !["ACTIVE", "DRAFT"].includes(year.status),
@@ -181,7 +189,7 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
     }
     setConfig(null);
     setTeacherGroup(null);
-    setClosePlan(null);
+    setDeleteScheme(null);
     setDeleteGroup(null);
     setNotice("Saqlandi. Amal o‘zgarishlar jurnaliga yozildi.");
     setRevision((v) => v + 1);
@@ -212,8 +220,14 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           setSubjects(sub);
           setSchemes(sc);
           setSchemeId((id) =>
-            sc.some((s) => s.id === id)
-              ? id
+            sc.some(
+              (s) =>
+                s.id ===
+                (id ||
+                  new URLSearchParams(window.location.search).get("schemeId")),
+            )
+              ? id ||
+                new URLSearchParams(window.location.search).get("schemeId")!
               : sc.find((s) => s.active)?.id || sc[0]?.id || "",
           );
         }
@@ -255,31 +269,6 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
       });
     return () => c.abort();
   }, [schemeId, revision]);
-  useEffect(() => {
-    const c = new AbortController();
-    setPlansBusy(true);
-    setPlans(null);
-    api<Page<Plan>>(
-      "/groups/plans?" +
-        new URLSearchParams({
-          academicYearId: year.id,
-          limit: "25",
-          ...(cursors.at(-1) ? { cursor: cursors.at(-1)! } : {}),
-        }),
-      { signal: c.signal },
-    )
-      .then((v) => {
-        if (!c.signal.aborted) setPlans(v);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted)
-          setError(e instanceof Error ? e.message : "Fan rejasi yuklanmadi.");
-      })
-      .finally(() => {
-        if (!c.signal.aborted) setPlansBusy(false);
-      });
-    return () => c.abort();
-  }, [year.id, cursors, revision]);
   return (
     <>
       {error && (
@@ -298,306 +287,205 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           kiritilmaydi.
         </p>
       )}
-      <div
-        className="academic-tabs"
-        role="group"
-        aria-label="Guruhlar bo‘limlari"
-      >
-        <button
-          className={tab === "schemes" ? "selected" : ""}
-          aria-pressed={tab === "schemes"}
-          onClick={() => setTab("schemes")}
-        >
-          <Users size={16} />
-          Guruh sxemalari
-        </button>
-        <button
-          className={tab === "plans" ? "selected" : ""}
-          aria-pressed={tab === "plans"}
-          onClick={() => setTab("plans")}
-        >
-          <BookOpen size={16} />
-          Fan rejasi
-        </button>
-      </div>
-      {tab === "schemes" ? (
+      <section className="card academic-card">
+        <div className="card-heading">
+          <div>
+            <h2>Guruh sxemalari</h2>
+            <p className="muted">
+              Sxema bir fan, davr va unga kiradigan sinflarni belgilaydi.
+            </p>
+          </div>
+          <Button
+            disabled={
+              locked || busy || !!error || !subjects.length || !classes.length
+            }
+            onClick={() => setConfig({ kind: "scheme" })}
+          >
+            <Plus size={16} />
+            Sxema yaratish
+          </Button>
+        </div>
+        <GroupSchemeCards
+          schemes={schemes}
+          selectedId={schemeId}
+          busy={busy}
+          query={schemeQuery}
+          onQuery={setSchemeQuery}
+          onSelect={(id) => {
+            if (id === schemeId) return;
+            setSchemeId(id);
+            setGroups([]);
+            setGroupsBusy(true);
+          }}
+        />
+        {scheme && (
+          <div className="group-scheme-info">
+            <div>
+              <span className="badge">{modeNames[scheme.mode]}</span>
+              <p>Sxema nomi: {scheme.name}</p>
+              <p>{scheme.plans.map((p) => p.schoolClass.code).join(", ")}</p>
+              <p className="muted">
+                {periodText(scheme.startDate, scheme.endDate)}
+              </p>
+            </div>
+            <div className="group-scheme-actions">
+              <Button
+                secondary
+                disabled={locked || busy}
+                onClick={() => setConfig({ kind: "scheme-edit" })}
+              >
+                <Pencil size={15} />
+                Sxemani tahrirlash
+              </Button>
+              <Button
+                secondary
+                disabled={locked || busy}
+                aria-label="Sxemani o‘chirish"
+                title="Sxemani o‘chirish"
+                onClick={() => setDeleteScheme(scheme)}
+              >
+                <Trash2 size={16} />
+              </Button>
+            </div>
+          </div>
+        )}
+        {!busy && !schemes.length && (
+          <p className="empty">
+            Avval faol fan, sinf va o‘qituvchi tayyorlang. So‘ng shu yerda sxema
+            yarating.
+          </p>
+        )}
+      </section>
+      {scheme && (
         <>
           <section className="card academic-card">
             <div className="card-heading">
               <div>
-                <h2>Guruh sxemalari</h2>
+                <h2>{schemeHeading(scheme)}</h2>
                 <p className="muted">
-                  Sxema bir fan, davr va unga kiradigan sinflarni belgilaydi.
+                  Daraja, sig‘im, o‘qituvchi va a’zolik tarixi
                 </p>
               </div>
               <Button
-                disabled={
-                  locked ||
-                  busy ||
-                  !!error ||
-                  !subjects.length ||
-                  !classes.length
-                }
-                onClick={() => setConfig({ kind: "scheme" })}
+                disabled={locked || !scheme.active || busy}
+                onClick={() => setConfig({ kind: "group" })}
               >
                 <Plus size={16} />
-                Sxema yaratish
+                Guruh yaratish
               </Button>
             </div>
-            <GroupSchemeCards
-              schemes={schemes}
-              selectedId={schemeId}
-              busy={busy}
-              query={schemeQuery}
-              onQuery={setSchemeQuery}
-              onSelect={(id) => {
-                if (id === schemeId) return;
-                setSchemeId(id);
-                setGroups([]);
-                setGroupsBusy(true);
-              }}
-            />
-            {scheme && (
-              <div className="group-scheme-info">
-                <div>
-                  <span className="badge">{modeNames[scheme.mode]}</span>
-                  <p>Sxema nomi: {scheme.name}</p>
-                  <p>
-                    {scheme.plans.map((p) => p.schoolClass.code).join(", ")}
-                  </p>
-                  <p className="muted">
-                    {periodText(scheme.startDate, scheme.endDate)}
-                  </p>
-                </div>
-                <Button
-                  secondary
-                  disabled={locked || busy}
-                  onClick={() => setConfig({ kind: "scheme-edit" })}
-                >
-                  <Pencil size={15} />
-                  Sxemani tahrirlash
-                </Button>
-              </div>
+            <div className="table-scroll">
+              <table className="data-table group-compact-table">
+                <thead>
+                  <tr>
+                    <th>Kod / nom</th>
+                    <th>Daraja</th>
+                    <th>Sig‘im</th>
+                    <th>Davr</th>
+                    <th>Holat</th>
+                    <th>Amallar</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map((g) => (
+                    <tr key={g.id}>
+                      <td>
+                        <strong>{g.code}</strong>
+                        <br />
+                        {g.name}
+                      </td>
+                      <td>{g.level || "—"}</td>
+                      <td>
+                        <GroupOccupancy
+                          capacity={g.capacity}
+                          members={g.members}
+                        />
+                      </td>
+                      <td>{periodText(g.startDate, g.endDate)}</td>
+                      <td>
+                        <span className={"badge " + (g.active ? "active" : "")}>
+                          {g.active ? "Faol" : "Arxiv"}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="group-icon-actions">
+                          <button
+                            className="text-button"
+                            aria-label={g.code + " · Tahrirlash"}
+                            title="Tahrirlash"
+                            disabled={locked || !scheme.active}
+                            onClick={() =>
+                              setConfig({ kind: "group-edit", row: g })
+                            }
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            className="text-button"
+                            disabled={
+                              locked ||
+                              !scheme.active ||
+                              !g.active ||
+                              !currentPeriod(g.startDate, g.endDate)
+                            }
+                            onClick={() => setTeacherGroup(g)}
+                            aria-label={g.code + " · O‘qituvchi"}
+                            title="O‘qituvchini almashtirish"
+                          >
+                            <UserRoundCog size={18} />
+                          </button>
+                          <button
+                            className="text-button"
+                            aria-label={g.code + " · Tarix"}
+                            title="Tarix"
+                            onClick={() => setHistory(g.id)}
+                          >
+                            <History size={18} />
+                          </button>
+                          <button
+                            className="text-button danger"
+                            aria-label={g.code + " · O‘chirish"}
+                            title="Guruhni o‘chirish"
+                            disabled={locked || !scheme.active}
+                            onClick={() => setDeleteGroup(g)}
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {groupsBusy && (
+              <p className="empty" role="status">
+                Guruhlar yuklanmoqda…
+              </p>
             )}
-            {!busy && !schemes.length && (
+            {!groupsBusy && !groups.length && (
               <p className="empty">
-                Avval faol fan, sinf va o‘qituvchi tayyorlang. So‘ng shu yerda
-                sxema yarating.
+                Hali guruh yaratilmagan. «Guruh yaratish» tugmasi orqali
+                birinchi guruhni oching.
               </p>
             )}
           </section>
-          {scheme && (
-            <>
-              <section className="card academic-card">
-                <div className="card-heading">
-                  <div>
-                    <h2>{schemeHeading(scheme)}</h2>
-                    <p className="muted">
-                      Daraja, sig‘im, o‘qituvchi va a’zolik tarixi
-                    </p>
-                  </div>
-                  <Button
-                    disabled={locked || !scheme.active || busy}
-                    onClick={() => setConfig({ kind: "group" })}
-                  >
-                    <Plus size={16} />
-                    Guruh yaratish
-                  </Button>
-                </div>
-                <div className="table-scroll">
-                  <table className="data-table group-compact-table">
-                    <thead>
-                      <tr>
-                        <th>Kod / nom</th>
-                        <th>Daraja</th>
-                        <th>Sig‘im</th>
-                        <th>Davr</th>
-                        <th>Holat</th>
-                        <th>Amallar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {groups.map((g) => (
-                        <tr key={g.id}>
-                          <td>
-                            <strong>{g.code}</strong>
-                            <br />
-                            {g.name}
-                          </td>
-                          <td>{g.level || "—"}</td>
-                          <td>
-                            <GroupOccupancy
-                              capacity={g.capacity}
-                              members={g.members}
-                            />
-                          </td>
-                          <td>{periodText(g.startDate, g.endDate)}</td>
-                          <td>
-                            <span
-                              className={"badge " + (g.active ? "active" : "")}
-                            >
-                              {g.active ? "Faol" : "Arxiv"}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="group-icon-actions">
-                              <button
-                                className="text-button"
-                                aria-label={g.code + " · Tahrirlash"}
-                                title="Tahrirlash"
-                                disabled={locked || !scheme.active}
-                                onClick={() =>
-                                  setConfig({ kind: "group-edit", row: g })
-                                }
-                              >
-                                <Pencil size={15} />
-                              </button>
-                              <button
-                                className="text-button"
-                                disabled={
-                                  locked ||
-                                  !scheme.active ||
-                                  !g.active ||
-                                  !currentPeriod(g.startDate, g.endDate)
-                                }
-                                onClick={() => setTeacherGroup(g)}
-                                aria-label={g.code + " · O‘qituvchi"}
-                                title="O‘qituvchini almashtirish"
-                              >
-                                <UserRoundCog size={18} />
-                              </button>
-                              <button
-                                className="text-button"
-                                aria-label={g.code + " · Tarix"}
-                                title="Tarix"
-                                onClick={() => setHistory(g.id)}
-                              >
-                                <History size={18} />
-                              </button>
-                              <button
-                                className="text-button danger"
-                                aria-label={g.code + " · O‘chirish"}
-                                title="Guruhni o‘chirish"
-                                disabled={locked || !scheme.active}
-                                onClick={() => setDeleteGroup(g)}
-                              >
-                                <Trash2 size={18} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {groupsBusy && (
-                  <p className="empty" role="status">
-                    Guruhlar yuklanmoqda…
-                  </p>
-                )}
-                {!groupsBusy && !groups.length && (
-                  <p className="empty">
-                    Hali guruh yaratilmagan. «Guruh yaratish» tugmasi orqali
-                    birinchi guruhni oching.
-                  </p>
-                )}
-              </section>
-              <GroupRoster
-                key={"roster:" + schemeId}
-                scheme={scheme}
-                groups={groups}
-                locked={locked || !scheme.active || groupsBusy}
-                revision={revision}
-                onSaved={saved}
-              />
-              {!locked && scheme.active && (
-                <GroupImport
-                  key={"import:" + schemeId}
-                  scheme={scheme}
-                  onSaved={saved}
-                />
-              )}
-            </>
+          <GroupRoster
+            key={"roster:" + schemeId}
+            scheme={scheme}
+            groups={groups}
+            locked={locked || !scheme.active || groupsBusy}
+            revision={revision}
+            onSaved={saved}
+          />
+          {!locked && scheme.active && (
+            <GroupImport
+              key={"import:" + schemeId}
+              scheme={scheme}
+              onSaved={saved}
+            />
           )}
         </>
-      ) : (
-        <section className="card academic-card">
-          <div className="card-heading">
-            <div>
-              <h2>Sinf va fan bo‘yicha o‘qitish rejasi</h2>
-              <p className="muted">
-                Guruh rejasi sxema yaratishda qo‘shiladi. Butun sinfga bitta
-                o‘qituvchi belgilanadi.
-              </p>
-            </div>
-            <Button
-              disabled={
-                locked || busy || !!error || !subjects.length || !classes.length
-              }
-              onClick={() => setConfig({ kind: "plan" })}
-            >
-              <Plus size={16} />
-              Butun sinf rejasi
-            </Button>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table group-compact-table">
-              <thead>
-                <tr>
-                  <th>Sinf</th>
-                  <th>Fan</th>
-                  <th>Tartib</th>
-                  <th>O‘qituvchi</th>
-                  <th>Davr</th>
-                  <th>Amal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plans?.items.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.schoolClass.code}</td>
-                    <td>{p.subject.name}</td>
-                    <td>{modeNames[p.mode]}</td>
-                    <td>{p.teacher ? fullName(p.teacher) : "Guruh orqali"}</td>
-                    <td>{periodText(p.startDate, p.endDate)}</td>
-                    <td>
-                      <button
-                        className="text-button"
-                        disabled={
-                          locked ||
-                          dateValue(p.endDate) <= today() ||
-                          p.startDate >= p.endDate
-                        }
-                        onClick={() => setClosePlan(p)}
-                      >
-                        Yakunlash
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {plans && !plans.items.length && (
-            <p className="empty">Bu o‘quv yilida fan rejasi yo‘q.</p>
-          )}
-          <Pagination
-            total={plans?.total || 0}
-            count={plans?.items.length || 0}
-            index={cursors.length}
-            busy={busy || plansBusy}
-            previous={
-              cursors.length > 1
-                ? () => setCursors((v) => v.slice(0, -1))
-                : undefined
-            }
-            next={
-              plans?.nextCursor
-                ? () => setCursors((v) => [...v, plans.nextCursor])
-                : undefined
-            }
-          />
-        </section>
       )}
       {config && (
         <GroupConfig
@@ -605,7 +493,7 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           {...config}
           initialMode={mode}
           year={year}
-          scheme={scheme}
+          scheme={config.kind === "scheme" ? undefined : scheme}
           classes={classes}
           subjects={subjects}
           onSaved={saved}
@@ -620,11 +508,16 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           onClose={() => setTeacherGroup(null)}
         />
       )}
-      {closePlan && (
-        <GroupAction
-          plan={closePlan}
-          onSaved={saved}
-          onClose={() => setClosePlan(null)}
+      {deleteScheme && (
+        <DeleteScheme
+          scheme={deleteScheme}
+          onSaved={() => {
+            setSchemeId("");
+            setGroups([]);
+            setSchemes((v) => v.filter((s) => s.id !== deleteScheme.id));
+            saved();
+          }}
+          onClose={() => setDeleteScheme(null)}
         />
       )}
       {deleteGroup && (

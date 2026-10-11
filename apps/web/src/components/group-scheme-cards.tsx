@@ -99,7 +99,13 @@ export function GroupSchemeCards({
             >
               <span className="scheme-choice-top">
                 <span className="scheme-choice-icon">
-                  <BookOpen size={20} aria-hidden="true" />
+                  <BookOpen size={18} aria-hidden="true" />
+                </span>
+                <span className="scheme-class-chips" title={classes.join(", ")}>
+                  {classes.slice(0, 2).map((c) => (
+                    <span key={c}>{c}</span>
+                  ))}
+                  {classes.length > 2 && <span>+{classes.length - 2}</span>}
                 </span>
                 <span className={`scheme-state ${s.active ? "is-active" : ""}`}>
                   {s.active ? "Faol" : "Arxiv"}
@@ -108,31 +114,28 @@ export function GroupSchemeCards({
                   {selected && <Check size={14} />}
                 </span>
               </span>
-              <span className="scheme-choice-title">{s.subject.name}</span>
-              <span className="scheme-class-chips" title={classes.join(", ")}>
-                {classes.slice(0, 3).map((c) => (
-                  <span key={c}>{c}</span>
-                ))}
-                {classes.length > 3 && <span>+{classes.length - 3} sinf</span>}
-              </span>
-              <span className="scheme-choice-code">{s.code}</span>
-              <span
-                className="scheme-choice-period"
-                title={periodText(s.startDate, s.endDate)}
-              >
-                <CalendarDays size={13} aria-hidden="true" />
-                <span>
-                  <time dateTime={dateValue(s.startDate)}>
-                    {compactDate(s.startDate)}
-                  </time>{" "}
-                  —{" "}
-                  <time dateTime={inclusiveEnd(s.endDate)}>
-                    {compactDate(inclusiveEnd(s.endDate))}
-                  </time>
+              <span className="scheme-choice-heading">
+                <span className="scheme-choice-title">{s.subject.name}</span>
+                <span className="scheme-choice-code" title={s.code}>
+                  {s.code}
                 </span>
               </span>
-              <span className="scheme-choice-footer">
-                {selected ? "Tanlangan sxema" : "Guruhlarni ko‘rish"}
+              <span className="scheme-choice-bottom">
+                <span
+                  className="scheme-choice-period"
+                  title={periodText(s.startDate, s.endDate)}
+                >
+                  <CalendarDays size={13} aria-hidden="true" />
+                  <span>
+                    <time dateTime={dateValue(s.startDate)}>
+                      {compactDate(s.startDate)}
+                    </time>{" "}
+                    —{" "}
+                    <time dateTime={inclusiveEnd(s.endDate)}>
+                      {compactDate(inclusiveEnd(s.endDate))}
+                    </time>
+                  </span>
+                </span>
                 <ArrowRight size={15} aria-hidden="true" />
               </span>
             </button>
