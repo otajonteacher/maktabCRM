@@ -51,6 +51,7 @@ export const actionNames: Record<string, string> = {
   STUDENT_IMPORT_COMPLETED: "O‘quvchilar importi saqlandi",
   GROUP_SCHEME_CREATED: "Guruh sxemasi yaratildi",
   GROUP_SCHEME_UPDATED: "Guruh sxemasi o‘zgardi",
+  GROUP_SCHEME_DELETED: "Guruh sxemasi o‘chirildi",
   CLASS_TEACHING_PLAN_CREATED: "Fan rejasi yaratildi",
   CLASS_TEACHING_PLAN_ENDED: "Fan rejasi yakunlandi",
   TEACHING_GROUP_CREATED: "Guruh yaratildi",

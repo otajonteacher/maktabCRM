@@ -268,6 +268,7 @@ export class GroupImportService implements OnModuleDestroy {
     return job;
   }
   async current(req: AuthRequest, schemeId: string) {
+    await this.groups.scheme(this.db,req.actor.schoolId,schemeId);
     return {
       job: await this.db.groupImport.findFirst({
         where: {

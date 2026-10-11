@@ -49,10 +49,13 @@ import {
   SchemeBody,
   SchemeListQuery,
   SchemeUpdate,
+  SchemeDefaultsBody,
+  PlanListQuery,
   TeacherBody,
   TeacherQuery,
 } from "./group-dto";
 import { dateOnly, schoolToday } from "./student-rules";
+import { schemeDefaults } from "./scheme-defaults";
 export type AssignmentRow = {
   row: number;
   studentNo: string;
@@ -109,9 +112,10 @@ export class GroupService {
     schoolId: string,
     id: string,
     editable = false,
+    includeDeleted = false,
   ) {
     const row = await tx.groupScheme.findFirst({
-      where: { id, schoolId },
+      where: { id, schoolId, ...(!includeDeleted ? { deletedAt: null } : {}) },
       select: { ...schemeSelect, academicYear: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException();
@@ -132,7 +136,7 @@ export class GroupService {
       select: groupSelect,
     });
     if (!row) throw new NotFoundException();
-    await this.scheme(tx, schoolId, row.schemeId, editable);
+    await this.scheme(tx, schoolId, row.schemeId, editable, !editable);
     if (editable && (!row.active || row.deletedAt))
       throw new GroupError("GROUP_SOURCE");
     return row;
@@ -294,6 +298,152 @@ export class GroupService {
       return row;
     });
   }
+  async schemeDefaults(req: AuthRequest, b: SchemeDefaultsBody) {
+    return this.db.$transaction(async (tx) => {
+      const year = await this.academic.year(
+        tx,
+        req.actor.schoolId,
+        b.academicYearId,
+      );
+      this.academic.editable(year.status);
+      const subject = await tx.subject.findFirst({
+        where: { id: b.subjectId, schoolId: req.actor.schoolId, active: true },
+        select: { name: true, code: true },
+      });
+      const classes = await tx.schoolClass.findMany({
+        where: {
+          id: { in: b.classIds },
+          schoolId: req.actor.schoolId,
+          academicYearId: b.academicYearId,
+          active: true,
+        },
+        select: { code: true, grade: true, label: true },
+      });
+      if (!subject || classes.length !== b.classIds.length)
+        throw new NotFoundException();
+      if (b.mode === "INTERNAL_GROUP" && classes.length > 1)
+        throw new GroupError("GROUP_INTERNAL", 400);
+      classes.sort(
+        (a, b) =>
+          a.grade - b.grade ||
+          a.label.localeCompare(b.label, "uz", { numeric: true }),
+      );
+      const defaults = schemeDefaults(subject, classes, b.mode);
+      const existing = await tx.groupScheme.findMany({
+        where: {
+          schoolId: req.actor.schoolId,
+          academicYearId: b.academicYearId,
+          code: { startsWith: defaults.code.slice(0, 30) },
+        },
+        select: { code: true },
+      });
+      const used = new Set(existing.map((s) => s.code));
+      let code = defaults.code,
+        sequence = 1;
+      while (used.has(code)) {
+        const suffix = `_${++sequence}`;
+        code = defaults.code.slice(0, 40 - suffix.length) + suffix;
+      }
+      // Suggestions do not reserve a code; create still checks the DB unique constraint.
+      return { ...defaults, code };
+    });
+  }
+  async schemeBlockers(
+    tx: Prisma.TransactionClient,
+    schoolId: string,
+    id: string,
+  ) {
+    const date = dateOnly(schoolToday());
+    return (
+      await tx.$queryRaw<
+        { activeGroups: number; members: number; teachers: number }[]
+      >`
+      SELECT (SELECT COUNT(*)::int FROM "TeachingGroup" WHERE "schemeId"=${id}::uuid AND "schoolId"=${schoolId} AND "active" AND "deletedAt" IS NULL AND "endDate">${date}::date) AS "activeGroups",
+      (SELECT COUNT(*)::int FROM "GroupMember" WHERE "schemeId"=${id}::uuid AND "schoolId"=${schoolId} AND "startDate"<"endDate" AND "endDate">${date}::date) AS members,
+      (SELECT COUNT(*)::int FROM "GroupTeacherAssignment" a JOIN "TeachingGroup" g ON g."id"=a."groupId" AND g."schoolId"=a."schoolId" WHERE g."schemeId"=${id}::uuid AND g."schoolId"=${schoolId} AND a."startDate"<a."endDate" AND a."endDate">${date}::date) AS teachers`
+    )[0];
+  }
+  async schemeDeletion(req: AuthRequest, id: string) {
+    return this.db.$transaction(async (tx) => {
+      const scheme = await this.scheme(tx, req.actor.schoolId, id);
+      return {
+        id,
+        version: scheme.version,
+        ...(await this.schemeBlockers(tx, req.actor.schoolId, id)),
+      };
+    });
+  }
+  deleteScheme(req: AuthRequest, id: string, b: DeleteGroupBody) {
+    return this.write(req, async (tx) => {
+      const old = await this.scheme(tx, req.actor.schoolId, id);
+      this.academic.editable(old.academicYear.status);
+      this.academic.version(old, b.version);
+      const blockers = await this.schemeBlockers(tx, req.actor.schoolId, id);
+      if (blockers.activeGroups || blockers.members || blockers.teachers)
+        throw new GroupError("SCHEME_DELETE_USED");
+      const date = dateOnly(schoolToday()),
+        plans = [];
+      for (const plan of old.plans) {
+        const endDate =
+          plan.endDate > date && plan.startDate < plan.endDate
+            ? plan.startDate > date
+              ? plan.startDate
+              : date
+            : plan.endDate;
+        if (endDate.getTime() !== plan.endDate.getTime())
+          await tx.classTeachingPlan.update({
+            where: { id: plan.id, schoolId: req.actor.schoolId },
+            data: { endDate, version: { increment: 1 } },
+          });
+        plans.push({
+          id: plan.id,
+          classId: plan.classId,
+          startDate: stamp(plan.startDate),
+          oldEndDate: stamp(plan.endDate),
+          endDate: stamp(endDate),
+        });
+      }
+      const cancelled = await tx.groupImport.updateMany({
+        where: {
+          schoolId: req.actor.schoolId,
+          schemeId: id,
+          status: { notIn: ["COMPLETED", "CANCELLED"] },
+        },
+        data: { status: "CANCELLED", encryptedPreview: null },
+      });
+      // Ending plans can bump the scheme version. School serialization still protects this write.
+      await tx.groupScheme.update({
+        where: { id, schoolId: req.actor.schoolId },
+        data: {
+          active: false,
+          deletedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      await this.record(
+        tx,
+        req,
+        "GROUP_SCHEME_DELETED",
+        id,
+        {
+          deleted: true,
+          date: stamp(date),
+          plans,
+          importsCancelled: cancelled.count,
+        },
+        {
+          code: old.code,
+          name: old.name,
+          active: old.active,
+          mode: old.mode,
+          startDate: stamp(old.startDate),
+          endDate: stamp(old.endDate),
+        },
+        b.reason,
+      );
+      return { id, deleted: true };
+    });
+  }
   createPlan(req: AuthRequest, b: PlanBody) {
     return this.write(req, async (tx) => {
       const dates = period(b.startDate, b.endDate);
@@ -338,7 +488,11 @@ export class GroupService {
   closePlan(req: AuthRequest, id: string, b: CloseBody) {
     return this.write(req, async (tx) => {
       const old = await tx.classTeachingPlan.findFirst({
-        where: { id, schoolId: req.actor.schoolId },
+        where: {
+          id,
+          schoolId: req.actor.schoolId,
+          OR: [{ schemeId: null }, { scheme: { deletedAt: null } }],
+        },
         select: {
           ...planSelect,
           schoolClass: {
@@ -1248,6 +1402,7 @@ export class GroupController {
   ) {
     const where: Prisma.GroupSchemeWhereInput = {
       schoolId: req.actor.schoolId,
+      deletedAt: null,
       ...(q.mode ? { mode: q.mode } : {}),
       ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}),
       ...(q.active ? { active: q.active === "true" } : {}),
@@ -1273,6 +1428,25 @@ export class GroupController {
   @Post("schemes") createScheme(@Req() r: AuthRequest, @Body() b: SchemeBody) {
     return this.service.createScheme(r, b);
   }
+  @Post("schemes/defaults") defaults(
+    @Req() r: AuthRequest,
+    @Body() b: SchemeDefaultsBody,
+  ) {
+    return this.service.schemeDefaults(r, b);
+  }
+  @Get("schemes/:id/deletion") deletion(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.schemeDeletion(r, id);
+  }
+  @Post("schemes/:id/delete") deleteScheme(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: DeleteGroupBody,
+  ) {
+    return this.service.deleteScheme(r, id, b);
+  }
   @Patch("schemes/:id") updateScheme(
     @Req() r: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
@@ -1294,9 +1468,22 @@ export class GroupController {
   ) {
     return this.service.availability(r, id, q);
   }
-  @Get("plans") async plans(@Req() r: AuthRequest, @Query() q: ListQuery) {
+  @Get("plans") async plans(@Req() r: AuthRequest, @Query() q: PlanListQuery) {
+    if (q.schemeId)
+      await this.service.scheme(this.db, r.actor.schoolId, q.schemeId);
+    if (
+      q.subjectId &&
+      !(await this.db.subject.count({
+        where: { id: q.subjectId, schoolId: r.actor.schoolId },
+      }))
+    )
+      throw new NotFoundException();
     const where: Prisma.ClassTeachingPlanWhereInput = {
       schoolId: r.actor.schoolId,
+      OR: [{ schemeId: null }, { scheme: { deletedAt: null } }],
+      ...(q.subjectId ? { subjectId: q.subjectId } : {}),
+      ...(q.schemeId ? { schemeId: q.schemeId } : {}),
+      ...(q.mode ? { mode: q.mode } : {}),
       ...(q.classId ? { classId: q.classId } : {}),
       ...(q.academicYearId
         ? { schoolClass: { academicYearId: q.academicYearId } }
@@ -1351,10 +1538,11 @@ export class GroupController {
     const where: Prisma.TeachingGroupWhereInput = {
       deletedAt: null,
       schoolId: r.actor.schoolId,
+      scheme: {
+        deletedAt: null,
+        ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}),
+      },
       ...(q.schemeId ? { schemeId: q.schemeId } : {}),
-      ...(q.academicYearId
-        ? { scheme: { academicYearId: q.academicYearId } }
-        : {}),
       ...(q.active ? { active: q.active === "true" } : {}),
       ...(q.q
         ? {

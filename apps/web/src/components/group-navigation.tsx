@@ -5,6 +5,7 @@ import type { GroupMode } from "@/lib/groups";
 const choices = [
   ["INTERNAL_GROUP", "Sinf guruhlari", "internal"],
   ["LEVEL_GROUP", "Daraja guruhlari", "level"],
+  ["PLANS", "Fan rejasi", "plans"],
 ] as const;
 export function GroupNavigation({
   active,
@@ -12,7 +13,7 @@ export function GroupNavigation({
   navigate,
 }: {
   active: boolean;
-  mode: GroupMode;
+  mode: GroupMode | "PLANS";
   navigate: (path: string) => void;
 }) {
   const [open, setOpen] = useState(true);

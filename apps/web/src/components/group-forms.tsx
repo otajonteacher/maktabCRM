@@ -82,6 +82,48 @@ export function GroupConfig({
     [budgetError, setBudgetError] = useState(""),
     [capacity, setCapacity] = useState(String(row?.capacity || 20));
   const [teacherId, setTeacherId] = useState("");
+  const [defaultsBusy, setDefaultsBusy] = useState(false),
+    [defaultsError, setDefaultsError] = useState("");
+  useEffect(() => {
+    if (kind !== "scheme" || !subjectId) return;
+    const c = new AbortController();
+    setDefaultsBusy(true);
+    setDefaultsError("");
+    // Changing the source selection refreshes both real input values.
+    setCode("");
+    setName("");
+    const timer = setTimeout(() => {
+      api<{ code: string; name: string }>("/groups/schemes/defaults", {
+        method: "POST",
+        body: JSON.stringify({
+          academicYearId: year.id,
+          subjectId,
+          mode,
+          classIds,
+        }),
+        signal: c.signal,
+      })
+        .then((v) => {
+          if (!c.signal.aborted) {
+            setCode(v.code);
+            setName(v.name);
+          }
+        })
+        .catch((e) => {
+          if (!c.signal.aborted)
+            setDefaultsError(
+              e instanceof Error ? e.message : "Kod va nom tayyorlanmadi.",
+            );
+        })
+        .finally(() => {
+          if (!c.signal.aborted) setDefaultsBusy(false);
+        });
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
+  }, [kind, year.id, subjectId, mode, classIds]);
   const needsBudget =
     (kind === "group" || kind === "group-edit") &&
     scheme?.mode === "INTERNAL_GROUP";
@@ -216,6 +258,11 @@ export function GroupConfig({
   return (
     <Dialog title={titles[kind]} onClose={onClose}>
       <form aria-busy={action.busy} onSubmit={save}>
+        {defaultsError && (
+          <p className="alert error" role="alert">
+            {defaultsError}
+          </p>
+        )}
         {action.error && (
           <p className="alert error" role="alert">
             {action.error}
@@ -233,6 +280,7 @@ export function GroupConfig({
                   Kod
                   <input
                     name="code"
+                    disabled={defaultsBusy}
                     required
                     maxLength={40}
                     pattern="[A-Za-z0-9]([A-Za-z0-9_]|-)*"
@@ -256,6 +304,7 @@ export function GroupConfig({
                   Nomi
                   <input
                     name="name"
+                    disabled={defaultsBusy}
                     required
                     maxLength={100}
                     value={name}
@@ -432,6 +481,11 @@ export function GroupConfig({
           </div>
           {kind === "scheme" && (
             <section className="student-section">
+              <p className="muted" role="status">
+                {defaultsBusy
+                  ? "Kod va nom tayyorlanmoqda…"
+                  : "Kod va nom tanlangan fan hamda sinfdan to‘ldiriladi. Saqlashdan oldin tahrirlashingiz mumkin."}
+              </p>
               <h3>
                 {mode === "INTERNAL_GROUP"
                   ? "Bitta sinfni tanlang"
@@ -515,6 +569,8 @@ export function GroupConfig({
             <Button
               disabled={
                 loading ||
+                defaultsBusy ||
+                !!defaultsError ||
                 !!teacherError ||
                 (needsTeacher && !visibleTeachers.length) ||
                 budgetLoading ||
