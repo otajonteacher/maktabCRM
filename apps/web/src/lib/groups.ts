@@ -48,6 +48,7 @@ export type Scheme = {
   plans: Plan[];
 };
 export type Group = {
+  members?: number;
   id: string;
   schemeId: string;
   deletedAt: string | null;
@@ -62,6 +63,7 @@ export type Group = {
 };
 export type GroupDetail = Group & {
   members: number;
+  blockingMembers: number;
   teachers: {
     id: string;
     startDate: string;
@@ -131,6 +133,7 @@ export async function teachers(subjectId: string, signal?: AbortSignal) {
 }
 
 export type GroupAvailability = {
+  defaults: { code: string; name: string; sequence: number };
   pupils: number | null;
   reserved: number | null;
   remaining: number;
