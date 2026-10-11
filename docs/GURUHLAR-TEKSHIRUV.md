@@ -120,3 +120,11 @@ Ushbu yangilanish tekshiruvi: 196 test / 8 fayl o‘tdi. Bo‘sh guruhni ko‘ch
 - Yangi API, migratsiya yoki dependency qo‘shilmadi. Sessiya, rol, maktab qamrovi, CSRF, versiya va audit tekshiruvlari mavjud server yo‘llarida saqlanadi. Nomlar React matni sifatida chiqariladi; HTMLga o‘xshash sun’iy nom brauzerda bajarilmasligi tekshirildi. Kontaktlar yoki tug‘ilgan sana kartalarga/taqsimlash jadvaliga qo‘shilmadi.
 
 Ushbu UI yangilanishida guruhlarga oid **52 ta test o‘tdi**; tanlangan test filtriga kirmagan 114 ta test ishga tushirilmadi. TypeScript va to‘liq API/Next build o‘tdi, production dependency auditida 0 zaiflik topildi. Sun’iy ma’lumotli Chromium tekshiruvi sinf/daraja kartalari, qidirish, yangi sxemani tanlash, bo‘sh/arxiv holati, qator/checkbox/klaviatura, nusxalash/boshqaruv istisnolari, tarixiy sana, 8/12 qator, haqiqiy auditli biriktirish, sxema almashishi hamda DOM/DTO/storage/tarmoq cheklovlarini qamradi. Haqiqiy o‘quvchi ma’lumotlari ishlatilmadi.
+
+### CI test vaqti — 2026-10-11
+
+PR #19 dagi GitHub tekshiruvida 5 000 qatorli guruh importining end-to-end testi umumiy 20 soniyalik Vitest limitidan oshgan; qolgan 195 ta test o‘tgan. Bu limit o‘nta sinf/guruh yaratish, 5 000 sun’iy o‘quvchini tayyorlash, XLSXni yaratish/tekshirish, tasdiqlash va yakuniy ro‘yxat tekshiruvining barchasini qamraydi. Faqat shu testga 60 soniya berildi; boshqa testlarning 20 soniyalik limiti, parser cheklovlari, serverning 10 soniyalik tranzaksiya limiti va tasdiqlashning `< 10000 ms` assertioni o‘zgarmadi. Test o‘tkazib yuborilmadi va retry qo‘shilmadi; ilova kodi o‘zgarmadi.
+
+Lokal bosqich o‘lchovi: tayanch fixture 843 ms, sinf/guruhlar 521 ms, 5 000 yozuvni tayyorlash 1 937 ms, workbook/preview 1 606 ms, tasdiqlash 3 122 ms, sonlar/ro‘yxat tekshiruvi 219 ms. Bu lokal o‘lchov GitHub runneridagi tezlik kafolati emas. Diagnostik log faqat sun’iy test vaqtlarini ko‘rsatdi va Gitga kiritilmadi.
+
+Tuzatishdan so‘ng `npm test`: **196 ta test / 8 fayl o‘tdi**, test o‘tkazib yuborilmadi. API build shu buyruq tarkibida muvaffaqiyatli bajarildi. GitHubdagi buyruqqa mos `npm audit --audit-level=high` ham o‘tdi: barcha dependencylar bo‘yicha 0 zaiflik. GitHub Actions/PR holatini o‘qish bu muhitda `Forbidden` bilan cheklangan; lokal natija yangi CI natijasi deb ko‘rsatilmaydi.
