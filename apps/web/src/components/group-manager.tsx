@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, MouseEvent, useEffect, useState } from "react";
 import {
   History,
   Pencil,
@@ -42,6 +42,7 @@ import {
 } from "./group-forms";
 import { GroupExportButton } from "./group-export-button";
 import { GroupImport } from "./group-import";
+import { GroupSchemeCards } from "./group-scheme-cards";
 export function GroupManager({
   mode = "INTERNAL_GROUP",
 }: {
@@ -152,7 +153,9 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
     [subjects, setSubjects] = useState<Subject[]>([]),
     [schemes, setSchemes] = useState<Scheme[]>([]),
     [schemeId, setSchemeId] = useState(""),
+    [schemeQuery, setSchemeQuery] = useState(""),
     [groups, setGroups] = useState<Group[]>([]),
+    [groupsBusy, setGroupsBusy] = useState(false),
     [plans, setPlans] = useState<Page<Plan> | null>(null),
     [plansBusy, setPlansBusy] = useState(true),
     [cursors, setCursors] = useState<(string | null)[]>([null]);
@@ -170,7 +173,12 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
     [deleteGroup, setDeleteGroup] = useState<Group | null>(null);
   const locked = !["ACTIVE", "DRAFT"].includes(year.status),
     scheme = schemes.find((s) => s.id === schemeId);
-  function saved() {
+  function saved(newSchemeId?: string) {
+    if (newSchemeId) {
+      setSchemeId(newSchemeId);
+      setSchemeQuery("");
+      setGroups([]);
+    }
     setConfig(null);
     setTeacherGroup(null);
     setClosePlan(null);
@@ -220,11 +228,13 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
     return () => c.abort();
   }, [year.id, revision, mode]);
   useEffect(() => {
+    setGroups([]);
     if (!schemeId) {
-      setGroups([]);
+      setGroupsBusy(false);
       return;
     }
     const c = new AbortController();
+    setGroupsBusy(true);
     catalog<Group>("/groups?schemeId=" + schemeId, c.signal)
       .then((v) => {
         if (!c.signal.aborted)
@@ -239,6 +249,9 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           setGroups([]);
           setError(e instanceof Error ? e.message : "Guruhlar yuklanmadi.");
         }
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setGroupsBusy(false);
       });
     return () => c.abort();
   }, [schemeId, revision]);
@@ -331,28 +344,19 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                 Sxema yaratish
               </Button>
             </div>
-            <label className="group-scheme-select">
-              Fan va sxema
-              <select
-                value={schemeId}
-                aria-label="Fan va sxema"
-                onChange={(e) => {
-                  setSchemeId(e.target.value);
-                  setGroups([]);
-                }}
-                disabled={busy}
-              >
-                <option value="">
-                  {busy ? "Yuklanmoqda…" : "Sxema tanlang"}
-                </option>
-                {schemes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {schemeHeading(s)} · {s.code}
-                    {s.active ? "" : " · Arxiv"}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <GroupSchemeCards
+              schemes={schemes}
+              selectedId={schemeId}
+              busy={busy}
+              query={schemeQuery}
+              onQuery={setSchemeQuery}
+              onSelect={(id) => {
+                if (id === schemeId) return;
+                setSchemeId(id);
+                setGroups([]);
+                setGroupsBusy(true);
+              }}
+            />
             {scheme && (
               <div className="group-scheme-info">
                 <div>
@@ -486,15 +490,23 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                     </tbody>
                   </table>
                 </div>
-                {!groups.length && (
-                  <p className="empty">Bu sxemada guruh yo‘q.</p>
+                {groupsBusy && (
+                  <p className="empty" role="status">
+                    Guruhlar yuklanmoqda…
+                  </p>
+                )}
+                {!groupsBusy && !groups.length && (
+                  <p className="empty">
+                    Hali guruh yaratilmagan. «Guruh yaratish» tugmasi orqali
+                    birinchi guruhni oching.
+                  </p>
                 )}
               </section>
               <GroupRoster
                 key={"roster:" + schemeId}
                 scheme={scheme}
                 groups={groups}
-                locked={locked || !scheme.active}
+                locked={locked || !scheme.active || groupsBusy}
                 revision={revision}
                 onSaved={saved}
               />
@@ -737,6 +749,26 @@ function GroupRosterTable({
       dateValue(g.startDate) <= filter.date &&
       dateValue(g.endDate) > filter.date,
   );
+  function toggleRow(id: string) {
+    if (!editable) return;
+    setSelected((v) =>
+      v.includes(id) ? v.filter((value) => value !== id) : [...v, id],
+    );
+  }
+  function selectRow(e: MouseEvent<HTMLTableRowElement>, id: string) {
+    if (
+      !editable ||
+      !(e.target instanceof Element) ||
+      e.target.closest(
+        "input,button,a,select,textarea,label,[role=button],[role=link],[contenteditable=true],[data-row-action]",
+      )
+    )
+      return;
+    const text = window.getSelection();
+    if (text && !text.isCollapsed && e.currentTarget.contains(text.anchorNode))
+      return;
+    toggleRow(id);
+  }
   function act(kind: MembershipAction["kind"]) {
     const id = kind === "end" ? source : target;
     if (!id) return;
@@ -893,20 +925,20 @@ function GroupRosterTable({
               </thead>
               <tbody>
                 {visibleRows.map((r) => (
-                  <tr key={r.id}>
+                  <tr
+                    key={r.id}
+                    className={`group-selectable-row ${selected.includes(r.id) ? "is-selected" : ""}`}
+                    aria-selected={selected.includes(r.id)}
+                    data-selectable={editable ? "true" : "false"}
+                    onClick={(e) => selectRow(e, r.id)}
+                  >
                     <td>
                       <input
                         type="checkbox"
                         disabled={!editable}
                         aria-label={r.studentNo + " ni tanlash"}
                         checked={selected.includes(r.id)}
-                        onChange={(e) =>
-                          setSelected(
-                            e.target.checked
-                              ? [...selected, r.id]
-                              : selected.filter((id) => id !== r.id),
-                          )
-                        }
+                        onChange={() => toggleRow(r.id)}
                       />
                     </td>
                     <td>{r.studentNo}</td>
