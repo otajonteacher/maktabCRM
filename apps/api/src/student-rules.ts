@@ -1,11 +1,13 @@
 import { Prisma } from "@prisma/client";
-export const schoolToday = () =>
-  new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Tashkent",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+// Reuse the formatter, not its date value: every call still reads the current
+// server date in Asia/Tashkent, including across midnight during long imports.
+const schoolDayFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Tashkent",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const schoolToday = () => schoolDayFormatter.format(new Date());
 export const dateOnly = (value: string) => new Date(value + "T00:00:00Z");
 export const nextDate = (value: Date) => new Date(value.getTime() + 86400000);
 // Count concurrent seats over the entire proposed interval, including transfers,

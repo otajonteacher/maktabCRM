@@ -18,6 +18,7 @@ export const actionNames: Record<string, string> = {
   LOGOUT: "Tizimdan chiqdi",
   LOGIN_DENIED: "Kirish rad etildi",
   ACCESS_DENIED: "Amalga ruxsat rad etildi",
+  SCHEDULE_TIMES_CREATED: 'Dars vaqtlari yaratildi', SCHEDULE_TIMES_CHANGED: 'Dars vaqtlari yangi davrdan o‘zgartirildi', SCHEDULE_LESSON_CREATED: 'Dars jadvalga qo‘shildi', SCHEDULE_LESSON_CHANGED: 'Jadvaldagi dars tahrirlandi', SCHEDULE_LESSON_ENDED: 'Jadvaldagi dars yakunlandi',
   SCHOOL_UPDATED: "Maktab sozlamalari o‘zgardi",
   ACADEMIC_YEAR_CREATED: "O‘quv yili yaratildi",
   ACADEMIC_YEAR_UPDATED: "O‘quv yili o‘zgardi",

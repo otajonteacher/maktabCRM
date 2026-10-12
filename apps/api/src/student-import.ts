@@ -29,6 +29,7 @@ import {
   Max,
   Min,
   validate,
+  ValidationError,
 } from "class-validator";
 import {
   createCipheriv,
@@ -196,9 +197,67 @@ const reportSelect = {
   failureCode: true,
   expiresAt: true,
 } as const;
+type FieldChecks = Map<
+  number,
+  { contactErrors: ValidationError[]; errors: ValidationError[] }
+>;
+function importFields(values: string[]) {
+  const v = values.map((value) => value.trim());
+  const gender = v[5].toUpperCase();
+  const profile = Object.assign(new StudentBody(), {
+    lastName: v[1],
+    firstName: v[2],
+    middleName: v[3],
+    birthDate: v[4] || null,
+    gender:
+      gender === "OGIL"
+        ? StudentGender.MALE
+        : gender === "QIZ"
+          ? StudentGender.FEMALE
+          : StudentGender.UNKNOWN,
+  });
+  const guardian = Object.assign(new GuardianContact(), {
+    lastName: v[8],
+    firstName: v[9],
+    middleName: v[10],
+    relationship:
+      (
+        { OTA: "FATHER", ONA: "MOTHER", VASIY: "GUARDIAN" } as Record<
+          string,
+          string
+        >
+      )[v[11].toUpperCase()] || v[11],
+    phone: v[12],
+    secondaryPhone: v[13],
+    email: v[14],
+    telegram: v[15],
+  });
+  return { values: v, profile, guardian };
+}
+async function checkImportFields(rows: Row[]): Promise<FieldChecks> {
+  const result: FieldChecks = new Map();
+  for (const row of rows) {
+    const { profile, guardian } = importFields(row.values);
+    const options = {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      validationError: { target: false, value: false },
+    };
+    result.set(row.row, {
+      contactErrors: await validate(guardian, options),
+      errors: await validate(profile, options),
+    });
+  }
+  return result;
+}
+
 @Injectable()
 export class StudentImportService implements OnModuleDestroy {
   private readonly cleanupTimer: NodeJS.Timeout;
+  private readonly preparations = new Map<
+    string,
+    { ciphertext: string; checks: Promise<FieldChecks>; users: number }
+  >();
   constructor(
     private readonly db: Database,
     private readonly academic: AcademicService,
@@ -212,6 +271,7 @@ export class StudentImportService implements OnModuleDestroy {
   }
   onModuleDestroy() {
     clearInterval(this.cleanupTimer);
+    this.preparations.clear();
   }
   async cleanup() {
     await this.db.studentImport.deleteMany({
@@ -230,6 +290,7 @@ export class StudentImportService implements OnModuleDestroy {
     rows: Row[],
     academicYearId: string,
     mode: ImportMode = "CREATE",
+    fieldChecks?: FieldChecks,
   ) {
     const year = await this.academic.year(tx, schoolId, academicYearId);
     if (mode === "CREATE") this.academic.editable(year.status);
@@ -286,6 +347,7 @@ export class StudentImportService implements OnModuleDestroy {
     const issue = (row: Row, column: number, message: string) =>
       issues.push({ row: row.row, column: HEADERS[column], message });
     for (const row of rows) {
+      const { values, profile, guardian } = importFields(row.values);
       const [
         number,
         lastName,
@@ -303,42 +365,16 @@ export class StudentImportService implements OnModuleDestroy {
         secondaryPhone,
         email,
         telegram,
-      ] = row.values.map((v) => v.trim());
+      ] = values;
       const studentNo = number.toUpperCase(),
         gender = genderText.toUpperCase();
-      const profile = Object.assign(new StudentBody(), {
-        lastName,
-        firstName,
-        middleName,
-        birthDate: birthDate || null,
-        gender:
-          gender === "OGIL"
-            ? StudentGender.MALE
-            : gender === "QIZ"
-              ? StudentGender.FEMALE
-              : StudentGender.UNKNOWN,
-      });
-      const guardian = Object.assign(new GuardianContact(), {
-        lastName: guardianLastName,
-        firstName: guardianFirstName,
-        middleName: guardianMiddleName,
-        relationship:
-          (
-            { OTA: "FATHER", ONA: "MOTHER", VASIY: "GUARDIAN" } as Record<
-              string,
-              string
-            >
-          )[relationshipText.toUpperCase()] || relationshipText,
-        phone,
-        secondaryPhone,
-        email,
-        telegram,
-      });
-      const contactErrors = await validate(guardian, {
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        validationError: { target: false, value: false },
-      });
+      const contactErrors =
+        fieldChecks?.get(row.row)?.contactErrors ??
+        (await validate(guardian, {
+          whitelist: true,
+          forbidNonWhitelisted: true,
+          validationError: { target: false, value: false },
+        }));
       const contactColumns: Record<string, number> = {
         lastName: 8,
         firstName: 9,
@@ -363,11 +399,13 @@ export class StudentImportService implements OnModuleDestroy {
                   ? "Telegram @username ko‘rinishida bo‘lsin yoki bo‘sh qoldiring; havola kiritmang."
                   : "Vasiy maydoni formati yoki uzunligi noto‘g‘ri. Ism va familiya majburiy.",
         );
-      const errors = await validate(profile, {
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        validationError: { target: false, value: false },
-      });
+      const errors =
+        fieldChecks?.get(row.row)?.errors ??
+        (await validate(profile, {
+          whitelist: true,
+          forbidNonWhitelisted: true,
+          validationError: { target: false, value: false },
+        }));
       const columns: Record<string, number> = {
         lastName: 1,
         firstName: 2,
@@ -714,145 +752,194 @@ export class StudentImportService implements OnModuleDestroy {
       issuePages: Math.ceil(job.errors / 200),
     };
   }
-  confirm(req: AuthRequest, id: string) {
-    return this.academic.write(req, async (tx) => {
-      const job = await this.owned(tx, req, id);
-      if (job.status === "COMPLETED")
-        return {
-          id,
-          status: job.status,
-          accepted: job.accepted,
-          unchanged: job.unchanged,
-          mode: job.mode,
-        };
-      if (job.status !== "READY" || !job.encryptedPreview)
-        throw new StudentImportError("IMPORT_INVALID", 409);
-      const preview = unseal(id, job.encryptedPreview);
-      if (
-        preview.hash !== job.sourceHash ||
-        preview.version !== job.templateVersion ||
-        preview.version !== TEMPLATE_VERSION
-      )
-        throw new StudentImportError("IMPORT_CHANGED", 409);
-      const checked = await this.validateRows(
-        tx,
-        req.actor.schoolId,
-        preview.rows,
-        job.academicYearId,
-        job.mode as ImportMode,
-      );
-      if (
-        checked.issues.length ||
-        normalizedHash(checked.bodies) !== preview.normalizedHash
-      )
-        throw new StudentImportError("IMPORT_CHANGED", 409);
-      // Keep each statement below PostgreSQL's parameter limit and serialize adapter queries in this transaction.
-      const created =
-        job.mode === "CREATE"
-          ? checked.bodies.map((body) => ({ id: randomUUID(), body }))
-          : [];
-      if (job.mode === "CREATE") {
-        const contentHash = creationHash(job.academicYearId, checked.bodies);
+  async confirm(req: AuthRequest, id: string) {
+    // Pure DTO validation is bounded and runs before holding DB locks. The exact
+    // encrypted envelope, actor/session and all mutable sources are rechecked
+    // under the existing school transaction before any write.
+    const initial = await this.owned(this.db, req, id);
+    let prepared: FieldChecks | undefined;
+    let entry:
+      | { ciphertext: string; checks: Promise<FieldChecks>; users: number }
+      | undefined;
+    let held = false;
+    try {
+      if (initial.status === "READY" && initial.encryptedPreview) {
+        const preview = unseal(id, initial.encryptedPreview);
         if (
-          await tx.studentCreationReceipt.findUnique({
-            where: {
-              schoolId_contentHash: {
-                schoolId: req.actor.schoolId,
-                contentHash,
-              },
-            },
-            select: { importId: true },
-          })
+          preview.hash !== initial.sourceHash ||
+          preview.version !== initial.templateVersion ||
+          preview.version !== TEMPLATE_VERSION ||
+          preview.rows.length > 5000
         )
-          throw new StudentImportError("IMPORT_DUPLICATE", 409);
-        await tx.$executeRaw`INSERT INTO "StudentCreationReceipt" ("schoolId","contentHash","importId") VALUES (${req.actor.schoolId},${contentHash},${id}::uuid)`;
-        for (let start = 0; start < checked.bodies.length; start += 1000) {
-          await tx.student.createMany({
-            data: created
-              .slice(start, start + 1000)
-              .map(({ id: studentId, body }) => ({
-                id: studentId,
-                schoolId: req.actor.schoolId,
-                importId: id,
-                ...this.students.data(body.profile),
-                status: body.classId ? ("ACTIVE" as const) : ("READY" as const),
-              })),
-          });
+          throw new StudentImportError("IMPORT_CHANGED", 409);
+        entry = this.preparations.get(id);
+        if (entry && entry.ciphertext !== initial.encryptedPreview)
+          throw new StudentImportError("IMPORT_CHANGED", 409);
+        if (!entry) {
+          if (this.preparations.size >= 2) throw new HttpException("Busy", 429);
+          entry = {
+            ciphertext: initial.encryptedPreview,
+            checks: checkImportFields(preview.rows),
+            users: 0,
+          };
+          this.preparations.set(id, entry);
         }
-        const enrollments = created
-          .filter(({ body }) => body.classId)
-          .map(({ id: studentId, body }) => ({
-            schoolId: req.actor.schoolId,
-            studentId,
-            classId: body.classId!,
-            startDate: dateOnly(body.admissionDate!),
-            endDate: dateOnly(body.endDate!),
-          }));
-        for (let start = 0; start < enrollments.length; start += 1000)
-          await tx.classEnrollment.createMany({
-            data: enrollments.slice(start, start + 1000),
-          });
+        entry.users++;
+        held = true;
+        prepared = await entry.checks;
       }
-      const additions = checked.bodies
-        .map((b, index) => ({
-          body: b,
-          id: randomUUID(),
-          studentId: job.mode === "CREATE" ? created[index].id : b.studentId!,
-        }))
-        .filter((a) => !a.body.unchanged);
-      for (let start = 0; start < additions.length; start += 1000) {
-        const batch = additions.slice(start, start + 1000);
-        await tx.guardian.createMany({
-          data: batch.map((a) => ({
-            id: a.id,
-            schoolId: req.actor.schoolId,
-            ...this.students.contactData(a.body.guardian),
-          })),
-        });
-        await tx.studentGuardian.createMany({
-          data: batch.map((a) => ({
-            schoolId: req.actor.schoolId,
-            studentId: a.studentId,
-            guardianId: a.id,
-            importId: id,
-            relationship: a.body.guardian.relationship,
-            primaryContact: true,
-            financialAccess: false,
-            notifications: false,
-            confirmedById: req.actor.id,
-          })),
-        });
-        if (job.mode === "CONTACTS")
-          await tx.student.updateMany({
-            where: {
+      return await this.academic.write(req, async (tx) => {
+        const job = await this.owned(tx, req, id);
+        if (job.status === "COMPLETED")
+          return {
+            id,
+            status: job.status,
+            accepted: job.accepted,
+            unchanged: job.unchanged,
+            mode: job.mode,
+          };
+        if (job.status !== "READY" || !job.encryptedPreview)
+          throw new StudentImportError("IMPORT_INVALID", 409);
+        if (entry && job.encryptedPreview !== entry.ciphertext)
+          throw new StudentImportError("IMPORT_CHANGED", 409);
+        const preview = unseal(id, job.encryptedPreview);
+        if (
+          preview.hash !== job.sourceHash ||
+          preview.version !== job.templateVersion ||
+          preview.version !== TEMPLATE_VERSION
+        )
+          throw new StudentImportError("IMPORT_CHANGED", 409);
+        const checked = await this.validateRows(
+          tx,
+          req.actor.schoolId,
+          preview.rows,
+          job.academicYearId,
+          job.mode as ImportMode,
+          prepared,
+        );
+        if (
+          checked.issues.length ||
+          normalizedHash(checked.bodies) !== preview.normalizedHash
+        )
+          throw new StudentImportError("IMPORT_CHANGED", 409);
+        // Keep each statement below PostgreSQL's parameter limit and serialize adapter queries in this transaction.
+        const created =
+          job.mode === "CREATE"
+            ? checked.bodies.map((body) => ({ id: randomUUID(), body }))
+            : [];
+        if (job.mode === "CREATE") {
+          const contentHash = creationHash(job.academicYearId, checked.bodies);
+          if (
+            await tx.studentCreationReceipt.findUnique({
+              where: {
+                schoolId_contentHash: {
+                  schoolId: req.actor.schoolId,
+                  contentHash,
+                },
+              },
+              select: { importId: true },
+            })
+          )
+            throw new StudentImportError("IMPORT_DUPLICATE", 409);
+          await tx.$executeRaw`INSERT INTO "StudentCreationReceipt" ("schoolId","contentHash","importId") VALUES (${req.actor.schoolId},${contentHash},${id}::uuid)`;
+          for (let start = 0; start < checked.bodies.length; start += 1000) {
+            await tx.student.createMany({
+              data: created
+                .slice(start, start + 1000)
+                .map(({ id: studentId, body }) => ({
+                  id: studentId,
+                  schoolId: req.actor.schoolId,
+                  importId: id,
+                  ...this.students.data(body.profile),
+                  status: body.classId
+                    ? ("ACTIVE" as const)
+                    : ("READY" as const),
+                })),
+            });
+          }
+          const enrollments = created
+            .filter(({ body }) => body.classId)
+            .map(({ id: studentId, body }) => ({
               schoolId: req.actor.schoolId,
-              id: { in: batch.map((a) => a.studentId) },
-            },
-            data: { version: { increment: 1 } },
+              studentId,
+              classId: body.classId!,
+              startDate: dateOnly(body.admissionDate!),
+              endDate: dateOnly(body.endDate!),
+            }));
+          for (let start = 0; start < enrollments.length; start += 1000)
+            await tx.classEnrollment.createMany({
+              data: enrollments.slice(start, start + 1000),
+            });
+        }
+        const additions = checked.bodies
+          .map((b, index) => ({
+            body: b,
+            id: randomUUID(),
+            studentId: job.mode === "CREATE" ? created[index].id : b.studentId!,
+          }))
+          .filter((a) => !a.body.unchanged);
+        for (let start = 0; start < additions.length; start += 1000) {
+          const batch = additions.slice(start, start + 1000);
+          await tx.guardian.createMany({
+            data: batch.map((a) => ({
+              id: a.id,
+              schoolId: req.actor.schoolId,
+              ...this.students.contactData(a.body.guardian),
+            })),
           });
-      }
-      const accepted =
-        job.mode === "CREATE" ? created.length : additions.length;
-      const unchanged = checked.bodies.length - additions.length;
-      await tx.studentImport.update({
-        where: { id },
-        data: {
-          status: "COMPLETED",
-          accepted,
-          unchanged,
-          encryptedPreview: null,
-        },
+          await tx.studentGuardian.createMany({
+            data: batch.map((a) => ({
+              schoolId: req.actor.schoolId,
+              studentId: a.studentId,
+              guardianId: a.id,
+              importId: id,
+              relationship: a.body.guardian.relationship,
+              primaryContact: true,
+              financialAccess: false,
+              notifications: false,
+              confirmedById: req.actor.id,
+            })),
+          });
+          if (job.mode === "CONTACTS")
+            await tx.student.updateMany({
+              where: {
+                schoolId: req.actor.schoolId,
+                id: { in: batch.map((a) => a.studentId) },
+              },
+              data: { version: { increment: 1 } },
+            });
+        }
+        const accepted =
+          job.mode === "CREATE" ? created.length : additions.length;
+        const unchanged = checked.bodies.length - additions.length;
+        await tx.studentImport.update({
+          where: { id },
+          data: {
+            status: "COMPLETED",
+            accepted,
+            unchanged,
+            encryptedPreview: null,
+          },
+        });
+        await audit(tx, {
+          actorId: req.actor.id,
+          actorName: req.actor.name,
+          actorRole: req.actor.role,
+          action: "STUDENT_IMPORT_COMPLETED",
+          entityId: id,
+          after: { status: "COMPLETED", accepted, unchanged, mode: job.mode },
+        });
+        return { id, status: "COMPLETED", accepted, unchanged, mode: job.mode };
       });
-      await audit(tx, {
-        actorId: req.actor.id,
-        actorName: req.actor.name,
-        actorRole: req.actor.role,
-        action: "STUDENT_IMPORT_COMPLETED",
-        entityId: id,
-        after: { status: "COMPLETED", accepted, unchanged, mode: job.mode },
-      });
-      return { id, status: "COMPLETED", accepted, unchanged, mode: job.mode };
-    });
+    } finally {
+      if (
+        held &&
+        entry &&
+        --entry.users === 0 &&
+        this.preparations.get(id) === entry
+      )
+        this.preparations.delete(id);
+    }
   }
   cancel(req: AuthRequest, id: string) {
     return this.academic.write(req, async (tx) => {
