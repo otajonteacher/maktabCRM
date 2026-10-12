@@ -4,6 +4,7 @@ import {Transform, Type} from 'class-transformer';
 import {IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength} from 'class-validator';
 import {Database} from './database';
 import {audit} from './audit';
+import {scheduleDbError} from './schedule-rules';
 import {AuthRequest, Director} from './security';
 import {dateOnly,enrollmentPeak,nextDate,schoolToday} from './student-rules';
 
@@ -118,6 +119,7 @@ export class AcademicService {
         return work(tx);
       },{maxWait:5000,timeout:10000});
     } catch(error) {
+      const scheduleError=scheduleDbError(error);if(scheduleError)throw scheduleError;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (error.code==='P2002') throw new AcademicError('DUPLICATE',409);
         if (error.code==='P2003') throw new AcademicError('REFERENCE');

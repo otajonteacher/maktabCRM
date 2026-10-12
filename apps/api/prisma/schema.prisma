@@ -32,6 +32,7 @@ model School {
   studentNumberCounter StudentNumberCounter?
   studentCreationReceipts StudentCreationReceipt[]
   groupSchemes GroupScheme[]
+  bellSchedules BellSchedule[]
 }
 model User {
   id String @id @default(uuid()) @db.Uuid
@@ -147,6 +148,7 @@ model AcademicYear {
   groupSchemes GroupScheme[]
   @@unique([id, schoolId])
   @@unique([schoolId, name])
+  bellSchedules BellSchedule[]
 }
 model Term {
   id String @id @default(uuid()) @db.Uuid
@@ -192,6 +194,7 @@ model Room {
   classes SchoolClass[]
   @@unique([id, schoolId])
   @@unique([schoolId, code])
+  scheduleLessons ScheduleLesson[]
 }
 model SchoolClass {
   id String @id @default(uuid()) @db.Uuid
@@ -385,6 +388,7 @@ model StaffProfile {
   @@unique([schoolId, employeeNo])
   @@unique([userId, schoolId])
   @@index([schoolId, active, kind, createdAt, id])
+  scheduleLessons ScheduleLesson[]
 }
 model StaffSubject {
   id String @id @default(uuid()) @db.Uuid
@@ -476,6 +480,8 @@ model ClassTeachingPlan {
   members GroupMember[]
   @@unique([id, schemeId, schoolId])
   @@index([schoolId, classId, subjectId, startDate, endDate])
+  scheduleLessons ScheduleLesson[]
+  @@unique([id, schoolId])
 }
 model TeachingGroup {
   id String @id @default(uuid()) @db.Uuid
@@ -498,6 +504,7 @@ model TeachingGroup {
   @@unique([id, schemeId, schoolId])
   @@unique([schemeId, code])
   @@index([schoolId, schemeId, active, createdAt, id])
+  scheduleLessons ScheduleLesson[]
 }
 model GroupTeacherAssignment {
   id String @id @default(uuid()) @db.Uuid
@@ -553,4 +560,62 @@ model GroupImport {
   expiresAt DateTime @db.Timestamptz(3)
   @@index([expiresAt])
   @@index([actorId, status])
+}
+
+
+model BellSchedule {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYearId String @db.Uuid
+  academicYear AcademicYear @relation(fields: [academicYearId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  name String
+  shift ClassShift
+  weekDays Int
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  slots BellSlot[]
+  @@unique([id, schoolId])
+  @@index([schoolId, academicYearId, shift, startDate, endDate])
+}
+model BellSlot {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  scheduleId String @db.Uuid
+  schedule BellSchedule @relation(fields: [scheduleId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  weekday Int
+  ordinal Int
+  startMinute Int
+  endMinute Int
+  lessons ScheduleLesson[]
+  @@unique([id, schoolId])
+  @@unique([scheduleId, weekday, ordinal])
+}
+model ScheduleLesson {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  slotId String @db.Uuid
+  slot BellSlot @relation(fields: [slotId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  planId String? @db.Uuid
+  plan ClassTeachingPlan? @relation(fields: [planId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  groupId String? @db.Uuid
+  group TeachingGroup? @relation(fields: [groupId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  teacherId String @db.Uuid
+  teacher StaffProfile @relation(fields: [teacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  roomId String @db.Uuid
+  room Room @relation(fields: [roomId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  seriesId String @db.Uuid
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, startDate, endDate])
+  @@index([seriesId])
+  @@index([slotId])
+  @@index([planId])
+  @@index([groupId])
+  @@index([teacherId])
+  @@index([roomId])
 }

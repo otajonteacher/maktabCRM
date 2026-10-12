@@ -40,7 +40,13 @@ export const STUDENT_HEADERS = [
   "vasiy_telegram",
 ];
 export const GROUP_TEMPLATE_VERSION = "maktabcrm:groups:v2";
-export const GROUP_HEADERS = ["oquvchi_raqami", "familiya", "ism", "otasining_ismi", "guruh_kodi"];
+export const GROUP_HEADERS = [
+  "oquvchi_raqami",
+  "familiya",
+  "ism",
+  "otasining_ismi",
+  "guruh_kodi",
+];
 type ImportKind = "teachers" | "students" | "groups";
 function schema(kind: ImportKind) {
   if (kind === "teachers")
@@ -71,11 +77,48 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
-  if (kind === "groups") return workbookParts([
-    {name:"Yoriqnoma",xml:worksheet([[version],["Malumotlar varag‘ini A2 dan to‘ldiring. Barcha kataklar matn."],["Tanlangan sxemadagi mavjud guruh kodlari va o‘quvchi raqamlarini yozing."],["Raqam va F.I.Sh. kartaga mos bo‘lsin. Sanalar guruhdan olinadi. 5000 qatorgacha."],["Faqat taqsimlash: boshqa guruhdagi o‘quvchini ko‘chirish alohida tasdiqlanadi."],["Formula, makros, tashqi havola, filtr va yashirin satrlar qabul qilinmaydi."]],[110])},
-    {name:"Malumotlar",xml:worksheet([headers,...rows],[24,26,24,30,24])},
-    {name:"Namuna",xml:worksheet([headers,["MAKTAB1","O‘rinov","Namuna","Sinov o‘g‘li","DARAJA1"]],[24,26,24,30,24])},
-  ],1);
+  if (kind === "groups")
+    return workbookParts(
+      [
+        {
+          name: "Yoriqnoma",
+          xml: worksheet(
+            [
+              [version],
+              ["Malumotlar varag‘ini A2 dan to‘ldiring. Barcha kataklar matn."],
+              [
+                "Tanlangan sxemadagi mavjud guruh kodlari va o‘quvchi raqamlarini yozing.",
+              ],
+              [
+                "Raqam va F.I.Sh. kartaga mos bo‘lsin. Sanalar guruhdan olinadi. 5000 qatorgacha.",
+              ],
+              [
+                "Faqat taqsimlash: boshqa guruhdagi o‘quvchini ko‘chirish alohida tasdiqlanadi.",
+              ],
+              [
+                "Formula, makros, tashqi havola, filtr va yashirin satrlar qabul qilinmaydi.",
+              ],
+            ],
+            [110],
+          ),
+        },
+        {
+          name: "Malumotlar",
+          xml: worksheet([headers, ...rows], [24, 26, 24, 30, 24]),
+        },
+        {
+          name: "Namuna",
+          xml: worksheet(
+            [
+              headers,
+              ["MAKTAB1", "O‘rinov", "Namuna", "Sinov o‘g‘li", "DARAJA1"],
+            ],
+            [24, 26, 24, 30, 24],
+          ),
+        },
+      ],
+      1,
+    );
   const widths =
     kind === "students"
       ? [22, 24, 22, 28, 20, 12, 16, 20, 24, 22, 28, 22, 24, 26, 32, 26]
@@ -186,11 +229,55 @@ type Node = {
   children: Node[];
   text: string;
 };
+const forbiddenXmlElements = new Set([
+  "f",
+  "formula",
+  "formula1",
+  "formula2",
+  "hyperlink",
+  "oleObject",
+  "externalReference",
+  "connection",
+  "ddeLink",
+  "oleLink",
+  "controls",
+  "dataValidations",
+]);
+const baseXmlNamespaces = new Set([
+  SS,
+  REL,
+  TYPES,
+  "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+  "http://purl.org/dc/elements/1.1/",
+  "http://purl.org/dc/terms/",
+  "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
+  "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
+  "http://schemas.openxmlformats.org/drawingml/2006/main",
+]);
+const emptyXmlAttributes: Record<string, string> = Object.freeze(
+  Object.create(null),
+);
+const emptyXmlChildren = Object.freeze([]) as unknown as Node[];
+function expectedXmlNamespace(part: string) {
+  return part === "[Content_Types].xml"
+    ? TYPES
+    : part.endsWith(".rels")
+      ? REL
+      : part.startsWith("xl/theme/")
+        ? "http://schemas.openxmlformats.org/drawingml/2006/main"
+        : part.startsWith("xl/")
+          ? SS
+          : null;
+}
 function xml(data: Buffer, part: string, columns: number): Node {
   const parser = new SaxesParser({ xmlns: true });
+  const expected = expectedXmlNamespace(part);
+  const inlineNamespaces =
+    part.startsWith("xl/worksheets/") || part === "xl/sharedStrings.xml";
   let root: Node | undefined;
   const stack: Node[] = [];
   let count = 0;
+  const maxNodes = Math.max(200000, columns * 5001 * 3 + 15000);
   parser.on("doctype", () => {
     throw Error("DTD");
   });
@@ -201,6 +288,8 @@ function xml(data: Buffer, part: string, columns: number): Node {
     throw Error("XML");
   });
   parser.on("opentag", (tag) => {
+    if (inlineNamespaces && expected && tag.uri !== expected)
+      throw Error("Namespace mismatch");
     // Excel may retain this built-in filter range after removing AutoFilter.
     // It is accepted only here and then checked as a bounded local range,
     // never evaluated as a formula or used to select the imported rows.
@@ -220,23 +309,10 @@ function xml(data: Buffer, part: string, columns: number): Node {
           a.value === "_xlnm._FilterDatabase",
       );
     if (
-      ++count > Math.max(200000, columns * 5001 * 3 + 15000) ||
+      ++count > maxNodes ||
       stack.length >= 24 ||
       (tag.local === "definedName" && !filterName) ||
-      [
-        "f",
-        "formula",
-        "formula1",
-        "formula2",
-        "hyperlink",
-        "oleObject",
-        "externalReference",
-        "connection",
-        "ddeLink",
-        "oleLink",
-        "controls",
-        "dataValidations",
-      ].includes(tag.local) ||
+      forbiddenXmlElements.has(tag.local) ||
       (tag.local === "extLst" &&
         !(
           stack.length === 1 &&
@@ -249,7 +325,7 @@ function xml(data: Buffer, part: string, columns: number): Node {
         ))
     )
       throw Error("Unsafe XML");
-    const attrs: Record<string, string> = Object.create(null);
+    let attrs = emptyXmlAttributes;
     for (const a of Object.values(tag.attributes)) {
       if (a.prefix === "xmlns" || a.name === "xmlns") continue;
       if (
@@ -262,6 +338,7 @@ function xml(data: Buffer, part: string, columns: number): Node {
         Object.hasOwn(attrs, a.local)
       )
         throw Error("Attributes");
+      if (attrs === emptyXmlAttributes) attrs = Object.create(null);
       attrs[a.local] = a.value;
     }
     if (
@@ -276,27 +353,20 @@ function xml(data: Buffer, part: string, columns: number): Node {
       name: tag.local,
       uri: tag.uri,
       attrs,
-      children: [],
+      children: emptyXmlChildren,
       text: "",
     };
-    if (stack.length) stack[stack.length - 1].children.push(node);
-    else {
+    if (stack.length) {
+      const parent = stack[stack.length - 1];
+      if (parent.children === emptyXmlChildren) parent.children = [];
+      parent.children.push(node);
+    } else {
       if (root) throw Error("Root");
       root = node;
     }
     if (
       !tag.uri ||
-      (![
-        SS,
-        REL,
-        TYPES,
-        "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-        "http://purl.org/dc/elements/1.1/",
-        "http://purl.org/dc/terms/",
-        "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
-        "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes",
-        "http://schemas.openxmlformats.org/drawingml/2006/main",
-      ].includes(tag.uri) &&
+      (!baseXmlNamespaces.has(tag.uri) &&
         !(part === "xl/workbook.xml" && [MC, AC, XR].includes(tag.uri)) &&
         !(part === "xl/styles.xml" && [X14, X15].includes(tag.uri)) &&
         !(part === "xl/theme/theme1.xml" && tag.uri === THM))
@@ -499,9 +569,14 @@ function stripOfficeMetadata(root: Node, part: string, columns: number) {
 const children = (node: Node, name: string) =>
   node.children.filter((n) => n.name === name);
 const child = (node: Node, name: string) => {
-  const nodes = children(node, name);
-  if (nodes.length !== 1) throw Error("Structure");
-  return nodes[0];
+  let found: Node | undefined;
+  for (const candidate of node.children)
+    if (candidate.name === name) {
+      if (found) throw Error("Structure");
+      found = candidate;
+    }
+  if (!found) throw Error("Structure");
+  return found;
 };
 async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
   if (
@@ -675,8 +750,10 @@ function cells(
       if (c.name !== "c") throw Error("Cell");
       const match = /^([A-Z]{1,2})(\d+)$/.exec(c.attrs.r || "");
       if (!match || Number(match[2]) !== rn) throw Error("Cell ref");
-      const index =
-        [...match[1]].reduce((v, n) => v * 26 + n.charCodeAt(0) - 64, 0) - 1;
+      let index = 0;
+      for (let i = 0; i < match[1].length; i++)
+        index = index * 26 + match[1].charCodeAt(i) - 64;
+      index--;
       if (
         index >= columns ||
         seen.has(index) ||
@@ -691,15 +768,18 @@ function cells(
         const inline = child(c, "is");
         if (inline.children.some((n) => n.name !== "t" && n.name !== "r"))
           throw Error("String");
-        value = inline.children
-          .map((n) =>
-            n.name === "t"
-              ? n.text
-              : children(n, "t")
-                  .map((t) => t.text)
-                  .join(""),
-          )
-          .join("");
+        value =
+          inline.children.length === 1 && inline.children[0].name === "t"
+            ? inline.children[0].text
+            : inline.children
+                .map((n) =>
+                  n.name === "t"
+                    ? n.text
+                    : children(n, "t")
+                        .map((t) => t.text)
+                        .join(""),
+                )
+                .join("");
       } else if (c.attrs.t === "s") {
         const number = Number(child(c, "v").text);
         if (!Number.isInteger(number) || number < 0 || number >= shared.length)
@@ -729,21 +809,15 @@ export async function parseTeacherXlsx(
   for (const [name, data] of parts) {
     if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
     const node = xml(data, name, headers.length);
-    const expected =
-      name === "[Content_Types].xml"
-        ? TYPES
-        : name.endsWith(".rels")
-          ? REL
-          : name.startsWith("xl/theme/")
-            ? "http://schemas.openxmlformats.org/drawingml/2006/main"
-            : name.startsWith("xl/")
-              ? SS
-              : null;
-    function namespaces(node: Node) {
-      if (expected && node.uri !== expected) throw Error("Namespace mismatch");
-      for (const child of node.children) namespaces(child);
+    if (!name.startsWith("xl/worksheets/") && name !== "xl/sharedStrings.xml") {
+      const expected = expectedXmlNamespace(name);
+      const check = (value: Node) => {
+        if (expected && value.uri !== expected)
+          throw Error("Namespace mismatch");
+        for (const child of value.children) check(child);
+      };
+      check(node);
     }
-    namespaces(node);
     parsed.set(name, node);
   }
   const get = (name: string) => {

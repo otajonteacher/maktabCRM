@@ -1,0 +1,805 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { Database } from "./database";
+import { AcademicService } from "./academic";
+import { AuthRequest, Director } from "./security";
+import { audit } from "./audit";
+import {
+  BellBody,
+  BellRevision,
+  ChoicesQuery,
+  EndLesson,
+  HistoryQuery,
+  LessonBody,
+  LessonRevision,
+  ScheduleQuery,
+  WeekQuery,
+} from "./schedule-dto";
+import { ScheduleError } from "./schedule-rules";
+import { dateOnly, nextDate, schoolToday } from "./student-rules";
+import { classSelect, teacherSelect } from "./group-rules";
+const slotSelect = {
+  id: true,
+  weekday: true,
+  ordinal: true,
+  startMinute: true,
+  endMinute: true,
+} as const;
+const bellSelect = {
+  id: true,
+  academicYearId: true,
+  name: true,
+  shift: true,
+  weekDays: true,
+  startDate: true,
+  endDate: true,
+  version: true,
+  slots: {
+    select: slotSelect,
+    orderBy: [
+      { weekday: "asc" },
+      { ordinal: "asc" },
+    ] as Prisma.BellSlotOrderByWithRelationInput[],
+  },
+} as const;
+const sourcePlan = {
+  id: true,
+  classId: true,
+  startDate: true,
+  endDate: true,
+  schoolClass: { select: classSelect },
+  subject: { select: { id: true, name: true, code: true } },
+  teacher: { select: teacherSelect },
+} as const;
+const groupSource = {
+  id: true,
+  code: true,
+  name: true,
+  capacity: true,
+  startDate: true,
+  endDate: true,
+  scheme: {
+    select: {
+      academicYearId: true,
+      mode: true,
+      subject: { select: { id: true, name: true, code: true } },
+      plans: {
+        select: {
+          id: true,
+          startDate: true,
+          endDate: true,
+          schoolClass: { select: classSelect },
+        },
+      },
+    },
+  },
+} as const;
+const lessonSelect = {
+  id: true,
+  seriesId: true,
+  slotId: true,
+  planId: true,
+  groupId: true,
+  roomId: true,
+  teacherId: true,
+  startDate: true,
+  endDate: true,
+  version: true,
+  slot: {
+    select: {
+      ...slotSelect,
+      scheduleId: true,
+      schedule: { select: { academicYearId: true, shift: true, name: true } },
+    },
+  },
+  room: { select: { id: true, name: true, code: true } },
+  teacher: { select: teacherSelect },
+  plan: { select: sourcePlan },
+  group: { select: groupSource },
+} as const;
+type Tx = Prisma.TransactionClient;
+const json = (x: unknown) =>
+  JSON.parse(JSON.stringify(x)) as Prisma.InputJsonValue;
+function range(b: { startDate: string; endDate: string }) {
+  const start = dateOnly(b.startDate),
+    end = nextDate(dateOnly(b.endDate));
+  if (
+    b.startDate < schoolToday() ||
+    !(start < end) ||
+    !Number.isFinite(start.getTime()) ||
+    !Number.isFinite(end.getTime())
+  )
+    throw new ScheduleError("SCHEDULE_HISTORY", 400);
+  return { startDate: start, endDate: end };
+}
+function hasDay(from: Date, to: Date, weekday: number) {
+  const iso = from.getUTCDay() || 7;
+  return from.getTime() + ((weekday - iso + 7) % 7) * 86400000 < to.getTime();
+}
+@Injectable()
+export class ScheduleService {
+  constructor(
+    private readonly db: Database,
+    private readonly academic: AcademicService,
+  ) {}
+  async bell(tx: Tx, sid: string, id: string) {
+    const x = await tx.bellSchedule.findFirst({
+      where: { id, schoolId: sid },
+      select: bellSelect,
+    });
+    if (!x) throw new NotFoundException();
+    return x;
+  }
+  async lesson(tx: Tx, sid: string, id: string) {
+    const x = await tx.scheduleLesson.findFirst({
+      where: { id, schoolId: sid },
+      select: lessonSelect,
+    });
+    if (!x) throw new NotFoundException();
+    return x;
+  }
+  async record(
+    tx: Tx,
+    r: AuthRequest,
+    action: string,
+    id: string,
+    after: unknown,
+    before?: unknown,
+    reason?: string,
+  ) {
+    await audit(tx, {
+      actorId: r.actor.id,
+      actorName: r.actor.name,
+      actorRole: r.actor.role,
+      action,
+      entityId: id,
+      after: json(after),
+      ...(before ? { before: json(before) } : {}),
+      ...(reason ? { reason } : {}),
+    });
+  }
+  async checkBell(tx: Tx, sid: string, b: BellBody) {
+    const dates = range(b),
+      year = await this.academic.year(tx, sid, b.academicYearId);
+    this.academic.editable(year.status);
+    if (
+      dates.startDate < year.startDate ||
+      dates.endDate > nextDate(year.endDate)
+    )
+      throw new ScheduleError("SCHEDULE_SOURCE", 400);
+    for (let day = 1; day <= b.weekDays; day++) {
+      const slots = b.slots
+        .filter((s) => s.weekday === day)
+        .sort((a, c) => a.ordinal - c.ordinal);
+      if (
+        !slots.length ||
+        slots.some(
+          (s, i) =>
+            s.ordinal !== i + 1 ||
+            s.startMinute >= s.endMinute ||
+            (i > 0 && slots[i - 1].endMinute > s.startMinute),
+        )
+      )
+        throw new ScheduleError("SCHEDULE_TIMES", 400);
+    }
+    if (b.slots.some((s) => s.weekday > b.weekDays))
+      throw new ScheduleError("SCHEDULE_TIMES", 400);
+    return dates;
+  }
+  async insertBell(tx: Tx, sid: string, b: BellBody) {
+    const dates = await this.checkBell(tx, sid, b);
+    if (
+      await tx.bellSchedule.count({
+        where: {
+          schoolId: sid,
+          academicYearId: b.academicYearId,
+          shift: b.shift,
+          startDate: { lt: dates.endDate },
+          endDate: { gt: dates.startDate },
+        },
+      })
+    )
+      throw new ScheduleError("SCHEDULE_OVERLAP");
+    const created = await tx.bellSchedule.create({
+      data: {
+        schoolId: sid,
+        academicYearId: b.academicYearId,
+        name: b.name,
+        shift: b.shift,
+        weekDays: b.weekDays,
+        ...dates,
+      },
+      select: { id: true },
+    });
+    await tx.bellSlot.createMany({
+      data: b.slots.map((s) => ({
+        ...s,
+        schoolId: sid,
+        scheduleId: created.id,
+      })),
+    });
+    return this.bell(tx, sid, created.id);
+  }
+  createBell(r: AuthRequest, b: BellBody) {
+    return this.academic.write(r, async (tx) => {
+      const x = await this.insertBell(tx, r.actor.schoolId, b);
+      await this.record(tx, r, "SCHEDULE_TIMES_CREATED", x.id, x);
+      return x;
+    });
+  }
+  async source(
+    tx: Tx,
+    sid: string,
+    b: LessonBody,
+    dates: ReturnType<typeof range>,
+  ) {
+    if (!!b.planId === !!b.groupId)
+      throw new ScheduleError("SCHEDULE_SOURCE", 400);
+    const slot = await tx.bellSlot.findFirst({
+      where: { id: b.slotId, schoolId: sid },
+      select: { ...slotSelect, schedule: { select: bellSelect } },
+    });
+    if (!slot) throw new NotFoundException();
+    if (
+      dates.startDate < slot.schedule.startDate ||
+      dates.endDate > slot.schedule.endDate ||
+      !hasDay(dates.startDate, dates.endDate, slot.weekday)
+    )
+      throw new ScheduleError("SCHEDULE_SOURCE", 400);
+    const year = await this.academic.year(
+      tx,
+      sid,
+      slot.schedule.academicYearId,
+    );
+    this.academic.editable(year.status);
+    const room = await tx.room.findFirst({
+      where: { id: b.roomId, schoolId: sid, active: true },
+      select: { id: true },
+    });
+    if (!room) throw new NotFoundException();
+    let teacherId: string | undefined;
+    if (b.planId) {
+      const p = await tx.classTeachingPlan.findFirst({
+        where: {
+          id: b.planId,
+          schoolId: sid,
+          mode: "WHOLE_CLASS",
+          startDate: { lte: dates.startDate },
+          endDate: { gte: dates.endDate },
+          schoolClass: {
+            active: true,
+            academicYearId: year.id,
+            shift: slot.schedule.shift,
+          },
+          subject: { active: true },
+        },
+        select: { teacherId: true },
+      });
+      teacherId = p?.teacherId || undefined;
+    }
+    if (b.groupId) {
+      const g = await tx.teachingGroup.findFirst({
+        where: {
+          id: b.groupId,
+          schoolId: sid,
+          active: true,
+          deletedAt: null,
+          startDate: { lte: dates.startDate },
+          endDate: { gte: dates.endDate },
+          scheme: {
+            active: true,
+            deletedAt: null,
+            academicYearId: year.id,
+            subject: { active: true },
+            plans: {
+              some: {
+                startDate: { lte: dates.startDate },
+                endDate: { gte: dates.endDate },
+              },
+              every: {
+                schoolClass: { active: true, shift: slot.schedule.shift },
+              },
+            },
+          },
+        },
+        select: {
+          teachers: {
+            where: {
+              startDate: { lte: dates.startDate },
+              endDate: { gte: dates.endDate },
+            },
+            select: { teacherId: true },
+          },
+        },
+      });
+      if (g?.teachers.length === 1) teacherId = g.teachers[0].teacherId;
+    }
+    if (!teacherId) throw new ScheduleError("SCHEDULE_SOURCE");
+    return teacherId;
+  }
+  async insertLesson(tx: Tx, sid: string, b: LessonBody, seriesId?: string) {
+    const dates = range(b),
+      teacherId = await this.source(tx, sid, b, dates),
+      id = randomUUID();
+    return tx.scheduleLesson.create({
+      data: {
+        id,
+        schoolId: sid,
+        slotId: b.slotId,
+        planId: b.planId || null,
+        groupId: b.groupId || null,
+        roomId: b.roomId,
+        teacherId,
+        ...dates,
+        seriesId: seriesId || id,
+      },
+      select: lessonSelect,
+    });
+  }
+  createLesson(r: AuthRequest, b: LessonBody) {
+    return this.academic.write(r, async (tx) => {
+      if (
+        (await tx.scheduleLesson.count({
+          where: {
+            schoolId: r.actor.schoolId,
+            endDate: { gt: dateOnly(schoolToday()) },
+          },
+        })) >= 5000
+      )
+        throw new ScheduleError("SCHEDULE_LIMIT");
+      const x = await this.insertLesson(tx, r.actor.schoolId, b);
+      await this.record(
+        tx,
+        r,
+        "SCHEDULE_LESSON_CREATED",
+        x.id,
+        this.snapshot(x),
+      );
+      return x;
+    });
+  }
+  snapshot(
+    x: Prisma.ScheduleLessonGetPayload<{ select: typeof lessonSelect }>,
+  ) {
+    return {
+      id: x.id,
+      seriesId: x.seriesId,
+      slotId: x.slotId,
+      planId: x.planId,
+      groupId: x.groupId,
+      roomId: x.roomId,
+      teacherId: x.teacherId,
+      startDate: x.startDate,
+      endDate: x.endDate,
+      version: x.version,
+    };
+  }
+  async end(tx: Tx, r: AuthRequest, id: string, b: EndLesson) {
+    const old = await this.lesson(tx, r.actor.schoolId, id);
+    this.academic.version(old, b.version);
+    const date = dateOnly(b.date);
+    if (b.date < schoolToday() || date < old.startDate || date >= old.endDate)
+      throw new ScheduleError("SCHEDULE_HISTORY");
+    const year = await this.academic.year(
+      tx,
+      r.actor.schoolId,
+      old.slot.schedule.academicYearId,
+    );
+    this.academic.editable(year.status);
+    await tx.scheduleLesson.update({
+      where: { id, schoolId: r.actor.schoolId, version: b.version },
+      data: { endDate: date, version: { increment: 1 } },
+    });
+    return old;
+  }
+  endLesson(r: AuthRequest, id: string, b: EndLesson) {
+    return this.academic.write(r, async (tx) => {
+      const old = await this.end(tx, r, id, b),
+        next = await this.lesson(tx, r.actor.schoolId, id);
+      await this.record(
+        tx,
+        r,
+        "SCHEDULE_LESSON_ENDED",
+        id,
+        this.snapshot(next),
+        this.snapshot(old),
+        b.reason,
+      );
+      return next;
+    });
+  }
+  reviseLesson(r: AuthRequest, id: string, b: LessonRevision) {
+    return this.academic.write(r, async (tx) => {
+      const old = await this.end(tx, r, id, {
+        version: b.version,
+        date: b.startDate,
+        reason: b.reason,
+      });
+      const next = await this.insertLesson(
+        tx,
+        r.actor.schoolId,
+        b,
+        old.seriesId,
+      );
+      await this.record(
+        tx,
+        r,
+        "SCHEDULE_LESSON_CHANGED",
+        next.id,
+        { ...this.snapshot(next), previousId: old.id },
+        this.snapshot(old),
+        b.reason,
+      );
+      return next;
+    });
+  }
+  reviseBell(r: AuthRequest, id: string, b: BellRevision) {
+    return this.academic.write(r, async (tx) => {
+      const old = await this.bell(tx, r.actor.schoolId, id);
+      this.academic.version(old, b.version);
+      const dates = await this.checkBell(tx, r.actor.schoolId, b);
+      if (
+        b.academicYearId !== old.academicYearId ||
+        b.shift !== old.shift ||
+        dates.startDate < old.startDate ||
+        dates.startDate >= old.endDate
+      )
+        throw new ScheduleError("SCHEDULE_HISTORY");
+      const future = await tx.scheduleLesson.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          slot: { scheduleId: id },
+          endDate: { gt: dates.startDate },
+          NOT: { startDate: { equals: tx.scheduleLesson.fields.endDate } },
+        },
+        select: lessonSelect,
+      });
+      if (future.length > 500) throw new ScheduleError("SCHEDULE_LIMIT");
+      for (const lesson of future)
+        await tx.scheduleLesson.update({
+          where: { id: lesson.id },
+          data: {
+            endDate:
+              lesson.startDate > dates.startDate
+                ? lesson.startDate
+                : dates.startDate,
+            version: { increment: 1 },
+          },
+        });
+      await tx.bellSchedule.update({
+        where: { id, schoolId: r.actor.schoolId, version: b.version },
+        data: { endDate: dates.startDate, version: { increment: 1 } },
+      });
+      const next = await this.insertBell(tx, r.actor.schoolId, b);
+      const links = [];
+      for (const l of future) {
+        const slot = next.slots.find(
+          (s) => s.weekday === l.slot.weekday && s.ordinal === l.slot.ordinal,
+        );
+        if (!slot || l.startDate >= dates.endDate || l.endDate > dates.endDate)
+          throw new ScheduleError("SCHEDULE_SOURCE");
+        const start =
+          l.startDate > dates.startDate ? l.startDate : dates.startDate;
+        if (!hasDay(start, l.endDate, slot.weekday)) continue;
+        const created = await this.insertLesson(
+          tx,
+          r.actor.schoolId,
+          {
+            slotId: slot.id,
+            planId: l.planId || undefined,
+            groupId: l.groupId || undefined,
+            roomId: l.roomId,
+            startDate: start.toISOString().slice(0, 10),
+            endDate: new Date(l.endDate.getTime() - 86400000)
+              .toISOString()
+              .slice(0, 10),
+          },
+          l.seriesId,
+        );
+        links.push({ old: this.snapshot(l), next: this.snapshot(created) });
+      }
+      await this.record(
+        tx,
+        r,
+        "SCHEDULE_TIMES_CHANGED",
+        next.id,
+        { schedule: next, lessons: links },
+        old,
+        b.reason,
+      );
+      return next;
+    });
+  }
+  async list(r: AuthRequest, q: ScheduleQuery) {
+    await this.academic.year(this.db, r.actor.schoolId, q.academicYearId);
+    const items = await this.db.bellSchedule.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        academicYearId: q.academicYearId,
+        ...(q.shift ? { shift: q.shift } : {}),
+      },
+      select: bellSelect,
+      orderBy: { startDate: "desc" },
+      take: 101,
+    });
+    if (items.length > 100) throw new ScheduleError("SCHEDULE_LIMIT");
+    return { items };
+  }
+  async choices(r: AuthRequest, q: ChoicesQuery) {
+    const b = await this.bell(this.db, r.actor.schoolId, q.scheduleId),
+      dates = range(q);
+    if (dates.startDate < b.startDate || dates.endDate > b.endDate)
+      throw new ScheduleError("SCHEDULE_SOURCE", 400);
+    const [plans, groups, rooms] = await Promise.all([
+      this.db.classTeachingPlan.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          mode: "WHOLE_CLASS",
+          startDate: { lte: dates.startDate },
+          endDate: { gte: dates.endDate },
+          subject: { active: true },
+          schoolClass: {
+            active: true,
+            academicYearId: b.academicYearId,
+            shift: b.shift,
+          },
+          teacher: { active: true, kind: "TEACHER" },
+        },
+        select: sourcePlan,
+        take: 1001,
+      }),
+      this.db.teachingGroup.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          active: true,
+          deletedAt: null,
+          startDate: { lte: dates.startDate },
+          endDate: { gte: dates.endDate },
+          scheme: {
+            active: true,
+            deletedAt: null,
+            academicYearId: b.academicYearId,
+            subject: { active: true },
+            plans: { every: { schoolClass: { active: true, shift: b.shift } } },
+          },
+          teachers: {
+            some: {
+              startDate: { lte: dates.startDate },
+              endDate: { gte: dates.endDate },
+              teacher: { active: true, kind: "TEACHER" },
+            },
+          },
+        },
+        select: {
+          ...groupSource,
+          teachers: {
+            where: {
+              startDate: { lte: dates.startDate },
+              endDate: { gte: dates.endDate },
+            },
+            select: { teacher: { select: teacherSelect } },
+          },
+        },
+        take: 1001,
+      }),
+      this.db.room.findMany({
+        where: { schoolId: r.actor.schoolId, active: true },
+        select: { id: true, name: true, code: true, capacity: true },
+        orderBy: { code: "asc" },
+        take: 1001,
+      }),
+    ]);
+    if (plans.length > 1000 || groups.length > 1000 || rooms.length > 1000)
+      throw new ScheduleError("SCHEDULE_LIMIT");
+    return { plans, groups, rooms };
+  }
+  async week(r: AuthRequest, q: WeekQuery) {
+    await this.academic.year(this.db, r.actor.schoolId, q.academicYearId);
+    const selected = dateOnly(q.date),
+      start = new Date(
+        selected.getTime() - ((selected.getUTCDay() + 6) % 7) * 86400000,
+      ),
+      end = new Date(start.getTime() + 7 * 86400000);
+    if (q.targetId) {
+      const ok =
+        q.view === "CLASS"
+          ? await this.db.schoolClass.count({
+              where: {
+                id: q.targetId,
+                schoolId: r.actor.schoolId,
+                academicYearId: q.academicYearId,
+              },
+            })
+          : q.view === "TEACHER"
+            ? await this.db.staffProfile.count({
+                where: {
+                  id: q.targetId,
+                  schoolId: r.actor.schoolId,
+                  kind: "TEACHER",
+                },
+              })
+            : await this.db.room.count({
+                where: { id: q.targetId, schoolId: r.actor.schoolId },
+              });
+      if (!ok) throw new NotFoundException();
+    }
+    const filter: Prisma.ScheduleLessonWhereInput =
+      q.view === "TEACHER"
+        ? { teacherId: q.targetId }
+        : q.view === "ROOM"
+          ? { roomId: q.targetId }
+          : q.targetId
+            ? {
+                OR: [
+                  { plan: { classId: q.targetId } },
+                  {
+                    group: {
+                      scheme: {
+                        plans: {
+                          some: {
+                            classId: q.targetId,
+                            startDate: { lt: end },
+                            endDate: { gt: start },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              }
+            : {};
+    const [schedules, rows] = await this.db.$transaction([
+      this.db.bellSchedule.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          academicYearId: q.academicYearId,
+          startDate: { lt: end },
+          endDate: { gt: start },
+          ...(q.shift ? { shift: q.shift } : {}),
+        },
+        select: bellSelect,
+        orderBy: { shift: "asc" },
+      }),
+      this.db.scheduleLesson.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          startDate: { lt: end },
+          endDate: { gt: start },
+          slot: {
+            schedule: {
+              academicYearId: q.academicYearId,
+              ...(q.shift ? { shift: q.shift } : {}),
+            },
+          },
+          ...filter,
+        },
+        select: lessonSelect,
+        take: 5001,
+        orderBy: { startDate: "asc" },
+      }),
+    ]);
+    if (rows.length > 5000) throw new ScheduleError("SCHEDULE_LIMIT");
+    const lessons = rows.flatMap((l) => {
+      const date = new Date(start.getTime() + (l.slot.weekday - 1) * 86400000);
+      if (date < l.startDate || date >= l.endDate) return [];
+      const classes = l.plan
+        ? [l.plan.schoolClass]
+        : l.group?.scheme.plans
+            .filter((p) => p.startDate <= date && p.endDate > date)
+            .map((p) => p.schoolClass) || [];
+      if (
+        q.view === "CLASS" &&
+        q.targetId &&
+        !classes.some((c) => c.id === q.targetId)
+      )
+        return [];
+      return [
+        {
+          id: l.id,
+          seriesId: l.seriesId,
+          version: l.version,
+          date: date.toISOString().slice(0, 10),
+          startDate: l.startDate,
+          endDate: l.endDate,
+          slot: l.slot,
+          planId: l.planId,
+          groupId: l.groupId,
+          room: l.room,
+          teacher: l.teacher,
+          subject: l.plan?.subject || l.group!.scheme.subject,
+          mode: l.plan ? "WHOLE_CLASS" : l.group!.scheme.mode,
+          group: l.group
+            ? { id: l.group.id, code: l.group.code, name: l.group.name }
+            : null,
+          classes,
+        },
+      ];
+    });
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: new Date(end.getTime() - 86400000).toISOString().slice(0, 10),
+      schedules,
+      lessons,
+    };
+  }
+  detail(r: AuthRequest, id: string) {
+    return this.lesson(this.db, r.actor.schoolId, id);
+  }
+  async history(r: AuthRequest, id: string, q: HistoryQuery) {
+    const l = await this.lesson(this.db, r.actor.schoolId, id);
+    const items = await this.db.scheduleLesson.findMany({
+      where: { schoolId: r.actor.schoolId, seriesId: l.seriesId },
+      select: lessonSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (q.page - 1) * 25,
+      take: 26,
+    });
+    return { items: items.slice(0, 25), hasNext: items.length > 25 };
+  }
+}
+@Controller("schedule")
+@Director()
+export class ScheduleController {
+  constructor(private readonly service: ScheduleService) {}
+  @Get("times") list(@Req() r: AuthRequest, @Query() q: ScheduleQuery) {
+    return this.service.list(r, q);
+  }
+  @Post("times") createBell(@Req() r: AuthRequest, @Body() b: BellBody) {
+    return this.service.createBell(r, b);
+  }
+  @Post("times/:id/revise") reviseBell(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: BellRevision,
+  ) {
+    return this.service.reviseBell(r, id, b);
+  }
+  @Get("choices") choices(@Req() r: AuthRequest, @Query() q: ChoicesQuery) {
+    return this.service.choices(r, q);
+  }
+  @Get("week") week(@Req() r: AuthRequest, @Query() q: WeekQuery) {
+    return this.service.week(r, q);
+  }
+  @Post("lessons") create(@Req() r: AuthRequest, @Body() b: LessonBody) {
+    return this.service.createLesson(r, b);
+  }
+  @Get("lessons/:id") detail(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.detail(r, id);
+  }
+  @Get("lessons/:id/history") history(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Query() q: HistoryQuery,
+  ) {
+    return this.service.history(r, id, q);
+  }
+  @Post("lessons/:id/revise") revise(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: LessonRevision,
+  ) {
+    return this.service.reviseLesson(r, id, b);
+  }
+  @Post("lessons/:id/end") end(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: EndLesson,
+  ) {
+    return this.service.endLesson(r, id, b);
+  }
+}

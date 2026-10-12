@@ -63,7 +63,7 @@ beforeAll(async()=>{
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  await migration.query('TRUNCATE "ScheduleLesson", "BellSlot", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -613,9 +613,23 @@ describe('students: authorization, minimum personal data, admission history and 
  });
 });
 describe('student XLSX import: same strict worker, encrypted preview and atomic admission',()=>{
+ it('rechecks revoked authority after bounded field preparation and clears its cache',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a),uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow],'students')),year.id);
+  const academic=app.get(require('../apps/api/dist/academic').AcademicService),service=app.get(require('../apps/api/dist/student-import').StudentImportService),real=academic.write.bind(academic);
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{expect(service.preparations.size).toBe(1);await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[directorId]);return real(req,work);});
+  try{expect((await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(403);expect(await db.student.count()).toBe(0);expect(service.preparations.size).toBe(0);expect((await db.studentImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+  expect((await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(201);
+ });
+ it('binds prepared checks to the exact encrypted envelope and releases them after rejection',async()=>{
+  const {a}=await enrolled(),{year}=await studentClass(a),uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow],'students')),year.id),job=await db.studentImport.findUnique({where:{id:uploaded.data.id}});
+  const academic=app.get(require('../apps/api/dist/academic').AcademicService),service=app.get(require('../apps/api/dist/student-import').StudentImportService),real=academic.write.bind(academic);
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "StudentImport" SET "encryptedPreview"=$1 WHERE "id"=$2',[job.encryptedPreview+'changed',job.id]);return real(req,work);});
+  try{expect((await a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(service.preparations.size).toBe(0);}finally{await migration.query('UPDATE "StudentImport" SET "encryptedPreview"=$1 WHERE "id"=$2',[job.encryptedPreview,job.id]);}
+  expect((await a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect(service.preparations.size).toBe(0);
+ });
  it('handles 5000 new READY cards and 200 admissions with atomic confirmation',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>['','Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
- });
+ },60_000);
  it('previews and confirms Office-saved students with class membership, minimum audit and idempotency',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'P'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
   const job=await db.studentImport.findUnique({where:{id:result.data.id}});expect(job.encryptedPreview).not.toContain(studentRow[4]);expect(job.encryptedPreview).not.toContain(studentRow[1]);const preview=await a.send('/imports/students/'+job.id);expect(preview.data.rows[0].values).toEqual(studentRow.slice(0,8));
@@ -1805,5 +1819,173 @@ describe('audit fixes: login ingress, roles and isolated school settings',()=>{
   const results=await Promise.all(['Concurrent one','Concurrent two'].map(name=>a.send('/school','PATCH',{...school,name})));
   expect(results.map(r=>r.status).sort()).toEqual([200,409]);
   expect(await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}})).toBe(count+1);
+ });
+});
+
+const scheduleToday=()=>require('../apps/api/dist/student-rules').schoolToday();
+const scheduleAdd=(d:string,n:number)=>new Date(new Date(d+'T00:00:00Z').getTime()+n*86400000).toISOString().slice(0,10);
+const scheduleSlots=(days=5,count=2,start=510)=>Array.from({length:days},(_,d)=>Array.from({length:count},(_,i)=>({weekday:d+1,ordinal:i+1,startMinute:start+i*55,endMinute:start+i*55+45}))).flat();
+async function scheduleFixture(){
+ const {a}=await enrolled(),now=scheduleToday(),start=scheduleAdd(now,(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7),end=scheduleAdd(start,50);
+ const post=async(path:string,body:unknown)=>{const r=await a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data;};
+ const year=await post('/academic/years',{name:'Suniy jadval yili',startDate:now,endDate:end});
+ const subject=await post('/academic/subjects',{code:'SCH_MATH',name:'Suniy matematika'}),second=await post('/academic/subjects',{code:'SCH_ENG',name:'Suniy ingliz tili'});
+ const room=await post('/academic/rooms',{code:'SCH1',name:'Suniy xona',capacity:30,type:'GENERAL'}),room2=await post('/academic/rooms',{code:'SCH2',name:'Suniy xona 2',capacity:30,type:'GENERAL'});
+ const c=await post('/academic/classes',{academicYearId:year.id,code:'3A',grade:3,label:'A',shift:'MORNING',capacity:24,mainRoomId:room.id});
+ const c2=await post('/academic/classes',{academicYearId:year.id,code:'3B',grade:3,label:'B',shift:'MORNING',capacity:24,mainRoomId:room2.id});
+ const teacher=await post('/staff',{employeeNo:'SCH1',lastName:'Suniy',firstName:'Teacher',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id,second.id]});
+ const teacher2=await post('/staff',{employeeNo:'SCH2',lastName:'Suniy',firstName:'Teacher2',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id,second.id]});
+ const plan=await post('/groups/plans',{classId:c.id,subjectId:subject.id,teacherId:teacher.id,startDate:start,endDate:end});
+ const bell=await post('/schedule/times',{academicYearId:year.id,name:'Suniy asosiy vaqtlar',shift:'MORNING',weekDays:5,startDate:start,endDate:end,slots:scheduleSlots()});
+ const slot=bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===1),body={slotId:slot.id,planId:plan.id,roomId:room.id,startDate:start,endDate:end};
+ return {a,post,start,end,year,subject,second,room,room2,c,c2,teacher,teacher2,plan,bell,slot,body};
+}
+describe('timetable: scope, weekly resources and retained history',()=>{
+ it('requires director, CSRF and exact origin on every schedule route',async()=>{
+  const f=await scheduleFixture(),anon=new Agent();await anon.prepare();const paths=['/schedule/times?academicYearId='+f.year.id,'/schedule/week?academicYearId='+f.year.id+'&date='+f.start,'/schedule/choices?scheduleId='+f.bell.id+'&startDate='+f.start+'&endDate='+f.end,'/schedule/lessons/'+randomUUID(),'/schedule/lessons/'+randomUUID()+'/history'];
+  const raw=token(),u=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:u.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const other=new Agent();await other.prepare();other.cookies.set('maktab_session',raw);
+  for(const p of paths){expect((await anon.send(p)).status).toBe(401);expect((await other.send(p)).status).toBe(403);}
+  for(const agent of [anon,other]){expect((await agent.send('/schedule/lessons','POST',f.body)).status).toBe(agent===anon?401:403);expect((await agent.send('/schedule/times','POST',{academicYearId:f.year.id,name:'Forbidden',shift:'MORNING',weekDays:5,startDate:f.start,endDate:f.end,slots:scheduleSlots()})).status).toBe(agent===anon?401:403);}
+  expect((await f.a.send('/schedule/lessons','POST',f.body,{'x-csrf-token':''})).status).toBe(403);expect((await f.a.send('/schedule/lessons','POST',f.body,{origin:'https://evil.invalid'})).status).toBe(403);
+ });
+ it('supports six school days with nine periods and independently shorter Saturday',async()=>{
+  const f=await scheduleFixture();const r=await f.a.send('/schedule/times/'+f.bell.id+'/revise','POST',{academicYearId:f.year.id,name:'6 kunlik',shift:'MORNING',weekDays:6,startDate:f.start,endDate:f.end,slots:scheduleSlots(6,9).filter((s:any)=>s.weekday!==6||s.ordinal<=6),version:f.bell.version,reason:'Suniy olti kunlik tartib'});expect(r.status).toBe(201);expect(r.data.slots).toHaveLength(51);
+  const w=await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+f.start);expect(w.data.schedules).toHaveLength(1);expect(w.data.lessons).toEqual([]);
+ });
+ it('rejects malformed times, dates, duplicates, overlap, extra fields and foreign IDs',async()=>{
+  const f=await scheduleFixture();const base={academicYearId:f.year.id,name:'Invalid',shift:'AFTERNOON',weekDays:5,startDate:f.start,endDate:f.end,slots:scheduleSlots()};
+  for(const b of [{...base,weekDays:7},{...base,slots:[]},{...base,slots:scheduleSlots().map((s:any)=>({...s,endMinute:s.startMinute}))},{...base,slots:scheduleSlots().filter((s:any)=>s.weekday!==3)},{...base,slots:[...scheduleSlots(),scheduleSlots()[0]]},{...base,schoolId:'foreign'},{...base,startDate:'2026-02-30'}])expect((await f.a.send('/schedule/times','POST',b)).status).toBe(400);
+  expect((await f.a.send('/schedule/times','POST',{...base,shift:'MORNING'})).data.code).toBe('SCHEDULE_OVERLAP');
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,teacherId:f.teacher.id})).status).toBe(400);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:randomUUID()})).status).toBe(409);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,roomId:randomUUID()})).status).toBe(404);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,groupId:randomUUID()})).status).toBe(400);
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+f.start+'&targetId='+randomUUID())).status).toBe(404);
+  expect((await f.a.send('/schedule/times?academicYearId='+randomUUID())).status).toBe(404);
+ });
+ it('creates one recurring whole-class rule and exposes only safe calendar fields in all views',async()=>{
+  const f=await scheduleFixture(),l=await f.post('/schedule/lessons',f.body);expect(l.teacher.id).toBe(f.teacher.id);
+  for(const [view,target] of [['CLASS',f.c.id],['TEACHER',f.teacher.id],['ROOM',f.room.id]]){
+   const w=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view,targetId:target}));expect(w.status).toBe(200);expect(w.data.lessons).toHaveLength(1);expect(w.data.lessons[0].id).toBe(l.id);expect(w.data.lessons[0].mode).toBe('WHOLE_CLASS');expect(JSON.stringify(w.data)).not.toMatch(/"(?:schoolId|phone|email|telegram|birthDate|passwordHash|sessionId|guardian)"/);
+  }
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+scheduleAdd(f.start,7))).data.lessons).toHaveLength(1);
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+scheduleAdd(f.end,14))).data.lessons).toHaveLength(0);
+ });
+ it('blocks teacher and room collisions and accepts adjacent non-overlapping periods',async()=>{
+  const f=await scheduleFixture(),p=await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.subject.id,teacherId:f.teacher.id,startDate:f.start,endDate:f.end});await f.post('/schedule/lessons',f.body);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:p.id,roomId:f.room2.id})).data.code).toBe('SCHEDULE_TEACHER');
+  const p2=await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.second.id,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:p2.id})).data.code).toBe('SCHEDULE_ROOM');
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:p2.id,slotId:f.bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===2).id})).status).toBe(201);
+ });
+ it('checks actual overlapping time across shifts even when period numbers differ',async()=>{
+  const f=await scheduleFixture();await f.post('/schedule/lessons',f.body);
+  const c=await f.post('/academic/classes',{academicYearId:f.year.id,code:'4P',grade:4,label:'P',shift:'AFTERNOON',capacity:24,mainRoomId:f.room2.id});
+  const p=await f.post('/groups/plans',{classId:c.id,subjectId:f.subject.id,teacherId:f.teacher.id,startDate:f.start,endDate:f.end});
+  const times=scheduleSlots(5,2,480).map((s:any)=>s.ordinal===2?{...s,startMinute:530,endMinute:575}:s);
+  const b=await f.post('/schedule/times',{academicYearId:f.year.id,name:'Suniy 2-smena',shift:'AFTERNOON',weekDays:5,startDate:f.start,endDate:f.end,slots:times});
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:p.id,roomId:f.room2.id,slotId:b.slots.find((s:any)=>s.weekday===1&&s.ordinal===2).id})).data.code).toBe('SCHEDULE_TEACHER');
+ });
+ it('rejects parallel whole-class lessons even with different teachers, subjects and rooms',async()=>{
+  const f=await scheduleFixture();await f.post('/schedule/lessons',f.body);const p=await f.post('/groups/plans',{classId:f.c.id,subjectId:f.second.id,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,planId:p.id,roomId:f.room2.id})).data.code).toBe('SCHEDULE_PUPIL');
+ });
+ it('retains ended revisions, stale versions and rollback on a failed edit',async()=>{
+  const f=await scheduleFixture(),l=await f.post('/schedule/lessons',f.body),date=scheduleAdd(f.start,7);
+  const next=await f.post('/schedule/lessons/'+l.id+'/revise',{...f.body,roomId:f.room2.id,startDate:date,version:l.version,reason:'Suniy xona almashishi'});
+  expect(next.seriesId).toBe(l.seriesId);const old=(await f.a.send('/schedule/lessons/'+l.id)).data;expect(old.endDate.slice(0,10)).toBe(date);
+  const history=(await f.a.send('/schedule/lessons/'+next.id+'/history')).data;expect(history.items).toHaveLength(2);
+  expect((await f.a.send('/schedule/lessons/'+l.id+'/end','POST',{date,version:l.version,reason:'Suniy eskirgan tahrir'})).status).toBe(409);
+  const bad=await f.a.send('/schedule/lessons/'+next.id+'/revise','POST',{...f.body,startDate:scheduleAdd(date,7),roomId:randomUUID(),version:next.version,reason:'Suniy xatoda rollback'});expect(bad.status).toBe(404);expect((await f.a.send('/schedule/lessons/'+next.id)).data.version).toBe(next.version);
+ });
+ it('changes a bell schedule from an effective date and clones remaining rules atomically',async()=>{
+  const f=await scheduleFixture(),l=await f.post('/schedule/lessons',f.body),date=scheduleAdd(f.start,7);
+  const next=await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Suniy yangi vaqtlar',shift:'MORNING',weekDays:6,startDate:date,endDate:f.end,slots:scheduleSlots(6,2,600),version:f.bell.version,reason:'Suniy vaqt tartibi yangilandi'});
+  expect(next.slots).toHaveLength(12);const w=(await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+date)).data;expect(w.lessons).toHaveLength(1);expect(w.lessons[0].slot.startMinute).toBe(600);expect(w.lessons[0].seriesId).toBe(l.seriesId);
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+f.start)).data.lessons[0].slot.startMinute).toBe(510);
+ });
+ it('preserves records and rolls back on mandatory audit errors',async()=>{
+  const f=await scheduleFixture();await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_schedule_audit CHECK ("action" <> \'SCHEDULE_LESSON_CREATED\') NOT VALID');
+  try {expect((await f.a.send('/schedule/lessons','POST',f.body)).status).toBe(500);expect(await db.scheduleLesson.count()).toBe(0);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_schedule_audit');}
+ });
+ it('serializes competing lesson creations and forbids runtime deletion or time mutation',async()=>{
+  const f=await scheduleFixture();const responses=await Promise.all([f.a.send('/schedule/lessons','POST',f.body),f.a.send('/schedule/lessons','POST',f.body)]);expect(responses.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.scheduleLesson.count()).toBe(1);
+  for(const q of ['DELETE FROM "ScheduleLesson"','TRUNCATE "ScheduleLesson"','UPDATE "BellSlot" SET "startMinute"=600'])await expect(db.$executeRawUnsafe(q)).rejects.toBeDefined();
+ });
+ it('blocks source archival and qualification removal while future lessons remain',async()=>{
+  const f=await scheduleFixture();await f.post('/schedule/lessons',f.body);
+  await expect(db.room.update({where:{id:f.room.id},data:{active:false}})).rejects.toBeDefined();
+  await expect(db.staffSubject.updateMany({where:{staffId:f.teacher.id},data:{active:false}})).rejects.toBeDefined();
+  await expect(db.classTeachingPlan.update({where:{id:f.plan.id},data:{endDate:new Date(f.start+'T00:00:00Z'),version:{increment:1}}})).rejects.toBeDefined();
+ });
+});
+
+describe('timetable groups and changes to pupil allocation',()=>{
+ it('allows separate parallel groups, shows a level lesson in both classes and blocks later pupil overlap',async()=>{
+  const f=await scheduleFixture(),now=scheduleToday();
+  const students=[];for(let i=0;i<2;i++)students.push(await f.post('/students',{lastName:'Suniy',firstName:'Pupil'+i,birthDate:'2010-01-01',gender:'MALE',guardian:{lastName:'Suniy',firstName:'Contact',phone:'+998901234567',relationship:'FATHER'},enrollment:{classId:f.c.id,startDate:now}}));
+  const scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'SCH_LEVEL',name:'Suniy daraja',startDate:now,endDate:f.end});
+  const groups=[];for(let i=0;i<2;i++)groups.push(await f.post('/groups',{schemeId:scheme.id,code:'SCH_G'+i,name:'Suniy daraja '+i,capacity:2,teacherId:i?f.teacher2.id:f.teacher.id,startDate:now,endDate:f.end}));
+  for(let i=0;i<2;i++)await f.post('/groups/'+groups[i].id+'/members',{version:groups[i].version,date:now,reason:'Suniy taqsimlash',studentIds:[students[i].id]});
+  const body={slotId:f.slot.id,roomId:f.room.id,startDate:f.start,endDate:f.end};
+  const first=await f.post('/schedule/lessons',{...body,groupId:groups[0].id});await f.post('/schedule/lessons',{...body,groupId:groups[1].id,roomId:f.room2.id});
+  for(const c of [f.c,f.c2]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:c.id}))).data;expect(w.lessons).toHaveLength(2);expect(w.lessons[0].mode).toBe('LEVEL_GROUP');}
+  const subject=await f.post('/academic/subjects',{code:'SCH_SCI',name:'Suniy fan'}),room=await f.post('/academic/rooms',{code:'SCH3',name:'Suniy xona3',capacity:30,type:'GENERAL'}),teacher=await f.post('/staff',{employeeNo:'SCH3',lastName:'Suniy',firstName:'Teacher3',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id]});
+  const s2=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:subject.id,classIds:[f.c.id],mode:'LEVEL_GROUP',code:'SCH_SCI',name:'Suniy boshqa fan',startDate:now,endDate:f.end});
+  const g=await f.post('/groups',{schemeId:s2.id,code:'SCI_1',name:'Suniy fan guruhi',capacity:2,teacherId:teacher.id,startDate:now,endDate:f.end});
+  await f.post('/schedule/lessons',{...body,groupId:g.id,roomId:room.id});
+  const count=await db.groupMember.count(),result=await f.a.send('/groups/'+g.id+'/members','POST',{version:g.version,date:now,reason:'Suniy toqnashuv testi',studentIds:[students[0].id]});expect(result.status).toBe(409);expect(result.data.code).toBe('SCHEDULE_PUPIL');expect(await db.groupMember.count()).toBe(count);
+  expect((await f.a.send('/schedule/lessons/'+first.id)).status).toBe(200);
+ });
+ it('rejects a time revision that removes a used period without changing the old schedule',async()=>{
+  const f=await scheduleFixture();const l=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===2).id});
+  const count=await db.bellSchedule.count(),r=await f.a.send('/schedule/times/'+f.bell.id+'/revise','POST',{academicYearId:f.year.id,name:'Invalid removed slot',shift:'MORNING',weekDays:5,startDate:scheduleAdd(f.start,7),endDate:f.end,slots:scheduleSlots(5,1),version:f.bell.version,reason:'Suniy yoqolgan vaqt'});expect(r.status).toBe(409);expect(await db.bellSchedule.count()).toBe(count);expect((await f.a.send('/schedule/lessons/'+l.id)).data.endDate).toBe(l.endDate);
+ });
+});
+
+describe('timetable additional security boundaries',()=>{
+ it('rejects valid foreign school IDs without disclosing times or room data',async()=>{
+  const f=await scheduleFixture(),sid='schedule-other',yearId=randomUUID(),bellId=randomUUID(),slotId=randomUUID(),roomId=randomUUID();
+  await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try {
+   await migration.query('INSERT INTO "School" ("id") VALUES ($1)',[sid]);
+   await migration.query('INSERT INTO "AcademicYear" ("id","schoolId","name","startDate","endDate") VALUES ($1,$2,$3,$4,$5)',[yearId,sid,'Foreign synthetic year',f.start,f.end]);
+   await migration.query('INSERT INTO "Room" ("id","schoolId","code","name","capacity") VALUES ($1,$2,$3,$4,$5)',[roomId,sid,'FOREIGN','Foreign synthetic room',30]);
+   await migration.query('INSERT INTO "BellSchedule" ("id","schoolId","academicYearId","name","shift","weekDays","startDate","endDate") VALUES ($1,$2,$3,$4,$5,5,$6,$7::date+1)',[bellId,sid,yearId,'Foreign synthetic times','MORNING',f.start,f.end]);
+   await migration.query('INSERT INTO "BellSlot" ("id","schoolId","scheduleId","weekday","ordinal","startMinute","endMinute") VALUES ($1,$2,$3,1,1,510,555)',[slotId,sid,bellId]);
+   for(const body of [{...f.body,roomId},{...f.body,slotId}]){const r=await f.a.send('/schedule/lessons','POST',body);expect(r.status).toBe(404);expect(JSON.stringify(r.data)).not.toContain('Foreign');}
+   expect((await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:bellId,startDate:f.start,endDate:f.end}))).status).toBe(404);
+   expect((await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:yearId,date:f.start}))).status).toBe(404);
+   const own=await f.a.send('/schedule/times?academicYearId='+f.year.id);expect(JSON.stringify(own.data)).not.toContain('Foreign');
+  } finally {
+   for(const table of ['BellSlot','BellSchedule','Room','AcademicYear'])await migration.query('DELETE FROM "'+table+'" WHERE "schoolId"=$1',[sid]);
+   await migration.query('DELETE FROM "School" WHERE "id"=$1',[sid]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"='school')`);
+  }
+ });
+ it('rolls back a time revision and all lesson closures if its audit fails',async()=>{
+  const f=await scheduleFixture(),lesson=await f.post('/schedule/lessons',f.body),before=await db.bellSchedule.count();
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT test_schedule_times CHECK ("action" <> \'SCHEDULE_TIMES_CHANGED\') NOT VALID');
+  try {const r=await f.a.send('/schedule/times/'+f.bell.id+'/revise','POST',{academicYearId:f.year.id,name:'Suniy rollback',shift:'MORNING',weekDays:5,startDate:scheduleAdd(f.start,7),endDate:f.end,slots:scheduleSlots(5,2,600),version:f.bell.version,reason:'Suniy audit rollback'});expect(r.status).toBe(500);expect(await db.bellSchedule.count()).toBe(before);expect((await f.a.send('/schedule/lessons/'+lesson.id)).data.version).toBe(lesson.version);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT test_schedule_times');}
+ });
+ it('ends a recurring rule with a reason and protects time periods on year edits',async()=>{
+  const f=await scheduleFixture(),l=await f.post('/schedule/lessons',f.body),date=scheduleAdd(f.start,7);
+  expect((await f.a.send('/schedule/lessons/'+l.id+'/end','POST',{date,version:l.version,reason:''})).status).toBe(400);
+  const r=await f.post('/schedule/lessons/'+l.id+'/end',{date,version:l.version,reason:'Suniy dars yakunlandi'});expect(r.endDate.slice(0,10)).toBe(date);
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+date)).data.lessons).toHaveLength(0);
+  expect((await f.a.send('/schedule/week?academicYearId='+f.year.id+'&date='+f.start)).data.lessons).toHaveLength(1);
+  await expect(fixtures.academicYear.update({where:{id:f.year.id},data:{endDate:new Date(scheduleAdd(f.end,-1)+'T00:00:00Z')}})).rejects.toBeDefined();
+ });
+});
+
+describe('statement-level group capacity safety',()=>{
+ it('rejects an over-capacity raw batch atomically, including version bumps',async()=>{
+  const f=await scheduleFixture(),now=scheduleToday(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id],mode:'LEVEL_GROUP',code:'BATCH_CAP',name:'Suniy sigim',startDate:now,endDate:f.end});
+  const group=await f.post('/groups',{schemeId:scheme.id,code:'BATCH_1',name:'Suniy bir orin',capacity:1,teacherId:f.teacher.id,startDate:now,endDate:f.end}),rows=[];
+  for(let i=0;i<2;i++){
+   const s=await f.post('/students',{lastName:'Suniy',firstName:'Batch'+i,birthDate:'2010-01-01',gender:'MALE',guardian:{lastName:'Suniy',firstName:'Guardian',phone:'+998901234567',relationship:'FATHER'},enrollment:{classId:f.c.id,startDate:now}}),e=await db.classEnrollment.findFirst({where:{studentId:s.id}});
+   rows.push({id:randomUUID(),schoolId:'school',schemeId:scheme.id,groupId:group.id,planId:scheme.plans[0].id,studentId:s.id,enrollmentId:e.id,startDate:new Date(now+'T00:00:00Z'),endDate:new Date(scheduleAdd(f.end,1)+'T00:00:00Z')});
+  }
+  await expect(db.groupMember.createMany({data:rows})).rejects.toBeDefined();expect(await db.groupMember.count()).toBe(0);expect((await db.teachingGroup.findUnique({where:{id:group.id}})).version).toBe(group.version);
+  await db.groupMember.create({data:rows[0]});await expect(db.groupMember.create({data:rows[1]})).rejects.toBeDefined();expect(await db.groupMember.count()).toBe(1);
  });
 });

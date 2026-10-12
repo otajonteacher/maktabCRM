@@ -1,0 +1,727 @@
+"use client";
+import { FormEvent, useEffect, useState } from "react";
+import { Plus, Trash2, Clock3, ArrowRight } from "lucide-react";
+import { api } from "@/lib/api";
+import { AcademicRecord, civilDate, shiftNames } from "@/lib/academic";
+import {
+  Bell,
+  Choices,
+  Lesson,
+  dayNames,
+  minuteText,
+  parseMinute,
+  lastDate,
+  nameText,
+  modes,
+} from "@/lib/schedule";
+import { today } from "@/lib/students";
+import { Button } from "./button";
+import { Dialog } from "./student-controls";
+
+type DraftSlot = {
+  weekday: number;
+  ordinal: number;
+  startMinute: number;
+  endMinute: number;
+};
+const defaultSlots = (
+  days: number,
+  count: number,
+  start: number,
+  duration: number,
+  gap: number,
+) =>
+  Array.from({ length: days }, (_, d) =>
+    Array.from({ length: count }, (_, i) => ({
+      weekday: d + 1,
+      ordinal: i + 1,
+      startMinute: start + i * (duration + gap),
+      endMinute: start + i * (duration + gap) + duration,
+    })),
+  ).flat();
+export function BellForm({
+  year,
+  row,
+  onClose,
+  onSaved,
+}: {
+  year: AcademicRecord;
+  row?: Bell;
+  onClose: () => void;
+  onSaved: (bell: Bell) => void;
+}) {
+  const [name, setName] = useState(row?.name || "Asosiy dars vaqtlari"),
+    [shift, setShift] = useState(row?.shift || "MORNING"),
+    [days, setDays] = useState(row?.weekDays || 5),
+    [start, setStart] = useState(
+      [today(), year.startDate!.slice(0, 10), row?.startDate.slice(0, 10) || ""]
+        .sort()
+        .at(-1)!,
+    ),
+    [end, setEnd] = useState(
+      row ? lastDate(row.endDate) : year.endDate!.slice(0, 10),
+    );
+  const firstDay = row?.slots
+    .filter((s) => s.weekday === 1)
+    .sort((a, b) => a.ordinal - b.ordinal);
+  const [count, setCount] = useState(firstDay?.length || 6),
+    [first, setFirst] = useState(minuteText(firstDay?.[0]?.startMinute ?? 510)),
+    [duration, setDuration] = useState(
+      firstDay?.[0] ? firstDay[0].endMinute - firstDay[0].startMinute : 45,
+    ),
+    [gap, setGap] = useState(
+      firstDay?.[1] ? firstDay[1].startMinute - firstDay[0].endMinute : 10,
+    ),
+    [slots, setSlots] = useState<DraftSlot[]>(
+      row?.slots.map(({ weekday, ordinal, startMinute, endMinute }) => ({
+        weekday,
+        ordinal,
+        startMinute,
+        endMinute,
+      })) || defaultSlots(5, 6, 510, 45, 10),
+    ),
+    [day, setDay] = useState(1),
+    [reason, setReason] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  function changeDays(value: number) {
+    setDays(value);
+    setDay(1);
+    setSlots((previous) =>
+      value === 6
+        ? [
+            ...previous,
+            ...(previous.some((s) => s.weekday === 6)
+              ? []
+              : previous
+                  .filter((s) => s.weekday === 1)
+                  .map((s) => ({ ...s, weekday: 6 }))),
+          ]
+        : previous.filter((s) => s.weekday <= 5),
+    );
+  }
+  function patch(
+    ordinal: number,
+    key: "startMinute" | "endMinute",
+    value: string,
+  ) {
+    setSlots((previous) =>
+      previous.map((s) =>
+        s.weekday === day && s.ordinal === ordinal
+          ? { ...s, [key]: parseMinute(value) }
+          : s,
+      ),
+    );
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const bell = await api<Bell>(
+        "/schedule/times" + (row ? "/" + row.id + "/revise" : ""),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            academicYearId: year.id,
+            name,
+            shift,
+            weekDays: days,
+            startDate: start,
+            endDate: end,
+            slots,
+            ...(row ? { version: row.version, reason } : {}),
+          }),
+        },
+      );
+      onSaved(bell);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Saqlash bajarilmadi.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title={
+        row
+          ? "Vaqt tartibini yangi davrdan o‘zgartirish"
+          : "Dars vaqtlarini sozlash"
+      }
+      onClose={onClose}
+    >
+      <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
+        <p className="muted">
+          {row
+            ? "Oldingi tarix saqlanadi. Kelgusi darslar shu kun va tartib raqamidagi yangi vaqtlarga ko‘chadi. To‘qnashuv bo‘lsa, barcha o‘zgarish bekor qilinadi."
+            : "Avval hafta va vaqtlarni belgilang. Bo‘sh vaqtlarning hammasiga dars qo‘yish shart emas."}
+        </p>
+        <div className="form-grid">
+          <label>
+            Tartib nomi
+            <input
+              required
+              maxLength={100}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label>
+            Smena
+            <select
+              disabled={!!row}
+              aria-label="Smena"
+              value={shift}
+              onChange={(e) => setShift(e.target.value)}
+            >
+              {Object.entries(shiftNames).map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            O‘qish haftasi
+            <select
+              value={days}
+              aria-label="O‘qish haftasi"
+              onChange={(e) => changeDays(Number(e.target.value))}
+            >
+              <option value={5}>5 kunlik</option>
+              <option value={6}>6 kunlik</option>
+            </select>
+          </label>
+          <label>
+            Boshlanish sanasi
+            <input
+              type="date"
+              required
+              min={
+                today() > year.startDate!.slice(0, 10)
+                  ? today()
+                  : year.startDate!.slice(0, 10)
+              }
+              max={year.endDate!.slice(0, 10)}
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            Tugash sanasi (shu kun ham kiradi)
+            <input
+              type="date"
+              required
+              min={start}
+              max={year.endDate!.slice(0, 10)}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+        </div>
+        <section className="schedule-generator">
+          <strong>
+            <Clock3 size={17} /> Vaqtlarni tez tayyorlash
+          </strong>
+          <div className="schedule-generator-fields">
+            <label>
+              Darslar soni
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Birinchi dars
+              <input
+                type="time"
+                value={first}
+                onChange={(e) => setFirst(e.target.value)}
+              />
+            </label>
+            <label>
+              Dars (daqiqa)
+              <input
+                type="number"
+                min={1}
+                max={180}
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Tanaffus (daqiqa)
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={gap}
+                onChange={(e) => setGap(Number(e.target.value))}
+              />
+            </label>
+          </div>
+          <Button
+            secondary
+            type="button"
+            disabled={
+              busy ||
+              count < 1 ||
+              count > 30 ||
+              duration < 1 ||
+              gap < 0 ||
+              parseMinute(first) + (count - 1) * (duration + gap) + duration >
+                1439
+            }
+            onClick={() =>
+              setSlots(
+                defaultSlots(days, count, parseMinute(first), duration, gap),
+              )
+            }
+          >
+            Barcha kunlarga qo‘llash
+            <ArrowRight size={15} />
+          </Button>
+        </section>
+        <div className="schedule-day-tabs">
+          {dayNames.slice(0, days).map((d, i) => (
+            <button
+              type="button"
+              key={d}
+              aria-pressed={day === i + 1}
+              className={day === i + 1 ? "active" : ""}
+              onClick={() => setDay(i + 1)}
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+        <div className="schedule-slot-editor">
+          {slots
+            .filter((s) => s.weekday === day)
+            .map((s) => (
+              <div key={s.ordinal}>
+                <strong>{s.ordinal}-dars</strong>
+                <label>
+                  <span className="sr-only">
+                    {dayNames[day - 1]} {s.ordinal}-dars boshlanishi
+                  </span>
+                  <input
+                    type="time"
+                    required
+                    value={minuteText(s.startMinute)}
+                    onChange={(e) =>
+                      patch(s.ordinal, "startMinute", e.target.value)
+                    }
+                  />
+                </label>
+                <span>—</span>
+                <label>
+                  <span className="sr-only">
+                    {dayNames[day - 1]} {s.ordinal}-dars tugashi
+                  </span>
+                  <input
+                    type="time"
+                    required
+                    value={minuteText(s.endMinute)}
+                    onChange={(e) =>
+                      patch(s.ordinal, "endMinute", e.target.value)
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="schedule-icon"
+                  aria-label={s.ordinal + "-dars vaqtini olib tashlash"}
+                  disabled={
+                    busy || slots.filter((x) => x.weekday === day).length === 1
+                  }
+                  onClick={() =>
+                    setSlots((p) =>
+                      p
+                        .filter((x) => x !== s)
+                        .map((x, i, a) => ({
+                          ...x,
+                          ordinal:
+                            x.weekday === day
+                              ? a.filter((y) => y.weekday === day).indexOf(x) +
+                                1
+                              : x.ordinal,
+                        })),
+                    )
+                  }
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ))}
+        </div>
+        <Button
+          secondary
+          type="button"
+          disabled={
+            busy ||
+            slots.filter((s) => s.weekday === day).length >= 30 ||
+            Math.max(
+              ...slots.filter((s) => s.weekday === day).map((s) => s.endMinute),
+            ) +
+              55 >
+              1440
+          }
+          onClick={() =>
+            setSlots((p) => {
+              const current = p.filter((s) => s.weekday === day),
+                end = Math.max(...current.map((s) => s.endMinute));
+              return [
+                ...p,
+                {
+                  weekday: day,
+                  ordinal: current.length + 1,
+                  startMinute: end + 10,
+                  endMinute: end + 55,
+                },
+              ];
+            })
+          }
+        >
+          <Plus size={16} />
+          Shu kunga vaqt qo‘shish
+        </Button>
+        {row && (
+          <label>
+            O‘zgartirish sababi
+            <textarea
+              required
+              minLength={5}
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+        )}
+        {error && (
+          <p className="alert error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="schedule-form-actions">
+          <Button secondary type="button" disabled={busy} onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button disabled={busy}>{busy ? "Saqlanmoqda…" : "Saqlash"}</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+export function LessonForm({
+  bell,
+  slotId,
+  initialDate,
+  row,
+  onClose,
+  onSaved,
+}: {
+  bell: Bell;
+  slotId?: string;
+  initialDate?: string;
+  row?: Lesson;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const minimumStart = [
+    today(),
+    bell.startDate.slice(0, 10),
+    row?.startDate.slice(0, 10) || "",
+  ]
+    .sort()
+    .at(-1)!;
+  const initialStart = [minimumStart, initialDate || ""].sort().at(-1)!;
+  const [slot, setSlot] = useState(
+      slotId || row?.slot.id || bell.slots[0]?.id || "",
+    ),
+    [start, setStart] = useState(initialStart),
+    [end, setEnd] = useState(
+      row ? lastDate(row.endDate) : lastDate(bell.endDate),
+    ),
+    [source, setSource] = useState(
+      row ? (row.planId ? "P:" + row.planId : "G:" + row.groupId) : "",
+    ),
+    [room, setRoom] = useState(row?.room.id || ""),
+    [reason, setReason] = useState(""),
+    [choices, setChoices] = useState<Choices | null>(null),
+    [busy, setBusy] = useState(false),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const c = new AbortController();
+    setLoading(true);
+    setChoices(null);
+    setError("");
+    api<Choices>(
+      "/schedule/choices?" +
+        new URLSearchParams({
+          scheduleId: bell.id,
+          startDate: start,
+          endDate: end,
+        }),
+      { signal: c.signal },
+    )
+      .then((x) => {
+        if (!c.signal.aborted) setChoices(x);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(e.message);
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => c.abort();
+  }, [bell.id, start, end]);
+  const person = source.startsWith("P:")
+    ? choices?.plans.find((p) => p.id === source.slice(2))?.teacher
+    : choices?.groups.find((g) => g.id === source.slice(2))?.teachers[0]
+        ?.teacher;
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || loading) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/schedule/lessons" + (row ? "/" + row.id + "/revise" : ""), {
+        method: "POST",
+        body: JSON.stringify({
+          slotId: slot,
+          startDate: start,
+          endDate: end,
+          ...(source.startsWith("P:")
+            ? { planId: source.slice(2) }
+            : { groupId: source.slice(2) }),
+          roomId: room,
+          ...(row ? { version: row.version, reason } : {}),
+        }),
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Saqlash bajarilmadi.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title={row ? "Darsni yangi davrdan tahrirlash" : "Dars qo‘shish"}
+      onClose={onClose}
+    >
+      <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
+        <p className="muted">
+          {bell.name} · {shiftNames[bell.shift]} · Dars har hafta tanlangan
+          kunda takrorlanadi.
+        </p>
+        <div className="form-grid">
+          <label>
+            Boshlanish sanasi
+            <input
+              type="date"
+              required
+              min={minimumStart}
+              max={lastDate(bell.endDate)}
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            Tugash sanasi (shu kun ham kiradi)
+            <input
+              type="date"
+              required
+              min={start}
+              max={lastDate(bell.endDate)}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+          <label>
+            Kun va dars
+            <select
+              required
+              value={slot}
+              aria-label="Kun va dars"
+              onChange={(e) => setSlot(e.target.value)}
+            >
+              {bell.slots.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {dayNames[s.weekday - 1]} · {s.ordinal}-dars ·{" "}
+                  {minuteText(s.startMinute)}–{minuteText(s.endMinute)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Fan rejasi yoki guruh
+            <select
+              required
+              disabled={loading}
+              value={source}
+              aria-label="Fan rejasi yoki guruh"
+              onChange={(e) => setSource(e.target.value)}
+            >
+              <option value="">
+                {loading ? "Tekshirilmoqda…" : "Tanlang"}
+              </option>
+              <optgroup label="Butun sinf">
+                {choices?.plans.map((p) => (
+                  <option key={p.id} value={"P:" + p.id}>
+                    {p.schoolClass.code} · {p.subject.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Sinf va daraja guruhlari">
+                {choices?.groups.map((g) => (
+                  <option key={g.id} value={"G:" + g.id}>
+                    {g.scheme.subject.name} · {g.name} · {modes[g.scheme.mode]}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          <label>
+            Xona
+            <select
+              required
+              disabled={loading}
+              value={room}
+              aria-label="Xona"
+              onChange={(e) => setRoom(e.target.value)}
+            >
+              <option value="">Xonani tanlang</option>
+              {choices?.rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code} · {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="schedule-teacher">
+            <span>Biriktirilgan o‘qituvchi</span>
+            <strong>
+              {person ? nameText(person) : "Fan rejasi yoki guruhni tanlang"}
+            </strong>
+          </div>
+        </div>
+        {!loading &&
+          choices &&
+          !choices.plans.length &&
+          !choices.groups.length && (
+            <p className="alert">
+              Bu davr va smena uchun mos fan rejasi/guruh yo‘q. Avval fan
+              rejasini va o‘qituvchini tayyorlang.
+            </p>
+          )}
+        {row && (
+          <label>
+            O‘zgartirish sababi
+            <textarea
+              required
+              minLength={5}
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+        )}
+        {error && (
+          <p className="alert error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="schedule-form-actions">
+          <Button secondary type="button" disabled={busy} onClick={onClose}>
+            Bekor qilish
+          </Button>
+          <Button disabled={busy || loading || !person || !source || !room}>
+            {busy ? "Saqlanmoqda…" : "Saqlash"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+export function EndLessonForm({
+  row,
+  onClose,
+  onSaved,
+}: {
+  row: Lesson;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [date, setDate] = useState(
+      [today(), row.startDate.slice(0, 10)].sort().at(-1)!,
+    ),
+    [reason, setReason] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api("/schedule/lessons/" + row.id + "/end", {
+        method: "POST",
+        body: JSON.stringify({ date, version: row.version, reason }),
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Amal bajarilmadi.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Darsni bekor qilish / yakunlash" onClose={onClose}>
+      <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
+        <p>
+          {row.subject.name} ·{" "}
+          {row.group?.name || row.classes.map((c) => c.code).join(", ")}
+        </p>
+        <p className="muted">
+          Tanlangan sanadan boshlab shu haftalik dars yakunlanadi. Oldingi
+          darslar tarixi saqlanadi.
+        </p>
+        <label>
+          Amal sanasi
+          <input
+            type="date"
+            required
+            min={[today(), row.startDate.slice(0, 10)].sort().at(-1)}
+            max={lastDate(row.endDate)}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </label>
+        <label>
+          Sabab
+          <textarea
+            required
+            minLength={5}
+            maxLength={300}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p role="alert" className="alert error">
+            {error}
+          </p>
+        )}
+        <div className="schedule-form-actions">
+          <Button secondary type="button" disabled={busy} onClick={onClose}>
+            Orqaga
+          </Button>
+          <Button disabled={busy}>Yakunlashni tasdiqlash</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
