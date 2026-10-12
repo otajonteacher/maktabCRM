@@ -40,3 +40,16 @@ Prisma yuklashdagi oldingi 403 to‘sig‘i rasmiy paketlarni qayta o‘rnatishd
 ## 2026-10-09: lokal setup tuzatishi
 
 CMD’da manzil/port savolini readline o‘chirib yuborishi tuzatildi. Bo‘sh va bir xil parollar uchun xavfsiz, aniq xabarlar qo‘shildi. Alohida vaqtinchalik papkalarda 4 ta yangi setup testi va mavjud 4 ta kriptografik/CLI testi — jami 8 ta tekshiruv o‘tdi. Savollar, parolni chiqarmaslik, URLga maxsus belgilarni to‘g‘ri yozish, rad etilganda `.env` yaratmaslik va mavjud kalitlarni saqlash tekshirildi. Bu o‘zgarishda to‘liq API/DB testlari qayta bajarilmadi; haqiqiy Windows CMD qayta sinovi foydalanuvchi kompyuterida davom etadi.
+
+
+## 2026-10-12 — auditning 1–4-bandlari
+
+- Login manzili direct/loopback tartibida tekshiriladi; production uchun lokal ingress majburiy. Next rewrite ishonchli IP sarlavhasini o‘chiradi. Alohida IP limitlari va akkaunt limiti birgalikda saqlanadi.
+- Buxgalter login/MFA va logoutdan foydalanadi, direktor kabineti so‘rovlari yuborilmaydi. Backend direktor ruxsatlari kengaytirilmadi.
+- [Bitta maktab / kelajakdagi alohida filial bazalari qarori](MAKTAB-IZOLYATSIYASI.md) qayd etildi. Singleton va bitta faol direktor cheklovi test bilan tasdiqlandi.
+- Maktab sozlamalari AcademicService.write orqali actor/session/school bloklari va qayta tekshiruvlar bilan yoziladi. Audit bilan atomarlik saqlanadi.
+- `npm test`: 9 fayl, 217 test o‘tdi, skip yo‘q. Faqat ajratilgan lokal test bazasi qayta yaratildi; ilova bazasiga migratsiya qo‘llanmadi.
+- `npm run typecheck`, `npm run build`: o‘tdi. `npm audit --audit-level=high`: jami 0 zaiflik.
+- Production Next brauzer tekshiruvi: buxgalter ekrani, 10 soniyalik yangilanishda direktor so‘rovlari yo‘qligi, /dashboard/students orqali kirish, logout, 320/390/1440 px va JS xatolari tekshirildi. UI identifikatsiyasi sun’iy javob bilan ajratilgan; haqiqiy backend MFA va rol himoyasi integratsion testda tekshirildi. Nextga yuborilgan soxta X-Real-IP upstreamga yetib bormadi.
+- Nginx serveri bu muhitda o‘rnatilmagan: andozaning `nginx -t`, haqiqiy HTTPS ingress va tashqi klient IP uzatilishi deploy vaqtida tekshirilishi kerak. Production deploy bajarilmadi; yuqoridagi eski ingress cheklovi kod/shartnoma darajasida hal qilindi.
+- Yangi migratsiya yoki paket o‘rnatish talab qilinmaydi.

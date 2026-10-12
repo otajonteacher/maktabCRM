@@ -1746,3 +1746,64 @@ describe('empty group deletion guards',()=>{
   expect((await a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy biriktirilgan himoya'})).data.code).toBe('GROUP_DELETE_USED');expect((await a.send('/groups/'+g.id)).data.blockingMembers).toBe(1);expect(await db.auditEvent.count({where:{action:'TEACHING_GROUP_DELETED',entityId:g.id}})).toBe(0);
  });
 });
+
+describe('audit fixes: login ingress, roles and isolated school settings',()=>{
+ it('separates trusted client IP limits and retains the account limit across addresses',async()=>{
+  const {config}=require('../apps/api/dist/config');const previous=config.loginProxyMode;config.loginProxyMode='loopback';
+  try {
+   const a=new Agent();await a.prepare();
+   await db.rateLimit.create({data:{key:digest('limit:ip:192.0.2.10'),hits:30,expiresAt:new Date(Date.now()+900000)}});
+   const body={login:'director_test',password};
+   expect((await a.send('/auth/login','POST',body,{'x-real-ip':'192.0.2.10','x-forwarded-for':'198.51.100.99'})).status).toBe(429);
+   expect((await a.send('/auth/login','POST',body,{'x-real-ip':'192.0.2.11'})).status).toBe(201);
+   expect((await a.send('/auth/login','POST',body)).status).toBe(403);
+   expect((await a.send('/auth/login','POST',body,{'x-real-ip':'192.0.2.10, 192.0.2.12'})).status).toBe(403);
+   await db.rateLimit.update({where:{key:digest('limit:account:director_test')},data:{hits:5}});
+   expect((await a.send('/auth/login','POST',body,{'x-real-ip':'192.0.2.12'})).status).toBe(429);
+  } finally {config.loginProxyMode=previous;}
+ });
+ it('cannot evade direct-mode IP limiting with a forged forwarding header',async()=>{
+  const a=new Agent();await a.prepare();
+  await db.rateLimit.create({data:{key:digest('limit:ip:127.0.0.1'),hits:30,expiresAt:new Date(Date.now()+900000)}});
+  expect((await a.send('/auth/login','POST',{login:'director_test',password},{'x-real-ip':'192.0.2.33','x-forwarded-for':'192.0.2.34'})).status).toBe(429);
+ });
+ it('authenticates an accountant with MFA without granting director data or writes',async()=>{
+  await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['ACCOUNTANT',teacherId]);
+  try {
+   const a=new Agent();await a.prepare();
+   expect((await a.send('/auth/login','POST',{login:'teacher_test',password})).status).toBe(201);
+   expect((await a.send('/auth/me')).status).toBe(401);
+   const setup=(await a.send('/auth/setup')).data;
+   expect((await a.send('/auth/mfa','POST',{code:totp(setup.secret).generate()})).status).toBe(201);
+   expect((await a.send('/auth/me')).data.role).toBe('ACCOUNTANT');
+   for(const path of ['/school','/students','/staff','/audit','/audit/actors','/groups/schemes']) expect((await a.send(path)).status).toBe(403);
+   const school=await db.school.findUnique({where:{id:'school'},select:{name:true,shortName:true,slogan:true,color:true,version:true}});
+   expect((await a.send('/school','PATCH',{...school,name:'Forbidden accountant change'})).status).toBe(403);
+   expect((await a.send('/auth/logout','POST')).status).toBe(201);expect((await a.send('/auth/me')).status).toBe(401);
+  } finally {await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['TEACHER',teacherId]);}
+ });
+ it('retains one school and one active director per database',async()=>{
+  await expect(migration.query('INSERT INTO "School" ("id") VALUES ($1)',['another-school'])).rejects.toMatchObject({code:'23514'});
+  await expect(migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['DIRECTOR',teacherId])).rejects.toMatchObject({code:'23505'});
+  expect(await db.school.count()).toBe(1);
+ });
+ it('rechecks session ownership, versions, idle expiry and revocation inside school writes',async()=>{
+  const {a}=await enrolled();const actor=await db.user.findUnique({where:{id:directorId},select:{id:true,name:true,login:true,role:true,schoolId:true,securityVersion:true}});
+  const school=(await a.send('/school')).data, controller=app.get(require('../apps/api/dist/school').SchoolController);
+  const before=await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}});
+  for(const change of [{userId:teacherId},{securityVersion:actor.securityVersion-1},{lastSeenAt:new Date(Date.now()-31*60000)},{expiresAt:new Date(Date.now()-1000)},null]){
+   const session=await db.session.create({data:{userId:directorId,tokenHash:digest(token()),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
+   if(change)await db.session.update({where:{id:session.id},data:change});else await db.session.delete({where:{id:session.id}});
+   await expect(controller.update({...school,name:'Must not save'},{actor,sessionId:session.id})).rejects.toMatchObject({status:403});
+   await db.session.deleteMany({where:{id:session.id}});
+  }
+  expect((await a.send('/school')).data).toEqual(school);expect(await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}})).toBe(before);
+ });
+ it('serializes concurrent school updates and records exactly one accepted change',async()=>{
+  const {a}=await enrolled();const school=(await a.send('/school')).data;
+  const count=await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}});
+  const results=await Promise.all(['Concurrent one','Concurrent two'].map(name=>a.send('/school','PATCH',{...school,name})));
+  expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+  expect(await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}})).toBe(count+1);
+ });
+});
