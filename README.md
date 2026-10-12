@@ -10,7 +10,7 @@ Direktor uchun login/TOTP, himoyalangan sessiya, maktab nomi/shiori/rangi va o�
 
 Direktor **Qidirish** yonidagi Excel/yuklash belgisi orqali barcha o‘quvchilarni amaldagi vasiy kontaktlari bilan [Excelga eksport qiladi](docs/OQUVCHILAR-EKSPORT.md). Filtrlar va ro‘yxat sahifasi eksportni cheklamaydi. Eksport va amaldagi o‘quvchi/o‘qituvchi import namunalarida ko‘k sarlavha, matn kataklari, mos ustun kengliklari, chegaralar va qotirilgan birinchi qator bor.
 
-Build, TypeScript va jami 190 ta test o‘tdi. Brauzer tekshiruvlari va chegaralar tegishli [o‘quv tuzilmasi](docs/OQUV-TUZILMASI.md), [xodimlar](docs/XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](docs/OQUVCHILAR-TEKSHIRUV.md) qaydlarida keltirilgan. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [direktor tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da.
+Build, TypeScript va jami 217 ta test o‘tdi. Brauzer tekshiruvlari va chegaralar tegishli [o‘quv tuzilmasi](docs/OQUV-TUZILMASI.md), [xodimlar](docs/XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](docs/OQUVCHILAR-TEKSHIRUV.md) qaydlarida keltirilgan. Modullar lokal ishlab chiqish uchun; pilot/production infratuzilmasi hali tayyor emas. Dastlabki natijalar [direktor tekshiruv qaydi](docs/DIREKTOR-TEKSHIRUV.md)da.
 
 ## Lokal ishga tushirish
 
@@ -39,3 +39,7 @@ Production API `.env` faylini avtomatik o‘qimaydi; xavfsiz runtime konfigurats
 - `npm run typecheck`: API va web turlari.
 - `npm test`: faqat alohida lokal `maktabcrm_test` bazasi uchun integratsion/kriptografik tekshiruvlar. `TEST_DATABASE_URL` va `TEST_MIGRATION_DATABASE_URL` talab qilinadi; oddiy ilova bazasi tozalanmaydi.
 - `npm run audit:verify`: audit HMAC zanjirini tekshirish; shaxsiy yozuvlar konsolga chiqarilmaydi.
+
+## Login va maktab izolyatsiyasi
+
+Hozir bitta maktab; kelajakdagi filiallar alohida baza va ilova nusxasida ishlaydi. [Qaror va production ingress shartnomasi](docs/MAKTAB-IZOLYATSIYASI.md). Lokal ishga tushirish o‘zgarmaydi. Production API uchun `LOGIN_PROXY_MODE=loopback` va `/api/`ni bevosita APIga uzatuvchi ishonchli HTTPS ingress talab qilinadi; [Nginx andozasi](deploy/nginx-school.conf.example) deploydan oldin moslashtiriladi va tekshiriladi. Buxgalter MFA bilan kirgach, tayyorlanayotgan kabinet sahifasini ko‘radi; direktor APIlariga huquq berilmaydi.

@@ -11,6 +11,7 @@ import { config, cookieName } from './config';
 import { decrypt, digest, encrypt, equal, token } from './crypto';
 import { audit } from './audit';
 import { AuthRequest, Authenticated, Public } from './security';
+import { loginAddress } from './login-address';
 export class LoginBody {
   @IsString() @MinLength(3) @MaxLength(64) @Matches(/^[a-zA-Z0-9_.-]+$/) login!: string;
   @IsString() @MinLength(1) @MaxLength(128) password!: string;
@@ -34,7 +35,7 @@ export class AuthService {
   }
   async login(body: LoginBody, req: Request, res: Response) {
     const login = body.login.toLowerCase();
-    await this.limit('ip:' + (req.socket.remoteAddress || 'local'), 30);
+    await this.limit('ip:' + loginAddress(req, config.loginProxyMode), 30);
     await this.limit('account:' + login, 5);
     const user = await this.db.user.findUnique({where: {login}});
     const valid = await argon2.verify(user?.passwordHash || await this.dummy, body.password);

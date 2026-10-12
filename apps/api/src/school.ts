@@ -1,9 +1,10 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Patch, Query, Req, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Patch, Query, Req } from '@nestjs/common';
 import { IsDateString, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Database } from './database';
 import { audit } from './audit';
 import { AuthRequest, Director } from './security';
+import { AcademicService } from './academic';
 class SchoolBody {
   @IsString() @MinLength(1) @MaxLength(200) name!: string;
   @IsString() @MaxLength(40) shortName!: string;
@@ -21,16 +22,12 @@ class AuditQuery {
 }
 @Controller('school')
 export class SchoolController {
-  constructor(private readonly db: Database) {}
+  constructor(private readonly db: Database, private readonly academic: AcademicService) {}
   @Get() @Director()
   get(@Req() req: AuthRequest) {return this.db.school.findUniqueOrThrow({where: {id: req.actor.schoolId}, select: {name: true, shortName: true, slogan: true, color: true, version: true}});}
   @Patch() @Director()
   async update(@Body() body: SchoolBody, @Req() req: AuthRequest) {
-    return this.db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${req.actor.id}::uuid FOR UPDATE`;
-      const actor = await tx.user.findUnique({where: {id: req.actor.id}});
-      const session = await tx.session.findUnique({where: {id: req.sessionId}});
-      if (!actor?.active || actor.role !== 'DIRECTOR' || actor.securityVersion !== req.actor.securityVersion || !session || session.expiresAt <= new Date()) throw new ForbiddenException();
+    return this.academic.write(req, async tx => {
       const old = await tx.school.findUniqueOrThrow({where: {id: req.actor.schoolId}});
       const patch = {name: body.name.trim(), shortName: body.shortName.trim(), slogan: body.slogan.trim(), color: body.color.toLowerCase()};
       if (!patch.name) throw new ConflictException();

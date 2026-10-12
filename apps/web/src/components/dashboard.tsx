@@ -18,6 +18,7 @@ import type {GroupMode} from '@/lib/groups';
 import {StudentManager} from './student-manager';
 import {StudentSummary} from '@/lib/students';
 import { schoolDate } from '@/lib/dates';
+import { UnavailableWorkspace } from './unavailable-workspace';
 type School = {name: string; shortName: string; slogan: string; color: string; version: number};
 type User = {id: string; name: string; login: string; role: string};
 const nav = [['home', 'Bosh sahifa', Home], ['students', 'O‘quvchilar', GraduationCap], ['staff', 'Xodimlar', Briefcase], ['classes', 'Sinflar', Layers], ['groups', 'Guruhlar', Users], ['schedule', 'Dars jadvali', CalendarDays], ['attendance', 'Davomat', CheckCircle2], ['journal', 'Elektron jurnal', BookOpen], ['finance', 'Moliya', Wallet], ['reports', 'Hisobotlar', ChartColumn], ['users', 'Foydalanuvchilar va huquqlar', ShieldCheck], ['audit', 'O‘zgarishlar jurnali', History], ['settings', 'Maktab sozlamalari', Settings]] as const;
@@ -36,8 +37,9 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP'}: {page?:
   }
   useEffect(() => {
     const controller = new AbortController();
-    async function start() {try {const me = await api<User>('/auth/me', {signal: controller.signal}); if (controller.signal.aborted) return; setUser(me); const s = await refresh(false, controller.signal); if (!controller.signal.aborted) setDraft(s);} catch {if (!controller.signal.aborted) window.location.assign('/login');}}
-    start(); const interval = setInterval(() => {if (!document.hidden) refresh(true, controller.signal).catch(() => {if (!controller.signal.aborted) setError('Yangilash amalga oshmadi. Qayta kiring yoki ulanishni tekshiring.');});},10000);
+    let directorReady = false;
+    async function start() {try {const me = await api<User>('/auth/me', {signal: controller.signal}); if (controller.signal.aborted) return; setUser(me); if (me.role !== 'DIRECTOR') return; const s = await refresh(false, controller.signal); if (!controller.signal.aborted) {setDraft(s); directorReady = true;}} catch {if (!controller.signal.aborted) window.location.assign('/login');}}
+    start(); const interval = setInterval(() => {if (directorReady && !document.hidden) refresh(true, controller.signal).catch(() => {if (!controller.signal.aborted) setError('Yangilash amalga oshmadi. Qayta kiring yoki ulanishni tekshiring.');});},10000);
     return () => {controller.abort(); clearInterval(interval);};
   },[page]);
   useEffect(() => {if (school) document.title = `${school.name} — direktor paneli`;},[school]);
@@ -45,6 +47,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP'}: {page?:
   function go(value: string) {setOpen(false); router.push(value === 'home' ? '/dashboard' : `/dashboard/${value}`);}
   async function save(e: FormEvent) {e.preventDefault(); if (!draft) return; setBusy(true); setError(''); setNotice(''); try {const saved = await api<School>('/school',{method:'PATCH',body:JSON.stringify(draft)}); setSchool(saved); setDraft(saved); await refresh(); setNotice('Maktab sozlamalari saqlandi. O‘zgarish auditga yozildi.');} catch(e) {setError(e instanceof Error ? e.message : 'Saqlanmadi.');} finally {setBusy(false);}}
   async function logout() {try {await api('/auth/logout',{method:'POST'}); window.location.assign('/login');} catch {setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');}}
+  if (user && user.role !== 'DIRECTOR') return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if (!user || !school || !draft) return <main className="loading" role="status">Himoyalangan kabinet ochilmoqda…</main>;
   const style = {'--brand':school.color,'--brand-ink':ink(school.color)} as CSSProperties;
   const date = schoolDate(new Date());

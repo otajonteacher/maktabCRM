@@ -18,3 +18,15 @@ describe('startup configuration privacy', () => {
     expect(result.stderr + result.stdout).not.toContain(environment.DATABASE_URL);
   });
 });
+
+describe('explicit production ingress configuration',()=>{
+ const valid={...environment,DATABASE_URL:'postgresql://maktabcrm_app:synthetic@127.0.0.1:1/maktabcrm'};
+ it('requires the loopback ingress mode before production can start',()=>{
+  for(const mode of ['', 'direct', 'trust-everything']){
+   const result=spawnSync(process.execPath,['-e',"require('./apps/api/dist/config.js')"],{env:{...valid,LOGIN_PROXY_MODE:mode},encoding:'utf8'});
+   expect(result.status).not.toBe(0);expect(result.stderr).toContain('LOGIN_PROXY_MODE');
+  }
+  const result=spawnSync(process.execPath,['-e',"require('./apps/api/dist/config.js')"],{env:{...valid,LOGIN_PROXY_MODE:'loopback'},encoding:'utf8'});
+  expect(result.status).toBe(0);
+ });
+});
