@@ -1,3 +1,34 @@
+export type Quarter = {
+  id: string;
+  academicYearId: string;
+  name: string;
+  order: number;
+  startDate: string;
+  endDate: string;
+  status: "PLANNED" | "OPEN" | "CLOSED";
+  version: number;
+};
+export type QuarterPreview = {
+  sourceTerm: Quarter;
+  targetTerm: Quarter;
+  sourceDate: string;
+  startDate: string;
+  endDate: string;
+  fingerprint: string;
+  items: {
+    sourceId: string;
+    slotId: string;
+    startDate: string;
+    endDate: string;
+    weekday: number;
+    ordinal: number;
+    subject: SubjectRef;
+    teacher: Name;
+    room: RoomRef;
+    group: { id: string; name: string; code: string } | null;
+    classes: ClassRef[];
+  }[];
+};
 export type Slot = {
   id: string;
   weekday: number;
@@ -93,6 +124,8 @@ export type RoomRef = {
   capacity?: number;
 };
 export type Lesson = {
+  termId: string | null;
+  term: Quarter | null;
   id: string;
   seriesId: string;
   version: number;
@@ -113,6 +146,7 @@ export type Lesson = {
   classes: ClassRef[];
 };
 export type Week = {
+  term: Quarter | null;
   startDate: string;
   endDate: string;
   schedules: Bell[];

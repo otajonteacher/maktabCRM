@@ -162,6 +162,8 @@ model Term {
   status TermStatus @default(PLANNED)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  scheduleLessons ScheduleLesson[]
+  @@unique([id, schoolId])
   @@unique([academicYearId, order])
   @@index([schoolId])
 }
@@ -607,6 +609,9 @@ model BellSlot {
   @@unique([scheduleId, weekday, ordinal])
 }
 model ScheduleLesson {
+  // NULL preserves legacy rules; new public lesson requests require a term.
+  termId String? @db.Uuid
+  term Term? @relation(fields: [termId, schoolId], references: [id, schoolId], onDelete: Restrict)
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   slotId String @db.Uuid
@@ -625,6 +630,7 @@ model ScheduleLesson {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@index([schoolId, startDate, endDate])
+  @@index([schoolId, termId, startDate, endDate])
   @@index([seriesId])
   @@index([slotId])
   @@index([planId])

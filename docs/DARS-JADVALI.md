@@ -232,3 +232,109 @@ keyingi davrlari vaqt tartibi auditi bilan aynan bitta tranzaksiyada qayd etilad
   a’zoligi, sxema/fan rejasi/guruh/o‘qituvchi tarixi, BellSlot/ScheduleLesson
   va audit sonlari/mazmun xeshlari bir xil qoldi. BellSchedule avvalgi
   maydonlari ham saqlandi; faqat `allClasses=true` yangi maydoni qo‘shildi.
+
+## Choraklik reja
+
+Dars jadvali **o‘quv yili → chorak → ko‘riladigan hafta** tartibida ishlaydi.
+Choraklar `O‘quv tuzilmasi`da yaratiladi; sana qaytadan taxmin qilinmaydi.
+Chorak uchun odatiy haftaning darslari bir marta saqlanadi. Haftani almashtirish
+bazada yana nusxalar yaratmaydi. Chorakning bosh/oxirgi haftasida chegaradan
+chiqqan kunlarda dars va qo‘shish katagi berilmaydi. Telefonda kun tanlanadi.
+
+Yangi darsda `termId` majburiy; dars davri chorak, vaqt tartibi, fan rejasi/guruh
+va o‘qituvchi biriktiruvi davrlarining ichida bo‘lsin. Bugundan oldingi tarix
+qayta yozilmaydi. Chorak davomida o‘zgartirish yangi sanali yozuvga bo‘linadi;
+oldingi qism va `seriesId` tarixi saqlanadi. Boshqa chorakka tahrirlash orqali
+ko‘chirish mumkin emas — alohida yangi reja tuziladi. Yopilgan yoki tugagan
+chorak ko‘riladi, unga dars qo‘shish/tahrirlash/yakunlash bloklanadi. Yopilgan
+chorakdagi darsga ta’sir qiladigan vaqt tartibi o‘zgarishi ham rad etiladi.
+
+`BellSchedule` chorakka bog‘lanmaydi: 5/6 kun, smenalar, 6/9 yoki boshqa dars
+soni, sinflarga alohida katta tanaffuslar yil davomida qayta ishlatiladi.
+Dam olish/ta’til sanalarini alohida kalendar orqali chiqarish hali kelishilmagan;
+har hafta belgilangan o‘qish kunlari takrorlanadi.
+
+### Oldingi chorakdan nusxalash
+
+1. Maqsad chorakda **Oldingi chorakdan nusxalash**ni bosing.
+2. Shu yilning oldingi choragini va **nusxa olinadigan sanani** tanlang.
+   Standart sana — manba chorakning oxirgi kuni. O‘sha sanada amal qilgan
+   odatiy haftaning barcha sinf/smena darslari olinadi. Chorak ichida reja
+   almashgan bo‘lsa, kerakli variant amal qilgan sanani tanlang.
+3. **Oldindan ko‘rish** darslar, sinf/guruh, o‘qituvchi, xona va yangi davrni
+   ko‘rsatadi. Saqlashdagi aynan shu server/DB tekshiruvi bajarilib, vaqtinchalik
+   yozuvlar to‘liq qaytariladi; dars yoki audit yozuvi qolmaydi.
+4. Sabab kiriting va tasdiqlang. Oldindan ko‘rilgan qiymatlar, chorak, vaqt tartibi yoki mavjud
+   jadval o‘zgarsa oldindan ko‘rish qayta talab qilinadi. Guruh/fan rejasi yoki
+   o‘qituvchi biriktiruvi yangi davrni qamramasa, avval ularni tayyorlang.
+   Bitta muammo bo‘lsa hech bir dars nusxalanmaydi; noto‘g‘ri qator yashirin
+   tashlab ketilmaydi. Band o‘qituvchi/xona/sinf/o‘quvchi tekshiriladi.
+5. Maqsad chorak boshlangan bo‘lsa nusxa bugundan, kelgusi chorak bo‘lsa
+   uning boshidan oxirigacha ishlaydi. Alohida sinf vaqt tartibi almashgan
+   chegaralarda zarur sanali qismlar yaratiladi; dars raqami maqsad tartibidan
+   olinadi. Daraja guruhining sinflarida haqiqiy vaqt mosligi qayta tekshiriladi.
+   Nusxa yangi `seriesId`ga ega; manba chorak tarixi o‘zgarmaydi.
+
+Nusxalash va mavjud qoidalar jami 5000 tadan oshmaydi; 100 vaqt tartibi
+chegarasi ham ishlaydi. Katta ro‘yxat avval 50 qatorni ko‘rsatadi, qolganini
+tugma bilan ochish mumkin. Bir xil manba/davr/xona/vaqt tartibining tekshiruvi
+faqat shu tranzaksiya va maktab bloki ichida qayta ishlatiladi; DB har bir
+yozuv va to‘qnashuvni baribir tekshiradi. Oldingi chorak yopilgan
+bo‘lsa ham manba sifatida o‘qiladi; maqsad yopilgan/tugagan bo‘la olmaydi.
+Parallel/takroriy tasdiqlash dublikat yaratmaydi. Tasdiqlash va
+`SCHEDULE_QUARTER_COPIED` audit yozuvi bitta tranzaksiyada saqlanadi.
+
+### Eski jadval va migratsiya
+
+014 migratsiyasi faqat yangi maydon, indeks, maktab bilan birga FK va guardlar
+qo‘shadi. Oldingi choraksiz darslar `termId=NULL` bo‘lib qoladi: taxmin bilan
+chorakka biriktirilmaydi, o‘chirilmaydi va qayta raqamlanmaydi. Ular chorak
+tanlovidagi **Avvalgi jadval · choraksiz**da ko‘rinadi. Faol eski darslar
+to‘qnashuv tekshiruvida qoladi; ularning kerakli kelgusi qismini sabab bilan
+**Yakunlash**, so‘ng tegishli chorakda yangi dars tuzish mumkin. Eski vaqt
+tartibining davomiy qismlari mavjud seriyani saqlaydi. Chorak nusxalash faqat
+chorakka biriktirilgan rejalar orasida ishlaydi.
+
+API va DB yangi darsning chorak/yil/maktab/davrini tekshiradi. Term sanalarini
+mavjud dars tarixidan tashqariga qisqartirish ham rad etiladi. Eski ma’lumotlar
+saqlanishi uchun `termId` bazada nullable, lekin yangi ommaviy API yozuvida
+majburiy UUID. Runtime rol yangi choraksiz seriyani qo‘sha olmaydi; eski seriya
+uchun vaqt tartibi davomiy qismlari alohida tekshiriladi.
+
+Yangilash: `npm run db:generate`, `npm run db:migrate`, `npm run build` va
+servislarni qayta ishga tushirish. Bazani reset qilish talab qilinmaydi.
+
+## Chorak bo‘yicha qo‘shimcha tekshiruvlar
+
+- API va web uchun yakuniy `npm run typecheck`, `npm run build` o‘tdi.
+- Chorakning maktab/yil/davr chegarasi, majburiy UUID, yopilgan tarix,
+  term sanalarini qisqartirish, raw runtime yozuvlaridagi guardlar,
+  oldingi rejani haftalarda nusxasiz ko‘rsatish tekshirildi.
+- Preview rollback, sababli tasdiqlash, eski/soxta fingerprint, parallel qayta
+  tasdiqlash, o‘qituvchi to‘qnashuvi, manbaning tugashi, audit xatosida barcha
+  yozuvlarning qaytishi, tanlangan oldingi variant va yangi vaqt tartibi o‘tdi.
+- Daraja darsi turli sinf dars raqamida bitta yozuv bo‘lib ko‘rinishi,
+  yangi chorakdagi sinf tarkibi, vaqt tartibi o‘rtadagi davrga almashganda
+  eski/yangi/umumiy qismlar bir tarixda saqlanishi, legacy seriyasi davomiyligi
+  va 720 darslik preview/tasdiqlash 10 soniyalik tranzaksiya chegarasida o‘tdi.
+- Yangi endpointlarda kirilmagan holat, yordamchi/o‘qituvchi/buxgalter/ota-ona/
+  o‘quvchi rollari, CSRF, ortiqcha maydon va boshqa maktab Term IDsi sinovdan
+  o‘tdi. Ruxsatsiz javoblarda boshqa maktab nomi yoki SQL tafsiloti chiqmagan.
+- Yakuniy build va haqiqiy Chromium: chorak tanlash, dars qo‘shish, hafta
+  takrorlari, ko‘chirishni ko‘rib tasdiqlash, chegaralangan hafta navigatsiyasi,
+  yopilgan chorakdagi tarix/tugmalar, 1440/900/390/320 px jadval va nusxalash
+  oynasi tekshirildi. Hafta o‘rtasida boshlanadigan chorakda to‘g‘ri mobil kun
+  tanlandi. 61 darslik ro‘yxatning 50 qatorli ko‘rinishi, qolganini ochish va
+  tasdiqlash o‘tdi. Kontakt/session maydoni, boshqa hostga so‘rov,
+  local/sessionStorage yoki JS xatosi topilmadi. Faqat sun’iy ma’lumot ishlatildi.
+- 014 migratsiyasi lokal dev bazada qo‘llandi. Mavjud o‘quvchi/vasiy, a’zolik,
+  guruh/fan rejasi/o‘qituvchi tarixi, darslar, choraklar va audit sonlari hamda
+  oldingi maydonlar mazmun xeshlari saqlandi. RESET bajarilmadi.
+
+- Yakuniy `npm test`: **268/268**, 12 fayl, tashlab ketilgan test yo‘q.
+  Dastlabki to‘liq ishga tushirishlarda eski import/MFA sinovlari hamda chorak
+  parametriga moslanmagan bitta so‘rov xato berdi. So‘rov yangi majburiy
+  `termId`ga moslandi; import/MFA holatlari alohida qayta sinovdan o‘tdi.
+  Ularning dastlabki xatolari sababi qat’iy aniqlanmadi; timeout yoki himoya
+  cheklovlari oshirilmadi. Yakuniy to‘liq sinovda ular ham muvaffaqiyatli o‘tdi.
+  So‘nggi to‘liq natija 2026-10-13 10:01:28 UTC da boshlangan ishga tegishli.

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { AcademicRecord, civilDate, shiftNames } from "@/lib/academic";
 import {
   Bell,
+  Quarter,
   Choices,
   Lesson,
   dayNames,
@@ -536,6 +537,7 @@ export function BellForm({
 }
 export function LessonForm({
   bell,
+  term,
   slotId,
   initialDate,
   row,
@@ -543,6 +545,7 @@ export function LessonForm({
   onSaved,
 }: {
   bell: Bell;
+  term: Quarter;
   slotId?: string;
   initialDate?: string;
   row?: Lesson;
@@ -552,17 +555,22 @@ export function LessonForm({
   const minimumStart = [
     today(),
     bell.startDate.slice(0, 10),
+    term.startDate.slice(0, 10),
     row?.startDate.slice(0, 10) || "",
   ]
     .sort()
     .at(-1)!;
+  const maximumEnd = [
+    lastDate(bell.endDate),
+    term.endDate.slice(0, 10),
+  ].sort()[0];
   const initialStart = [minimumStart, initialDate || ""].sort().at(-1)!;
   const [slot, setSlot] = useState(
       slotId || row?.slot.id || bell.slots[0]?.id || "",
     ),
     [start, setStart] = useState(initialStart),
     [end, setEnd] = useState(
-      row ? lastDate(row.endDate) : lastDate(bell.endDate),
+      [row ? lastDate(row.endDate) : maximumEnd, maximumEnd].sort()[0],
     ),
     [source, setSource] = useState(
       row ? (row.planId ? "P:" + row.planId : "G:" + row.groupId) : "",
@@ -582,6 +590,7 @@ export function LessonForm({
       "/schedule/choices?" +
         new URLSearchParams({
           scheduleId: bell.id,
+          termId: term.id,
           startDate: start,
           endDate: end,
         }),
@@ -597,7 +606,7 @@ export function LessonForm({
         if (!c.signal.aborted) setLoading(false);
       });
     return () => c.abort();
-  }, [bell.id, start, end]);
+  }, [bell.id, term.id, start, end]);
   const person = source.startsWith("P:")
     ? choices?.plans.find((p) => p.id === source.slice(2))?.teacher
     : choices?.groups.find((g) => g.id === source.slice(2))?.teachers[0]
@@ -612,6 +621,7 @@ export function LessonForm({
         method: "POST",
         body: JSON.stringify({
           slotId: slot,
+          termId: term.id,
           startDate: start,
           endDate: end,
           ...(source.startsWith("P:")
@@ -634,8 +644,8 @@ export function LessonForm({
     >
       <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
         <p className="muted">
-          {bell.name} · {shiftNames[bell.shift]} · Dars har hafta tanlangan
-          kunda takrorlanadi.
+          {term.name} · {bell.name} · {shiftNames[bell.shift]} · Chorak davomida
+          har hafta tanlangan kunda takrorlanadi.
         </p>
         <div className="form-grid">
           <label>
@@ -644,7 +654,7 @@ export function LessonForm({
               type="date"
               required
               min={minimumStart}
-              max={lastDate(bell.endDate)}
+              max={maximumEnd}
               value={start}
               onChange={(e) => setStart(e.target.value)}
             />
@@ -655,7 +665,7 @@ export function LessonForm({
               type="date"
               required
               min={start}
-              max={lastDate(bell.endDate)}
+              max={maximumEnd}
               value={end}
               onChange={(e) => setEnd(e.target.value)}
             />

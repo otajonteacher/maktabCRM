@@ -1,6 +1,12 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SCHEDULE_TERM:
+    "Chorak tanlang. U o‘quv yiliga mos, yopilmagan va dars davrini to‘liq qamrab olgan bo‘lsin. Yopilgan yoki tugagan chorak faqat ko‘riladi.",
+  SCHEDULE_COPY_STALE:
+    "Oldindan ko‘rishdan keyin jadval yoki manbalar o‘zgargan. Ro‘yxatni qayta tekshiring va tasdiqlang.",
+  SCHEDULE_COPY_EMPTY:
+    "Tanlangan sanada nusxa olish uchun dars yo‘q. Avvalgi chorakdagi jadval amal qilgan sanani tanlang.",
   SCHEDULE_PROFILE:
     "Sinfning vaqt tartibi mos emas yoki shu davrda alohida tartibi mavjud. Bog‘langan darslarni yangi tartibga moslang/yakunlang. Daraja darsida barcha sinflarning haqiqiy vaqti mos bo‘lsin.",
   SCHEDULE_SOURCE:

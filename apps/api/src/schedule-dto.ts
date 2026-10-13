@@ -56,6 +56,7 @@ export class BellRevision extends BellBody {
   @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
 export class LessonBody extends ScheduleRange {
+  @IsUUID() termId!: string;
   @IsUUID() slotId!: string;
   @IsOptional() @IsUUID() planId?: string;
   @IsOptional() @IsUUID() groupId?: string;
@@ -77,6 +78,8 @@ export class ScheduleQuery {
   @IsOptional() @IsEnum(ClassShift) shift?: ClassShift;
 }
 export class WeekQuery extends ScheduleQuery {
+  @IsOptional() @IsUUID() termId?: string;
+  @IsOptional() @IsIn(["1"]) legacy?: string;
   @Matches(/^20\d{2}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
   date!: string;
@@ -85,8 +88,21 @@ export class WeekQuery extends ScheduleQuery {
   @IsOptional() @IsUUID() targetId?: string;
 }
 export class ChoicesQuery extends ScheduleRange {
+  @IsUUID() termId!: string;
   @IsUUID() scheduleId!: string;
 }
 export class HistoryQuery {
   @Type(() => Number) @IsInt() @Min(1) @Max(1000) page = 1;
+}
+
+export class QuarterCopyBody {
+  @IsUUID() sourceTermId!: string;
+  @IsUUID() targetTermId!: string;
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  sourceDate!: string;
+}
+export class QuarterCopyConfirm extends QuarterCopyBody {
+  @Matches(/^[a-f0-9]{64}$/) fingerprint!: string;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
