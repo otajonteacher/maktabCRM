@@ -145,3 +145,13 @@ O‘chirishda faqat shu sxemaning tugamagan fan rejalari bugundan yakunlanadi, k
 Yangi yo‘llar ham `@Director` sessiya/rol, maktab qamrovi, UUID/DTO va yozuvlarda CSRF/Origin himoyalariga ega. Yozish ichida aktyor/sessiya qayta tekshiriladi va maktab bo‘yicha seriallanadi. `202610110009_scheme_delete` bazada faol bog‘lanishli o‘chirish, o‘chirilgan sxemani qayta ochish va uning tarixini o‘zgartirishga qarshi triggerlar qo‘shadi. Mavjud satrlarni qayta yaratmaydi. Pulldan keyin `npm run db:migrate` talab qilinadi; bazani reset qilmang.
 
 Tekshiruv: **206 test / 8 fayl o‘tdi**, skip yo‘q (196 mavjud va 10 yangi sxema/default/filter sinovi). Begona maktab IDlari, barcha noto‘g‘ri rollar, CSRF/Origin, ortiqcha maydon, sabab/versiya, yopiq yil, audit rollback, preview tozalash, parallel create/delete, DB guardlari, tarix/kod, defaultlarning tartibi/uzunligi va minimal DTO tekshirildi. 5 000 qatorli importning 10 soniyalik tasdiqlash talabi ham o‘tdi. TypeScript va to‘liq API/Next build muvaffaqiyatli; barcha dependencylar auditida 0 zaiflik. Sun’iy ma’lumotli Chromiumda avtomatik inputlar/fan-sinf almashtirish/tahrirni saqlash, karta joylashuvi, uchinchi menyu, filtr/havola/butun sinf rejasi yaratish, bo‘sh sxemani o‘chirish va band sxema ogohlantirishi tekshirildi. 1440/900/390/320 px da sahifa/kartalar toshmaydi; telefon jadvallari ichida gorizontal surish mavjud. Guruh DTOlarida kontakt/tug‘ilgan sana, brauzer storage yoki tashqi so‘rov aniqlanmadi. Haqiqiy maktab fayllari/ma’lumotlari ishlatilmadi. Production infratuzilmasi ushbu lokal tekshiruv bilan tasdiqlanmaydi.
+
+## 2026-10-13 — sxemani qayta yaratish
+
+Sinf/fan davri tekshiruvi endi boshlanishi va tugashi bir xil bo‘lgan bekor
+qilingan rejani sanamaydi. Kod/nom taklifi oxirgi yakunlangan haqiqiy reja
+bo‘yicha mos boshlanish sanasini ham qaytaradi. Forma qo‘lda tahrirlangan
+sanani avtomatik taklif bilan almashtirmaydi. Oldingi tarixga to‘g‘ri keluvchi
+sana va amaldagi boshqa reja hali rad etiladi. Tarixli sinf/daraja guruhlarini
+yakunlab/o‘chirib, sxemani olib tashlab qayta yaratish salbiy/ijobiy sinovlari
+qo‘shildi; o‘chirilgan yozuvlar qayta faollashtirilmaydi.

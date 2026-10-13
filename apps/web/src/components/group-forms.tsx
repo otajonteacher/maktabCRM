@@ -61,6 +61,7 @@ export function GroupConfig({
   const [code, setCode] = useState(edit ? (row || scheme)?.code || "" : ""),
     [name, setName] = useState(edit ? (row || scheme)?.name || "" : "");
   const editedNames = useRef({ code: false, name: false });
+  const startEdited = useRef(false);
   const [subjectId, setSubjectId] = useState(
     scheme?.subjectId || subjects[0]?.id || "",
   );
@@ -93,20 +94,24 @@ export function GroupConfig({
     setCode("");
     setName("");
     const timer = setTimeout(() => {
-      api<{ code: string; name: string }>("/groups/schemes/defaults", {
-        method: "POST",
-        body: JSON.stringify({
-          academicYearId: year.id,
-          subjectId,
-          mode,
-          classIds,
-        }),
-        signal: c.signal,
-      })
+      api<{ code: string; name: string; startDate: string }>(
+        "/groups/schemes/defaults",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            academicYearId: year.id,
+            subjectId,
+            mode,
+            classIds,
+          }),
+          signal: c.signal,
+        },
+      )
         .then((v) => {
           if (!c.signal.aborted) {
             setCode(v.code);
             setName(v.name);
+            if (!startEdited.current) setStartDate(v.startDate);
           }
         })
         .catch((e) => {
@@ -444,7 +449,10 @@ export function GroupConfig({
                         : dateValue(year.endDate)
                     }
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      startEdited.current = true;
+                      setStartDate(e.target.value);
+                    }}
                   />
                 </label>
                 <label>

@@ -11,6 +11,11 @@ Davomat va baholash jurnali keyingi bosqich: ular uchun hozir soxta havola yo‘
    sanalari. Tez tayyorlashda darslar soni, birinchi dars, davomiylik va tanaffus
    belgilanadi; kun tablarida alohida vaqt va qatorlarni o‘zgartirish mumkin.
    Masalan 9 ta vaqt, shanbada oxirgi uchta vaqtni olib tashlab 6 ta qoldirish.
+   Boshlanish, tugash va darsdan keyingi tanaffusni qo‘lda o‘zgartiring: faqat
+   shu kundagi keyingi darslar o‘z davomiyligi/tanaffusini saqlab suriladi.
+   Shu kun vaqtlarini boshqa kunlarga nusxalash alohida tugma bilan bajariladi.
+   **Umumiy smena tartibi** belgisini olib, tegishli sinflarni tanlash mumkin:
+   bir tartibda 4-darsdan, boshqasida 5-darsdan keyin 30/40 daqiqa tanaffus.
 3. **Dars qo‘shish** yoki bo‘sh katak: kun/vaqt, davr, butun sinf rejasi yoki
    guruh, xona. O‘qituvchi serverdagi biriktiruvdan olinadi. Katakdan ochilganda
    shu kun/vaqt va tanlangan haftaning sanasi oldindan olinadi.
@@ -23,11 +28,20 @@ Davomat va baholash jurnali keyingi bosqich: ular uchun hozir soxta havola yo‘
    va dars raqamidagi yangi vaqtlarga ko‘chiradi. Ishlatilgan vaqt olib tashlansa,
    yangi davr qisqarsa yoki to‘qnashuv chiqsa, o‘zgarish to‘liq qaytadi. Avval
    tegishli kelgusi darslarni tahrirlang/yakunlang. Oldingi haftalar saqlanadi.
+7. Alohida sinf tartibini yaratish tanlangan sinflarning mavjud darslarini ham
+   tegishli dars raqamidagi yangi vaqtlarga ko‘chiradi. Tartib davri tugaganda
+   ilgari umumiy tartibda davom etishi kerak bo‘lgan darslar o‘sha tartibga
+   qaytadi. Har bo‘lakning `seriesId`si va oldingi tarix saqlanadi. To‘qnashuv,
+   manba davri yoki audit xatosida barcha ko‘chirish va biriktiruvlar qaytadi.
+   Daraja guruhining barcha manba sinflarida haqiqiy boshlanish/tugash vaqti
+   mos bo‘lsin. Dars raqami sinflar orasida farq qilishi mumkin; dars bitta yozuv.
 
 ## Model va vaqtlar
 
 - `BellSchedule`: o‘quv yili, smena, 5/6 kun va amal qilish davri. Bir yil/smena
-  uchun davrlar ustma-ust tushmaydi; ketma-ket yangi davrlar mumkin.
+  uchun umumiy tartiblar ustma-ust tushmaydi. `BellScheduleClass` orqali ayrim
+  sinflarga shu smenada alohida tartib biriktiriladi. Bir sinfning alohida
+  tartiblari bir davrda kesishmaydi; ular umumiy tartibdan ustun turadi.
 - `BellSlot`: kun, tartib raqami, yarim tundan boshlab butun daqiqa bilan start/end.
   Har kunning davomiyligi va tanaffusi farq qilishi mumkin. Vaqtlar ustma-ust emas.
 - `ScheduleLesson`: slot + butun sinf rejasi **yoki** guruh + server aniqlagan
@@ -87,7 +101,8 @@ tegishli oldingi/yangi ID/davr/vaqtlarni saqlaydi. Kontaktlar auditga kirmaydi.
 ## Yangilash
 
 Yangi qo‘shimcha migratsiyalar: `202610120010_schedule`,
-`202610120011_schedule_source_events`, `202610120012_group_batch_capacity`. Mavjud o‘quvchilar,
+`202610120011_schedule_source_events`, `202610120012_group_batch_capacity`,
+`202610130013_class_bell_profiles`. Mavjud o‘quvchilar,
 raqamlar, kontaktlar va sinf/guruh tarixini qayta yaratmaydi. Merge’dan keyin:
 
 ```cmd
@@ -164,3 +179,56 @@ chegarasi alohida test qilinadi.
 Pilot/production deploy, uning TLS, zaxira tiklash va infratuzilma nazoratlari
 ushbu lokal tekshiruv bilan bajarilgan deb hisoblanmaydi. Davomat va elektron
 jurnal keyingi bosqichda haqiqiy vakolat/manba modeli bilan ulanadi.
+
+## Sxemani qayta yaratish — 2026-10-13
+
+Sxema o‘chirilganda fan rejasi va biriktiruvlarning tarixi saqlanadi. Yangi
+sxema taklifidagi boshlanish sanasi tanlangan sinflar/fan bo‘yicha yakunlangan
+haqiqiy rejalar tugagan sanadan oldin bo‘lmaydi. Nol davomiylikdagi bekor qilingan
+reja yaratishga to‘sqinlik qilmaydi. Haqiqiy tarix yoki amaldagi reja bilan
+kesishadigan davr server va PostgreSQL exclusion cheklovida hanuz rad etiladi.
+Yangi sxema/kod alohida; o‘chirilgan sxema va uning bolalari qayta faollashtirilmaydi.
+
+## Sinf vaqt tartibining himoyasi
+
+`classIds` qat’iy UUID massiv; takror, boshqa maktab/yil/smena yoki nofaol sinf
+rad etiladi. `allClasses` mijozdan qabul qilinmaydi; server sinf tanlovidan
+aniqlaydi. Scope bo‘yicha FKlar va triggerlar, maktab bloklari, o‘zgarmas
+biriktiruvlar, manba davri va haqiqiy vaqt nazorati raw runtime yozuvlarida ham
+amal qiladi. Eski BellSchedule yozuvlari migratsiyada umumiy tartib bo‘lib qoladi;
+eski dars yoki a’zolikni reset qilish talab qilinmaydi.
+Tanaffus bazada takroriy qiymat sifatida saqlanmaydi: keyingi dars boshlanishi
+va hozirgi dars tugashi orasidagi farqdan olinadi. Brauzer hisoblagan vaqtlarning
+barchasi server/DB tekshiruvidan o‘tadi. Ko‘chirilgan darslarning oldingi va
+keyingi davrlari vaqt tartibi auditi bilan aynan bitta tranzaksiyada qayd etiladi.
+
+## Qo‘shimcha tekshiruv — 2026-10-13
+
+- `npm test`: **254/254**, 12 fayl; tashlab ketilgan test yo‘q. Sinf/daraja
+  sxemasini yakunlab/o‘chirib qayta yaratish, kelgusi nol davrni bekor qilish va
+  haqiqiy tarix/amaldagi davrni himoyalash sinovlari o‘tdi.
+- Bir smenada 4-/5-darsdan keyingi turli tanaffuslar, scoped tanlovlar,
+  noto‘g‘ri maktab/yil/smena va takror ID, raw runtime yozuvlari, parallel
+  biriktiruvlar, mavjud darslarni yangi tartibga ko‘chirish, davr tugagach
+  umumiy tartibga qaytish, xona to‘qnashuvi/audit xatosida rollback, turli dars
+  raqamida aynan bir vaqtda o‘qiydigan daraja darsi tekshirildi.
+- Tanaffus/start/end hisoblagichida turli davomiylik, boshqa kunni o‘zgartirmaslik,
+  nol tanaffus, kesishish, teskari vaqt va kun chegarasi alohida tekshirildi.
+- API/web `typecheck` va to‘liq build o‘tdi. Mobil CSS tuzatishidan keyin web
+  build yana o‘tdi. Yangi paket o‘rnatilmadi.
+- Haqiqiy Chromium + yakuniy build orqali: qo‘lda 4-darsdan keyin 30, boshqa
+  sinfda 5-darsdan keyin 40 daqiqa; 6-dars start/endini qo‘lda kiritish;
+  keyingi vaqtlarning surilishi va shu kunni boshqa kunlarga nusxalash;
+  sinflarga alohida tartib va mavjud darslarning avtomatik ko‘chishi tekshirildi.
+  Ishlatilgan ichki guruh a’zoliklarini yakunlash, guruh/sxemani olib tashlash
+  va formadan qayta yaratish o‘tdi. 1440/390/320 px vaqt formasi hamda
+  1440/900/390/320 px jadval tekshirildi; 320 px da vaqtlar alohida dars
+  kartalarida ko‘rinadi. Sahifa/dialog gorizontal chiqib ketmadi.
+- Haftaning o‘rtasida yangi tartib boshlansa, avvalgi kunlarda eski tartib
+  ko‘rinishi saqlanadi. Boshqa hostga so‘rov, JS xatosi, local/sessionStorage
+  yoki schedule javoblarida kontakt/tug‘ilgan sana/session qiymatlari topilmadi.
+  Brauzer sinovlari faqat sun’iy ma’lumotlarda bajarildi.
+- 013 migratsiyasi lokal dev bazada qo‘llandi. Mavjud o‘quvchi/vasiy, sinf
+  a’zoligi, sxema/fan rejasi/guruh/o‘qituvchi tarixi, BellSlot/ScheduleLesson
+  va audit sonlari/mazmun xeshlari bir xil qoldi. BellSchedule avvalgi
+  maydonlari ham saqlandi; faqat `allClasses=true` yangi maydoni qo‘shildi.

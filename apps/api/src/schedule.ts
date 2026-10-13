@@ -46,6 +46,8 @@ const bellSelect = {
   startDate: true,
   endDate: true,
   version: true,
+  allClasses: true,
+  classes: { select: { classId: true, schoolClass: { select: classSelect } } },
   slots: {
     select: slotSelect,
     orderBy: [
@@ -110,6 +112,7 @@ const lessonSelect = {
   group: { select: groupSource },
 } as const;
 type Tx = Prisma.TransactionClient;
+const stamp = (x: Date) => x.toISOString().slice(0, 10);
 const json = (x: unknown) =>
   JSON.parse(JSON.stringify(x)) as Prisma.InputJsonValue;
 function range(b: { startDate: string; endDate: string }) {
@@ -196,6 +199,19 @@ export class ScheduleService {
     }
     if (b.slots.some((s) => s.weekday > b.weekDays))
       throw new ScheduleError("SCHEDULE_TIMES", 400);
+    if (
+      b.classIds.length &&
+      (await tx.schoolClass.count({
+        where: {
+          id: { in: b.classIds },
+          schoolId: sid,
+          academicYearId: b.academicYearId,
+          shift: b.shift,
+          active: true,
+        },
+      })) !== b.classIds.length
+    )
+      throw new ScheduleError("SCHEDULE_PROFILE", 400);
     return dates;
   }
   async insertBell(tx: Tx, sid: string, b: BellBody) {
@@ -208,6 +224,12 @@ export class ScheduleService {
           shift: b.shift,
           startDate: { lt: dates.endDate },
           endDate: { gt: dates.startDate },
+          ...(b.classIds.length
+            ? {
+                allClasses: false,
+                classes: { some: { classId: { in: b.classIds } } },
+              }
+            : { allClasses: true }),
         },
       })
     )
@@ -219,10 +241,19 @@ export class ScheduleService {
         name: b.name,
         shift: b.shift,
         weekDays: b.weekDays,
+        allClasses: !b.classIds.length,
         ...dates,
       },
       select: { id: true },
     });
+    if (b.classIds.length)
+      await tx.bellScheduleClass.createMany({
+        data: b.classIds.map((classId) => ({
+          schoolId: sid,
+          scheduleId: created.id,
+          classId,
+        })),
+      });
     await tx.bellSlot.createMany({
       data: b.slots.map((s) => ({
         ...s,
@@ -234,10 +265,171 @@ export class ScheduleService {
   }
   createBell(r: AuthRequest, b: BellBody) {
     return this.academic.write(r, async (tx) => {
+      const dates = await this.checkBell(tx, r.actor.schoolId, b);
+      const affected = b.classIds.length
+        ? await this.bellRules(tx, r.actor.schoolId, b, dates)
+        : [];
+      await this.closeBellRules(tx, affected, dates.startDate);
       const x = await this.insertBell(tx, r.actor.schoolId, b);
-      await this.record(tx, r, "SCHEDULE_TIMES_CREATED", x.id, x);
+      const links = await this.copyBellRules(
+        tx,
+        r.actor.schoolId,
+        affected,
+        x,
+        dates,
+      );
+      await this.record(tx, r, "SCHEDULE_TIMES_CREATED", x.id, {
+        ...x,
+        lessons: links,
+      });
       return x;
     });
+  }
+  async bellRules(
+    tx: Tx,
+    sid: string,
+    b: BellBody,
+    dates: ReturnType<typeof range>,
+    old?: Awaited<ReturnType<ScheduleService["bell"]>>,
+  ) {
+    const rules = await tx.scheduleLesson.findMany({
+      where: {
+        schoolId: sid,
+        endDate: { gt: dates.startDate },
+        startDate: { lt: old?.endDate || dates.endDate },
+        NOT: { startDate: { equals: tx.scheduleLesson.fields.endDate } },
+        OR: [
+          ...(old ? [{ slot: { scheduleId: old.id } }] : []),
+          ...(b.classIds.length
+            ? [
+                { plan: { classId: { in: b.classIds } } },
+                {
+                  group: {
+                    scheme: {
+                      plans: {
+                        some: {
+                          classId: { in: b.classIds },
+                          startDate: { lt: dates.endDate },
+                          endDate: { gt: dates.startDate },
+                        },
+                      },
+                    },
+                  },
+                },
+              ]
+            : []),
+        ],
+      },
+      select: lessonSelect,
+      take: 501,
+    });
+    if (rules.length > 500) throw new ScheduleError("SCHEDULE_LIMIT");
+    const profiles = await tx.bellSchedule.findMany({
+      where: {
+        schoolId: sid,
+        academicYearId: b.academicYearId,
+        shift: b.shift,
+      },
+      select: bellSelect,
+      take: 101,
+    });
+    if (profiles.length > 100) throw new ScheduleError("SCHEDULE_LIMIT");
+    return rules.map((lesson) => {
+      if (old && lesson.slot.scheduleId === old.id)
+        return { lesson, ordinal: lesson.slot.ordinal, own: true };
+      const classId =
+        lesson.plan?.classId ||
+        lesson.group?.scheme.plans.find((p) =>
+          b.classIds.includes(p.schoolClass.id),
+        )?.schoolClass.id;
+      const at =
+        lesson.startDate > dates.startDate ? lesson.startDate : dates.startDate;
+      const previous =
+        old ||
+        profiles.find(
+          (p) =>
+            !p.allClasses &&
+            p.classes.some((c) => c.classId === classId) &&
+            p.startDate <= at &&
+            p.endDate > at,
+        ) ||
+        profiles.find(
+          (p) => p.allClasses && p.startDate <= at && p.endDate > at,
+        );
+      const slot = previous?.slots.find(
+        (s) =>
+          s.weekday === lesson.slot.weekday &&
+          s.startMinute === lesson.slot.startMinute &&
+          s.endMinute === lesson.slot.endMinute,
+      );
+      if (!slot) throw new ScheduleError("SCHEDULE_PROFILE");
+      return { lesson, ordinal: slot.ordinal, own: false };
+    });
+  }
+  async closeBellRules(
+    tx: Tx,
+    rules: Awaited<ReturnType<ScheduleService["bellRules"]>>,
+    date: Date,
+  ) {
+    for (const { lesson } of rules)
+      await tx.scheduleLesson.update({
+        where: { id: lesson.id },
+        data: {
+          endDate: lesson.startDate > date ? lesson.startDate : date,
+          version: { increment: 1 },
+        },
+      });
+  }
+  async copyBellRules(
+    tx: Tx,
+    sid: string,
+    rules: Awaited<ReturnType<ScheduleService["bellRules"]>>,
+    bell: Awaited<ReturnType<ScheduleService["bell"]>>,
+    dates: ReturnType<typeof range>,
+  ) {
+    const links = [];
+    for (const { lesson: l, ordinal, own } of rules) {
+      const slot = bell.slots.find(
+        (s) => s.weekday === l.slot.weekday && s.ordinal === ordinal,
+      );
+      if (
+        !slot ||
+        l.startDate >= dates.endDate ||
+        (own && l.endDate > dates.endDate)
+      )
+        throw new ScheduleError("SCHEDULE_SOURCE");
+      const from =
+          l.startDate > dates.startDate ? l.startDate : dates.startDate,
+        to = l.endDate < dates.endDate ? l.endDate : dates.endDate;
+      const copy = async (slotId: string, start: Date, end: Date) =>
+        this.insertLesson(
+          tx,
+          sid,
+          {
+            slotId,
+            planId: l.planId || undefined,
+            groupId: l.groupId || undefined,
+            roomId: l.roomId,
+            startDate: stamp(start),
+            endDate: stamp(new Date(end.getTime() - 86400000)),
+          },
+          l.seriesId,
+        );
+      const next = hasDay(from, to, slot.weekday)
+        ? await copy(slot.id, from, to)
+        : null;
+      const suffix =
+        l.endDate > dates.endDate &&
+        hasDay(dates.endDate, l.endDate, l.slot.weekday)
+          ? await copy(l.slotId, dates.endDate, l.endDate)
+          : null;
+      links.push({
+        old: this.snapshot(l),
+        next: next ? this.snapshot(next) : null,
+        suffix: suffix ? this.snapshot(suffix) : null,
+      });
+    }
+    return links;
   }
   async source(
     tx: Tx,
@@ -275,6 +467,9 @@ export class ScheduleService {
         where: {
           id: b.planId,
           schoolId: sid,
+          ...(!slot.schedule.allClasses
+            ? { classId: { in: slot.schedule.classes.map((c) => c.classId) } }
+            : {}),
           mode: "WHOLE_CLASS",
           startDate: { lte: dates.startDate },
           endDate: { gte: dates.endDate },
@@ -307,6 +502,13 @@ export class ScheduleService {
               some: {
                 startDate: { lte: dates.startDate },
                 endDate: { gte: dates.endDate },
+                ...(!slot.schedule.allClasses
+                  ? {
+                      classId: {
+                        in: slot.schedule.classes.map((c) => c.classId),
+                      },
+                    }
+                  : {}),
               },
               every: {
                 schoolClass: { active: true, shift: slot.schedule.shift },
@@ -457,59 +659,26 @@ export class ScheduleService {
         dates.startDate >= old.endDate
       )
         throw new ScheduleError("SCHEDULE_HISTORY");
-      const future = await tx.scheduleLesson.findMany({
-        where: {
-          schoolId: r.actor.schoolId,
-          slot: { scheduleId: id },
-          endDate: { gt: dates.startDate },
-          NOT: { startDate: { equals: tx.scheduleLesson.fields.endDate } },
-        },
-        select: lessonSelect,
-      });
-      if (future.length > 500) throw new ScheduleError("SCHEDULE_LIMIT");
-      for (const lesson of future)
-        await tx.scheduleLesson.update({
-          where: { id: lesson.id },
-          data: {
-            endDate:
-              lesson.startDate > dates.startDate
-                ? lesson.startDate
-                : dates.startDate,
-            version: { increment: 1 },
-          },
-        });
+      const affected = await this.bellRules(
+        tx,
+        r.actor.schoolId,
+        b,
+        dates,
+        old,
+      );
+      await this.closeBellRules(tx, affected, dates.startDate);
       await tx.bellSchedule.update({
         where: { id, schoolId: r.actor.schoolId, version: b.version },
         data: { endDate: dates.startDate, version: { increment: 1 } },
       });
       const next = await this.insertBell(tx, r.actor.schoolId, b);
-      const links = [];
-      for (const l of future) {
-        const slot = next.slots.find(
-          (s) => s.weekday === l.slot.weekday && s.ordinal === l.slot.ordinal,
-        );
-        if (!slot || l.startDate >= dates.endDate || l.endDate > dates.endDate)
-          throw new ScheduleError("SCHEDULE_SOURCE");
-        const start =
-          l.startDate > dates.startDate ? l.startDate : dates.startDate;
-        if (!hasDay(start, l.endDate, slot.weekday)) continue;
-        const created = await this.insertLesson(
-          tx,
-          r.actor.schoolId,
-          {
-            slotId: slot.id,
-            planId: l.planId || undefined,
-            groupId: l.groupId || undefined,
-            roomId: l.roomId,
-            startDate: start.toISOString().slice(0, 10),
-            endDate: new Date(l.endDate.getTime() - 86400000)
-              .toISOString()
-              .slice(0, 10),
-          },
-          l.seriesId,
-        );
-        links.push({ old: this.snapshot(l), next: this.snapshot(created) });
-      }
+      const links = await this.copyBellRules(
+        tx,
+        r.actor.schoolId,
+        affected,
+        next,
+        dates,
+      );
       await this.record(
         tx,
         r,
@@ -547,6 +716,9 @@ export class ScheduleService {
         where: {
           schoolId: r.actor.schoolId,
           mode: "WHOLE_CLASS",
+          ...(!b.allClasses
+            ? { classId: { in: b.classes.map((c) => c.classId) } }
+            : {}),
           startDate: { lte: dates.startDate },
           endDate: { gte: dates.endDate },
           subject: { active: true },
@@ -572,7 +744,12 @@ export class ScheduleService {
             deletedAt: null,
             academicYearId: b.academicYearId,
             subject: { active: true },
-            plans: { every: { schoolClass: { active: true, shift: b.shift } } },
+            plans: {
+              every: { schoolClass: { active: true, shift: b.shift } },
+              ...(!b.allClasses
+                ? { some: { classId: { in: b.classes.map((c) => c.classId) } } }
+                : {}),
+            },
           },
           teachers: {
             some: {
@@ -727,10 +904,57 @@ export class ScheduleService {
         },
       ];
     });
+    const visibleSchedules = schedules
+      .map((b) => ({
+        ...b,
+        visibleDates: Array.from({ length: 7 }, (_, i) =>
+          new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10),
+        ).filter((at) => {
+          if (
+            at < b.startDate.toISOString().slice(0, 10) ||
+            at >= b.endDate.toISOString().slice(0, 10)
+          )
+            return false;
+          if (q.view !== "CLASS" || !q.targetId) return true;
+          if (!b.allClasses)
+            return b.classes.some((c) => c.classId === q.targetId);
+          return !schedules.some(
+            (x) =>
+              !x.allClasses &&
+              x.shift === b.shift &&
+              x.classes.some((c) => c.classId === q.targetId) &&
+              x.startDate.toISOString().slice(0, 10) <= at &&
+              x.endDate.toISOString().slice(0, 10) > at,
+          );
+        }),
+      }))
+      .filter((b) => b.visibleDates.length);
+    // One shared lesson may occupy different period numbers across classes.
+    if (q.view === "CLASS" && q.targetId)
+      for (const l of lessons) {
+        const b = visibleSchedules.find(
+          (b) =>
+            b.visibleDates.includes(l.date) &&
+            b.shift === l.slot.schedule.shift &&
+            b.slots.some(
+              (s) =>
+                s.weekday === l.slot.weekday &&
+                s.startMinute === l.slot.startMinute &&
+                s.endMinute === l.slot.endMinute,
+            ),
+        );
+        const slot = b?.slots.find(
+          (s) =>
+            s.weekday === l.slot.weekday &&
+            s.startMinute === l.slot.startMinute &&
+            s.endMinute === l.slot.endMinute,
+        );
+        if (slot) l.slot = { ...l.slot, ordinal: slot.ordinal };
+      }
     return {
       startDate: start.toISOString().slice(0, 10),
       endDate: new Date(end.getTime() - 86400000).toISOString().slice(0, 10),
-      schedules,
+      schedules: visibleSchedules,
       lessons,
     };
   }

@@ -1,6 +1,8 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SCHEDULE_PROFILE:
+    "Sinfning vaqt tartibi mos emas yoki shu davrda alohida tartibi mavjud. Bog‘langan darslarni yangi tartibga moslang/yakunlang. Daraja darsida barcha sinflarning haqiqiy vaqti mos bo‘lsin.",
   SCHEDULE_SOURCE:
     "Faol fan rejasi, sinf/guruh, o‘qituvchi va xona tanlang. Davr hamda smena biriktiruvlarga mos bo‘lsin. Manbani o‘zgartirishdan oldin bog‘liq kelgusi darslarni yakunlang.",
   SCHEDULE_TEACHER:
@@ -37,7 +39,10 @@ export function scheduleDbError(error: unknown): ScheduleError | null {
     if (new RegExp("\\b" + code + "\\b").test(text))
       return new ScheduleError(code);
   if (
-    text.includes("BellSchedule_schoolId_academicYearId_shift_daterange_excl")
+    text.includes(
+      "BellSchedule_schoolId_academicYearId_shift_daterange_excl",
+    ) ||
+    text.includes("BellSchedule_default_no_overlap")
   )
     return new ScheduleError("SCHEDULE_OVERLAP");
   return null;

@@ -15,7 +15,63 @@ export type Bell = {
   endDate: string;
   version: number;
   slots: Slot[];
+  allClasses: boolean;
+  classes: { classId: string; schoolClass: ClassRef }[];
+  visibleDates?: string[];
 };
+export type DraftTime = {
+  weekday: number;
+  ordinal: number;
+  startMinute: number;
+  endMinute: number;
+};
+// Keep every later lesson's own duration and pause, changing only the edited
+// day's tail. All values are minutes; there is no stored duplicate break value.
+export function changeBellTime(
+  slots: DraftTime[],
+  day: number,
+  ordinal: number,
+  key: "startMinute" | "endMinute" | "break",
+  value: number,
+): DraftTime[] {
+  if (!Number.isInteger(value) || value < 0)
+    throw Error("Vaqt yoki tanaffusni to‘g‘ri kiriting.");
+  const rows = slots
+    .filter((s) => s.weekday === day)
+    .sort((a, b) => a.ordinal - b.ordinal);
+  const index = rows.findIndex((s) => s.ordinal === ordinal);
+  if (index < 0) throw Error("Dars vaqti topilmadi.");
+  const next = rows.map((s) => ({ ...s })),
+    pauses = rows.map((s, i) =>
+      rows[i + 1] ? rows[i + 1].startMinute - s.endMinute : 0,
+    );
+  if (key === "break") {
+    if (index === rows.length - 1 || value > 1439)
+      throw Error("Tanaffus qiymati noto‘g‘ri.");
+    pauses[index] = value;
+  } else if (key === "startMinute") {
+    next[index].startMinute = value;
+    next[index].endMinute =
+      value + rows[index].endMinute - rows[index].startMinute;
+  } else next[index].endMinute = value;
+  for (let i = index + 1; i < next.length; i++) {
+    next[i].startMinute = next[i - 1].endMinute + pauses[i - 1];
+    next[i].endMinute =
+      next[i].startMinute + rows[i].endMinute - rows[i].startMinute;
+  }
+  if (
+    next.some(
+      (s, i) =>
+        s.startMinute < 0 ||
+        s.endMinute > 1440 ||
+        s.endMinute <= s.startMinute ||
+        (i > 0 && s.startMinute < next[i - 1].endMinute),
+    )
+  )
+    throw Error("Vaqtlar kesishmasin va kun chegarasidan chiqmasin.");
+  const byOrdinal = new Map(next.map((s) => [s.ordinal, s]));
+  return slots.map((s) => (s.weekday === day ? byOrdinal.get(s.ordinal)! : s));
+}
 export type Name = {
   id: string;
   firstName: string;

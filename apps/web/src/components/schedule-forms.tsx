@@ -13,6 +13,7 @@ import {
   lastDate,
   nameText,
   modes,
+  changeBellTime,
 } from "@/lib/schedule";
 import { today } from "@/lib/students";
 import { Button } from "./button";
@@ -41,11 +42,13 @@ const defaultSlots = (
   ).flat();
 export function BellForm({
   year,
+  classes,
   row,
   onClose,
   onSaved,
 }: {
   year: AcademicRecord;
+  classes: AcademicRecord[];
   row?: Bell;
   onClose: () => void;
   onSaved: (bell: Bell) => void;
@@ -60,6 +63,10 @@ export function BellForm({
     ),
     [end, setEnd] = useState(
       row ? lastDate(row.endDate) : year.endDate!.slice(0, 10),
+    );
+  const [allClasses, setAllClasses] = useState(row?.allClasses !== false),
+    [classIds, setClassIds] = useState(
+      row?.classes?.map((c) => c.classId) || [],
     );
   const firstDay = row?.slots
     .filter((s) => s.weekday === 1)
@@ -102,16 +109,29 @@ export function BellForm({
   }
   function patch(
     ordinal: number,
-    key: "startMinute" | "endMinute",
+    key: "startMinute" | "endMinute" | "break",
     value: string,
   ) {
-    setSlots((previous) =>
-      previous.map((s) =>
-        s.weekday === day && s.ordinal === ordinal
-          ? { ...s, [key]: parseMinute(value) }
-          : s,
-      ),
-    );
+    try {
+      setSlots(
+        changeBellTime(
+          slots,
+          day,
+          ordinal,
+          key,
+          key === "break"
+            ? value === ""
+              ? NaN
+              : Number(value)
+            : value === ""
+              ? NaN
+              : parseMinute(value),
+        ),
+      );
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Vaqt noto‘g‘ri.");
+    }
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -131,6 +151,7 @@ export function BellForm({
             startDate: start,
             endDate: end,
             slots,
+            classIds: allClasses ? [] : classIds,
             ...(row ? { version: row.version, reason } : {}),
           }),
         },
@@ -172,7 +193,10 @@ export function BellForm({
               disabled={!!row}
               aria-label="Smena"
               value={shift}
-              onChange={(e) => setShift(e.target.value)}
+              onChange={(e) => {
+                setShift(e.target.value);
+                setClassIds([]);
+              }}
             >
               {Object.entries(shiftNames).map(([v, t]) => (
                 <option key={v} value={v}>
@@ -219,6 +243,48 @@ export function BellForm({
             />
           </label>
         </div>
+        <fieldset className="schedule-profile-scope" disabled={busy}>
+          <legend>Vaqt tartibi qaysi sinflarga tegishli?</legend>
+          <label className="schedule-scope-choice">
+            <input
+              type="checkbox"
+              checked={allClasses}
+              onChange={(e) => setAllClasses(e.target.checked)}
+            />
+            Umumiy smena tartibi
+          </label>
+          <p className="muted">
+            Alohida tartib biriktirilmagan sinflar umumiy tartibdan foydalanadi.
+            Ayrim sinflar uchun yuqoridagi belgini olib tashlang.
+          </p>
+          {!allClasses && (
+            <div className="schedule-class-choices">
+              {classes
+                .filter((c) => c.shift === shift && c.active !== false)
+                .map((c) => (
+                  <label key={c.id}>
+                    <input
+                      type="checkbox"
+                      checked={classIds.includes(c.id)}
+                      onChange={(e) =>
+                        setClassIds((p) =>
+                          e.target.checked
+                            ? [...p, c.id]
+                            : p.filter((id) => id !== c.id),
+                        )
+                      }
+                    />
+                    {c.code}
+                  </label>
+                ))}
+            </div>
+          )}
+          {!allClasses && !classIds.length && (
+            <p role="status" className="muted">
+              Kamida bitta sinfni tanlang.
+            </p>
+          )}
+        </fieldset>
         <section className="schedule-generator">
           <strong>
             <Clock3 size={17} /> Vaqtlarni tez tayyorlash
@@ -298,7 +364,18 @@ export function BellForm({
             </button>
           ))}
         </div>
-        <div className="schedule-slot-editor">
+        <p className="muted">
+          Boshlanish, tugash yoki tanaffusni qo‘lda tahrirlang. Shu kundagi
+          keyingi darslar davomiyligini saqlagan holda avtomatik suriladi.
+        </p>
+        <div className="schedule-slot-editor schedule-slot-breaks">
+          <div className="schedule-slot-labels">
+            <strong>Dars</strong>
+            <span>Boshlanish</span>
+            <span>Tugash</span>
+            <span>Tanaffus · daqiqa</span>
+            <span />
+          </div>
           {slots
             .filter((s) => s.weekday === day)
             .map((s) => (
@@ -317,7 +394,6 @@ export function BellForm({
                     }
                   />
                 </label>
-                <span>—</span>
                 <label>
                   <span className="sr-only">
                     {dayNames[day - 1]} {s.ordinal}-dars tugashi
@@ -330,6 +406,31 @@ export function BellForm({
                       patch(s.ordinal, "endMinute", e.target.value)
                     }
                   />
+                </label>
+                <label>
+                  <span className="sr-only">
+                    {dayNames[day - 1]} {s.ordinal}-darsdan keyingi tanaffus
+                  </span>
+                  {slots.some(
+                    (x) => x.weekday === day && x.ordinal === s.ordinal + 1,
+                  ) ? (
+                    <input
+                      type="number"
+                      min={0}
+                      max={1439}
+                      value={
+                        slots.find(
+                          (x) =>
+                            x.weekday === day && x.ordinal === s.ordinal + 1,
+                        )!.startMinute - s.endMinute
+                      }
+                      onChange={(e) =>
+                        patch(s.ordinal, "break", e.target.value)
+                      }
+                    />
+                  ) : (
+                    <span className="schedule-last-break">—</span>
+                  )}
                 </label>
                 <button
                   type="button"
@@ -389,6 +490,21 @@ export function BellForm({
           <Plus size={16} />
           Shu kunga vaqt qo‘shish
         </Button>
+        <Button
+          secondary
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            const current = slots.filter((s) => s.weekday === day);
+            setSlots(
+              Array.from({ length: days }, (_, i) =>
+                current.map((s) => ({ ...s, weekday: i + 1 })),
+              ).flat(),
+            );
+          }}
+        >
+          Shu kun vaqtlarini barcha kunlarga qo‘llash
+        </Button>
         {row && (
           <label>
             O‘zgartirish sababi
@@ -410,7 +526,9 @@ export function BellForm({
           <Button secondary type="button" disabled={busy} onClick={onClose}>
             Bekor qilish
           </Button>
-          <Button disabled={busy}>{busy ? "Saqlanmoqda…" : "Saqlash"}</Button>
+          <Button disabled={busy || (!allClasses && !classIds.length)}>
+            {busy ? "Saqlanmoqda…" : "Saqlash"}
+          </Button>
         </div>
       </form>
     </Dialog>
