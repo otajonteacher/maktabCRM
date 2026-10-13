@@ -1,6 +1,6 @@
 # Excel import — talab va qabul shartnomasi
 
-**Sana:** 2026-10-09. **Holat:** o‘qituvchi va o‘quvchi v1 endpointlari va himoyalari implementatsiya qilindi; [xodimlar](XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](OQUVCHILAR-TEKSHIRUV.md) tekshiruv dalillari. Jadval importi hali implementatsiya qilinmagan.
+**Sana:** 2026-10-09. **Holat:** o‘qituvchi va o‘quvchi v1 endpointlari va himoyalari implementatsiya qilindi; [xodimlar](XODIMLAR-TEKSHIRUV.md) va [o‘quvchilar](OQUVCHILAR-TEKSHIRUV.md) tekshiruv dalillari. Dars jadvali uchun fan nomlari yoziladigan haftalik matritsa v1 ulandi; foydalanish va himoya chegaralari [dars jadvali yo‘riqnomasida](DARS-JADVALI.md).
 
 **Asos:** TZ v1.1 24.1; foydalanuvchining o‘quvchi, o‘qituvchi va dars jadvali uchun namuna Excel, faqat Excel qabul qilish va API orqali zararli faylni rad etish ko‘rsatmasi. [AGENTS.md](../AGENTS.md) va [XAVFSIZLIK.md](XAVFSIZLIK.md) har bir implementatsiya va sinovda majburiy.
 
@@ -53,20 +53,28 @@ Sinf kodi va qabul sanasi ikkalasi bo‘sh bo‘lsa faqat qabulga tayyor karta o
 
 Bu o‘qituvchi profili shabloni; foydalanuvchi roli fayldan olinmaydi. Login akkaunti, parol berish va huquqlar alohida nazoratli amal. Fan biriktirish barcha sinflarga kirish huquqini bermaydi. Shablonda maosh, bank rekvizitlari, pasport yoki maxfiy autentifikatsiya maydonlari yo‘q.
 
-### Dars jadvali — dars-jadvali-v0.1.xlsx
+### Dars jadvali — dars-jadvali-v1.xlsx
 
-| Ustun | Qoidasi |
+Avvalgi v0.1 ustunli fayl qoralama bo‘lib qoladi va yangi importga qabul
+qilinmaydi. Amaldagi shablon ilovaning vakolatli endpointidan olinadi.
+
+| Ustun | Mazmuni |
 |---|---|
-| nishon_turi | SINF yoki GURUH |
-| nishon_kodi | Tanlangan turga mos mavjud sinf yoki guruh kodi |
-| hafta_kuni | 1–7; 1=dushanba, 7=yakshanba; maktab kalendari bilan tekshiriladi |
-| boshlanish_vaqti, tugash_vaqti | HH:MM; boshlanish tugashdan oldin |
-| fan_kodi | Mavjud fan |
-| oqituvchi_raqami | Tegishli fan/darsga biriktirish mumkin bo‘lgan faol xodim |
-| xona_kodi | Mavjud faol xona, sig‘imi mos |
-| amal_boshlanish, amal_tugash | YYYY-MM-DD; davr oxiri shu kunni qo‘shmaydi, o‘quv yiliga mos |
+| Dars | Dastur yozgan 1–30 orasidagi dars raqami; matn |
+| Dushanba … Juma | Katakka faqat fan nomi yoki bo‘sh qiymat |
+| Shanba | Faqat 6 kunlik vaqt tartibida mavjud |
 
-Import qoralama jadval yaratadi. O‘qituvchi, xona, sinf/guruh va qatnashuvchi o‘quvchilar vaqti, fan rejimi, guruh tarkibi va davr to‘qnashuvlari mavjud hamda shu fayldagi boshqa qatorlarga qarshi tekshiriladi. 7–8–9-sinflardan tuzilgan bitta daraja guruhining darsi bir marta kiritiladi. Qoralamani e’lon qilish alohida tekshiruv va tasdiq; fayldan nashr holati berilmaydi. To‘qnashuvni «baribir saqlash» bilan chetlab o‘tish yo‘q.
+`maktabcrm:schedule:v1:5` yoki `maktabcrm:schedule:v1:6` markerli uch varaq:
+Yoriqnoma, Malumotlar, Namuna. Faqat Malumotlar import qilinadi.
+Sinf, chorak, amal sanalari va ixtiyoriy umumiy xona interfeys/API scope orqali
+aniq tanlanadi va serverda tekshiriladi. Fayldan maktab, rol, actor yoki
+o‘qituvchi vakolati berilmaydi. Vaqt va o‘qituvchi amaldagi biriktiruvlardan
+olinadi; noaniq guruh/xona oldindan ko‘rishda tanlanib qayta tekshiriladi.
+
+To‘qnashuv va preview/confirm/ownership/TTL/audit shartlari yuqoridagi umumiy
+shartnoma bo‘yicha. Bo‘sh katak mavjud darsni o‘chirmaydi. Bir xil mavjud dars
+unchanged, boshqasi conflict hisoblanadi. To‘liq foydalanish:
+[DARS-JADVALI.md](DARS-JADVALI.md).
 
 ## 4. Serverdagi fayl himoyasi
 

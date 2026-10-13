@@ -61,9 +61,13 @@ beforeAll(async()=>{
   await migration.query('INSERT INTO "School" ("id") VALUES ($1) ON CONFLICT DO NOTHING',['school']);
   await migration.query('INSERT INTO "User" ("id","login","name","role","passwordHash") VALUES ($1,$2,$3,$4,$5),($6,$7,$8,$9,$5)',[directorId,'director_test','Sinov direktor','DIRECTOR',hash,teacherId,'teacher_test','Sinov o‘qituvchi','TEACHER']);
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
+  // These tests own/reset the schema with TRUNCATE. Background expiry DELETEs
+  // can otherwise deadlock with that privileged fixture operation. Keep expiry
+  // checks and explicit cleanup tests intact; production timers are unchanged.
+  for(const [module,service] of [['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  await migration.query('TRUNCATE "ScheduleImport", "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -2210,5 +2214,129 @@ describe('quarter copy target class scope',()=>{
   const old=await db.classTeachingPlan.findFirst({where:{schemeId:scheme.id,classId:f.c.id}});await db.classTeachingPlan.update({where:{id:old.id},data:{endDate:new Date(f.secondStart+'T00:00:00Z'),version:{increment:1}}});
   const p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items[0].classes.map((c:any)=>c.id)).toEqual([f.c2.id]);await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'Updated target quarter class scope'});
   for(const [c,count] of [[f.c,0],[f.c2,1]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.secondStart,view:'CLASS',targetId:c.id}))).data;expect(w.lessons).toHaveLength(count);}
+ });
+});
+
+async function scheduleUpload(a:Agent,scope:Record<string,string>,bytes:Buffer,filename='dars-jadvali.xlsx',overrides:Record<string,string>={}){
+ const form=new FormData();form.append('file',new Blob([new Uint8Array(bytes)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),filename);
+ const response=await fetch(base+'/api/imports/schedule?'+new URLSearchParams(scope),{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...overrides},body:form});return {status:response.status,data:await response.json()};
+}
+const scheduleScope=(f:any)=>({termId:f.term.id,classId:f.c.id,startDate:f.start,endDate:f.body.endDate});
+async function matrixBytes(rows:string[][],days=5){const {templateParts,zipParts}=require('../apps/api/dist/teacher-xlsx');return zipParts(templateParts(rows,days===6?'schedule6':'schedule5'));}
+describe('simple schedule import: scoped matrix, preview and atomic validation',()=>{
+ it('imports fan names and derives teachers, main room, period times and quarter without duplicate weeks',async()=>{
+  const f=await quarterFixture(),scope=scheduleScope(f),bytes=await matrixBytes([['1','  SUNIY MATEMATIKA  ','','','',''],['2',f.subject.name,'','','','']]);
+  const preview=await scheduleUpload(f.a,scope,bytes);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.status).toBe('READY');expect(preview.data.items).toHaveLength(2);expect(await db.scheduleLesson.count()).toBe(0);
+  expect(preview.data.items.map((x:any)=>[x.startMinute,x.endMinute,x.roomId])).toEqual([[510,555,f.room.id],[565,610,f.room.id]]);
+  const stored=await db.scheduleImport.findUnique({where:{id:preview.data.id}});expect(stored.encryptedPreview).not.toContain(f.subject.name);expect(stored.encryptedPreview).not.toContain(f.teacher.firstName);
+  const results=await Promise.all([1,2].map(()=>f.a.send('/imports/schedule/'+preview.data.id+'/confirm','POST',{version:1})));expect(results.map(x=>x.status)).toEqual([201,201]);expect(results[0].data.accepted).toBe(2);expect(await db.scheduleLesson.count()).toBe(2);
+  expect(await db.auditEvent.count({where:{action:'SCHEDULE_IMPORT_COMPLETED',entityId:preview.data.id}})).toBe(1);expect((await db.scheduleImport.findUnique({where:{id:preview.data.id}})).encryptedPreview).toBeNull();
+  const repeat=await scheduleUpload(f.a,scope,bytes);expect(repeat.data.status).toBe('READY');expect(repeat.data.unchanged).toBe(2);expect((await f.a.send('/imports/schedule/'+repeat.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(0);expect(await db.scheduleLesson.count()).toBe(2);
+  const text=JSON.stringify(preview.data);for(const name of ['passwordHash','birthDate','phone','guardian','securityVersion','encryptedPreview','schoolId'])expect(text).not.toContain('"'+name+'"');
+ });
+ it('rejects unknown fan names and another class fan plan without guessing or saving a partial file',async()=>{
+  const f=await quarterFixture();await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.second.id,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  const r=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,f.second.name,'Unknown fan','','']]));expect(r.data.status).toBe('INVALID');expect(r.data.issues).toHaveLength(2);expect(r.data.cells.find((x:any)=>x.weekday===2).options).toEqual([]);expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.scheduleLesson.count()).toBe(0);
+ });
+ it('checks file-internal room/teacher conflicts in preview and retains no trial lessons',async()=>{
+  const f=await quarterFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'IMPORT_LEVEL',name:'Suniy import darajasi',startDate:f.start,endDate:f.end});
+  const gs=[];for(let i=0;i<2;i++)gs.push(await f.post('/groups',{schemeId:scheme.id,code:'LV'+i,name:'Suniy daraja '+i,capacity:5,teacherId:i?f.teacher2.id:f.teacher.id,startDate:f.start,endDate:f.end}));
+  const r=await scheduleUpload(f.a,{...scheduleScope(f),roomId:f.room.id},await matrixBytes([['1',f.second.name,'','','','']]));expect(r.data.status).toBe('INVALID');expect(r.data.cells[0].selected).toHaveLength(2);expect(r.data.issues.some((x:any)=>/Xona/.test(x.message))).toBe(true);expect(await db.scheduleLesson.count()).toBe(0);
+  const choices=[{cell:'2:1',sources:gs.map(g=>'G:'+g.id),rooms:gs.map((g,i)=>({sourceKey:'G:'+g.id,roomId:i?f.room2.id:f.room.id}))}];
+  const review=await f.a.send('/imports/schedule/'+r.data.id+'/review','POST',{version:1,choices});expect(review.status,JSON.stringify(review.data)).toBe(201);expect(review.data.status).toBe('READY');expect(review.data.items).toHaveLength(2);expect(await db.scheduleLesson.count()).toBe(0);
+  expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(2);expect(await db.scheduleLesson.count()).toBe(2);
+  const other=await scheduleUpload(f.a,{...scheduleScope(f),classId:f.c2.id,roomId:f.room.id},await matrixBytes([['1',f.second.name,'','','','']]));
+  const reused=await f.a.send('/imports/schedule/'+other.data.id+'/review','POST',{version:1,choices});expect(reused.data.status).toBe('READY');expect(reused.data.unchanged).toBe(2);expect((await f.a.send('/imports/schedule/'+other.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(0);
+ });
+ it('supports selecting just one group per cell for nonparallel lessons and rejects foreign source/room IDs',async()=>{
+  const f=await quarterFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id],mode:'LEVEL_GROUP',code:'SINGLE_GROUP',name:'Suniy tanlov',startDate:f.start,endDate:f.end}),g=await f.post('/groups',{schemeId:scheme.id,code:'A',name:'Suniy A',capacity:2,teacherId:f.teacher.id,startDate:f.start,endDate:f.end});
+  const r=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.second.name,'','','','']]));expect(r.data.status).toBe('INVALID');
+  expect((await f.a.send('/imports/schedule/'+r.data.id+'/review','POST',{version:1,choices:[{cell:'2:1',sources:['G:'+randomUUID()],rooms:[]}]})).status).toBe(400);
+  const choices=[{cell:'2:1',sources:['G:'+g.id],rooms:[{sourceKey:'G:'+g.id,roomId:randomUUID()}]}];expect((await f.a.send('/imports/schedule/'+r.data.id+'/review','POST',{version:1,choices})).data.status).toBe('INVALID');choices[0].rooms[0].roomId=f.room.id;const p=await f.a.send('/imports/schedule/'+r.data.id+'/review','POST',{version:1,choices});expect(p.data.status).toBe('READY');expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);
+ });
+ it('derives staggered class pauses from separate profiles in the same shift',async()=>{
+  const f=await quarterFixture();await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.subject.id,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  const zero=scheduleSlots().map(s=>s.ordinal===2?{...s,startMinute:555,endMinute:600}:s),late=scheduleSlots().map(s=>s.ordinal===2?{...s,startMinute:585,endMinute:630}:s);
+  await f.post('/schedule/times',profileBody(f,[f.c.id],zero));await f.post('/schedule/times',profileBody(f,[f.c2.id],late));
+  for(const [classId,expected]of [[f.c.id,555],[f.c2.id,585]]){const r=await scheduleUpload(f.a,{...scheduleScope(f),classId},await matrixBytes([['2',f.subject.name,'','','','']]));expect(r.data.status).toBe('READY');expect(r.data.items[0].startMinute).toBe(expected);await f.post('/imports/schedule/'+r.data.id+'/confirm',{version:1});}expect(await db.scheduleLesson.count()).toBe(2);
+ });
+ it('partitions a quarter at bell revisions and keeps one series for each recurring imported lesson',async()=>{
+  const f=await quarterFixture(),cut=scheduleAdd(f.start,7);await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Suniy keyingi vaqt',shift:'MORNING',weekDays:5,startDate:cut,endDate:f.end,slots:scheduleSlots(5,2,600),classIds:[],version:f.bell.version,reason:'Suniy import davrini bo‘lish'});
+  const r=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,'','','','']]));expect(r.data.status).toBe('READY');expect(r.data.items.map((x:any)=>x.startMinute)).toEqual([510,600]);await f.post('/imports/schedule/'+r.data.id+'/confirm',{version:1});const rows=await db.scheduleLesson.findMany();expect(rows).toHaveLength(2);expect(new Set(rows.map(x=>x.seriesId)).size).toBe(1);
+ });
+ it('supports six days with shorter Saturday and rejects unavailable periods',async()=>{
+  const f=await quarterFixture();await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Suniy 6 kun',shift:'MORNING',weekDays:6,startDate:f.start,endDate:f.end,slots:scheduleSlots(6,9).filter(s=>s.weekday!==6||s.ordinal<=6),classIds:[],version:f.bell.version,reason:'Suniy olti kunlik import'});
+  const good=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['6','','','','','',f.subject.name]],6));expect(good.data.status).toBe('READY');expect(good.data.weekDays).toBe(6);
+  const bad=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['9','','','','','',f.subject.name]],6));expect(bad.data.status).toBe('INVALID');expect(bad.data.issues[0].column).toBe('Shanba');expect(await db.scheduleLesson.count()).toBe(0);
+ });
+ it('rejects stale preview after a schedule change and revalidates on review',async()=>{
+  const f=await quarterFixture(),r=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,'','','','']]));await f.post('/schedule/lessons',{...f.body,endDate:f.firstEnd});
+  expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).data.code).toBe('IMPORT_CHANGED');const re=await f.a.send('/imports/schedule/'+r.data.id+'/review','POST',{version:1,choices:[]});expect(re.data.status).toBe('READY');expect(re.data.unchanged).toBe(1);await f.post('/imports/schedule/'+r.data.id+'/confirm',{version:1});expect(await db.scheduleLesson.count()).toBe(1);
+ });
+ it('rolls back lessons, preview completion and audit when the required audit fails',async()=>{
+  const f=await quarterFixture(),r=await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,'','','','']]));await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT import_schedule_audit_fail CHECK ("action"<>\'SCHEDULE_IMPORT_COMPLETED\') NOT VALID');
+  try{expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.scheduleLesson.count()).toBe(0);expect((await db.scheduleImport.findUnique({where:{id:r.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT import_schedule_audit_fail');}
+  expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);
+ });
+ it('protects template, upload, preview, review, confirm and cancel with auth, role, CSRF and job ownership',async()=>{
+  const f=await quarterFixture(),scope=scheduleScope(f),bytes=await matrixBytes([['1',f.subject.name,'','','','']]),job=(await scheduleUpload(f.a,scope,bytes)).data;
+  const anon=new Agent();await anon.prepare();for(const a of [anon,...await Promise.all(['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT'].map(otherRole))]){const expected=a===anon?401:403;expect((await a.send('/imports/schedule/'+job.id)).status).toBe(expected);expect((await a.send('/imports/schedule/current?'+new URLSearchParams({termId:f.term.id,classId:f.c.id}))).status).toBe(expected);expect((await a.send('/imports/schedule/export?'+new URLSearchParams(scope))).status).toBe(expected);expect((await scheduleUpload(a,scope,bytes)).status).toBe(expected);for(const action of ['review','confirm','cancel'])expect((await a.send('/imports/schedule/'+job.id+'/'+action,'POST',{version:1,choices:[]})).status).toBe(expected);const response=await fetch(base+'/api/imports/schedule/template?'+new URLSearchParams(scope),{headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; ')}});expect(response.status).toBe(expected);}
+  expect((await scheduleUpload(f.a,scope,bytes,'safe.xlsx',{'x-csrf-token':''})).status).toBe(403);expect((await scheduleUpload(f.a,scope,bytes,'safe.xlsx',{origin:'https://evil.invalid'})).status).toBe(403);
+  expect((await f.a.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1,teacherId:f.teacher.id})).status).toBe(400);
+  const raw=token(),u=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:u.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const different=new Agent();await different.prepare();different.cookies.set('maktab_session',raw);expect((await different.send('/imports/schedule/'+job.id)).status).toBe(404);expect((await different.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1})).status).toBe(404);
+ });
+ it('expires and cancels private previews and blocks closed quarter confirmation',async()=>{
+  const f=await quarterFixture(),bytes=await matrixBytes([['1',f.subject.name,'','','','']]),scope=scheduleScope(f),one=(await scheduleUpload(f.a,scope,bytes)).data;await f.post('/imports/schedule/'+one.id+'/cancel',{version:1});expect((await f.a.send('/imports/schedule/'+one.id+'/confirm','POST',{version:1})).status).toBe(409);expect((await db.scheduleImport.findUnique({where:{id:one.id}})).encryptedPreview).toBeNull();
+  const two=(await scheduleUpload(f.a,scope,bytes)).data;await fixtures.scheduleImport.update({where:{id:two.id},data:{expiresAt:new Date(Date.now()-1000)}});expect((await f.a.send('/imports/schedule/'+two.id)).status).toBe(410);expect((await f.a.send('/imports/schedule/'+two.id+'/confirm','POST',{version:1})).status).toBe(410);
+  const three=(await scheduleUpload(f.a,scope,bytes)).data;await f.a.send('/academic/terms/'+f.term.id,'PATCH',{name:f.term.name,order:1,startDate:scheduleToday(),endDate:f.firstEnd,status:'CLOSED',version:f.term.version});expect((await f.a.send('/imports/schedule/'+three.id+'/confirm','POST',{version:1})).data.code).toBe('SCHEDULE_TERM');expect(await db.scheduleLesson.count()).toBe(0);
+ });
+ it('rejects renamed files, formulas, duplicate periods, excessive rows and unexpected columns',async()=>{
+  const f=await quarterFixture(),scope=scheduleScope(f),{templateParts,zipParts}=require('../apps/api/dist/teacher-xlsx'),parts=templateParts([['1',f.subject.name,'','','','']],'schedule5');parts['xl/worksheets/sheet2.xml']=parts['xl/worksheets/sheet2.xml'].replace('<is><t xml:space="preserve">'+f.subject.name+'</t></is>','<f>1+1</f><v>2</v>');
+  for(const bytes of [Buffer.from('Executable fake workbook'),await zipParts(parts),await matrixBytes([['1',f.subject.name,'','','',''],['1',f.subject.name,'','','','']]),await matrixBytes(Array.from({length:31},(_,i)=>[String(i+1),f.subject.name,'','','','']))]){const r=await scheduleUpload(f.a,scope,bytes);expect(r.status).toBe(400);expect(r.data.code).toBe('IMPORT_STRUCTURE');}
+  const name=await scheduleUpload(f.a,scope,await matrixBytes([['1',f.subject.name,'','','','']]),'bad.xlsm');expect(name.data.code).toBe('IMPORT_TYPE');expect(await db.scheduleLesson.count()).toBe(0);
+ });
+ it('does not allow runtime changes to an import owner, school, session or scope',async()=>{
+  const f=await quarterFixture(),job=(await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,'','','','']]))).data;
+  for(const field of ['schoolId','actorId','sessionId','termId','classId','sourceHash','templateVersion','expiresAt'])await expect(db.scheduleImport.update({where:{id:job.id},data:{[field]:field==='expiresAt'?new Date():field==='schoolId'?'other':randomUUID()}})).rejects.toBeDefined();expect((await f.a.send('/imports/schedule/'+job.id)).status).toBe(200);
+ });
+});
+
+describe('simple schedule import: templates, capacity and foreign scope',()=>{
+ it('downloads a styled matrix template and exports an import-compatible fan-only snapshot with audit',async()=>{
+  const f=await quarterFixture(),scope=scheduleScope(f),cookie=[...f.a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),{parseInWorker}=require('../apps/api/dist/teacher-xlsx');
+  const template=await fetch(base+'/api/imports/schedule/template?'+new URLSearchParams(scope),{headers:{cookie}});expect(template.status).toBe(200);expect(template.headers.get('cache-control')).toBe('no-store');const bytes=Buffer.from(await template.arrayBuffer()),parts=await readXlsx(bytes),cells=sheetCells(parts['xl/worksheets/sheet2.xml']);expect(cells[0].map(c=>c.value)).toEqual(['Dars','Dushanba','Seshanba','Chorshanba','Payshanba','Juma']);expect(cells.flat().every(c=>c.type==='inlineStr')).toBe(true);expect(parts['xl/styles.xml']).toContain('FF4472C4');expect(parts['xl/worksheets/sheet2.xml']).toContain('state="frozen"');expect(await parseInWorker(bytes,'schedule5')).toEqual([['1','','','','',''],['2','','','','','']]);
+  await f.post('/schedule/lessons',f.body);const response=await fetch(base+'/api/imports/schedule/export?'+new URLSearchParams(scope),{headers:{cookie}});expect(response.status).toBe(200);const exported=Buffer.from(await response.arrayBuffer());expect(await parseInWorker(exported,'schedule5')).toEqual([['1',f.subject.name,'','','',''],['2','','','','','']]);const checked=await scheduleUpload(f.a,scope,exported);expect(checked.data.status).toBe('READY');expect(checked.data.unchanged).toBe(1);expect(await db.auditEvent.count({where:{action:'SCHEDULE_EXPORT_PREPARED',entityId:f.term.id}})).toBe(1);
+  expect((await f.a.send('/imports/schedule/current?'+new URLSearchParams({termId:f.term.id,classId:f.c.id}))).data.job.id).toBe(checked.data.id);
+ });
+ it('imports 180 cells in a six-day 30-period matrix under the existing transaction budget',async()=>{
+  const f=await quarterFixture();const slots=Array.from({length:6},(_,d)=>Array.from({length:30},(_,i)=>({weekday:d+1,ordinal:i+1,startMinute:510+i*11,endMinute:520+i*11}))).flat();await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Suniy katta import',shift:'MORNING',weekDays:6,startDate:f.start,endDate:f.end,slots,classIds:[],version:f.bell.version,reason:'Suniy katta jadval vaqtlar'});
+  const bytes=await matrixBytes(Array.from({length:30},(_,i)=>[String(i+1),...Array(6).fill(f.subject.name)]),6),start=performance.now(),r=await scheduleUpload(f.a,scheduleScope(f),bytes);expect(r.status,JSON.stringify(r.data)).toBe(201);expect(r.data.status).toBe('READY');expect(r.data.items).toHaveLength(180);expect(performance.now()-start).toBeLessThan(10000);expect(await db.scheduleLesson.count()).toBe(0);const confirming=performance.now();expect((await f.a.send('/imports/schedule/'+r.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(180);expect(performance.now()-confirming).toBeLessThan(10000);expect(await db.scheduleLesson.count()).toBe(180);
+ });
+ it('automatically schedules both internal groups with their own teachers after separate room selection',async()=>{
+  const f=await quarterFixture();for(let i=0;i<2;i++)await f.post('/students',{...studentCreate,firstName:'Suniy import pupil '+i,enrollment:{classId:f.c.id,startDate:scheduleToday()}});
+  const scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id],mode:'INTERNAL_GROUP',code:'IMPORT_INTERNAL',name:'Suniy ichki import',startDate:f.start,endDate:f.end}),groups=[];for(let i=0;i<2;i++)groups.push(await f.post('/groups',{schemeId:scheme.id,code:'I'+i,name:'Suniy ichki '+i,capacity:1,teacherId:i?f.teacher2.id:f.teacher.id,startDate:f.start,endDate:f.end}));
+  const job=(await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.second.name,'','','','']]))).data;expect(job.cells[0].selected).toHaveLength(2);expect(job.status).toBe('INVALID');const choices=[{cell:'2:1',sources:groups.map(g=>'G:'+g.id),rooms:groups.map((g,i)=>({sourceKey:'G:'+g.id,roomId:i?f.room2.id:f.room.id}))}];const re=await f.a.send('/imports/schedule/'+job.id+'/review','POST',{version:1,choices});expect(re.data.status).toBe('READY');expect(re.data.items.map((i:any)=>i.teacher).sort()).toEqual(['Suniy Teacher','Suniy Teacher2']);expect((await f.a.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(2);
+ });
+ it('rejects valid foreign school class/quarter IDs and cross-school import foreign keys without leaking names',async()=>{
+  const f=await quarterFixture(),sid='schedule-import-foreign',yearId=randomUUID(),termId=randomUUID(),classId=randomUUID();await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{await fixtures.school.create({data:{id:sid}});await fixtures.academicYear.create({data:{id:yearId,schoolId:sid,name:'Private foreign year',startDate:new Date(f.start),endDate:new Date(f.end)}});await fixtures.term.create({data:{id:termId,schoolId:sid,academicYearId:yearId,name:'Private foreign quarter',order:1,startDate:new Date(f.start),endDate:new Date(f.end)}});await fixtures.schoolClass.create({data:{id:classId,schoolId:sid,academicYearId:yearId,code:'PRIVATE',grade:8,label:'A',capacity:24}});for(const scope of [{...scheduleScope(f),termId},{...scheduleScope(f),classId}]){const r=await scheduleUpload(f.a,scope,await matrixBytes([['1',f.subject.name,'','','','']]));expect(r.status).toBe(404);expect(JSON.stringify(r.data)).not.toContain('Private');expect(JSON.stringify(r.data)).not.toContain('PRIVATE');}
+   const sessionId=(await db.session.findFirst({where:{userId:directorId}})).id;await expect(db.scheduleImport.create({data:{id:randomUUID(),schoolId:'school',actorId:directorId,sessionId,termId,classId:f.c.id,sourceHash:'synthetic',templateVersion:'maktabcrm:schedule:v1',expiresAt:new Date(Date.now()+1000)}})).rejects.toBeDefined();
+  }finally{for(const table of ['SchoolClass','Term','AcademicYear','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[sid]);await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');}
+  expect(await db.scheduleImport.count()).toBe(0);expect(await db.scheduleLesson.count()).toBe(0);
+ });
+});
+
+describe('simple schedule import: no guessed source',()=>{
+ it('requires an explicit plan when two subjects have the same visible name',async()=>{
+  const f=await quarterFixture(),subject=await f.post('/academic/subjects',{code:'SAME_NAME',name:f.subject.name}),teacher=await f.post('/staff',{employeeNo:'SCH3',lastName:'Suniy',firstName:'Teacher3',kind:'TEACHER',position:'O‘qituvchi',startDate:scheduleToday(),subjectIds:[subject.id]}),plan=await f.post('/groups/plans',{classId:f.c.id,subjectId:subject.id,teacherId:teacher.id,startDate:f.start,endDate:f.end}),job=(await scheduleUpload(f.a,scheduleScope(f),await matrixBytes([['1',f.subject.name,'','','','']]))).data;
+  expect(job.status).toBe('INVALID');expect(job.cells[0].selected).toEqual([]);expect(job.cells[0].options).toHaveLength(2);expect(await db.scheduleLesson.count()).toBe(0);
+  const review=await f.a.send('/imports/schedule/'+job.id+'/review','POST',{version:1,choices:[{cell:'2:1',sources:['P:'+plan.id],rooms:[{sourceKey:'P:'+plan.id,roomId:f.room.id}]}]});expect(review.data.status).toBe('READY');expect((await f.a.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect((await db.scheduleLesson.findFirst()).teacherId).toBe(teacher.id);
+ });
+ it('does not silently omit a parallel group whose teacher has not been assigned',async()=>{
+  const f=await quarterFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id],mode:'LEVEL_GROUP',code:'MISSING_TEACHER',name:'Suniy biriktiruv tekshiruvi',startDate:f.start,endDate:f.end});
+  await f.post('/groups',{schemeId:scheme.id,code:'OK',name:'Suniy tayyor guruh',capacity:2,teacherId:f.teacher.id,startDate:f.start,endDate:f.end});const missing=await f.post('/groups',{schemeId:scheme.id,code:'NO_TEACHER',name:'Suniy ustozsiz guruh',capacity:2,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  // Simulate an incomplete legacy fixture in the isolated TEST database; the public create API correctly requires a teacher.
+  await fixtures.groupTeacherAssignment.deleteMany({where:{groupId:missing.id}});
+  const job=(await scheduleUpload(f.a,{...scheduleScope(f),roomId:f.room.id},await matrixBytes([['1',f.second.name,'','','','']]))).data;expect(job.status).toBe('INVALID');expect(job.cells[0].selected).toEqual([]);expect(job.cells[0].options).toHaveLength(1);expect((await f.a.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.scheduleLesson.count()).toBe(0);
  });
 });

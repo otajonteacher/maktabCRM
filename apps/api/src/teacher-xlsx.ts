@@ -47,7 +47,22 @@ export const GROUP_HEADERS = [
   "otasining_ismi",
   "guruh_kodi",
 ];
-type ImportKind = "teachers" | "students" | "groups";
+export const SCHEDULE_HEADERS = [
+  "Dars",
+  "Dushanba",
+  "Seshanba",
+  "Chorshanba",
+  "Payshanba",
+  "Juma",
+  "Shanba",
+];
+export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
+type ImportKind =
+  | "teachers"
+  | "students"
+  | "groups"
+  | "schedule5"
+  | "schedule6";
 function schema(kind: ImportKind) {
   if (kind === "teachers")
     return { headers: HEADERS, version: TEMPLATE_VERSION };
@@ -55,6 +70,11 @@ function schema(kind: ImportKind) {
     return { headers: STUDENT_HEADERS, version: STUDENT_TEMPLATE_VERSION };
   if (kind === "groups")
     return { headers: GROUP_HEADERS, version: GROUP_TEMPLATE_VERSION };
+  if (kind === "schedule5" || kind === "schedule6")
+    return {
+      headers: SCHEDULE_HEADERS.slice(0, kind === "schedule5" ? 6 : 7),
+      version: SCHEDULE_TEMPLATE_VERSION + ":" + (kind === "schedule5" ? 5 : 6),
+    };
   throw Error("Unknown import schema");
 }
 export const XLSX_LIMIT = 5 * 1024 * 1024;
@@ -77,6 +97,54 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if (kind === "schedule5" || kind === "schedule6")
+    return workbookParts(
+      [
+        {
+          name: "Yoriqnoma",
+          xml: worksheet(
+            [
+              [version],
+              [
+                "Sinf va chorak import oynasida tanlanadi. Malumotlar varag‘idagi kataklarga faqat fan nomlarini yozing.",
+              ],
+              [
+                "Dars raqami va kun sarlavhalarini o‘zgartirmang. Bo‘sh katak dars yo‘qligini bildiradi.",
+              ],
+              [
+                "O‘qituvchi va vaqtlar mavjud biriktiruvlardan olinadi. Guruh yoki xona noaniq bo‘lsa, oldindan ko‘rishda tanlang.",
+              ],
+              [
+                "Fan nomlarini ilovadagi kabi yozing. Formula, makros, tashqi havola va yashirin satrlar qabul qilinmaydi.",
+              ],
+              [
+                "Namuna varag‘i import qilinmaydi. Excelga saqlashda barcha kataklar matn bo‘lib qolsin.",
+              ],
+            ],
+            [110],
+          ),
+        },
+        {
+          name: "Malumotlar",
+          xml: worksheet(
+            [headers, ...rows],
+            [12, ...headers.slice(1).map(() => 26)],
+          ),
+        },
+        {
+          name: "Namuna",
+          xml: worksheet(
+            [
+              headers,
+              ["1", ...headers.slice(1).map(() => "Matematika")],
+              ["2", ...headers.slice(1).map(() => "")],
+            ],
+            [12, ...headers.slice(1).map(() => 26)],
+          ),
+        },
+      ],
+      1,
+    );
   if (kind === "groups")
     return workbookParts(
       [
@@ -973,7 +1041,7 @@ export async function parseTeacherXlsx(
         get(ref.target),
         shared,
         name === "Yoriqnoma" ? 1 : headers.length,
-        name === "Malumotlar" ? 5001 : 100,
+        name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : 5001) : 100,
       ),
     );
   }
