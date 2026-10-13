@@ -502,7 +502,7 @@ describe('teacher import reference integrity and volume boundary',()=>{
  });
  it('commits 5000 distinct profiles/qualifications atomically and records only counts in import audit',async()=>{
   const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);const rows=Array.from({length:5000},(_,i)=>[String(i).padStart(6,'0'),...teacherRow.slice(1)]);const uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts(rows)));expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
-  const result=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(result.status).toBe(201);expect(result.data.accepted).toBe(5000);expect(await db.staffProfile.count({where:{importId:uploaded.data.id}})).toBe(5000);expect(await db.staffSubject.count()).toBe(5000);
+  const result=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.accepted).toBe(5000);expect(await db.staffProfile.count({where:{importId:uploaded.data.id}})).toBe(5000);expect(await db.staffSubject.count()).toBe(5000);
   const record=await db.auditEvent.findFirst({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','status']);expect(JSON.stringify(record.after)).not.toContain(teacherRow[1]);
  });
  it('rejects multipart extra fields and checks TTL cleanup without deleting business history',async()=>{
@@ -628,7 +628,7 @@ describe('student XLSX import: same strict worker, encrypted preview and atomic 
   expect((await a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect(service.preparations.size).toBe(0);
  });
  it('handles 5000 new READY cards and 200 admissions with atomic confirmation',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>['','Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
+  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>['','Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
  },60_000);
  it('previews and confirms Office-saved students with class membership, minimum audit and idempotency',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'P'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
@@ -876,6 +876,7 @@ describe('permanent database-assigned student numbers',()=>{
  });
  it('rolls back number allocation and replay receipts on required audit failure',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a),job=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow],'students')),year.id);
+  expect(job.status,JSON.stringify(job.data)).toBe(201);expect(job.data.status).toBe('READY');
   await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT number_audit_reject CHECK ("action" NOT IN (\'STUDENT_CREATED\',\'STUDENT_IMPORT_COMPLETED\')) NOT VALID');
   try {
    expect((await a.send('/students','POST',studentCreate)).status).toBe(500);
@@ -1295,7 +1296,7 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   await migration.query(`INSERT INTO "ClassEnrollment" ("id","schoolId","studentId","classId","startDate","endDate") SELECT gen_random_uuid(),'school',s."id",($1::uuid[])[((substring(s."studentNo" from 7)::int-1)/500)+1],DATE '2026-09-01',DATE '2027-06-01' FROM "Student" s WHERE s."studentNo"<>'MAKTAB1'`,[classIds]);
   const rows=Array.from({length:5000},(_,i)=>i===0?groupRow(student,codes[0]):['MAKTAB'+(i+1),'Suniy','GroupBulk_'+(i+1),'',codes[Math.floor(i/500)]]);
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
-  const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);
+  const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
   const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
  },60_000);
@@ -1829,6 +1830,7 @@ async function scheduleFixture(){
  const {a}=await enrolled(),now=scheduleToday(),start=scheduleAdd(now,(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7),end=scheduleAdd(start,50);
  const post=async(path:string,body:unknown)=>{const r=await a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data;};
  const year=await post('/academic/years',{name:'Suniy jadval yili',startDate:now,endDate:end});
+ const term=await post('/academic/years/'+year.id+'/terms',{name:'Suniy chorak',order:1,startDate:now,endDate:end});
  const subject=await post('/academic/subjects',{code:'SCH_MATH',name:'Suniy matematika'}),second=await post('/academic/subjects',{code:'SCH_ENG',name:'Suniy ingliz tili'});
  const room=await post('/academic/rooms',{code:'SCH1',name:'Suniy xona',capacity:30,type:'GENERAL'}),room2=await post('/academic/rooms',{code:'SCH2',name:'Suniy xona 2',capacity:30,type:'GENERAL'});
  const c=await post('/academic/classes',{academicYearId:year.id,code:'3A',grade:3,label:'A',shift:'MORNING',capacity:24,mainRoomId:room.id});
@@ -1837,8 +1839,8 @@ async function scheduleFixture(){
  const teacher2=await post('/staff',{employeeNo:'SCH2',lastName:'Suniy',firstName:'Teacher2',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id,second.id]});
  const plan=await post('/groups/plans',{classId:c.id,subjectId:subject.id,teacherId:teacher.id,startDate:start,endDate:end});
  const bell=await post('/schedule/times',{academicYearId:year.id,name:'Suniy asosiy vaqtlar',shift:'MORNING',weekDays:5,startDate:start,endDate:end,slots:scheduleSlots()});
- const slot=bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===1),body={slotId:slot.id,planId:plan.id,roomId:room.id,startDate:start,endDate:end};
- return {a,post,start,end,year,subject,second,room,room2,c,c2,teacher,teacher2,plan,bell,slot,body};
+ const slot=bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===1),body={termId:term.id,slotId:slot.id,planId:plan.id,roomId:room.id,startDate:start,endDate:end};
+ return {a,post,start,end,year,term,subject,second,room,room2,c,c2,teacher,teacher2,plan,bell,slot,body};
 }
 describe('timetable: scope, weekly resources and retained history',()=>{
  it('requires director, CSRF and exact origin on every schedule route',async()=>{
@@ -1927,7 +1929,7 @@ describe('timetable groups and changes to pupil allocation',()=>{
   const scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'SCH_LEVEL',name:'Suniy daraja',startDate:now,endDate:f.end});
   const groups=[];for(let i=0;i<2;i++)groups.push(await f.post('/groups',{schemeId:scheme.id,code:'SCH_G'+i,name:'Suniy daraja '+i,capacity:2,teacherId:i?f.teacher2.id:f.teacher.id,startDate:now,endDate:f.end}));
   for(let i=0;i<2;i++)await f.post('/groups/'+groups[i].id+'/members',{version:groups[i].version,date:now,reason:'Suniy taqsimlash',studentIds:[students[i].id]});
-  const body={slotId:f.slot.id,roomId:f.room.id,startDate:f.start,endDate:f.end};
+  const body={termId:f.term.id,slotId:f.slot.id,roomId:f.room.id,startDate:f.start,endDate:f.end};
   const first=await f.post('/schedule/lessons',{...body,groupId:groups[0].id});await f.post('/schedule/lessons',{...body,groupId:groups[1].id,roomId:f.room2.id});
   for(const c of [f.c,f.c2]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:c.id}))).data;expect(w.lessons).toHaveLength(2);expect(w.lessons[0].mode).toBe('LEVEL_GROUP');}
   const subject=await f.post('/academic/subjects',{code:'SCH_SCI',name:'Suniy fan'}),room=await f.post('/academic/rooms',{code:'SCH3',name:'Suniy xona3',capacity:30,type:'GENERAL'}),teacher=await f.post('/staff',{employeeNo:'SCH3',lastName:'Suniy',firstName:'Teacher3',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id]});
@@ -1954,7 +1956,7 @@ describe('timetable additional security boundaries',()=>{
    await migration.query('INSERT INTO "BellSchedule" ("id","schoolId","academicYearId","name","shift","weekDays","startDate","endDate") VALUES ($1,$2,$3,$4,$5,5,$6,$7::date+1)',[bellId,sid,yearId,'Foreign synthetic times','MORNING',f.start,f.end]);
    await migration.query('INSERT INTO "BellSlot" ("id","schoolId","scheduleId","weekday","ordinal","startMinute","endMinute") VALUES ($1,$2,$3,1,1,510,555)',[slotId,sid,bellId]);
    for(const body of [{...f.body,roomId},{...f.body,slotId}]){const r=await f.a.send('/schedule/lessons','POST',body);expect(r.status).toBe(404);expect(JSON.stringify(r.data)).not.toContain('Foreign');}
-   expect((await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:bellId,startDate:f.start,endDate:f.end}))).status).toBe(404);
+   expect((await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:bellId,termId:f.term.id,startDate:f.start,endDate:f.end}))).status).toBe(404);
    expect((await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:yearId,date:f.start}))).status).toBe(404);
    const own=await f.a.send('/schedule/times?academicYearId='+f.year.id);expect(JSON.stringify(own.data)).not.toContain('Foreign');
   } finally {
@@ -1998,7 +2000,7 @@ describe('class bell profiles: scoped breaks, history and atomic moves',()=>{
   expect(a.allClasses).toBe(false);expect(a.classes[0].classId).toBe(f.c.id);expect(a.slots.find((s:any)=>s.weekday===1&&s.ordinal===5).startMinute).toBe(750);expect(b.slots.find((s:any)=>s.weekday===1&&s.ordinal===6).startMinute).toBe(815);
   for(const [c,profile]of [[f.c,a],[f.c2,b]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:c.id}))).data;expect(w.schedules.map((x:any)=>x.id)).toEqual([profile.id]);expect(w.schedules[0].visibleDates).toContain(f.start);}
   expect((await f.a.send('/schedule/times?academicYearId='+f.year.id)).data.items).toHaveLength(3);
-  const choices=(await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:b.id,startDate:f.start,endDate:f.end}))).data;expect(choices.plans).toEqual([]);
+  const choices=(await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:b.id,termId:f.term.id,startDate:f.start,endDate:f.end}))).data;expect(choices.plans).toEqual([]);
   expect((await f.a.send('/schedule/lessons','POST',{...f.body,slotId:b.slots[0].id})).status).toBe(409);
  });
  it('rejects duplicate/unknown/wrong-shift scopes, forged flags and concurrent overlap',async()=>{
@@ -2026,9 +2028,9 @@ describe('class bell profiles: scoped breaks, history and atomic moves',()=>{
  it('uses one shared level lesson at matching actual times even with different period numbers',async()=>{
   const f=await scheduleFixture(),now=scheduleToday(),a=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,1))),bs=scheduleSlots(5,2,450).map(s=>s.ordinal===2?{...s,startMinute:510,endMinute:555}:s),b=await f.post('/schedule/times',profileBody(f,[f.c2.id],bs));
   const scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'PROFILE_LEVEL',name:'Suniy umumiy daraja',startDate:now,endDate:f.end}),g=await f.post('/groups',{schemeId:scheme.id,code:'COMMON',name:'Suniy daraja',capacity:5,teacherId:f.teacher.id,startDate:now,endDate:f.end});
-  const lesson=await f.post('/schedule/lessons',{slotId:a.slots.find((s:any)=>s.weekday===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});
+  const lesson=await f.post('/schedule/lessons',{termId:f.term.id,slotId:a.slots.find((s:any)=>s.weekday===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});
   for(const [cls,ordinal]of [[f.c,1],[f.c2,2]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:cls.id}))).data;expect(w.lessons[0].id).toBe(lesson.id);expect(w.lessons[0].slot.ordinal).toBe(ordinal);}
-  const r=await f.a.send('/schedule/lessons','POST',{slotId:b.slots.find((s:any)=>s.weekday===1&&s.ordinal===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});expect(r.status).toBe(409);expect(r.data.code).toBe('SCHEDULE_PROFILE');expect(await db.scheduleLesson.count()).toBe(1);
+  const r=await f.a.send('/schedule/lessons','POST',{termId:f.term.id,slotId:b.slots.find((s:any)=>s.weekday===1&&s.ordinal===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});expect(r.status).toBe(409);expect(r.data.code).toBe('SCHEDULE_PROFILE');expect(await db.scheduleLesson.count()).toBe(1);
  });
  it('enforces scope compatibility through raw runtime writes and rejects valid foreign class IDs',async()=>{
   const f=await scheduleFixture(),a=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,560)));
@@ -2059,5 +2061,154 @@ describe('recreating ended schemes without rewriting history',()=>{
   const cancelled=await db.classTeachingPlan.findFirst({where:{schemeId:s.data.id}});expect(cancelled.startDate).toEqual(cancelled.endDate);
   expect((await f.a.send('/groups/schemes','POST',{...f.body,code:'RECREATE_FUTURE',startDate:groupToday()})).status).toBe(201);
   expect((await f.a.send('/groups/schemes','POST',{...f.body,code:'PAST_OVERLAP'})).status).toBe(409);
+ });
+});
+
+async function quarterFixture(){
+ const f=await scheduleFixture(),firstEnd=scheduleAdd(f.start,20),secondStart=scheduleAdd(f.start,21);
+ const changed=await f.a.send('/academic/terms/'+f.term.id,'PATCH',{name:'1-chorak',order:1,startDate:scheduleToday(),endDate:firstEnd,status:'PLANNED',version:f.term.version});expect(changed.status).toBe(200);
+ const term=changed.data,target=await f.post('/academic/years/'+f.year.id+'/terms',{name:'2-chorak',order:2,startDate:secondStart,endDate:f.end});
+ const body={...f.body,termId:term.id,endDate:firstEnd},copy={sourceTermId:term.id,targetTermId:target.id,sourceDate:firstEnd};
+ return {...f,term,target,firstEnd,secondStart,body,copy};
+}
+describe('quarter timetable: bounds, read-only history and atomic copies',()=>{
+ it('requires a quarter for new lessons and protects scoped year/date bounds',async()=>{
+  const f=await quarterFixture(),{termId,...missing}=f.body;
+  expect((await f.a.send('/schedule/lessons','POST',missing)).status).toBe(400);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,termId:randomUUID()})).status).toBe(404);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,endDate:f.end})).data.code).toBe('SCHEDULE_TERM');
+  const year=await f.post('/academic/years',{name:'Other scoped year',startDate:scheduleToday(),endDate:f.end}),other=await f.post('/academic/years/'+year.id+'/terms',{name:'Other term',order:1,startDate:f.start,endDate:f.end});
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,termId:other.id})).data.code).toBe('SCHEDULE_TERM');
+  expect((await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:f.bell.id,termId:f.term.id,startDate:f.start,endDate:f.end}))).data.code).toBe('SCHEDULE_TERM');
+  const lesson=await f.post('/schedule/lessons',f.body);
+  await expect(db.scheduleLesson.create({data:{id:randomUUID(),seriesId:randomUUID(),schoolId:'school',slotId:f.slot.id,planId:f.plan.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:new Date(f.start+'T00:00:00Z'),endDate:new Date(scheduleAdd(f.firstEnd,1)+'T00:00:00Z')}})).rejects.toBeDefined();
+  expect(lesson.term.id).toBe(f.term.id);expect(await db.scheduleLesson.count()).toBe(1);
+ });
+ it('expands a typical week without creating per-week rows and limits quarter boundary days',async()=>{
+  const f=await quarterFixture(),lesson=await f.post('/schedule/lessons',f.body);
+  for(const offset of [0,7,14]){const q=new URLSearchParams({academicYearId:f.year.id,termId:f.term.id,date:scheduleAdd(f.start,offset),view:'CLASS',targetId:f.c.id});const r=await f.a.send('/schedule/week?'+q);expect(r.status).toBe(200);expect(r.data.lessons).toHaveLength(1);expect(r.data.lessons[0].id).toBe(lesson.id);expect(r.data.term.id).toBe(f.term.id);}
+  expect(await db.scheduleLesson.count()).toBe(1);
+  const bad=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.start}));expect(bad.data.code).toBe('SCHEDULE_TERM');
+  const r=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.end}));expect(r.status).toBe(200);expect(r.data.schedules.flatMap((b:any)=>b.visibleDates).every((d:string)=>d>=f.secondStart&&d<=f.end)).toBe(true);expect(r.data.lessons).toHaveLength(0);
+ });
+ it('keeps a closed quarter readable, blocks UI/API and direct DB writes and guards retained term dates',async()=>{
+  const f=await quarterFixture(),l=await f.post('/schedule/lessons',f.body);
+  const shrink=await f.a.send('/academic/terms/'+f.term.id,'PATCH',{name:f.term.name,order:1,startDate:scheduleToday(),endDate:scheduleAdd(f.firstEnd,-1),status:'PLANNED',version:f.term.version});expect(shrink.data.code).toBe('SCHEDULE_TERM');
+  const closed=await f.a.send('/academic/terms/'+f.term.id,'PATCH',{name:f.term.name,order:1,startDate:scheduleToday(),endDate:f.firstEnd,status:'CLOSED',version:f.term.version});expect(closed.status).toBe(200);
+  expect((await f.a.send('/schedule/lessons/'+l.id)).status).toBe(200);
+  expect((await f.a.send('/schedule/lessons/'+l.id+'/end','POST',{date:f.start,version:l.version,reason:'Closed term mutation'})).data.code).toBe('SCHEDULE_TERM');
+  expect((await f.a.send('/schedule/lessons/'+l.id+'/revise','POST',{...f.body,startDate:scheduleAdd(f.start,7),version:l.version,reason:'Closed term mutation'})).data.code).toBe('SCHEDULE_TERM');
+  await expect(db.scheduleLesson.update({where:{id:l.id},data:{endDate:new Date(f.start+'T00:00:00Z'),version:{increment:1}}})).rejects.toBeDefined();
+  await expect(db.term.update({where:{id:f.term.id},data:{status:'PLANNED'}})).rejects.toBeDefined();
+  expect((await f.a.send('/schedule/lessons','POST',f.body)).data.code).toBe('SCHEDULE_TERM');
+  expect((await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.term.id,date:f.start}))).data.lessons).toHaveLength(1);
+ });
+ it('previews with rollback, copies a closed source into new dates and rejects repeat/parallel confirmations',async()=>{
+  const f=await quarterFixture(),l=await f.post('/schedule/lessons',f.body);await f.a.send('/academic/terms/'+f.term.id,'PATCH',{name:f.term.name,order:1,startDate:scheduleToday(),endDate:f.firstEnd,status:'CLOSED',version:f.term.version});
+  const auditBefore=await db.auditEvent.count(),preview=await f.post('/schedule/quarters/preview',f.copy);expect(preview.items).toHaveLength(1);expect(await db.scheduleLesson.count()).toBe(1);expect(await db.auditEvent.count()).toBe(auditBefore);
+  const responses=await Promise.all([f.a.send('/schedule/quarters/copy','POST',{...f.copy,fingerprint:preview.fingerprint,reason:'Approved quarter copy'}),f.a.send('/schedule/quarters/copy','POST',{...f.copy,fingerprint:preview.fingerprint,reason:'Approved quarter copy'})]);expect(responses.map(r=>r.status).sort()).toEqual([201,409]);
+  expect(await db.scheduleLesson.count()).toBe(2);expect(await db.auditEvent.count({where:{action:'SCHEDULE_QUARTER_COPIED',entityId:f.target.id}})).toBe(1);
+  const next=await db.scheduleLesson.findFirst({where:{termId:f.target.id}});expect(next!.startDate.toISOString().slice(0,10)).toBe(f.secondStart);expect(next!.seriesId).not.toBe(l.seriesId);
+  expect((await f.a.send('/schedule/lessons/'+l.id)).data.endDate).toBe(l.endDate);
+ });
+ it('copies the chosen revision and applies target class time profiles',async()=>{
+  const f=await quarterFixture(),l=await f.post('/schedule/lessons',f.body);
+  await f.post('/schedule/lessons/'+l.id+'/revise',{...f.body,startDate:scheduleAdd(f.start,7),roomId:f.room2.id,version:l.version,reason:'Room changes mid quarter'});
+  const profile=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,600),f.secondStart,f.end));
+  const p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items).toHaveLength(1);expect(p.items[0].room.id).toBe(f.room2.id);expect(p.items[0].slotId).toBe(profile.slots.find((s:any)=>s.weekday===1&&s.ordinal===1).id);
+  await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'New quarter with revised rooms'});
+  const q=new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.secondStart,view:'CLASS',targetId:f.c.id}),w=(await f.a.send('/schedule/week?'+q)).data;expect(w.lessons).toHaveLength(1);expect(w.lessons[0].slot.startMinute).toBe(600);
+ });
+ it('rejects stale preview, forged digest and source dates outside the source quarter',async()=>{
+  const f=await quarterFixture();await f.post('/schedule/lessons',f.body);const p=await f.post('/schedule/quarters/preview',f.copy);
+  expect((await f.a.send('/schedule/quarters/copy','POST',{...f.copy,fingerprint:'0'.repeat(64),reason:'Forged copy digest'})).data.code).toBe('SCHEDULE_COPY_STALE');
+  const rename=await f.a.send('/academic/rooms/'+f.room.id,'PATCH',{code:f.room.code,name:'Changed target room',capacity:30,type:'GENERAL',active:true,version:f.room.version});expect(rename.status).toBe(200);
+  expect((await f.a.send('/schedule/quarters/copy','POST',{...f.copy,fingerprint:p.fingerprint,reason:'Stale copy preview'})).data.code).toBe('SCHEDULE_COPY_STALE');
+  expect((await f.a.send('/schedule/quarters/preview','POST',{...f.copy,sourceDate:f.secondStart})).data.code).toBe('SCHEDULE_TERM');
+  expect(await db.scheduleLesson.count({where:{termId:f.target.id}})).toBe(0);
+ });
+ it('checks teacher conflicts and inactive target sources during preview without artifacts',async()=>{
+  const f=await quarterFixture();await f.post('/schedule/lessons',f.body);
+  const p=await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.subject.id,teacherId:f.teacher.id,startDate:f.start,endDate:f.end});
+  const target=await f.post('/schedule/lessons',{...f.body,termId:f.target.id,planId:p.id,roomId:f.room2.id,startDate:f.secondStart,endDate:f.end}),count=await db.scheduleLesson.count(),audits=await db.auditEvent.count();
+  expect((await f.a.send('/schedule/quarters/preview','POST',f.copy)).data.code).toBe('SCHEDULE_TEACHER');expect(await db.scheduleLesson.count()).toBe(count);expect(await db.auditEvent.count()).toBe(audits);
+  await f.post('/schedule/lessons/'+target.id+'/end',{date:f.secondStart,version:target.version,reason:'End conflicting planned lesson'});
+  await db.classTeachingPlan.update({where:{id:f.plan.id},data:{endDate:new Date(f.secondStart+'T00:00:00Z'),version:{increment:1}}});
+  expect((await f.a.send('/schedule/quarters/preview','POST',f.copy)).data.code).toBe('SCHEDULE_SOURCE');expect(await db.scheduleLesson.count({where:{termId:f.target.id,version:0}})).toBe(0);
+ });
+ it('rolls back all copied lessons when audit persistence fails',async()=>{
+  const f=await quarterFixture();await f.post('/schedule/lessons',f.body);const p=await f.post('/schedule/quarters/preview',f.copy);
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT quarter_audit_fail CHECK ("action" <> \'SCHEDULE_QUARTER_COPIED\') NOT VALID');
+  try{expect((await f.a.send('/schedule/quarters/copy','POST',{...f.copy,fingerprint:p.fingerprint,reason:'Atomic audit quarter test'})).status).toBe(500);expect(await db.scheduleLesson.count({where:{termId:f.target.id}})).toBe(0);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT quarter_audit_fail');}
+ });
+ it('protects quarter endpoints, CSRF, overposting and cross-school term references',async()=>{
+  const f=await quarterFixture(),anon=new Agent();await anon.prepare();const others=[];for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT'])others.push(await otherRole(role));
+  for(const a of [anon,...others]){expect((await a.send('/schedule/terms?academicYearId='+f.year.id)).status).toBe(a===anon?401:403);for(const path of ['/schedule/quarters/preview','/schedule/quarters/copy'])expect((await a.send(path,'POST',f.copy)).status).toBe(a===anon?401:403);}
+  expect((await f.a.send('/schedule/quarters/preview','POST',f.copy,{'x-csrf-token':''})).status).toBe(403);
+  expect((await f.a.send('/schedule/quarters/preview','POST',{...f.copy,teacherId:f.teacher.id})).status).toBe(400);
+  const sid='quarter-other',yearId=randomUUID(),termId=randomUUID();
+  await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try {
+  await migration.query('INSERT INTO "School"("id","name") VALUES($1,$2)',[sid,'Foreign school']);await migration.query('INSERT INTO "AcademicYear"("id","schoolId","name","startDate","endDate") VALUES($1,$2,$3,$4,$5)',[yearId,sid,'Foreign year',f.start,f.end]);await migration.query('INSERT INTO "Term"("id","schoolId","academicYearId","name","order","startDate","endDate") VALUES($1,$2,$3,$4,1,$5,$6)',[termId,sid,yearId,'Foreign term',f.start,f.end]);
+  for(const path of ['/schedule/quarters/preview','/schedule/quarters/copy']){const r=await f.a.send(path,'POST',{...f.copy,targetTermId:termId,...(path.endsWith('copy')?{fingerprint:'0'.repeat(64),reason:'Foreign scoped copy'}:{})});expect(r.status).toBe(404);expect(JSON.stringify(r.data)).not.toContain('Foreign');}
+  const response=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId,date:f.start}));expect(response.status).toBe(404);
+  } finally {for(const table of ['Term','AcademicYear','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[sid]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"='school')`);}
+ });
+});
+
+describe('quarter copies of shared groups',()=>{
+ it('keeps parallel level lessons single, checks target group assignments and shows matching class periods',async()=>{
+  const f=await quarterFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'QUARTER_LEVEL',name:'Suniy daraja choragi',startDate:scheduleToday(),endDate:f.end});
+  const groups=[];for(let i=0;i<2;i++)groups.push(await f.post('/groups',{schemeId:scheme.id,code:'QLEVEL_'+i,name:'Suniy daraja '+i,capacity:2,teacherId:i?f.teacher2.id:f.teacher.id,startDate:scheduleToday(),endDate:f.end}));
+  for(let i=0;i<2;i++)await f.post('/schedule/lessons',{...f.body,planId:undefined,groupId:groups[i].id,roomId:i?f.room2.id:f.room.id});
+  const slots=scheduleSlots(5,2,450).map(s=>s.ordinal===2?{...s,startMinute:510,endMinute:555}:s);await f.post('/schedule/times',profileBody(f,[f.c2.id],slots,f.secondStart,f.end));
+  const p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items).toHaveLength(2);
+  await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'Shared parallel group quarter copy'});
+  const ids=[];for(const [c,ordinal] of [[f.c,1],[f.c2,2]]){const r=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.secondStart,view:'CLASS',targetId:c.id}));expect(r.data.lessons).toHaveLength(2);expect(r.data.lessons.every((l:any)=>l.slot.ordinal===ordinal&&l.mode==='LEVEL_GROUP')).toBe(true);ids.push(r.data.lessons.map((l:any)=>l.id).sort());}expect(ids[0]).toEqual(ids[1]);expect(await db.scheduleLesson.count({where:{termId:f.target.id}})).toBe(2);
+ });
+});
+
+describe('quarter time boundaries and legacy continuity',()=>{
+ it('splits a copied quarter at a temporary class profile and returns to the default',async()=>{
+  const f=await quarterFixture();await f.post('/schedule/lessons',f.body);
+  const start=scheduleAdd(f.secondStart,7),end=scheduleAdd(f.secondStart,13),profile=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,600),start,end));
+  const p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items).toHaveLength(3);expect(await db.scheduleLesson.count()).toBe(1);
+  await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'Temporary profile quarter copy'});
+  const copied=await db.scheduleLesson.findMany({where:{termId:f.target.id}});expect(new Set(copied.map((x:any)=>x.seriesId)).size).toBe(1);const history=(await f.a.send('/schedule/lessons/'+copied[0].id+'/history')).data;expect(history.items).toHaveLength(3);
+  for(const [date,expected] of [[f.secondStart,f.bell.id],[start,profile.id],[scheduleAdd(end,1),f.bell.id]]){const r=await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date,view:'CLASS',targetId:f.c.id}));expect(r.data.lessons).toHaveLength(1);expect(r.data.lessons[0].slot.scheduleId).toBe(expected);}
+ });
+ it('retains legacy IDs/history and lets bell revisions continue an existing legacy series only',async()=>{
+  const f=await scheduleFixture(),id=randomUUID();
+  // Reproduce an already-migrated pre-quarter row, using the isolated fixture role.
+  await migration.query('ALTER TABLE "ScheduleLesson" DISABLE TRIGGER schedule_term_validate');
+  try{await migration.query('INSERT INTO "ScheduleLesson"("id","schoolId","seriesId","slotId","planId","teacherId","roomId","startDate","endDate") VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8::date+1)',[id,'school',f.slot.id,f.plan.id,f.teacher.id,f.room.id,f.start,f.end]);}finally{await migration.query('ALTER TABLE "ScheduleLesson" ENABLE TRIGGER schedule_term_validate');}
+  const summary=(await f.a.send('/schedule/terms?academicYearId='+f.year.id)).data;expect(summary.legacyCount).toBe(1);
+  const original=(await f.a.send('/schedule/lessons/'+id)).data;expect(original.termId).toBeNull();
+  const profile=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,600),scheduleAdd(f.start,7),f.end));
+  const q=new URLSearchParams({academicYearId:f.year.id,legacy:'1',date:scheduleAdd(f.start,7),view:'CLASS',targetId:f.c.id}),r=await f.a.send('/schedule/week?'+q);expect(r.data.lessons).toHaveLength(1);expect(r.data.lessons[0].seriesId).toBe(id);expect(r.data.lessons[0].termId).toBeNull();expect(r.data.lessons[0].slot.scheduleId).toBe(profile.id);
+  const history=(await f.a.send('/schedule/lessons/'+id+'/history')).data.items;expect(history).toHaveLength(2);expect(history.some((l:any)=>l.id===id)).toBe(true);
+ });
+});
+
+describe('quarter school-wide copy volume',()=>{
+ it('previews and copies 720 class lessons within the strict transaction budget without per-row source reads',async()=>{
+  const f=await quarterFixture(),slots=Array.from({length:6},(_,d)=>Array.from({length:30},(_,i)=>({weekday:d+1,ordinal:i+1,startMinute:510+i*11,endMinute:520+i*11}))).flat();
+  const bell=await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Suniy hajm vaqtlar',shift:'MORNING',weekDays:6,startDate:f.start,endDate:f.end,slots,version:f.bell.version,reason:'Suniy maktab hajmi jadvali'});
+  const combos=[{plan:f.plan,teacher:f.teacher,room:f.room}];
+  for(let i=1;i<4;i++){const room=await f.post('/academic/rooms',{code:'QV'+i,name:'Suniy hajm xona '+i,capacity:24,type:'GENERAL'}),c=i===1?f.c2:await f.post('/academic/classes',{academicYearId:f.year.id,code:'4'+String.fromCharCode(63+i),grade:4,label:String.fromCharCode(63+i),shift:'MORNING',capacity:24,mainRoomId:room.id});
+   const teacher=i===1?f.teacher2:await f.post('/staff',{employeeNo:'QV'+i,lastName:'Suniy',firstName:'Hajm ustoz '+i,kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:scheduleToday(),subjectIds:[f.subject.id]});const plan=await f.post('/groups/plans',{classId:c.id,subjectId:f.subject.id,teacherId:teacher.id,startDate:f.start,endDate:f.end});combos.push({plan,teacher,room});}
+  await db.scheduleLesson.createMany({data:combos.flatMap(x=>bell.slots.map((s:any)=>{const id=randomUUID();return {id,seriesId:id,schoolId:'school',termId:f.term.id,slotId:s.id,planId:x.plan.id,teacherId:x.teacher.id,roomId:x.room.id,startDate:new Date(f.start+'T00:00:00Z'),endDate:new Date(scheduleAdd(f.firstEnd,1)+'T00:00:00Z')};}))});
+  const before=await db.auditEvent.count(),started=performance.now(),p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items).toHaveLength(720);expect(performance.now()-started).toBeLessThan(10000);expect(await db.scheduleLesson.count()).toBe(720);expect(await db.auditEvent.count()).toBe(before);
+  const copying=performance.now(),copied=await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'Suniy butun maktab chorak nusxasi'});expect(copied.count).toBe(720);expect(performance.now()-copying).toBeLessThan(10000);expect(await db.scheduleLesson.count({where:{termId:f.target.id}})).toBe(720);expect(await db.auditEvent.count({where:{action:'SCHEDULE_QUARTER_COPIED',entityId:f.target.id}})).toBe(1);
+ },60_000);
+});
+
+describe('quarter copy target class scope',()=>{
+ it('previews the target group classes when a previous class plan has ended',async()=>{
+  const f=await quarterFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'TARGET_CLASSES',name:'Suniy yangilangan tarkib',startDate:scheduleToday(),endDate:f.end}),g=await f.post('/groups',{schemeId:scheme.id,code:'TARGET_GROUP',name:'Suniy daraja',capacity:2,teacherId:f.teacher.id,startDate:scheduleToday(),endDate:f.end});
+  await f.post('/schedule/lessons',{...f.body,planId:undefined,groupId:g.id});
+  const old=await db.classTeachingPlan.findFirst({where:{schemeId:scheme.id,classId:f.c.id}});await db.classTeachingPlan.update({where:{id:old.id},data:{endDate:new Date(f.secondStart+'T00:00:00Z'),version:{increment:1}}});
+  const p=await f.post('/schedule/quarters/preview',f.copy);expect(p.items[0].classes.map((c:any)=>c.id)).toEqual([f.c2.id]);await f.post('/schedule/quarters/copy',{...f.copy,fingerprint:p.fingerprint,reason:'Updated target quarter class scope'});
+  for(const [c,count] of [[f.c,0],[f.c2,1]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,termId:f.target.id,date:f.secondStart,view:'CLASS',targetId:c.id}))).data;expect(w.lessons).toHaveLength(count);}
  });
 });

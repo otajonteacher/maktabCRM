@@ -19,6 +19,7 @@ export const actionNames: Record<string, string> = {
   LOGIN_DENIED: "Kirish rad etildi",
   ACCESS_DENIED: "Amalga ruxsat rad etildi",
   SCHEDULE_TIMES_CREATED: 'Dars vaqtlari yaratildi', SCHEDULE_TIMES_CHANGED: 'Dars vaqtlari yangi davrdan o‘zgartirildi', SCHEDULE_LESSON_CREATED: 'Dars jadvalga qo‘shildi', SCHEDULE_LESSON_CHANGED: 'Jadvaldagi dars tahrirlandi', SCHEDULE_LESSON_ENDED: 'Jadvaldagi dars yakunlandi',
+  SCHEDULE_QUARTER_COPIED: "Dars jadvali yangi chorakka nusxalandi",
   SCHOOL_UPDATED: "Maktab sozlamalari o‘zgardi",
   ACADEMIC_YEAR_CREATED: "O‘quv yili yaratildi",
   ACADEMIC_YEAR_UPDATED: "O‘quv yili o‘zgardi",
@@ -77,6 +78,11 @@ export const roleNames: Record<string, string> = {
   ANONYMOUS: "Kirish urinishi",
 };
 export const fieldNames: Record<string, string> = {
+  termId: "Chorak IDsi",
+  sourceTermId: "Manba chorak IDsi",
+  targetTermId: "Yangi chorak IDsi",
+  sourceDate: "Nusxa olingan sana",
+  lessons: "Darslar va saqlangan davrlar",
   employeeNo: "Xodim raqami",
   lastName: "Familiya",
   firstName: "Ism",

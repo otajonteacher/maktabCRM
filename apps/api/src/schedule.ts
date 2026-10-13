@@ -11,7 +11,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Database } from "./database";
 import { AcademicService } from "./academic";
 import { AuthRequest, Director } from "./security";
@@ -26,6 +26,8 @@ import {
   LessonRevision,
   ScheduleQuery,
   WeekQuery,
+  QuarterCopyBody,
+  QuarterCopyConfirm,
 } from "./schedule-dto";
 import { ScheduleError } from "./schedule-rules";
 import { dateOnly, nextDate, schoolToday } from "./student-rules";
@@ -88,7 +90,19 @@ const groupSource = {
     },
   },
 } as const;
+const termSelect = {
+  id: true,
+  academicYearId: true,
+  name: true,
+  order: true,
+  startDate: true,
+  endDate: true,
+  status: true,
+  version: true,
+} as const;
 const lessonSelect = {
+  termId: true,
+  term: { select: termSelect },
   id: true,
   seriesId: true,
   slotId: true,
@@ -112,6 +126,12 @@ const lessonSelect = {
   group: { select: groupSource },
 } as const;
 type Tx = Prisma.TransactionClient;
+type LessonInput = Omit<LessonBody, "termId"> & { termId?: string | null };
+class CopyPreview extends Error {
+  constructor(readonly result: unknown) {
+    super("preview");
+  }
+}
 const stamp = (x: Date) => x.toISOString().slice(0, 10);
 const json = (x: unknown) =>
   JSON.parse(JSON.stringify(x)) as Prisma.InputJsonValue;
@@ -137,6 +157,51 @@ export class ScheduleService {
     private readonly db: Database,
     private readonly academic: AcademicService,
   ) {}
+  async term(tx: Tx, sid: string, id: string) {
+    const t = await tx.term.findFirst({
+      where: { id, schoolId: sid },
+      select: termSelect,
+    });
+    if (!t) throw new NotFoundException();
+    return t;
+  }
+  async checkTerm(
+    tx: Tx,
+    sid: string,
+    id: string,
+    yearId: string,
+    dates?: ReturnType<typeof range>,
+  ) {
+    const t = await this.term(tx, sid, id);
+    if (
+      t.academicYearId !== yearId ||
+      t.status === "CLOSED" ||
+      stamp(t.endDate) < schoolToday() ||
+      (dates &&
+        (dates.startDate < t.startDate || dates.endDate > nextDate(t.endDate)))
+    )
+      throw new ScheduleError("SCHEDULE_TERM");
+    return t;
+  }
+  async terms(r: AuthRequest, q: ScheduleQuery) {
+    await this.academic.year(this.db, r.actor.schoolId, q.academicYearId);
+    const [items, legacyCount] = await this.db.$transaction([
+      this.db.term.findMany({
+        where: { schoolId: r.actor.schoolId, academicYearId: q.academicYearId },
+        select: termSelect,
+        orderBy: { order: "asc" },
+      }),
+      this.db.scheduleLesson.count({
+        where: {
+          schoolId: r.actor.schoolId,
+          termId: null,
+          slot: { schedule: { academicYearId: q.academicYearId } },
+          NOT: { startDate: { equals: this.db.scheduleLesson.fields.endDate } },
+        },
+      }),
+    ]);
+    return { items, legacyCount };
+  }
   async bell(tx: Tx, sid: string, id: string) {
     const x = await tx.bellSchedule.findFirst({
       where: { id, schoolId: sid },
@@ -407,6 +472,7 @@ export class ScheduleService {
           sid,
           {
             slotId,
+            termId: l.termId,
             planId: l.planId || undefined,
             groupId: l.groupId || undefined,
             roomId: l.roomId,
@@ -434,7 +500,7 @@ export class ScheduleService {
   async source(
     tx: Tx,
     sid: string,
-    b: LessonBody,
+    b: LessonInput,
     dates: ReturnType<typeof range>,
   ) {
     if (!!b.planId === !!b.groupId)
@@ -456,6 +522,7 @@ export class ScheduleService {
       slot.schedule.academicYearId,
     );
     this.academic.editable(year.status);
+    if (b.termId) await this.checkTerm(tx, sid, b.termId, year.id, dates);
     const room = await tx.room.findFirst({
       where: { id: b.roomId, schoolId: sid, active: true },
       select: { id: true },
@@ -531,7 +598,7 @@ export class ScheduleService {
     if (!teacherId) throw new ScheduleError("SCHEDULE_SOURCE");
     return teacherId;
   }
-  async insertLesson(tx: Tx, sid: string, b: LessonBody, seriesId?: string) {
+  async insertLesson(tx: Tx, sid: string, b: LessonInput, seriesId?: string) {
     const dates = range(b),
       teacherId = await this.source(tx, sid, b, dates),
       id = randomUUID();
@@ -540,6 +607,7 @@ export class ScheduleService {
         id,
         schoolId: sid,
         slotId: b.slotId,
+        termId: b.termId || null,
         planId: b.planId || null,
         groupId: b.groupId || null,
         roomId: b.roomId,
@@ -578,6 +646,7 @@ export class ScheduleService {
     return {
       id: x.id,
       seriesId: x.seriesId,
+      termId: x.termId,
       slotId: x.slotId,
       planId: x.planId,
       groupId: x.groupId,
@@ -600,6 +669,8 @@ export class ScheduleService {
       old.slot.schedule.academicYearId,
     );
     this.academic.editable(year.status);
+    if (old.termId)
+      await this.checkTerm(tx, r.actor.schoolId, old.termId, year.id);
     await tx.scheduleLesson.update({
       where: { id, schoolId: r.actor.schoolId, version: b.version },
       data: { endDate: date, version: { increment: 1 } },
@@ -629,6 +700,7 @@ export class ScheduleService {
         date: b.startDate,
         reason: b.reason,
       });
+      if (old.termId !== b.termId) throw new ScheduleError("SCHEDULE_TERM");
       const next = await this.insertLesson(
         tx,
         r.actor.schoolId,
@@ -691,6 +763,284 @@ export class ScheduleService {
       return next;
     });
   }
+  async copyQuarter(r: AuthRequest, b: QuarterCopyBody | QuarterCopyConfirm) {
+    try {
+      return await this.academic.write(r, async (tx) => {
+        const sid = r.actor.schoolId;
+        const from = await this.term(tx, sid, b.sourceTermId);
+        const to = await this.term(tx, sid, b.targetTermId);
+        const year = await this.academic.year(tx, sid, to.academicYearId);
+        this.academic.editable(year.status);
+        await this.checkTerm(tx, sid, to.id, year.id);
+        const reference = dateOnly(b.sourceDate);
+        if (
+          from.academicYearId !== year.id ||
+          from.order >= to.order ||
+          reference < from.startDate ||
+          reference > from.endDate
+        )
+          throw new ScheduleError("SCHEDULE_TERM", 400);
+        const dates = range({
+          startDate: [schoolToday(), stamp(to.startDate)].sort().at(-1)!,
+          endDate: stamp(to.endDate),
+        });
+        const rules = await tx.scheduleLesson.findMany({
+          where: {
+            schoolId: sid,
+            termId: from.id,
+            startDate: { lte: reference },
+            endDate: { gt: reference },
+          },
+          select: lessonSelect,
+          orderBy: { id: "asc" },
+          take: 5001,
+        });
+        if (!rules.length) throw new ScheduleError("SCHEDULE_COPY_EMPTY", 400);
+        if (rules.length > 5000) throw new ScheduleError("SCHEDULE_LIMIT");
+        const profiles = await tx.bellSchedule.findMany({
+          where: { schoolId: sid, academicYearId: year.id },
+          select: bellSelect,
+          orderBy: { id: "asc" },
+          take: 101,
+        });
+        if (profiles.length > 100) throw new ScheduleError("SCHEDULE_LIMIT");
+        const bodies: {
+          body: LessonBody;
+          rule: (typeof rules)[number];
+          ordinal: number;
+        }[] = [];
+        for (const rule of rules) {
+          const classId =
+            rule.plan?.classId ||
+            rule.group?.scheme.plans
+              .filter((p) => p.startDate <= reference && p.endDate > reference)
+              .map((p) => p.schoolClass)
+              .sort(
+                (a, b) =>
+                  a.grade - b.grade ||
+                  a.code.localeCompare(b.code, "en", { numeric: true }),
+              )[0]?.id;
+          if (!classId) throw new ScheduleError("SCHEDULE_SOURCE");
+          const relevant = profiles.filter(
+            (p) =>
+              p.shift === rule.slot.schedule.shift &&
+              (p.allClasses || p.classes.some((c) => c.classId === classId)),
+          );
+          const effective = (at: Date) =>
+            relevant.find(
+              (p) => !p.allClasses && p.startDate <= at && p.endDate > at,
+            ) ||
+            relevant.find(
+              (p) => p.allClasses && p.startDate <= at && p.endDate > at,
+            );
+          // Use the displayed class period rather than another class's stored
+          // ordinal for a shared level lesson with matching actual times.
+          const origin = effective(reference)?.slots.find(
+            (s) =>
+              s.weekday === rule.slot.weekday &&
+              s.startMinute === rule.slot.startMinute &&
+              s.endMinute === rule.slot.endMinute,
+          );
+          if (!origin) throw new ScheduleError("SCHEDULE_PROFILE");
+          const cuts = [
+            ...new Set([
+              dates.startDate.getTime(),
+              dates.endDate.getTime(),
+              ...relevant.flatMap((p) => [
+                p.startDate.getTime(),
+                p.endDate.getTime(),
+              ]),
+            ]),
+          ]
+            .filter(
+              (at) =>
+                at >= dates.startDate.getTime() &&
+                at <= dates.endDate.getTime(),
+            )
+            .sort((a, c) => a - c);
+          for (let i = 0; i < cuts.length - 1; i++) {
+            const start = new Date(cuts[i]),
+              end = new Date(cuts[i + 1]);
+            if (!hasDay(start, end, rule.slot.weekday)) continue;
+            const slot = effective(start)?.slots.find(
+              (s) =>
+                s.weekday === rule.slot.weekday && s.ordinal === origin.ordinal,
+            );
+            if (!slot) throw new ScheduleError("SCHEDULE_PROFILE");
+            if (bodies.length >= 5000)
+              throw new ScheduleError("SCHEDULE_LIMIT");
+            bodies.push({
+              rule,
+              ordinal: origin.ordinal,
+              body: {
+                termId: to.id,
+                slotId: slot.id,
+                planId: rule.planId || undefined,
+                groupId: rule.groupId || undefined,
+                roomId: rule.roomId,
+                startDate: stamp(start),
+                endDate: stamp(new Date(end.getTime() - 86400000)),
+              },
+            });
+          }
+        }
+        if (!bodies.length) throw new ScheduleError("SCHEDULE_COPY_EMPTY", 400);
+        if (bodies.length > 5000) throw new ScheduleError("SCHEDULE_LIMIT");
+        const existing = await tx.scheduleLesson.findMany({
+          where: { schoolId: sid, endDate: { gt: dateOnly(schoolToday()) } },
+          select: {
+            id: true,
+            termId: true,
+            slotId: true,
+            planId: true,
+            groupId: true,
+            teacherId: true,
+            roomId: true,
+            startDate: true,
+            endDate: true,
+            version: true,
+          },
+          orderBy: { id: "asc" },
+          take: 5001,
+        });
+        if (existing.length + bodies.length > 5000)
+          throw new ScheduleError("SCHEDULE_LIMIT");
+        const data: Prisma.ScheduleLessonCreateManyInput[] = [],
+          items = [];
+        const copiedSeries = new Map<string, string>();
+        const slotProfiles = new Map(
+          profiles.flatMap((p) => p.slots.map((s) => [s.id, p.id] as const)),
+        );
+        const sources = new Map<string, string>();
+        const teachers = new Map<
+          string,
+          Prisma.StaffProfileGetPayload<{ select: typeof teacherSelect }>
+        >();
+        const rooms = new Map<
+          string,
+          { id: string; name: string; code: string }
+        >();
+        for (const { body, rule, ordinal } of bodies) {
+          const period = range(body);
+          // School lock, immutable slots, identical profile/source/dates/room:
+          // reuse only within this transaction. Each weekday was checked above;
+          // the DB still validates every inserted rule and actual conflict.
+          const key = JSON.stringify([
+            slotProfiles.get(body.slotId),
+            body.planId,
+            body.groupId,
+            body.roomId,
+            body.startDate,
+            body.endDate,
+          ]);
+          let teacherId = sources.get(key);
+          if (!teacherId) {
+            teacherId = await this.source(tx, sid, body, period);
+            sources.set(key, teacherId);
+          }
+          let teacher = teachers.get(teacherId);
+          if (!teacher) {
+            teacher = await tx.staffProfile.findFirstOrThrow({
+              where: { id: teacherId, schoolId: sid },
+              select: teacherSelect,
+            });
+            teachers.set(teacherId, teacher);
+          }
+          let room = rooms.get(body.roomId);
+          if (!room) {
+            room = await tx.room.findFirstOrThrow({
+              where: { id: body.roomId, schoolId: sid },
+              select: { id: true, name: true, code: true },
+            });
+            rooms.set(body.roomId, room);
+          }
+          const id = randomUUID();
+          const seriesId = copiedSeries.get(rule.seriesId) || id;
+          copiedSeries.set(rule.seriesId, seriesId);
+          data.push({
+            id,
+            seriesId,
+            schoolId: sid,
+            termId: to.id,
+            slotId: body.slotId,
+            planId: body.planId || null,
+            groupId: body.groupId || null,
+            roomId: body.roomId,
+            teacherId,
+            ...period,
+          });
+          items.push({
+            sourceId: rule.id,
+            sourceVersion: rule.version,
+            ...body,
+            weekday: rule.slot.weekday,
+            ordinal,
+            subject: rule.plan?.subject || rule.group!.scheme.subject,
+            teacher,
+            room,
+            group: rule.group
+              ? {
+                  id: rule.group.id,
+                  name: rule.group.name,
+                  code: rule.group.code,
+                }
+              : null,
+            classes: rule.plan
+              ? [rule.plan.schoolClass]
+              : [
+                  ...new Map(
+                    rule
+                      .group!.scheme.plans.filter(
+                        (p) =>
+                          p.startDate < p.endDate &&
+                          p.startDate < period.endDate &&
+                          p.endDate > period.startDate,
+                      )
+                      .map((p) => [p.schoolClass.id, p.schoolClass] as const),
+                  ).values(),
+                ],
+          });
+        }
+        const fingerprint = createHash("sha256")
+          .update(JSON.stringify({ from, to, year, profiles, items, existing }))
+          .digest("hex");
+        if (b instanceof QuarterCopyConfirm && b.fingerprint !== fingerprint)
+          throw new ScheduleError("SCHEDULE_COPY_STALE");
+        // Preview executes these same scoped writes and DB conflict guards but
+        // always rolls them back. Confirm cannot bypass validation by forging IDs
+        // or a digest, and preview leaves no data/audit artifacts.
+        await tx.scheduleLesson.createMany({ data });
+        const result = {
+          sourceTerm: from,
+          targetTerm: to,
+          sourceDate: b.sourceDate,
+          startDate: stamp(dates.startDate),
+          endDate: stamp(to.endDate),
+          fingerprint,
+          items,
+        };
+        if (!(b instanceof QuarterCopyConfirm)) throw new CopyPreview(result);
+        await this.record(
+          tx,
+          r,
+          "SCHEDULE_QUARTER_COPIED",
+          to.id,
+          {
+            sourceTermId: from.id,
+            sourceDate: b.sourceDate,
+            targetTermId: to.id,
+            lessons: data.map(({ schoolId: _school, ...x }) => x),
+          },
+          undefined,
+          b.reason,
+        );
+        return { count: data.length, termId: to.id };
+      });
+    } catch (e) {
+      if (e instanceof CopyPreview) return e.result;
+      throw e;
+    }
+  }
   async list(r: AuthRequest, q: ScheduleQuery) {
     await this.academic.year(this.db, r.actor.schoolId, q.academicYearId);
     const items = await this.db.bellSchedule.findMany({
@@ -711,6 +1061,13 @@ export class ScheduleService {
       dates = range(q);
     if (dates.startDate < b.startDate || dates.endDate > b.endDate)
       throw new ScheduleError("SCHEDULE_SOURCE", 400);
+    await this.checkTerm(
+      this.db,
+      r.actor.schoolId,
+      q.termId,
+      b.academicYearId,
+      dates,
+    );
     const [plans, groups, rooms] = await Promise.all([
       this.db.classTeachingPlan.findMany({
         where: {
@@ -789,6 +1146,16 @@ export class ScheduleService {
         selected.getTime() - ((selected.getUTCDay() + 6) % 7) * 86400000,
       ),
       end = new Date(start.getTime() + 7 * 86400000);
+    const term = q.termId
+      ? await this.term(this.db, r.actor.schoolId, q.termId)
+      : null;
+    if (
+      term &&
+      (term.academicYearId !== q.academicYearId ||
+        selected < term.startDate ||
+        selected > term.endDate)
+    )
+      throw new ScheduleError("SCHEDULE_TERM", 400);
     if (q.targetId) {
       const ok =
         q.view === "CLASS"
@@ -861,6 +1228,11 @@ export class ScheduleService {
             },
           },
           ...filter,
+          ...(q.termId
+            ? { termId: q.termId }
+            : q.legacy
+              ? { termId: null }
+              : {}),
         },
         select: lessonSelect,
         take: 5001,
@@ -870,7 +1242,12 @@ export class ScheduleService {
     if (rows.length > 5000) throw new ScheduleError("SCHEDULE_LIMIT");
     const lessons = rows.flatMap((l) => {
       const date = new Date(start.getTime() + (l.slot.weekday - 1) * 86400000);
-      if (date < l.startDate || date >= l.endDate) return [];
+      if (
+        date < l.startDate ||
+        date >= l.endDate ||
+        (term && (date < term.startDate || date > term.endDate))
+      )
+        return [];
       const classes = l.plan
         ? [l.plan.schoolClass]
         : l.group?.scheme.plans
@@ -886,6 +1263,8 @@ export class ScheduleService {
         {
           id: l.id,
           seriesId: l.seriesId,
+          termId: l.termId,
+          term: l.term,
           version: l.version,
           date: date.toISOString().slice(0, 10),
           startDate: l.startDate,
@@ -910,6 +1289,8 @@ export class ScheduleService {
         visibleDates: Array.from({ length: 7 }, (_, i) =>
           new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10),
         ).filter((at) => {
+          if (term && (at < stamp(term.startDate) || at > stamp(term.endDate)))
+            return false;
           if (
             at < b.startDate.toISOString().slice(0, 10) ||
             at >= b.endDate.toISOString().slice(0, 10)
@@ -954,6 +1335,7 @@ export class ScheduleService {
     return {
       startDate: start.toISOString().slice(0, 10),
       endDate: new Date(end.getTime() - 86400000).toISOString().slice(0, 10),
+      term,
       schedules: visibleSchedules,
       lessons,
     };
@@ -977,6 +1359,21 @@ export class ScheduleService {
 @Director()
 export class ScheduleController {
   constructor(private readonly service: ScheduleService) {}
+  @Get("terms") terms(@Req() r: AuthRequest, @Query() q: ScheduleQuery) {
+    return this.service.terms(r, q);
+  }
+  @Post("quarters/preview") preview(
+    @Req() r: AuthRequest,
+    @Body() b: QuarterCopyBody,
+  ) {
+    return this.service.copyQuarter(r, b);
+  }
+  @Post("quarters/copy") copy(
+    @Req() r: AuthRequest,
+    @Body() b: QuarterCopyConfirm,
+  ) {
+    return this.service.copyQuarter(r, b);
+  }
   @Get("times") list(@Req() r: AuthRequest, @Query() q: ScheduleQuery) {
     return this.service.list(r, q);
   }

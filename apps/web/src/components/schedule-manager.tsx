@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   CalendarDays,
+  Copy,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -21,6 +22,7 @@ import { api } from "@/lib/api";
 import { AcademicRecord, civilDate, shiftNames } from "@/lib/academic";
 import {
   Bell,
+  Quarter,
   Lesson,
   Week,
   Name,
@@ -35,6 +37,7 @@ import {
 import { today } from "@/lib/students";
 import { Button } from "./button";
 import { catalog, Dialog } from "./student-controls";
+import { QuarterCopyForm } from "./schedule-quarter-copy";
 import { BellForm, LessonForm, EndLessonForm } from "./schedule-forms";
 function LessonCard({
   lesson,
@@ -79,6 +82,11 @@ function LessonCard({
 export function ScheduleManager() {
   const [years, setYears] = useState<AcademicRecord[]>([]),
     [yearId, setYearId] = useState(""),
+    [terms, setTerms] = useState<Quarter[]>([]),
+    [termId, setTermId] = useState(""),
+    [termsReady, setTermsReady] = useState(false),
+    [legacyCount, setLegacyCount] = useState(0),
+    [showCopy, setShowCopy] = useState(false),
     [classes, setClasses] = useState<AcademicRecord[]>([]),
     [teachers, setTeachers] = useState<Name[]>([]),
     [rooms, setRooms] = useState<AcademicRecord[]>([]),
@@ -111,7 +119,38 @@ export function ScheduleManager() {
     } | null>(null),
     [historyBusy, setHistoryBusy] = useState(false);
   const year = years.find((y) => y.id === yearId),
-    editable = !!year && !["CLOSED", "ARCHIVED"].includes(year.status || "");
+    editable = !!year && !["CLOSED", "ARCHIVED"].includes(year.status || ""),
+    term = terms.find((t) => t.id === termId),
+    lessonEditable =
+      editable &&
+      !!term &&
+      term.status !== "CLOSED" &&
+      term.endDate.slice(0, 10) >= today();
+  const clampDate = (at: string) =>
+    term
+      ? at < term.startDate.slice(0, 10)
+        ? term.startDate.slice(0, 10)
+        : at > term.endDate.slice(0, 10)
+          ? term.endDate.slice(0, 10)
+          : at
+      : at;
+  function chooseTerm(id: string) {
+    const t = terms.find((t) => t.id === id);
+    setTermId(id);
+    setForm(null);
+    setDetail(null);
+    setHistory(null);
+    setShowCopy(false);
+    setDate(
+      t
+        ? today() < t.startDate.slice(0, 10)
+          ? t.startDate.slice(0, 10)
+          : today() > t.endDate.slice(0, 10)
+            ? t.endDate.slice(0, 10)
+            : today()
+        : today(),
+    );
+  }
   useEffect(() => {
     const c = new AbortController();
     catalog<AcademicRecord>("/academic/years", c.signal)
@@ -132,6 +171,13 @@ export function ScheduleManager() {
   useEffect(() => {
     if (!yearId) return;
     const c = new AbortController();
+    setTermsReady(false);
+    setTerms([]);
+    setTermId("");
+    setWeek(null);
+    setForm(null);
+    setDetail(null);
+    setShowCopy(false);
     setClasses([]);
     setTeachers([]);
     setRooms([]);
@@ -141,8 +187,12 @@ export function ScheduleManager() {
       catalog<AcademicRecord>("/academic/classes?yearId=" + yearId, c.signal),
       catalog<Name>("/staff?kind=TEACHER", c.signal),
       catalog<AcademicRecord>("/academic/rooms", c.signal),
+      api<{ items: Quarter[]; legacyCount: number }>(
+        "/schedule/terms?academicYearId=" + yearId,
+        { signal: c.signal },
+      ),
     ])
-      .then(([cs, ts, rs]) => {
+      .then(([cs, ts, rs, quarters]) => {
         if (c.signal.aborted) return;
         setClasses(
           cs.sort(
@@ -151,17 +201,41 @@ export function ScheduleManager() {
               (a.label || "").localeCompare(b.label || ""),
           ),
         );
+        setTerms(quarters.items);
+        setLegacyCount(quarters.legacyCount);
+        const picked =
+          quarters.items.find(
+            (t) =>
+              t.startDate.slice(0, 10) <= today() &&
+              t.endDate.slice(0, 10) >= today(),
+          ) ||
+          quarters.items.find((t) => t.endDate.slice(0, 10) >= today()) ||
+          quarters.items.at(-1);
+        setTermId(picked?.id || "");
+        setDate(
+          picked
+            ? today() < picked.startDate.slice(0, 10)
+              ? picked.startDate.slice(0, 10)
+              : today() > picked.endDate.slice(0, 10)
+                ? picked.endDate.slice(0, 10)
+                : today()
+            : today(),
+        );
+        setTermsReady(true);
         setTeachers(ts);
         setRooms(rs);
         setTarget(cs[0]?.id || "");
       })
       .catch((e) => {
-        if (!c.signal.aborted) setError(e.message);
+        if (!c.signal.aborted) {
+          setError(e.message);
+          setLoading(false);
+        }
       });
     return () => c.abort();
   }, [yearId]);
   useEffect(() => {
-    if (!yearId) return;
+    if (!yearId || !termsReady) return;
     const c = new AbortController();
     setLoading(true);
     setError("");
@@ -169,6 +243,7 @@ export function ScheduleManager() {
     const query = new URLSearchParams({
       academicYearId: yearId,
       date,
+      ...(termId ? { termId } : { legacy: "1" }),
       view,
       ...(target ? { targetId: target } : {}),
       ...(shift ? { shift } : {}),
@@ -183,14 +258,42 @@ export function ScheduleManager() {
           }),
         { signal: c.signal },
       ),
+      api<{ items: Quarter[]; legacyCount: number }>(
+        "/schedule/terms?academicYearId=" + yearId,
+        { signal: c.signal },
+      ).then((quarters) => {
+        if (!c.signal.aborted) {
+          setTerms(quarters.items);
+          setLegacyCount(quarters.legacyCount);
+          const current = quarters.items.find((t) => t.id === termId);
+          if (current)
+            setDate((at) =>
+              at < current.startDate.slice(0, 10)
+                ? current.startDate.slice(0, 10)
+                : at > current.endDate.slice(0, 10)
+                  ? current.endDate.slice(0, 10)
+                  : at,
+            );
+        }
+        return quarters;
+      }),
     ])
       .then(([w, t]) => {
         if (c.signal.aborted) return;
         setWeek(w);
         setTimes(t.items);
-        setDay((d) =>
-          Math.min(d, Math.max(5, ...w.schedules.map((s) => s.weekDays))),
-        );
+        const validDays = Array.from(
+          { length: Math.max(5, ...w.schedules.map((s) => s.weekDays)) },
+          (_, i) => i + 1,
+        ).filter((d) => {
+          const at = addDays(w.startDate, d - 1);
+          return (
+            !w.term ||
+            (at >= w.term.startDate.slice(0, 10) &&
+              at <= w.term.endDate.slice(0, 10))
+          );
+        });
+        setDay((d) => (validDays.includes(d) ? d : validDays[0] || 1));
       })
       .catch((e) => {
         if (!c.signal.aborted) setError(e.message);
@@ -199,13 +302,13 @@ export function ScheduleManager() {
         if (!c.signal.aborted) setLoading(false);
       });
     return () => c.abort();
-  }, [yearId, date, view, target, shift, reload]);
+  }, [yearId, termId, termsReady, date, view, target, shift, reload]);
   function saved(bell?: Bell) {
     setForm(null);
     setDetail(null);
     setNotice("Jadval o‘zgarishi saqlandi va jurnalga yozildi.");
     if (bell) {
-      setDate(bell.startDate.slice(0, 10));
+      setDate(clampDate(bell.startDate.slice(0, 10)));
       setShift(bell.shift);
     }
     setReload((x) => x + 1);
@@ -217,6 +320,7 @@ export function ScheduleManager() {
     );
   }
   function add(bell: Bell, slotId?: string, initialDate = date) {
+    if (!lessonEditable) return;
     setForm({ kind: "lesson", bell, slotId, initialDate });
   }
   async function loadHistory(l: Lesson, page: number) {
@@ -245,7 +349,12 @@ export function ScheduleManager() {
       (_, i) => i + 1,
     );
   const future = times.filter(
-      (t) => t.endDate.slice(0, 10) > today() && t.startDate < t.endDate,
+      (t) =>
+        t.endDate.slice(0, 10) > today() &&
+        t.startDate < t.endDate &&
+        (!term ||
+          (t.startDate.slice(0, 10) <= term.endDate.slice(0, 10) &&
+            t.endDate.slice(0, 10) > term.startDate.slice(0, 10))),
     ),
     applicable = future.filter(
       (t) =>
@@ -305,7 +414,8 @@ export function ScheduleManager() {
         </div>
         {available.map(
           ({ bell, slot }) =>
-            editable &&
+            lessonEditable &&
+            at >= today() &&
             bell.endDate.slice(0, 10) > today() && (
               <button
                 className={
@@ -338,11 +448,11 @@ export function ScheduleManager() {
           <div>
             <h2>
               <CalendarDays size={21} />
-              Haftalik dars jadvali
+              Choraklik dars jadvali
             </h2>
             <p className="muted">
-              Sinf, o‘qituvchi va xona bo‘yicha. Vaqtlar maktab tartibiga
-              moslanadi.
+              Chorak uchun tuzilgan reja haftalarda takrorlanadi. Sinf,
+              o‘qituvchi va xona bo‘yicha ko‘ring.
             </p>
           </div>
           <div className="schedule-actions">
@@ -363,7 +473,7 @@ export function ScheduleManager() {
               Vaqt tartibi
             </Button>
             <Button
-              disabled={!editable || !active || loading}
+              disabled={!lessonEditable || !active || loading}
               onClick={() => active && add(active)}
             >
               <Plus size={17} />
@@ -371,7 +481,7 @@ export function ScheduleManager() {
             </Button>
           </div>
         </div>
-        <div className="schedule-filters">
+        <div className="schedule-filters schedule-quarter-filters">
           <label>
             O‘quv yili
             <select
@@ -383,6 +493,32 @@ export function ScheduleManager() {
                 <option key={y.id} value={y.id}>
                   {y.name}
                   {y.status === "ACTIVE" ? " · Faol" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Chorak
+            <select
+              aria-label="Chorak"
+              value={termId}
+              disabled={!termsReady || loading}
+              onChange={(e) => chooseTerm(e.target.value)}
+            >
+              {!terms.length && (
+                <option value="">Choraklar yaratilmagan</option>
+              )}
+              {!!terms.length && (
+                <option value="">
+                  {legacyCount
+                    ? "Avvalgi jadval · choraksiz"
+                    : "Chorak tanlang"}
+                </option>
+              )}
+              {terms.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                  {t.status === "CLOSED" ? " · Yopilgan" : ""}
                 </option>
               ))}
             </select>
@@ -403,17 +539,61 @@ export function ScheduleManager() {
             </select>
           </label>
           <label>
-            Hafta sanasi
+            Ko‘riladigan hafta
             <input
               type="date"
               required
+              min={term?.startDate.slice(0, 10)}
+              max={term?.endDate.slice(0, 10)}
+              aria-label="Ko‘riladigan hafta"
               value={date}
               onChange={(e) => {
-                if (e.target.value) setDate(e.target.value);
+                if (e.target.value) setDate(clampDate(e.target.value));
               }}
             />
           </label>
         </div>
+        {termsReady && (
+          <div className="schedule-quarter-summary">
+            <div>
+              <strong>{term?.name || "Avvalgi jadval"}</strong>
+              <span>
+                {term
+                  ? `${civilDate(term.startDate)} — ${civilDate(term.endDate)}`
+                  : "Choraksiz yozuvlar saqlangan. Yangi dars uchun chorak yarating."}
+              </span>
+              {term && !lessonEditable && (
+                <small>Chorak yopilgan yoki tugagan · faqat ko‘rish</small>
+              )}
+            </div>
+            {term && (
+              <Button
+                secondary
+                disabled={
+                  loading ||
+                  !lessonEditable ||
+                  !terms.some((t) => t.order < term.order)
+                }
+                onClick={() => setShowCopy(true)}
+              >
+                <Copy size={16} />
+                Oldingi chorakdan nusxalash
+              </Button>
+            )}
+            {!terms.length && (
+              <a href="/dashboard/academic" className="button secondary">
+                Choraklarni sozlash
+              </a>
+            )}
+          </div>
+        )}
+        {term && legacyCount > 0 && (
+          <p className="muted">
+            {legacyCount} ta avvalgi choraksiz dars saqlangan. Ularni Chorak
+            tanlovidagi “Avvalgi jadval” orqali ko‘ring. Faol eski darslar ham
+            to‘qnashuv tekshiruviga kiradi.
+          </p>
+        )}
         <div className="schedule-view-row">
           <div className="schedule-view-tabs">
             {(
@@ -558,9 +738,11 @@ export function ScheduleManager() {
                     <Button
                       secondary
                       disabled={
-                        !editable ||
+                        !lessonEditable ||
                         b.endDate.slice(0, 10) <= today() ||
-                        b.startDate >= b.endDate
+                        b.startDate >= b.endDate ||
+                        (term &&
+                          b.startDate.slice(0, 10) > term.endDate.slice(0, 10))
                       }
                       onClick={() => add(b)}
                     >
@@ -599,19 +781,31 @@ export function ScheduleManager() {
             <Button
               secondary
               aria-label="Oldingi hafta"
-              disabled={loading}
-              onClick={() => setDate(addDays(date, -7))}
+              disabled={
+                loading ||
+                (!!term &&
+                  !!week &&
+                  week.startDate <= term.startDate.slice(0, 10))
+              }
+              onClick={() => setDate(clampDate(addDays(date, -7)))}
             >
               <ChevronLeft size={17} />
             </Button>
-            <Button secondary onClick={() => setDate(today())}>
+            <Button
+              secondary
+              disabled={loading}
+              onClick={() => setDate(clampDate(today()))}
+            >
               Bugun
             </Button>
             <Button
               secondary
               aria-label="Keyingi hafta"
-              disabled={loading}
-              onClick={() => setDate(addDays(date, 7))}
+              disabled={
+                loading ||
+                (!!term && !!week && week.endDate >= term.endDate.slice(0, 10))
+              }
+              onClick={() => setDate(clampDate(addDays(date, 7)))}
             >
               <ChevronRight size={17} />
             </Button>
@@ -702,6 +896,22 @@ export function ScheduleManager() {
                     key={d}
                     className={day === i + 1 ? "active" : ""}
                     aria-pressed={day === i + 1}
+                    disabled={
+                      !!term &&
+                      !!week &&
+                      (addDays(week.startDate, i) <
+                        term.startDate.slice(0, 10) ||
+                        addDays(week.startDate, i) > term.endDate.slice(0, 10))
+                    }
+                    title={
+                      term &&
+                      week &&
+                      (addDays(week.startDate, i) <
+                        term.startDate.slice(0, 10) ||
+                        addDays(week.startDate, i) > term.endDate.slice(0, 10))
+                        ? "Chorakdan tashqari"
+                        : dayNames[i]
+                    }
                     onClick={() => setDay(i + 1)}
                   >
                     {d}
@@ -752,21 +962,35 @@ export function ScheduleManager() {
           onSaved={saved}
         />
       )}
-      {(form?.kind === "lesson" || form?.kind === "edit") && form.bell && (
-        <LessonForm
-          bell={form.bell}
-          slotId={form.slotId}
-          initialDate={form.initialDate}
-          row={form.row}
-          onClose={() => setForm(null)}
-          onSaved={() => saved()}
-        />
-      )}
+      {(form?.kind === "lesson" || form?.kind === "edit") &&
+        form.bell &&
+        term && (
+          <LessonForm
+            bell={form.bell}
+            term={term}
+            slotId={form.slotId}
+            initialDate={form.initialDate}
+            row={form.row}
+            onClose={() => setForm(null)}
+            onSaved={() => saved()}
+          />
+        )}
       {form?.kind === "end" && form.row && (
         <EndLessonForm
           row={form.row}
           onClose={() => setForm(null)}
           onSaved={() => saved()}
+        />
+      )}
+      {showCopy && term && (
+        <QuarterCopyForm
+          target={term}
+          terms={terms}
+          onClose={() => setShowCopy(false)}
+          onSaved={() => {
+            setShowCopy(false);
+            saved();
+          }}
         />
       )}
       {detail && !form && (
@@ -803,6 +1027,8 @@ export function ScheduleManager() {
                 · {minuteText(detail.slot.startMinute)}–
                 {minuteText(detail.slot.endMinute)}
               </dd>
+              <dt>Chorak</dt>
+              <dd>{detail.term?.name || "Avvalgi jadval · choraksiz"}</dd>
               <dt>Amal qilish davri</dt>
               <dd>
                 {civilDate(detail.startDate)} —{" "}
@@ -813,7 +1039,8 @@ export function ScheduleManager() {
               <Button
                 secondary
                 disabled={
-                  !editable ||
+                  !lessonEditable ||
+                  detail.termId !== termId ||
                   lastDate(detail.endDate) < today() ||
                   !sourceBell(detail)
                 }
@@ -830,7 +1057,11 @@ export function ScheduleManager() {
               </Button>
               <Button
                 secondary
-                disabled={!editable || lastDate(detail.endDate) < today()}
+                disabled={
+                  !editable ||
+                  detail.term?.status === "CLOSED" ||
+                  lastDate(detail.endDate) < today()
+                }
                 onClick={() => setForm({ kind: "end", row: detail })}
               >
                 <CalendarX2 size={16} />
