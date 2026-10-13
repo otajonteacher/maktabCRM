@@ -247,17 +247,34 @@ export function ScheduleManager() {
   const future = times.filter(
       (t) => t.endDate.slice(0, 10) > today() && t.startDate < t.endDate,
     ),
+    applicable = future.filter(
+      (t) =>
+        view !== "CLASS" ||
+        !target ||
+        t.allClasses ||
+        t.classes.some((c) => c.classId === target),
+    ),
     active =
-      future.find(
+      applicable.find(
+        (t) =>
+          !t.allClasses &&
+          t.startDate.slice(0, 10) <= date &&
+          date < t.endDate.slice(0, 10),
+      ) ||
+      applicable.find(
         (t) =>
           t.startDate.slice(0, 10) <= date && date < t.endDate.slice(0, 10),
-      ) || future[0];
+      ) ||
+      applicable[0];
   function daySlots(d: number, o: number) {
     if (!week) return [];
     const at = addDays(week.startDate, d - 1);
     return week.schedules
       .filter(
-        (b) => b.startDate.slice(0, 10) <= at && b.endDate.slice(0, 10) > at,
+        (b) =>
+          b.startDate.slice(0, 10) <= at &&
+          b.endDate.slice(0, 10) > at &&
+          (!b.visibleDates || b.visibleDates.includes(at)),
       )
       .flatMap((b) =>
         b.slots
@@ -505,6 +522,12 @@ export function ScheduleManager() {
                   <p>
                     {shiftNames[b.shift]} · {b.weekDays} kunlik
                   </p>
+                  <p className="muted">
+                    {b.allClasses
+                      ? "Umumiy smena tartibi"
+                      : b.classes.map((c) => c.schoolClass.code).join(", ") +
+                        " · alohida tartib"}
+                  </p>
                   <small>
                     {b.startDate === b.endDate
                       ? "Bekor qilingan"
@@ -713,11 +736,17 @@ export function ScheduleManager() {
         )}
       </section>
       {form?.kind === "bell" && year && (
-        <BellForm year={year} onClose={() => setForm(null)} onSaved={saved} />
+        <BellForm
+          year={year}
+          classes={classes}
+          onClose={() => setForm(null)}
+          onSaved={saved}
+        />
       )}{" "}
       {form?.kind === "bell-edit" && year && (
         <BellForm
           year={year}
+          classes={classes}
           row={form.bell}
           onClose={() => setForm(null)}
           onSaved={saved}

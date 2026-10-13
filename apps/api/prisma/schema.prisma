@@ -197,6 +197,7 @@ model Room {
   scheduleLessons ScheduleLesson[]
 }
 model SchoolClass {
+  bellSchedules BellScheduleClass[]
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   academicYearId String @db.Uuid
@@ -577,8 +578,20 @@ model BellSchedule {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   slots BellSlot[]
+  allClasses Boolean @default(true)
+  classes BellScheduleClass[]
   @@unique([id, schoolId])
   @@index([schoolId, academicYearId, shift, startDate, endDate])
+}
+model BellScheduleClass {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  scheduleId String @db.Uuid
+  schedule BellSchedule @relation(fields: [scheduleId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  classId String @db.Uuid
+  schoolClass SchoolClass @relation(fields: [classId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  @@unique([scheduleId, classId])
+  @@index([classId])
 }
 model BellSlot {
   id String @id @default(uuid()) @db.Uuid

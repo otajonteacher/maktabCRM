@@ -2,6 +2,8 @@ import { Type, Transform } from "class-transformer";
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsDateString,
   IsEnum,
   IsIn,
@@ -38,6 +40,11 @@ export class BellBody extends ScheduleRange {
   @Trim() @IsString() @MinLength(1) @MaxLength(100) name!: string;
   @IsEnum(ClassShift) shift!: ClassShift;
   @IsIn([5, 6]) weekDays!: number;
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  classIds: string[] = [];
   @ArrayMinSize(5)
   @ArrayMaxSize(180)
   @ValidateNested({ each: true })

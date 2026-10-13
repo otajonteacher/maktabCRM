@@ -63,7 +63,7 @@ beforeAll(async()=>{
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "ScheduleLesson", "BellSlot", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  await migration.query('TRUNCATE "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -1238,10 +1238,10 @@ describe('scheme management: scoped defaults, retained deletion and plan filters
  });
  it('suggests names/codes from fan and sorted classes, including reserved codes and long selections',async()=>{
   const {a,year,schoolClass,subject,scheme}=await emptyScheme();const body={academicYearId:year.id,subjectId:subject.id,mode:'INTERNAL_GROUP',classIds:[schoolClass.id]};
-  const first=await a.send('/groups/schemes/defaults','POST',body);expect(first.status).toBe(201);expect(first.data).toEqual({code:'MATE_7_A',name:'Matematika — 7-A sinf guruhi'});
+  const first=await a.send('/groups/schemes/defaults','POST',body);expect(first.status).toBe(201);expect(first.data).toEqual({code:'MATE_7_A',name:'Matematika — 7-A sinf guruhi',startDate:'2026-09-01'});
   const rus=(await a.send('/academic/subjects','POST',{code:'04',name:'Rus tili'})).data,c=(await a.send('/academic/classes','POST',{...classFields,academicYearId:year.id,grade:9,label:'B',code:'9B'})).data;
   expect((await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,classIds:[]})).data.code).toBe('RUS_');
-  expect((await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,classIds:[c.id]})).data).toEqual({code:'RUS_9B',name:'Rus tili — 9B sinf guruhi'});
+  expect((await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,classIds:[c.id]})).data).toEqual({code:'RUS_9B',name:'Rus tili — 9B sinf guruhi',startDate:'2026-09-01'});
   const mixed=await a.send('/groups/schemes/defaults','POST',{...body,subjectId:rus.id,mode:'LEVEL_GROUP',classIds:[c.id,schoolClass.id]});expect(mixed.data.code).toBe('RUS_7_A_9B');expect(mixed.data.name).toBe('Rus tili — 7-A, 9B daraja guruhlari');
   await a.send('/groups/schemes/'+scheme.id,'PATCH',{code:first.data.code,name:scheme.name,active:true,version:scheme.version});let s=await fresh(a,scheme.id);expect((await remove(a,s)).status).toBe(201);
   expect((await a.send('/groups/schemes/defaults','POST',body)).data.code).toBe('MATE_7_A_2');
@@ -1987,5 +1987,77 @@ describe('statement-level group capacity safety',()=>{
   }
   await expect(db.groupMember.createMany({data:rows})).rejects.toBeDefined();expect(await db.groupMember.count()).toBe(0);expect((await db.teachingGroup.findUnique({where:{id:group.id}})).version).toBe(group.version);
   await db.groupMember.create({data:rows[0]});await expect(db.groupMember.create({data:rows[1]})).rejects.toBeDefined();expect(await db.groupMember.count()).toBe(1);
+ });
+});
+
+const profileBody=(f:any,classIds:string[],slots=scheduleSlots(5,6),startDate=f.start,endDate=f.end)=>({academicYearId:f.year.id,name:'Suniy sinf vaqtlari',shift:'MORNING',weekDays:5,startDate,endDate,classIds,slots});
+describe('class bell profiles: scoped breaks, history and atomic moves',()=>{
+ it('supports different long breaks in one shift and returns each class own profile',async()=>{
+  const f=await scheduleFixture();const first=scheduleSlots(5,9).map(s=>s.ordinal>4?{...s,startMinute:s.startMinute+20,endMinute:s.endMinute+20}:s),second=scheduleSlots(5,9).map(s=>s.ordinal>5?{...s,startMinute:s.startMinute+30,endMinute:s.endMinute+30}:s);
+  const a=await f.post('/schedule/times',profileBody(f,[f.c.id],first)),b=await f.post('/schedule/times',profileBody(f,[f.c2.id],second));
+  expect(a.allClasses).toBe(false);expect(a.classes[0].classId).toBe(f.c.id);expect(a.slots.find((s:any)=>s.weekday===1&&s.ordinal===5).startMinute).toBe(750);expect(b.slots.find((s:any)=>s.weekday===1&&s.ordinal===6).startMinute).toBe(815);
+  for(const [c,profile]of [[f.c,a],[f.c2,b]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:c.id}))).data;expect(w.schedules.map((x:any)=>x.id)).toEqual([profile.id]);expect(w.schedules[0].visibleDates).toContain(f.start);}
+  expect((await f.a.send('/schedule/times?academicYearId='+f.year.id)).data.items).toHaveLength(3);
+  const choices=(await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:b.id,startDate:f.start,endDate:f.end}))).data;expect(choices.plans).toEqual([]);
+  expect((await f.a.send('/schedule/lessons','POST',{...f.body,slotId:b.slots[0].id})).status).toBe(409);
+ });
+ it('rejects duplicate/unknown/wrong-shift scopes, forged flags and concurrent overlap',async()=>{
+  const f=await scheduleFixture(),body=profileBody(f,[f.c.id]);
+  for(const extra of [{classIds:[f.c.id,f.c.id]},{classIds:[randomUUID()]},{classIds:'invalid'},{allClasses:false},{schoolId:'other'},{shift:'AFTERNOON'}])expect((await f.a.send('/schedule/times','POST',{...body,...extra})).status).toBe(400);
+  const result=await Promise.all([f.a.send('/schedule/times','POST',body),f.a.send('/schedule/times','POST',body)]);expect(result.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.bellScheduleClass.count()).toBe(1);
+  const created=result.find(r=>r.status===201)!.data;await expect(db.bellScheduleClass.updateMany({where:{scheduleId:created.id},data:{classId:f.c2.id}})).rejects.toBeDefined();await expect(db.bellScheduleClass.deleteMany({where:{scheduleId:created.id}})).rejects.toBeDefined();
+ });
+ it('moves existing default lessons into a class profile and restores the default after its period',async()=>{
+  const f=await scheduleFixture(),old=await f.post('/schedule/lessons',f.body),start=scheduleAdd(f.start,7),end=scheduleAdd(f.start,21),b=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,540),start,end));
+  const oldRow=(await f.a.send('/schedule/lessons/'+old.id)).data;expect(oldRow.endDate.slice(0,10)).toBe(start);
+  const week=async(date:string)=>(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date,view:'CLASS',targetId:f.c.id}))).data;
+  expect((await week(f.start)).lessons[0].id).toBe(old.id);const moved=(await week(start)).lessons[0];expect(moved.seriesId).toBe(old.seriesId);expect(moved.slot.startMinute).toBe(540);expect(moved.slot.scheduleId).toBe(b.id);
+  const suffix=(await week(scheduleAdd(f.start,28))).lessons[0];expect(suffix.seriesId).toBe(old.seriesId);expect(suffix.slot.scheduleId).toBe(f.bell.id);expect(suffix.slot.startMinute).toBe(510);expect(await db.scheduleLesson.count()).toBe(3);
+  const audit=await db.auditEvent.findFirst({where:{action:'SCHEDULE_TIMES_CREATED',entityId:b.id}});expect((audit.after as any).lessons).toHaveLength(1);
+  const next=await f.post('/schedule/times/'+b.id+'/revise',{...profileBody(f,[f.c.id],scheduleSlots(5,2,550),scheduleAdd(start,7),end),version:b.version,reason:'Suniy tanaffus tahriri'});expect((await week(scheduleAdd(start,7))).lessons[0].slot.scheduleId).toBe(next.id);expect((await week(start)).lessons[0].slot.startMinute).toBe(540);
+ });
+ it('rolls back class assignments and moved rules on a room collision or audit failure',async()=>{
+  const f=await scheduleFixture(),old=await f.post('/schedule/lessons',f.body),plan=await f.post('/groups/plans',{classId:f.c2.id,subjectId:f.subject.id,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  await f.post('/schedule/lessons',{...f.body,planId:plan.id,slotId:f.bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===2).id});
+  let r=await f.a.send('/schedule/times','POST',profileBody(f,[f.c.id],scheduleSlots(5,2,560)));expect(r.status).toBe(409);expect(r.data.code).toBe('SCHEDULE_ROOM');expect(await db.bellSchedule.count()).toBe(1);expect(await db.bellScheduleClass.count()).toBe(0);expect((await f.a.send('/schedule/lessons/'+old.id)).data.version).toBe(old.version);
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT profile_audit_fail CHECK ("action"<>\'SCHEDULE_TIMES_CREATED\') NOT VALID');
+  try{r=await f.a.send('/schedule/times','POST',profileBody(f,[f.c.id],scheduleSlots(5,2)));expect(r.status).toBe(500);expect(await db.bellSchedule.count()).toBe(1);expect(await db.bellScheduleClass.count()).toBe(0);expect((await f.a.send('/schedule/lessons/'+old.id)).data.endDate).toBe(old.endDate);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT profile_audit_fail');}
+ });
+ it('uses one shared level lesson at matching actual times even with different period numbers',async()=>{
+  const f=await scheduleFixture(),now=scheduleToday(),a=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,1))),bs=scheduleSlots(5,2,450).map(s=>s.ordinal===2?{...s,startMinute:510,endMinute:555}:s),b=await f.post('/schedule/times',profileBody(f,[f.c2.id],bs));
+  const scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'PROFILE_LEVEL',name:'Suniy umumiy daraja',startDate:now,endDate:f.end}),g=await f.post('/groups',{schemeId:scheme.id,code:'COMMON',name:'Suniy daraja',capacity:5,teacherId:f.teacher.id,startDate:now,endDate:f.end});
+  const lesson=await f.post('/schedule/lessons',{slotId:a.slots.find((s:any)=>s.weekday===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});
+  for(const [cls,ordinal]of [[f.c,1],[f.c2,2]]){const w=(await f.a.send('/schedule/week?'+new URLSearchParams({academicYearId:f.year.id,date:f.start,view:'CLASS',targetId:cls.id}))).data;expect(w.lessons[0].id).toBe(lesson.id);expect(w.lessons[0].slot.ordinal).toBe(ordinal);}
+  const r=await f.a.send('/schedule/lessons','POST',{slotId:b.slots.find((s:any)=>s.weekday===1&&s.ordinal===1).id,groupId:g.id,roomId:f.room.id,startDate:f.start,endDate:f.end});expect(r.status).toBe(409);expect(r.data.code).toBe('SCHEDULE_PROFILE');expect(await db.scheduleLesson.count()).toBe(1);
+ });
+ it('enforces scope compatibility through raw runtime writes and rejects valid foreign class IDs',async()=>{
+  const f=await scheduleFixture(),a=await f.post('/schedule/times',profileBody(f,[f.c.id],scheduleSlots(5,2,560)));
+  await expect(db.scheduleLesson.create({data:{id:randomUUID(),schoolId:'school',seriesId:randomUUID(),slotId:f.slot.id,planId:f.plan.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:new Date(f.start),endDate:new Date(scheduleAdd(f.end,1))}})).rejects.toBeDefined();
+  await expect(db.bellScheduleClass.create({data:{schoolId:'school',scheduleId:a.id,classId:f.c2.id}})).rejects.toBeDefined();
+  const sid='profile-foreign',yid=randomUUID(),cid=randomUUID();await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{await fixtures.school.create({data:{id:sid}});await fixtures.academicYear.create({data:{id:yid,schoolId:sid,name:'Suniy begona yil',startDate:new Date(f.start),endDate:new Date(f.end)}});await fixtures.schoolClass.create({data:{id:cid,schoolId:sid,academicYearId:yid,code:'PRIVATE',grade:7,label:'A',shift:'MORNING',capacity:24}});const r=await f.a.send('/schedule/times','POST',profileBody(f,[cid]));expect(r.status).toBe(400);expect(JSON.stringify(r.data)).not.toContain('PRIVATE');}finally{for(const table of ['SchoolClass','AcademicYear','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[sid]);await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');}
+ });
+});
+
+describe('recreating ended schemes without rewriting history',()=>{
+ for(const mode of ['INTERNAL_GROUP','LEVEL_GROUP'])it('recreates '+mode+' after ending pupils and deleting its scheme',async()=>{
+  const f=await groupFixture(1),date=groupToday();let scheme=f.scheme,group=f.group;
+  const deleteGroup=async(g:any)=>{const fresh=(await f.a.send('/groups/'+g.id)).data;expect((await f.a.send('/groups/'+g.id+'/delete','POST',{version:fresh.version,reason:'Suniy sxema almashtirish'})).status).toBe(201);};
+  const deleteScheme=async(s:any)=>{const current=(await f.a.send('/groups/schemes')).data.items.find((x:any)=>x.id===s.id);expect((await f.a.send('/groups/schemes/'+s.id+'/delete','POST',{version:current.version,reason:'Suniy sxemani qayta yaratish'})).status).toBe(201);};
+  if(mode==='INTERNAL_GROUP'){await deleteGroup(group);await deleteScheme(scheme);scheme=(await f.a.send('/groups/schemes','POST',{...f.body,mode,code:'INTERNAL_NEW',startDate:date})).data;group=(await f.a.send('/groups','POST',{...f.groupBody,schemeId:scheme.id,code:'INTERNAL_1',startDate:date})).data;}
+  expect((await f.a.send('/groups/'+group.id+'/members','POST',membersBody(group,[f.student.id],mode==='LEVEL_GROUP'?groupDates.startDate:date))).status).toBe(201);
+  const version=(await f.a.send('/groups/'+group.id)).data.version;expect((await f.a.send('/groups/'+group.id+'/members/end','POST',{version,date,studentIds:[f.student.id],reason:'Suniy guruhni yakunlash'})).status).toBe(201);
+  await deleteGroup(group);await deleteScheme(scheme);const before=await db.classTeachingPlan.findMany({where:{schemeId:scheme.id}}),members=await db.groupMember.count();
+  const defaults=(await f.a.send('/groups/schemes/defaults','POST',{academicYearId:f.year.id,subjectId:f.subject.id,classIds:[f.schoolClass.id],mode})).data;expect(defaults.startDate).toBe(date);
+  const created=await f.a.send('/groups/schemes','POST',{...f.body,mode,code:defaults.code,name:defaults.name,startDate:defaults.startDate});expect(created.status).toBe(201);expect(created.data.id).not.toBe(scheme.id);
+  expect((await f.a.send('/groups','POST',{...f.groupBody,schemeId:created.data.id,startDate:date})).status).toBe(201);expect(await db.classTeachingPlan.findMany({where:{schemeId:scheme.id}})).toEqual(before);expect(await db.groupMember.count()).toBe(members);
+  expect((await f.a.send('/groups/schemes','POST',{...f.body,mode,code:'OVERLAP_NEW',startDate:date})).status).toBe(409);
+ });
+ it('ignores future zero-length cancelled plans but keeps real historical overlap blocked',async()=>{
+  const f=await groupFixture(1);const g=(await f.a.send('/groups/'+f.group.id)).data;expect((await f.a.send('/groups/'+g.id+'/delete','POST',{version:g.version,reason:'Suniy foydalanilmagan guruh'})).status).toBe(201);const old=(await f.a.send('/groups/schemes')).data.items[0];expect((await f.a.send('/groups/schemes/'+old.id+'/delete','POST',{version:old.version,reason:'Suniy oldingi tarix'})).status).toBe(201);
+  const future=scheduleAdd(groupToday(),10),body={...f.body,code:'FUTURE',startDate:future},s=await f.a.send('/groups/schemes','POST',body);expect(s.status).toBe(201);expect((await f.a.send('/groups/schemes/'+s.data.id+'/delete','POST',{version:s.data.version,reason:'Suniy kelgusi sxema'})).status).toBe(201);
+  const cancelled=await db.classTeachingPlan.findFirst({where:{schemeId:s.data.id}});expect(cancelled.startDate).toEqual(cancelled.endDate);
+  expect((await f.a.send('/groups/schemes','POST',{...f.body,code:'RECREATE_FUTURE',startDate:groupToday()})).status).toBe(201);
+  expect((await f.a.send('/groups/schemes','POST',{...f.body,code:'PAST_OVERLAP'})).status).toBe(409);
  });
 });

@@ -199,6 +199,7 @@ export class GroupService {
           subjectId,
           startDate: { lt: to },
           endDate: { gt: from },
+          NOT: { startDate: { equals: tx.classTeachingPlan.fields.endDate } },
         },
       })
     )
@@ -345,7 +346,22 @@ export class GroupService {
         code = defaults.code.slice(0, 40 - suffix.length) + suffix;
       }
       // Suggestions do not reserve a code; create still checks the DB unique constraint.
-      return { ...defaults, code };
+      const lastEnded = await tx.classTeachingPlan.findFirst({
+        where: {
+          schoolId: req.actor.schoolId,
+          classId: { in: b.classIds },
+          subjectId: b.subjectId,
+          endDate: { lte: dateOnly(schoolToday()) },
+          NOT: { startDate: { equals: tx.classTeachingPlan.fields.endDate } },
+        },
+        orderBy: { endDate: "desc" },
+        select: { endDate: true },
+      });
+      const startDate =
+        lastEnded && lastEnded.endDate > year.startDate
+          ? lastEnded.endDate
+          : year.startDate;
+      return { ...defaults, code, startDate: stamp(startDate) };
     });
   }
   async schemeBlockers(
