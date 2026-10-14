@@ -632,7 +632,7 @@ describe('student XLSX import: same strict worker, encrypted preview and atomic 
   expect((await a.send('/imports/students/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect(service.preparations.size).toBe(0);
  });
  it('handles 5000 new READY cards and 200 admissions with atomic confirmation',async()=>{
-  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>['','Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');const saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
+  const {a}=await enrolled(),{year}=await studentClass(a,250);const rows=Array.from({length:5000},(_,i)=>['','Sinov','Hajm_'+i,'','2013-01-15',i%2?'QIZ':'OGIL',i<200?'7-A':'',i<200?'2026-09-01':'',...contactRow]);const uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(uploaded.status,JSON.stringify(uploaded.data)).toBe(201);expect(uploaded.data.status).toBe('READY');const started=performance.now(),saved=await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);console.info('5000-pupil confirmation request: '+Math.round(performance.now()-started)+' ms');expect(saved.data.accepted).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(200);expect(await db.guardian.count()).toBe(5000);expect(await db.studentGuardian.count()).toBe(5000);
  },60_000);
  it('previews and confirms Office-saved students with class membership, minimum audit and idempotency',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a);const bytes=await xlsx.zipParts(withFilterMetadata(withOfficeMetadata(xlsx.templateParts([studentRow],'students')),'P'));const before=await db.user.count();const result=await sendStudentFile(a,bytes,year.id);expect(result.status).toBe(201);expect(result.data.status).toBe('READY');expect(await db.student.count()).toBe(0);
@@ -2404,5 +2404,46 @@ describe('bell card removal: scope, audit and preserved history',()=>{
   const f=await scheduleFixture();await expect(db.bellScheduleRemoval.create({data:{schoolId:'school',scheduleId:f.bell.id}})).rejects.toBeDefined();expect(await db.bellScheduleRemoval.count()).toBe(0);
   await f.post('/schedule/times/'+f.bell.id+'/remove',{version:f.bell.version,reason});
   await expect(db.bellScheduleRemoval.updateMany({data:{removedAt:new Date()}})).rejects.toBeDefined();await expect(db.bellScheduleRemoval.deleteMany({})).rejects.toBeDefined();
+ });
+});
+
+
+describe('bounded import number allocation: privileges, rollback and exact arithmetic',()=>{
+ async function ready(count=1){const {a}=await enrolled(),{year}=await studentClass(a),rows=Array.from({length:count},(_,i)=>['','Suniy','Batch_'+i,'','2013-01-15','OGIL','','',...contactRow]),result=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'students')),year.id);expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.status).toBe('READY');const job=await db.studentImport.findUnique({where:{id:result.data.id}});return {a,job,year};}
+ const profile=()=>({id:randomUUID(),lastName:'Suniy',firstName:'Batch',middleName:'',birthDate:'2013-01-15',gender:'MALE',status:'READY'});
+ const receipt=(tx:any,job:any)=>tx.$executeRaw`INSERT INTO "StudentCreationReceipt" ("schoolId","contentHash","importId") VALUES (${'school'},${'b'.repeat(64)},${job.id}::uuid)`;
+ const batch=(tx:any,job:any,rows:unknown,extra:{actor?:string,session?:string,school?:string}={})=>tx.$queryRaw`SELECT public.import_student_batch(${extra.school||'school'},${job.id}::uuid,${extra.actor||job.actorId}::uuid,${extra.session||job.sessionId}::uuid,${JSON.stringify(rows)}::jsonb) AS count`;
+ it('reserves one exact range and rolls the range and receipt back with the enclosing transaction',async()=>{
+  const {job}=await ready(2),stop=new Error('Synthetic rollback'),rows=[profile(),profile()];
+  await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);expect((await batch(tx,job,rows))[0].count).toBe(2);expect((await tx.student.findMany({where:{importId:job.id},orderBy:{studentNo:'asc'},select:{studentNo:true}})).map((x:any)=>x.studentNo)).toEqual(['MAKTAB1','MAKTAB2']);throw stop;},{timeout:10000})).rejects.toBe(stop);
+  expect(await db.student.count()).toBe(0);expect(await db.studentCreationReceipt.count()).toBe(0);expect((await migration.query('SELECT count(*)::int n FROM "StudentNumberCounter"')).rows[0].n).toBe(0);
+ });
+ it('rejects forged row fields, accounts, statuses, malformed values and over-limit/non-array payloads without consuming numbers',async()=>{
+  const {job}=await ready(),base=profile();
+  for(const rows of [[{...base,studentNo:'MAKTAB900'}],[{...base,userId:teacherId}],[{...base,schoolId:'foreign'}],[{...base,status:'GRADUATED'}],[{...base,lastName:{value:'Bad'}}],[{...base,birthDate:'2013-02-30'}],[base,profile()],[],{},Array(5001).fill(base)]){
+   await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);return batch(tx,job,rows);},{timeout:10000})).rejects.toBeDefined();
+   expect(await db.student.count()).toBe(0);expect(await db.studentCreationReceipt.count()).toBe(0);
+  }
+  expect((await migration.query('SELECT count(*)::int n FROM "StudentNumberCounter"')).rows[0].n).toBe(0);
+ });
+ it('requires a matching receipt, import owner, session, school and ready CREATE mode',async()=>{
+  const {job}=await ready(),rows=[profile()];await expect(batch(db,job,rows)).rejects.toBeDefined();
+  for(const extra of [{actor:teacherId},{session:randomUUID()},{school:'foreign'}])await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);return batch(tx,job,rows,extra);})).rejects.toBeDefined();
+  for(const data of [{mode:'CONTACTS'},{templateVersion:'maktabcrm:students:v2'},{status:'CANCELLED'},{expiresAt:new Date(Date.now()-1000)}]){
+   await fixtures.studentImport.update({where:{id:job.id},data});await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);return batch(tx,job,rows);})).rejects.toBeDefined();await fixtures.studentImport.update({where:{id:job.id},data:{mode:'CREATE',templateVersion:'maktabcrm:students:v3',status:'READY',expiresAt:new Date(Date.now()+1800000)}});
+  }
+  expect(await db.student.count()).toBe(0);expect(await db.studentCreationReceipt.count()).toBe(0);
+ });
+ it('does not let an accidental column grant turn runtime inserts into chosen-number inserts',async()=>{
+  await ready();await migration.query('GRANT INSERT ("studentNo") ON "Student" TO maktabcrm_app');
+  try{await expect(db.student.create({data:{lastName:'Suniy',firstName:'Forged',studentNo:'MAKTAB900'}})).rejects.toBeDefined();expect(await db.student.count()).toBe(0);}finally{await migration.query('REVOKE INSERT ("studentNo") ON "Student" FROM maktabcrm_app');}
+  expect((await db.$queryRaw`SELECT has_column_privilege(current_user,'public."Student"','studentNo','INSERT') AS allowed`)[0].allowed).toBe(false);
+ });
+ it('keeps numeric allocations exact above the JavaScript integer boundary and shares them with manual creation',async()=>{
+  const {a,job}=await ready(2);expect((await createStudent(a)).studentNo).toBe('MAKTAB1');await migration.query('UPDATE "StudentNumberCounter" SET "nextValue"=$1',['9007199254740993']);
+  const result=await a.send('/imports/students/'+job.id+'/confirm','POST',{version:1});expect(result.status,JSON.stringify(result.data)).toBe(201);expect((await db.student.findMany({where:{importId:job.id},orderBy:{studentNo:'asc'},select:{studentNo:true}})).map((x:any)=>x.studentNo)).toEqual(['MAKTAB9007199254740993','MAKTAB9007199254740994']);expect((await createStudent(a)).studentNo).toBe('MAKTAB9007199254740995');
+ });
+ it('rolls back an allocated range when a later row violates uniqueness and preserves the next manual number',async()=>{
+  const {a,job}=await ready(2),row=profile();await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);return batch(tx,job,[row,row]);})).rejects.toBeDefined();expect(await db.student.count()).toBe(0);expect(await db.studentCreationReceipt.count()).toBe(0);expect((await createStudent(a)).studentNo).toBe('MAKTAB1');
  });
 });
