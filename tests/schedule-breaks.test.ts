@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { changeBellTime, DraftTime } from "../apps/web/src/lib/schedule";
+import {
+  changeBellTime,
+  copyBellDay,
+  bellDaysDiffer,
+  DraftTime,
+} from "../apps/web/src/lib/schedule";
 const slots: DraftTime[] = [
   { weekday: 1, ordinal: 1, startMinute: 510, endMinute: 555 },
   { weekday: 1, ordinal: 2, startMinute: 565, endMinute: 615 },
@@ -56,5 +61,30 @@ describe("editable pauses and lesson times", () => {
     expect(next[4].startMinute).toBe(760);
     expect(next[8].startMinute).toBe(980);
     expect(next[5].startMinute - next[4].endMinute).toBe(10);
+  });
+});
+
+describe("opt-in shared school day times", () => {
+  it("detects differing days and copies all periods/pauses to five or six days without mutating the input", () => {
+    const original = JSON.stringify(slots);
+    expect(bellDaysDiffer(slots, 1, 5)).toBe(true);
+    const linked = copyBellDay(changeBellTime(slots, 1, 1, "break", 30), 1, 6);
+    expect(linked).toHaveLength(18);
+    expect(bellDaysDiffer(linked, 3, 6)).toBe(false);
+    expect(
+      linked.filter((s) => s.weekday === 6).map((s) => s.startMinute),
+    ).toEqual([510, 585, 645]);
+    expect(JSON.stringify(slots)).toBe(original);
+  });
+  it("retains copied times after unlinking while subsequent edits affect just one day", () => {
+    const linked = copyBellDay(slots, 1, 5),
+      independent = changeBellTime(linked, 2, 1, "break", 0);
+    expect(
+      independent.find((s) => s.weekday === 2 && s.ordinal === 2)?.startMinute,
+    ).toBe(555);
+    expect(
+      independent.find((s) => s.weekday === 1 && s.ordinal === 2)?.startMinute,
+    ).toBe(565);
+    expect(bellDaysDiffer(independent, 1, 5)).toBe(true);
   });
 });

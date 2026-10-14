@@ -1041,9 +1041,9 @@ export class ScheduleService {
       throw e;
     }
   }
-  async list(r: AuthRequest, q: ScheduleQuery) {
-    await this.academic.year(this.db, r.actor.schoolId, q.academicYearId);
-    const items = await this.db.bellSchedule.findMany({
+  async list(r: AuthRequest, q: ScheduleQuery, tx: Tx = this.db) {
+    await this.academic.year(tx, r.actor.schoolId, q.academicYearId);
+    const items = await tx.bellSchedule.findMany({
       where: {
         schoolId: r.actor.schoolId,
         academicYearId: q.academicYearId,
@@ -1056,20 +1056,20 @@ export class ScheduleService {
     if (items.length > 100) throw new ScheduleError("SCHEDULE_LIMIT");
     return { items };
   }
-  async choices(r: AuthRequest, q: ChoicesQuery) {
-    const b = await this.bell(this.db, r.actor.schoolId, q.scheduleId),
+  async choices(r: AuthRequest, q: ChoicesQuery, tx: Tx = this.db) {
+    const b = await this.bell(tx, r.actor.schoolId, q.scheduleId),
       dates = range(q);
     if (dates.startDate < b.startDate || dates.endDate > b.endDate)
       throw new ScheduleError("SCHEDULE_SOURCE", 400);
     await this.checkTerm(
-      this.db,
+      tx,
       r.actor.schoolId,
       q.termId,
       b.academicYearId,
       dates,
     );
     const [plans, groups, rooms] = await Promise.all([
-      this.db.classTeachingPlan.findMany({
+      tx.classTeachingPlan.findMany({
         where: {
           schoolId: r.actor.schoolId,
           mode: "WHOLE_CLASS",
@@ -1089,7 +1089,7 @@ export class ScheduleService {
         select: sourcePlan,
         take: 1001,
       }),
-      this.db.teachingGroup.findMany({
+      tx.teachingGroup.findMany({
         where: {
           schoolId: r.actor.schoolId,
           active: true,
@@ -1118,6 +1118,7 @@ export class ScheduleService {
         },
         select: {
           ...groupSource,
+          schemeId: true,
           teachers: {
             where: {
               startDate: { lte: dates.startDate },
@@ -1128,7 +1129,7 @@ export class ScheduleService {
         },
         take: 1001,
       }),
-      this.db.room.findMany({
+      tx.room.findMany({
         where: { schoolId: r.actor.schoolId, active: true },
         select: { id: true, name: true, code: true, capacity: true },
         orderBy: { code: "asc" },

@@ -15,6 +15,8 @@ import {
   nameText,
   modes,
   changeBellTime,
+  copyBellDay,
+  bellDaysDiffer,
 } from "@/lib/schedule";
 import { today } from "@/lib/students";
 import { Button } from "./button";
@@ -45,17 +47,25 @@ export function BellForm({
   year,
   classes,
   row,
+  initialShift,
+  initialAllClasses,
+  initialName,
   onClose,
   onSaved,
 }: {
   year: AcademicRecord;
   classes: AcademicRecord[];
   row?: Bell;
+  initialShift?: string;
+  initialAllClasses?: boolean;
+  initialName?: string;
   onClose: () => void;
   onSaved: (bell: Bell) => void;
 }) {
-  const [name, setName] = useState(row?.name || "Asosiy dars vaqtlari"),
-    [shift, setShift] = useState(row?.shift || "MORNING"),
+  const [name, setName] = useState(
+      row?.name || initialName || "Asosiy dars vaqtlari",
+    ),
+    [shift, setShift] = useState(row?.shift || initialShift || "MORNING"),
     [days, setDays] = useState(row?.weekDays || 5),
     [start, setStart] = useState(
       [today(), year.startDate!.slice(0, 10), row?.startDate.slice(0, 10) || ""]
@@ -65,7 +75,9 @@ export function BellForm({
     [end, setEnd] = useState(
       row ? lastDate(row.endDate) : year.endDate!.slice(0, 10),
     );
-  const [allClasses, setAllClasses] = useState(row?.allClasses !== false),
+  const [allClasses, setAllClasses] = useState(
+      row ? row.allClasses : initialAllClasses !== false,
+    ),
     [classIds, setClassIds] = useState(
       row?.classes?.map((c) => c.classId) || [],
     );
@@ -92,6 +104,16 @@ export function BellForm({
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [linkedDays, setLinkedDays] = useState(false);
+  const [confirmLink, setConfirmLink] = useState(false);
+  function updateSlots(next: DraftSlot[]) {
+    setSlots(linkedDays ? copyBellDay(next, day, days) : next);
+  }
+  function linkDays() {
+    setSlots(copyBellDay(slots, day, days));
+    setLinkedDays(true);
+    setConfirmLink(false);
+  }
   function changeDays(value: number) {
     setDays(value);
     setDay(1);
@@ -114,7 +136,7 @@ export function BellForm({
     value: string,
   ) {
     try {
-      setSlots(
+      updateSlots(
         changeBellTime(
           slots,
           day,
@@ -165,6 +187,7 @@ export function BellForm({
   }
   return (
     <Dialog
+      className="schedule-dialog"
       title={
         row
           ? "Vaqt tartibini yangi davrdan o‘zgartirish"
@@ -252,11 +275,13 @@ export function BellForm({
               checked={allClasses}
               onChange={(e) => setAllClasses(e.target.checked)}
             />
-            Umumiy smena tartibi
+            Smenadagi barcha sinflar uchun asosiy tartib
           </label>
           <p className="muted">
-            Alohida tartib biriktirilmagan sinflar umumiy tartibdan foydalanadi.
-            Ayrim sinflar uchun yuqoridagi belgini olib tashlang.
+            Bir smenada tanaffus va ovqatlanish navbati turlicha bo‘lishi
+            mumkin. “1-navbat vaqt tartibi” yoki “2-navbat vaqt tartibi” nomini
+            yozib, yuqoridagi belgini olib tashlang va tegishli sinflarni
+            tanlang. Alohida tartibi yo‘q sinflar asosiy tartibdan foydalanadi.
           </p>
           {!allClasses && (
             <div className="schedule-class-choices">
@@ -348,7 +373,7 @@ export function BellForm({
               )
             }
           >
-            Barcha kunlarga qo‘llash
+            Boshlang‘ich vaqtlarni tayyorlash
             <ArrowRight size={15} />
           </Button>
         </section>
@@ -441,15 +466,16 @@ export function BellForm({
                     busy || slots.filter((x) => x.weekday === day).length === 1
                   }
                   onClick={() =>
-                    setSlots((p) =>
-                      p
+                    updateSlots(
+                      slots
                         .filter((x) => x !== s)
-                        .map((x, i, a) => ({
+                        .map((x) => ({
                           ...x,
                           ordinal:
                             x.weekday === day
-                              ? a.filter((y) => y.weekday === day).indexOf(x) +
-                                1
+                              ? slots
+                                  .filter((y) => y.weekday === day && y !== s)
+                                  .indexOf(x) + 1
                               : x.ordinal,
                         })),
                     )
@@ -472,44 +498,77 @@ export function BellForm({
               55 >
               1440
           }
-          onClick={() =>
-            setSlots((p) => {
-              const current = p.filter((s) => s.weekday === day),
-                end = Math.max(...current.map((s) => s.endMinute));
-              return [
-                ...p,
-                {
-                  weekday: day,
-                  ordinal: current.length + 1,
-                  startMinute: end + 10,
-                  endMinute: end + 55,
-                },
-              ];
-            })
-          }
+          onClick={() => {
+            const current = slots.filter((s) => s.weekday === day);
+            const end = Math.max(...current.map((s) => s.endMinute));
+            updateSlots([
+              ...slots,
+              {
+                weekday: day,
+                ordinal: current.length + 1,
+                startMinute: end + 10,
+                endMinute: end + 55,
+              },
+            ]);
+          }}
         >
           <Plus size={16} />
           Shu kunga vaqt qo‘shish
         </Button>
-        <Button
-          secondary
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            const current = slots.filter((s) => s.weekday === day);
-            setSlots(
-              Array.from({ length: days }, (_, i) =>
-                current.map((s) => ({ ...s, weekday: i + 1 })),
-              ).flat(),
-            );
-          }}
-        >
-          Shu kun vaqtlarini barcha kunlarga qo‘llash
-        </Button>
+        <section className="schedule-day-link">
+          <label
+            className={
+              linkedDays
+                ? "schedule-scope-choice selected"
+                : "schedule-scope-choice"
+            }
+          >
+            <input
+              type="checkbox"
+              checked={linkedDays}
+              disabled={busy}
+              onChange={(e) => {
+                if (!e.target.checked) {
+                  setLinkedDays(false);
+                  setConfirmLink(false);
+                } else if (bellDaysDiffer(slots, day, days))
+                  setConfirmLink(true);
+                else linkDays();
+              }}
+            />
+            Barcha o‘qish kunlari uchun bir xil vaqtlar
+          </label>
+          <p className="muted">
+            {linkedDays
+              ? "Belgi yoqilgan: vaqt, tanaffus va darslar soni barcha o‘qish kunlarida birga o‘zgaradi."
+              : "Belgi o‘chirilgan: har bir kunni alohida tahrirlashingiz mumkin."}
+          </p>
+          {confirmLink && (
+            <div role="status" className="schedule-link-confirm">
+              <p>
+                Boshqa kunlarning vaqtlari farq qiladi. Ularni{" "}
+                {dayNames[day - 1]} vaqtlariga almashtirasizmi?
+              </p>
+              <div className="schedule-form-actions">
+                <Button
+                  type="button"
+                  secondary
+                  onClick={() => setConfirmLink(false)}
+                >
+                  Ortga
+                </Button>
+                <Button type="button" onClick={linkDays}>
+                  Almashtirish
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
         {row && (
           <label>
             O‘zgartirish sababi
             <textarea
+              placeholder="Masalan: dars vaqti o‘zgargani sababli"
               required
               minLength={5}
               maxLength={300}
@@ -639,6 +698,7 @@ export function LessonForm({
   }
   return (
     <Dialog
+      className="schedule-dialog"
       title={row ? "Darsni yangi davrdan tahrirlash" : "Dars qo‘shish"}
       onClose={onClose}
     >
@@ -751,6 +811,7 @@ export function LessonForm({
           <label>
             O‘zgartirish sababi
             <textarea
+              placeholder="Masalan: dars vaqti o‘zgargani sababli"
               required
               minLength={5}
               maxLength={300}
@@ -807,7 +868,11 @@ export function EndLessonForm({
     }
   }
   return (
-    <Dialog title="Darsni bekor qilish / yakunlash" onClose={onClose}>
+    <Dialog
+      className="schedule-dialog"
+      title="Darsni bekor qilish / yakunlash"
+      onClose={onClose}
+    >
       <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
         <p>
           {row.subject.name} ·{" "}
@@ -831,6 +896,7 @@ export function EndLessonForm({
         <label>
           Sabab
           <textarea
+            placeholder="Masalan: dars vaqti o‘zgargani sababli"
             required
             minLength={5}
             maxLength={300}

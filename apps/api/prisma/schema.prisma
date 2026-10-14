@@ -57,6 +57,7 @@ model User {
   studentImports StudentImport[]
   guardianConfirmations StudentGuardian[]
   groupImports GroupImport[]
+  scheduleImports ScheduleImport[]
   @@unique([id, schoolId])
 }
 model Session {
@@ -166,6 +167,7 @@ model Term {
   @@unique([id, schoolId])
   @@unique([academicYearId, order])
   @@index([schoolId])
+  scheduleImports ScheduleImport[]
 }
 model Subject {
   id String @id @default(uuid()) @db.Uuid
@@ -221,6 +223,7 @@ model SchoolClass {
   @@unique([academicYearId, grade, label, shift])
   @@index([schoolId, academicYearId])
   @@index([mainRoomId])
+  scheduleImports ScheduleImport[]
 }
 
 enum StudentStatus {
@@ -637,4 +640,30 @@ model ScheduleLesson {
   @@index([groupId])
   @@index([teacherId])
   @@index([roomId])
+}
+
+model ScheduleImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  actorId String @db.Uuid
+  actor User @relation(fields: [actorId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  sessionId String @db.Uuid
+  termId String @db.Uuid
+  term Term @relation(fields: [termId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  classId String @db.Uuid
+  schoolClass SchoolClass @relation(fields: [classId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  status TeacherImportStatus @default(VALIDATING)
+  sourceHash String
+  templateVersion String
+  encryptedPreview String?
+  total Int @default(0)
+  errors Int @default(0)
+  accepted Int @default(0)
+  unchanged Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  // PostgreSQL truncates migration identifiers at 63 bytes. Preserve the
+  // deployed name explicitly to avoid future schema-diff index churn.
+  @@index([schoolId, actorId, sessionId, classId, termId, createdAt], map: "ScheduleImport_schoolId_actorId_sessionId_classId_termId_create")
 }

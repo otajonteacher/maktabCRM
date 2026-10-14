@@ -85,10 +85,12 @@ export function Dialog({
   title,
   onClose,
   children,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -100,7 +102,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="academic-dialog student-dialog"
+      className={"academic-dialog student-dialog " + className}
       onCancel={(e) => {
         e.preventDefault();
         close();

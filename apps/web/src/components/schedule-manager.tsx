@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   CalendarDays,
+  Upload,
   Copy,
   ChevronLeft,
   ChevronRight,
@@ -37,6 +38,7 @@ import {
 import { today } from "@/lib/students";
 import { Button } from "./button";
 import { catalog, Dialog } from "./student-controls";
+import { ScheduleImportForm } from "./schedule-import";
 import { QuarterCopyForm } from "./schedule-quarter-copy";
 import { BellForm, LessonForm, EndLessonForm } from "./schedule-forms";
 function LessonCard({
@@ -87,6 +89,7 @@ export function ScheduleManager() {
     [termsReady, setTermsReady] = useState(false),
     [legacyCount, setLegacyCount] = useState(0),
     [showCopy, setShowCopy] = useState(false),
+    [showImport, setShowImport] = useState(false),
     [classes, setClasses] = useState<AcademicRecord[]>([]),
     [teachers, setTeachers] = useState<Name[]>([]),
     [rooms, setRooms] = useState<AcademicRecord[]>([]),
@@ -141,6 +144,7 @@ export function ScheduleManager() {
     setDetail(null);
     setHistory(null);
     setShowCopy(false);
+    setShowImport(false);
     setDate(
       t
         ? today() < t.startDate.slice(0, 10)
@@ -178,6 +182,7 @@ export function ScheduleManager() {
     setForm(null);
     setDetail(null);
     setShowCopy(false);
+    setShowImport(false);
     setClasses([]);
     setTeachers([]);
     setRooms([]);
@@ -473,6 +478,13 @@ export function ScheduleManager() {
               Vaqt tartibi
             </Button>
             <Button
+              secondary
+              disabled={!lessonEditable || loading}
+              onClick={() => setShowImport(true)}
+            >
+              <Upload size={17} /> Excel orqali yuklash
+            </Button>
+            <Button
               disabled={!lessonEditable || !active || loading}
               onClick={() => active && add(active)}
             >
@@ -674,8 +686,9 @@ export function ScheduleManager() {
             <div>
               <h2>Dars vaqtlari va davrlar</h2>
               <p className="muted">
-                Har smenaga alohida tartib. O‘zgartirishda avvalgi tarix
-                saqlanadi.
+                Smena ichida sinflar uchun 1-navbat va 2-navbat vaqtlarini
+                alohida sozlang. Tanaffus va ovqatlanish vaqtlari farq qilishi
+                mumkin. O‘zgartirishda avvalgi tarix saqlanadi.
               </p>
             </div>
             <Button
@@ -949,6 +962,23 @@ export function ScheduleManager() {
         <BellForm
           year={year}
           classes={classes}
+          initialShift={shift || "MORNING"}
+          initialAllClasses={
+            !times.some(
+              (b) =>
+                b.shift === (shift || "MORNING") &&
+                b.endDate.slice(0, 10) > today(),
+            )
+          }
+          initialName={
+            times.some(
+              (b) =>
+                b.shift === (shift || "MORNING") &&
+                b.endDate.slice(0, 10) > today(),
+            )
+              ? `${times.filter((b) => !b.allClasses && b.shift === (shift || "MORNING") && b.endDate.slice(0, 10) > today()).length + 1}-navbat vaqt tartibi`
+              : undefined
+          }
           onClose={() => setForm(null)}
           onSaved={saved}
         />
@@ -982,6 +1012,16 @@ export function ScheduleManager() {
           onSaved={() => saved()}
         />
       )}
+      {showImport && term && (
+        <ScheduleImportForm
+          term={term}
+          classes={classes}
+          rooms={rooms}
+          initialClassId={view === "CLASS" ? target : undefined}
+          onClose={() => setShowImport(false)}
+          onSaved={() => saved()}
+        />
+      )}
       {showCopy && term && (
         <QuarterCopyForm
           target={term}
@@ -989,6 +1029,7 @@ export function ScheduleManager() {
           onClose={() => setShowCopy(false)}
           onSaved={() => {
             setShowCopy(false);
+            setShowImport(false);
             saved();
           }}
         />

@@ -68,7 +68,11 @@ export function QuarterCopyForm({
     }
   }
   return (
-    <Dialog title="Oldingi chorakdan nusxalash" onClose={onClose}>
+    <Dialog
+      className="schedule-dialog"
+      title="Oldingi chorakdan nusxalash"
+      onClose={onClose}
+    >
       <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
         <div className="schedule-copy-destination">
           <CalendarDays size={20} />

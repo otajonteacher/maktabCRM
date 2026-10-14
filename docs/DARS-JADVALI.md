@@ -13,7 +13,7 @@ Davomat va baholash jurnali keyingi bosqich: ular uchun hozir soxta havola yo‘
    Masalan 9 ta vaqt, shanbada oxirgi uchta vaqtni olib tashlab 6 ta qoldirish.
    Boshlanish, tugash va darsdan keyingi tanaffusni qo‘lda o‘zgartiring: faqat
    shu kundagi keyingi darslar o‘z davomiyligi/tanaffusini saqlab suriladi.
-   Shu kun vaqtlarini boshqa kunlarga nusxalash alohida tugma bilan bajariladi.
+   “Barcha o‘qish kunlari uchun bir xil vaqtlar” belgisi yoqilganda vaqt, tanaffus va qatorlar barcha kunlarda birga o‘zgaradi. Farqli kunlarni almashtirish tasdiqlanadi; belgi o‘chirilganda mavjud vaqtlar qoladi va kunlar mustaqil tahrirlanadi.
    **Umumiy smena tartibi** belgisini olib, tegishli sinflarni tanlash mumkin:
    bir tartibda 4-darsdan, boshqasida 5-darsdan keyin 30/40 daqiqa tanaffus.
 3. **Dars qo‘shish** yoki bo‘sh katak: kun/vaqt, davr, butun sinf rejasi yoki
@@ -338,3 +338,127 @@ servislarni qayta ishga tushirish. Bazani reset qilish talab qilinmaydi.
   Ularning dastlabki xatolari sababi qat’iy aniqlanmadi; timeout yoki himoya
   cheklovlari oshirilmadi. Yakuniy to‘liq sinovda ular ham muvaffaqiyatli o‘tdi.
   So‘nggi to‘liq natija 2026-10-13 10:01:28 UTC da boshlangan ishga tegishli.
+
+
+## Fan nomlari bilan sodda Excel import — v1
+
+**Excel orqali yuklash** oynasida sinf, chorak va amal sanalari tanlanadi.
+`dars-jadvali-v1.xlsx` namunasining **Malumotlar** varag‘ida kunlar ustunlarda,
+dars raqamlari qatorlarda turadi. Faqat fan nomlarini yozing; bo‘sh kataklarda
+hech qanday amal bajarilmaydi va mavjud darslar o‘chirilmaydi.
+5 kunlik tartibda juma, 6 kunlikda shanbagacha ustunlar chiqadi.
+Har kuni 30 tagacha vaqt va butun faylda 180 tagacha fan katagi bor.
+Qisqaroq kunda mavjud bo‘lmagan dars raqamiga fan qo‘yish xato beradi.
+
+Vaqtlar sinfning amaldagi asosiy/alohida profilidan, o‘qituvchi fan rejasi yoki
+guruhdagi amaldagi biriktiruvdan olinadi. Butun sinf uchun asosiy xona mavjud
+bo‘lsa ishlatiladi; umumiy xona import oynasida ham tanlanadi. Guruhlarda xonani
+aniq tanlang. Bir xil sxemaning barcha guruhlari mavjud va to‘liq biriktirilgan
+bo‘lsa parallel darslar tayyorlanadi. Oldindan ko‘rishda bitta guruhni tanlab,
+uni boshqa katak/vaqtda joylashtirish mumkin. Noaniq nom yoki yetishmaydigan
+biriktiruv taxmin bilan to‘ldirilmaydi. Fan nomida katta/kichik harf, tashqi
+bo‘shliqlar va o‘zbek apostrofi ko‘rinishlari normallashtiriladi; taxminiy
+qidiruv qo‘llanmaydi.
+
+Guruh/xona tanlovini o‘zgartirgach **Qayta tekshirish**, so‘ng **Tasdiqlab
+saqlash** bosiladi. Bitta xato bo‘lsa ham barcha darslar saqlanmaydi. Preview
+DBdagi ayni to‘qnashuv triggerlarini savepoint ichida bajaradi va sinov
+yozuvlarini to‘liq qaytaradi. Tasdiqlashda manbalar va jadval qayta tekshiriladi;
+eskirgan preview qayta tekshirishni talab qiladi. Aynan bir xil davr, manba,
+o‘qituvchi, xona va haqiqiy vaqtdagi mavjud dars qayta yaratilmaydi. Bu boshqa
+sinf orqali ko‘rinadigan yagona daraja darsiga ham tegishli. Boshqa mavjud
+jadval yashirincha almashtirilmaydi.
+
+Vaqt profili chorak ichida almashsa, dars tegishli davrlarga bo‘linadi va bitta
+seriya sifatida saqlanadi. Fan/o‘qituvchi biriktiruvi tanlangan davrni to‘liq
+qamramasa, import sanalarini mos davrga qisqartirish yoki biriktiruvni tayyorlash
+kerak. Ta’til kalendari yoki avtomatik xona taqsimlash bu oqimga kirmaydi.
+
+**Mavjud jadvalni Excelga olish** tanlangan boshlanish sanasidagi odatiy hafta
+uchun fan nomlarini shu import formatida chiqaradi. Guruh/xona tanlovlari faylga
+yashirincha kodlanmaydi; qayta importda ularni tekshiring. Bir katakdagi turli
+fanlarni bitta fan nomi bilan ifodalab bo‘lmasa, eksport aniq xato bilan
+rad etiladi; fanlardan biri tushirib qoldirilmaydi.
+
+## Navbat va izoh maydonlari
+
+Ovqatlanish/tanaffus navbati alohida smena bo‘lishi shart emas. Bir smena ichida
+“1-navbat vaqt tartibi” va “2-navbat vaqt tartibi” kabi nomlar bilan alohida
+sinflar tanlanadi. Asosiy smena tartibi mavjud bo‘lsa, yangi oyna odatda sinflarga
+alohida tartib yaratishni taklif qiladi. Bitta sinfga bir davrda ikkita alohida
+tartib berilmaydi. Vaqtni/tanaffusni tahrirlash keyingi darslarni avtomatik
+suradi; umumiy jadvalda haqiqiy vaqtlar saqlanadi. O‘qituvchi/xona/o‘quvchi
+bandligi navbatlar va smenalar orasida ham tekshiriladi.
+
+Sabab/izoh maydonlari keng, kamida bir necha qatorli, fokus belgisi va mobilga
+mos ko‘rinishga ega. Validatsiya va zarur sabab talablari saqlangan.
+
+## Importning himoya chegaralari
+
+Faqat direktor uchun: template, eksport, upload, current/preview, review,
+confirm va cancel. Maktab, actor va sessiya serverdan olinadi. Preview faqat
+shu sessiyaga tegishli, AES-GCM bilan alohida kontekstda shifrlangan va 30
+daqiqada eskiradi. Asl fayl saqlanmaydi; upload bufferi oxirida tozalanadi.
+Scope, egasi, sessiya, hash va expiry ustunlarini runtime UPDATE qila olmaydi.
+Sinf va chorakning maktab bo‘yicha qo‘shma FKlari mavjud.
+
+Mavjud qat’iy OOXML worker saqlanadi: 5 MiB yuklash, 50 MiB ochilgan arxiv,
+512 entry, 128 MiB worker va 5 soniya; jadval varag‘ida sarlavha + 30 qator.
+Formula, makros, tashqi havola, yashirin element, noma’lum ustun/varaq va
+bajariladigan obyekt rad etiladi. Shared upload slots/tezlik limiti qo‘llanadi.
+Nomlar HTML/formula/SQL sifatida bajarilmaydi. Parametrli Prisma so‘rovlari va
+faqat doimiy matndan tashkil topgan savepoint buyruqlari ishlatiladi.
+
+Saqlash va import yakuni bitta 10 soniyali tranzaksiyada, actor/session/school
+qulflari va audit bilan bajariladi. Parallel/takroriy tasdiq bir ishni ikki
+marta yaratmaydi. Auditga fayl mazmuni yoki shaxsiy kontaktlar ko‘chirilmaydi.
+Jadval/preview/eksport ochiq katalog yoki brauzer localStoragega yozilmaydi.
+Sahifa yangilanganda shu sessiyaning eng so‘nggi muddati tugamagan import
+holati qayta olinadi.
+
+
+## Sodda importning tekshiruv natijasi
+
+2026-10-13, ushbu o‘zgarish uchun tekshirilgan holat:
+
+- API va web build, TypeScript tekshiruvi muvaffaqiyatli.
+- `npm audit --audit-level=high`: exit 0, **0 ta ma’lum zaiflik**.
+  Bu mutlaq xavfsizlik yoki hali noma’lum zaifliklar yo‘qligi kafolati emas.
+- Jadval importining **19/19** integratsion/xavfsizlik testi o‘tdi: butun sinf,
+  ichki/daraja guruhlari, qo‘shimcha xonalar, bir smenadagi turli navbatlar,
+  5/6 kunlik jadval, vaqt profili almashishi, 180 katak, takroriy/parallel
+  tasdiq, audit xatosida qaytarish, eskirgan preview, boshqa sessiya/maktab
+  IDsi, noto‘g‘ri rol/CSRF, xavfli XLSX va runtime ustun huquqlari.
+- Oxirgi maqsadli ishga tushirish: **21/21** — yuqoridagi 19 test, mavjud
+  5 000 qatorli guruh taqsimlash va 720 darsli chorak nusxalash. Qolgan
+  223 direktor testi ushbu tanlovda bajarilmadi.
+- Ikki yangi kunlarni nusxalash/sinxronlash yordamchi testi asosiy bosqichda
+  o‘tdi. Umumiy runnerning asosiy bosqichi: **285 o‘tdi / 4 hajm testi
+  keyingi bosqichlarga ajratildi** (12 fayl). Alohida 5 000 o‘qituvchili
+  hajm testi ham o‘tdi, keyingi eski o‘quvchi hajm sinovi muvaffaqiyatsiz
+  bo‘ldi; runner xatoni yashirmay to‘xtadi.
+- **Qolgan muammo:** 5 000 yangi o‘quvchi + 5 000 vasiy + 200 qabulni
+  tasdiqlash ushbu muhitda ba’zan 10 soniyalik tranzaksiya chegarasidan
+  oshadi (Prisma P2028; kuzatilgan 10 933 ms). Alohida qayta sinovda
+  o‘tgan holati bor, lekin yakuniy to‘liq `npm test` o‘tgan deb
+  ko‘rsatilmaydi. O‘quvchi importi kodi va vaqt/hajm himoyalari
+  o‘zgartirilmagan; xatoda tranzaksiya qaytariladi. Bu import
+  unumdorligi masalasi alohida bartaraf qilinishi kerak.
+- Haqiqiy Chromium: 1/2-navbat, tanaffusni o‘zgartirish, kunlarni
+  sinxronlash/almashtirishni tasdiqlash/uzish, XLSX namuna/import/preview
+  tiklash/tasdiq/eksport, guruh xonasi tanlovi va keng sabab maydoni.
+  **1440/900/390/320 px**: gorizontal chiqib ketish va JS xatosi yo‘q;
+  tekshirilgan oqimda ortiqcha kontakt/auth maydoni, tashqi so‘rov yoki
+  local/sessionStorage yozuvi yo‘q. Faqat sun’iy fixture ishlatilgan.
+- 015 migratsiyasi lokal DEVga qo‘llanib, mavjud biznes/audit yozuvlari
+  to‘liq maydonlar bo‘yicha oldingi/keyingi xesh va son bilan solishtirildi:
+  o‘zgarmagan. Bu boshqa muhitdagi migratsiya yoki production deploy
+  tekshirildi degani emas.
+
+Test runner katta to‘rtta hajm sinovini ketma-ket, yangi jarayonlarda
+ishga tushiradi; barcha testlar hisoblanadi, bitta xato yoki bajarilmagan
+test muvaffaqiyatni bloklaydi. Assertionlar, test/worker/tranzaksiya
+chegaralari oshirilmagan. TESTdagi TRUNCATE fixture bilan fon expiry
+tozalashining raqobatini oldini olish uchun faqat test ilovasida fon
+taymerlari to‘xtatiladi. So‘rov paytidagi expiry tekshiruvi va explicit
+cleanup testlari saqlangan; ishlab turgan ilova taymerlari o‘zgarmagan.

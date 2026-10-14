@@ -7,7 +7,7 @@ import { digest } from "./crypto";
 export class ImportUploadSlots {
   private readonly active = new Set<string>();
   constructor(private readonly db: Database) {}
-  async reserve(req: AuthRequest, kind: "teacher" | "student" | "group") {
+  async reserve(req: AuthRequest, kind: "teacher" | "student" | "group" | "schedule") {
     if (this.active.has(req.actor.id) || this.active.size >= 2)
       throw new HttpException("Busy", 429);
     this.active.add(req.actor.id);

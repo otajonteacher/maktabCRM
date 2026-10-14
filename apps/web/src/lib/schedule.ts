@@ -103,6 +103,35 @@ export function changeBellTime(
   const byOrdinal = new Map(next.map((s) => [s.ordinal, s]));
   return slots.map((s) => (s.weekday === day ? byOrdinal.get(s.ordinal)! : s));
 }
+// Explicit synchronization: unrelated days stay independent unless opted in.
+export function copyBellDay(
+  slots: DraftTime[],
+  day: number,
+  days: number,
+): DraftTime[] {
+  const source = slots
+    .filter((s) => s.weekday === day)
+    .sort((a, b) => a.ordinal - b.ordinal);
+  return Array.from({ length: days }, (_, i) =>
+    source.map((s) => ({ ...s, weekday: i + 1 })),
+  ).flat();
+}
+export function bellDaysDiffer(slots: DraftTime[], day: number, days: number) {
+  const signature = (d: number) =>
+    JSON.stringify(
+      slots
+        .filter((s) => s.weekday === d)
+        .sort((a, b) => a.ordinal - b.ordinal)
+        .map(({ ordinal, startMinute, endMinute }) => ({
+          ordinal,
+          startMinute,
+          endMinute,
+        })),
+    );
+  return Array.from({ length: days }, (_, i) => i + 1).some(
+    (d) => signature(d) !== signature(day),
+  );
+}
 export type Name = {
   id: string;
   firstName: string;

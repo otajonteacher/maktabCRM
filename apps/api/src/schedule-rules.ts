@@ -22,7 +22,7 @@ export const scheduleMessages = {
   SCHEDULE_TIMES:
     "Vaqtlar ketma-ket, ustma-ust tushmaydigan va 5/6 kunlik tartibga mos bo‘lsin. Har bir o‘qish kuniga kamida bitta vaqt kiriting.",
   SCHEDULE_OVERLAP:
-    "Shu smena uchun tanlangan davrda vaqt tartibi mavjud. Yangi davr orqali tahrirlang.",
+    "Tanlangan sinflar yoki umumiy smena uchun shu davrda vaqt tartibi mavjud. Uni yangi davrdan tahrirlang. Boshqa tanaffus navbati uchun alohida sinflarni tanlang.",
   SCHEDULE_LIMIT:
     "Jadval hajmi chegaradan oshdi. Davrni qisqartiring yoki yozuvlarni alohida ko‘ring.",
 } as const;
