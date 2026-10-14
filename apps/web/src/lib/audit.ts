@@ -18,7 +18,7 @@ export const actionNames: Record<string, string> = {
   LOGOUT: "Tizimdan chiqdi",
   LOGIN_DENIED: "Kirish rad etildi",
   ACCESS_DENIED: "Amalga ruxsat rad etildi",
-  SCHEDULE_TIMES_CREATED: 'Dars vaqtlari yaratildi', SCHEDULE_TIMES_CHANGED: 'Dars vaqtlari yangi davrdan o‘zgartirildi', SCHEDULE_LESSON_CREATED: 'Dars jadvalga qo‘shildi', SCHEDULE_LESSON_CHANGED: 'Jadvaldagi dars tahrirlandi', SCHEDULE_LESSON_ENDED: 'Jadvaldagi dars yakunlandi',
+  SCHEDULE_TIMES_REMOVED: 'Dars vaqti tartibi ro‘yxatdan olindi', SCHEDULE_TIMES_CREATED: 'Dars vaqtlari yaratildi', SCHEDULE_TIMES_CHANGED: 'Dars vaqtlari yangi davrdan o‘zgartirildi', SCHEDULE_LESSON_CREATED: 'Dars jadvalga qo‘shildi', SCHEDULE_LESSON_CHANGED: 'Jadvaldagi dars tahrirlandi', SCHEDULE_LESSON_ENDED: 'Jadvaldagi dars yakunlandi',
   SCHEDULE_EXPORT_PREPARED: "Dars jadvali Excel eksporti tayyorlandi",
   SCHEDULE_IMPORT_CHECKED: "Dars jadvali importi tekshirildi",
   SCHEDULE_IMPORT_COMPLETED: "Dars jadvali Excel orqali saqlandi",

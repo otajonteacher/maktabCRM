@@ -19,6 +19,7 @@ import { audit } from "./audit";
 import {
   BellBody,
   BellRevision,
+  RemoveBell,
   ChoicesQuery,
   EndLesson,
   HistoryQuery,
@@ -29,7 +30,7 @@ import {
   QuarterCopyBody,
   QuarterCopyConfirm,
 } from "./schedule-dto";
-import { ScheduleError } from "./schedule-rules";
+import { ScheduleError, scheduleDbError } from "./schedule-rules";
 import { dateOnly, nextDate, schoolToday } from "./student-rules";
 import { classSelect, teacherSelect } from "./group-rules";
 const slotSelect = {
@@ -1041,12 +1042,88 @@ export class ScheduleService {
       throw e;
     }
   }
+  removeBell(r: AuthRequest, id: string, b: RemoveBell) {
+    return this.academic.write(r, async (tx) => {
+      const sid = r.actor.schoolId;
+      const old = await this.bell(tx, sid, id);
+      if (
+        await tx.bellScheduleRemoval.findFirst({
+          where: { scheduleId: id, schoolId: sid },
+        })
+      )
+        return { id, removed: true };
+      this.academic.version(old, b.version);
+      const year = await this.academic.year(tx, sid, old.academicYearId);
+      this.academic.editable(year.status);
+      const now = dateOnly(schoolToday());
+      const future = await tx.scheduleLesson.findMany({
+        where: {
+          schoolId: sid,
+          slot: { scheduleId: id },
+          endDate: { gt: now },
+        },
+        select: {
+          startDate: true,
+          endDate: true,
+          slot: { select: { weekday: true } },
+        },
+        take: 5001,
+      });
+      if (future.length > 5000) throw new ScheduleError("SCHEDULE_LIMIT");
+      if (
+        future.some((l) => {
+          const at = l.startDate > now ? l.startDate : now;
+          const first =
+            at.getTime() +
+            ((l.slot.weekday - (at.getUTCDay() || 7) + 7) % 7) * 86400000;
+          return first < l.endDate.getTime();
+        })
+      )
+        throw new ScheduleError("SCHEDULE_TIMES_IN_USE");
+      if (old.startDate < old.endDate && old.endDate > now) {
+        // End only the present/future range; the DB also checks other lessons
+        // relying on this profile's class coverage (e.g. shared level lessons).
+        try {
+          await tx.bellSchedule.update({
+            where: { id, schoolId: sid, version: b.version },
+            data: {
+              endDate: old.startDate > now ? old.startDate : now,
+              version: { increment: 1 },
+            },
+          });
+        } catch (error) {
+          const safe = scheduleDbError(error);
+          if (
+            safe?.code === "SCHEDULE_PROFILE" ||
+            safe?.code === "SCHEDULE_SOURCE"
+          )
+            throw new ScheduleError("SCHEDULE_TIMES_IN_USE");
+          throw error;
+        }
+      }
+      await tx.bellScheduleRemoval.create({
+        data: { scheduleId: id, schoolId: sid },
+      });
+      const after = await this.bell(tx, sid, id);
+      await this.record(
+        tx,
+        r,
+        "SCHEDULE_TIMES_REMOVED",
+        id,
+        { ...after, removed: true },
+        old,
+        b.reason,
+      );
+      return { id, removed: true };
+    });
+  }
   async list(r: AuthRequest, q: ScheduleQuery, tx: Tx = this.db) {
     await this.academic.year(tx, r.actor.schoolId, q.academicYearId);
     const items = await tx.bellSchedule.findMany({
       where: {
         schoolId: r.actor.schoolId,
         academicYearId: q.academicYearId,
+        removal: { is: null },
         ...(q.shift ? { shift: q.shift } : {}),
       },
       select: bellSelect,
@@ -1387,6 +1464,13 @@ export class ScheduleController {
     @Body() b: BellRevision,
   ) {
     return this.service.reviseBell(r, id, b);
+  }
+  @Post("times/:id/remove") removeBell(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: RemoveBell,
+  ) {
+    return this.service.removeBell(r, id, b);
   }
   @Get("choices") choices(@Req() r: AuthRequest, @Query() q: ChoicesQuery) {
     return this.service.choices(r, q);

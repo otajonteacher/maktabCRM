@@ -18,6 +18,7 @@ import {
   BookOpen,
   Pencil,
   CalendarX2,
+  Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { AcademicRecord, civilDate, shiftNames } from "@/lib/academic";
@@ -40,7 +41,12 @@ import { Button } from "./button";
 import { catalog, Dialog } from "./student-controls";
 import { ScheduleImportForm } from "./schedule-import";
 import { QuarterCopyForm } from "./schedule-quarter-copy";
-import { BellForm, LessonForm, EndLessonForm } from "./schedule-forms";
+import {
+  BellForm,
+  LessonForm,
+  EndLessonForm,
+  RemoveBellForm,
+} from "./schedule-forms";
 function LessonCard({
   lesson,
   onClick,
@@ -108,7 +114,9 @@ export function ScheduleManager() {
     [reload, setReload] = useState(0),
     [showTimes, setShowTimes] = useState(false);
   const [form, setForm] = useState<{
-      kind: "bell" | "bell-edit" | "lesson" | "edit" | "end";
+      kind: "bell" | "bell-edit" | "bell-remove" | "lesson" | "edit" | "end";
+      initialShift?: string;
+      navbat?: boolean;
       bell?: Bell;
       slotId?: string;
       initialDate?: string;
@@ -706,65 +714,123 @@ export function ScheduleManager() {
             </p>
           ) : (
             <div className="schedule-time-cards">
-              {times.map((b) => (
-                <article key={b.id}>
-                  <div>
-                    <Clock3 size={19} />
-                    <strong>{b.name}</strong>
-                  </div>
-                  <p>
-                    {shiftNames[b.shift]} · {b.weekDays} kunlik
-                  </p>
-                  <p className="muted">
-                    {b.allClasses
-                      ? "Umumiy smena tartibi"
-                      : b.classes.map((c) => c.schoolClass.code).join(", ") +
-                        " · alohida tartib"}
-                  </p>
-                  <small>
-                    {b.startDate === b.endDate
-                      ? "Bekor qilingan"
-                      : `${civilDate(b.startDate)} — ${civilDate(lastDate(b.endDate))}`}
-                  </small>
-                  <p className="muted">
-                    {dayNames
-                      .slice(0, b.weekDays)
-                      .map(
-                        (d, i) =>
-                          `${shortDays[i]}: ${b.slots.filter((s) => s.weekday === i + 1).length}`,
-                      )
-                      .join(" · ")}
-                  </p>
-                  <div className="schedule-time-actions">
-                    <Button
-                      secondary
-                      disabled={
-                        !editable ||
-                        b.endDate.slice(0, 10) <= today() ||
-                        b.startDate >= b.endDate
-                      }
-                      onClick={() => setForm({ kind: "bell-edit", bell: b })}
-                    >
-                      <Pencil size={14} />
-                      Yangi davrdan tahrirlash
-                    </Button>
-                    <Button
-                      secondary
-                      disabled={
-                        !lessonEditable ||
-                        b.endDate.slice(0, 10) <= today() ||
-                        b.startDate >= b.endDate ||
-                        (term &&
-                          b.startDate.slice(0, 10) > term.endDate.slice(0, 10))
-                      }
-                      onClick={() => add(b)}
-                    >
-                      <Plus size={14} />
-                      Dars
-                    </Button>
-                  </div>
-                </article>
-              ))}
+              {times.map((b) => {
+                const usable =
+                  b.startDate < b.endDate && b.endDate.slice(0, 10) > today();
+                return (
+                  <article
+                    key={b.id}
+                    className={
+                      usable ? "bell-profile-card" : "bell-profile-card ended"
+                    }
+                  >
+                    <div className="bell-profile-heading">
+                      <span className="bell-profile-icon">
+                        <Clock3 size={18} />
+                      </span>
+                      <strong>{b.name}</strong>
+                      <span
+                        className={
+                          usable
+                            ? "bell-profile-status"
+                            : "bell-profile-status ended"
+                        }
+                      >
+                        {b.startDate >= b.endDate
+                          ? "Bekor qilingan"
+                          : !usable
+                            ? "Yakunlangan"
+                            : b.startDate.slice(0, 10) > today()
+                              ? "Rejalangan"
+                              : "Faol"}
+                      </span>
+                    </div>
+                    <p className="bell-profile-meta">
+                      {shiftNames[b.shift]} · {b.weekDays} kunlik ·{" "}
+                      {b.allClasses ? "Asosiy tartib" : "Alohida navbat"}
+                    </p>
+                    <div className="bell-profile-classes">
+                      {b.allClasses ? (
+                        <span>Barcha sinflar uchun</span>
+                      ) : (
+                        b.classes.map((c) => (
+                          <span key={c.classId}>{c.schoolClass.code}</span>
+                        ))
+                      )}
+                    </div>
+                    <small className="bell-profile-dates">
+                      <CalendarDays size={13} />
+                      {b.startDate === b.endDate
+                        ? "Amal qilmagan tartib"
+                        : `${civilDate(b.startDate)} — ${civilDate(lastDate(b.endDate))}`}
+                    </small>
+                    <p className="bell-profile-periods">
+                      {dayNames
+                        .slice(0, b.weekDays)
+                        .map(
+                          (d, i) =>
+                            `${shortDays[i]}: ${b.slots.filter((s) => s.weekday === i + 1).length}`,
+                        )
+                        .join(" · ")}
+                    </p>
+                    <div className="schedule-time-actions">
+                      <Button
+                        secondary
+                        disabled={!editable || !usable}
+                        title="Yangi davrdan tahrirlash"
+                        aria-label={b.name + " — yangi davrdan tahrirlash"}
+                        onClick={() => setForm({ kind: "bell-edit", bell: b })}
+                      >
+                        <Pencil size={16} />
+                      </Button>
+                      <Button
+                        secondary
+                        disabled={!editable}
+                        className="bell-remove-action"
+                        title="Vaqt tartibini olib tashlash"
+                        aria-label={b.name + " — olib tashlash"}
+                        onClick={() =>
+                          setForm({ kind: "bell-remove", bell: b })
+                        }
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                      <Button
+                        secondary
+                        disabled={
+                          !lessonEditable ||
+                          !usable ||
+                          !!(
+                            term &&
+                            b.startDate.slice(0, 10) > term.endDate.slice(0, 10)
+                          )
+                        }
+                        onClick={() => add(b)}
+                      >
+                        <Plus size={14} />
+                        Dars
+                      </Button>
+                      {usable && (
+                        <Button
+                          secondary
+                          disabled={!editable}
+                          title="Shu dars smenasida qolgan sinflar uchun navbat yaratish"
+                          onClick={() =>
+                            setForm({
+                              kind: "bell",
+                              initialShift: b.shift,
+                              navbat: true,
+                            })
+                          }
+                        >
+                          <Users size={14} />
+                          Keyingi navbat
+                        </Button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
@@ -962,21 +1028,26 @@ export function ScheduleManager() {
         <BellForm
           year={year}
           classes={classes}
-          initialShift={shift || "MORNING"}
+          initialShift={form.initialShift || shift || "MORNING"}
+          profiles={times}
           initialAllClasses={
+            !form.navbat &&
             !times.some(
               (b) =>
-                b.shift === (shift || "MORNING") &&
+                b.shift === (form.initialShift || shift || "MORNING") &&
+                b.startDate < b.endDate &&
                 b.endDate.slice(0, 10) > today(),
             )
           }
           initialName={
+            form.navbat ||
             times.some(
               (b) =>
-                b.shift === (shift || "MORNING") &&
+                b.shift === (form.initialShift || shift || "MORNING") &&
+                b.startDate < b.endDate &&
                 b.endDate.slice(0, 10) > today(),
             )
-              ? `${times.filter((b) => !b.allClasses && b.shift === (shift || "MORNING") && b.endDate.slice(0, 10) > today()).length + 1}-navbat vaqt tartibi`
+              ? `${times.filter((b) => !b.allClasses && b.shift === (form.initialShift || shift || "MORNING") && b.endDate.slice(0, 10) > today()).length + 1}-navbat vaqt tartibi`
               : undefined
           }
           onClose={() => setForm(null)}
@@ -988,8 +1059,16 @@ export function ScheduleManager() {
           year={year}
           classes={classes}
           row={form.bell}
+          profiles={times}
           onClose={() => setForm(null)}
           onSaved={saved}
+        />
+      )}
+      {form?.kind === "bell-remove" && form.bell && (
+        <RemoveBellForm
+          row={form.bell}
+          onClose={() => setForm(null)}
+          onSaved={() => saved()}
         />
       )}
       {(form?.kind === "lesson" || form?.kind === "edit") &&

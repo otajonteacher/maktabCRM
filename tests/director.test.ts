@@ -67,7 +67,7 @@ beforeAll(async()=>{
   for(const [module,service] of [['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "ScheduleImport", "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  await migration.query('TRUNCATE "BellScheduleRemoval", "ScheduleImport", "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -2338,5 +2338,71 @@ describe('simple schedule import: no guessed source',()=>{
   // Simulate an incomplete legacy fixture in the isolated TEST database; the public create API correctly requires a teacher.
   await fixtures.groupTeacherAssignment.deleteMany({where:{groupId:missing.id}});
   const job=(await scheduleUpload(f.a,{...scheduleScope(f),roomId:f.room.id},await matrixBytes([['1',f.second.name,'','','','']]))).data;expect(job.status).toBe('INVALID');expect(job.cells[0].selected).toEqual([]);expect(job.cells[0].options).toHaveLength(1);expect((await f.a.send('/imports/schedule/'+job.id+'/confirm','POST',{version:1})).status).toBe(409);expect(await db.scheduleLesson.count()).toBe(0);
+ });
+});
+
+
+describe('bell card removal: scope, audit and preserved history',()=>{
+ const reason='Suniy ortiqcha vaqt tartibi';
+ it('removes an unused default card without deleting slots and allows a new default in that range',async()=>{
+  const f=await scheduleFixture(),path='/schedule/times/'+f.bell.id+'/remove',body={version:f.bell.version,reason};
+  const result=await Promise.all([f.a.send(path,'POST',body),f.a.send(path,'POST',body)]);expect(result.map(r=>r.status)).toEqual([201,201]);
+  expect((await f.a.send('/schedule/times?academicYearId='+f.year.id)).data.items).toEqual([]);
+  const stored=await db.bellSchedule.findUnique({where:{id:f.bell.id}});expect(stored.startDate).toEqual(stored.endDate);expect(stored.version).toBe(f.bell.version+1);
+  expect(await db.bellSlot.count({where:{scheduleId:f.bell.id}})).toBe(10);expect(await db.bellScheduleRemoval.count()).toBe(1);
+  const audit=await db.auditEvent.findMany({where:{action:'SCHEDULE_TIMES_REMOVED',entityId:f.bell.id}});expect(audit).toHaveLength(1);expect(audit[0].reason).toBe(reason);expect(audit[0].actorId).toBe(directorId);
+  const next=await f.post('/schedule/times',{academicYearId:f.year.id,name:'Yangi asosiy vaqt',shift:'MORNING',weekDays:5,startDate:f.start,endDate:f.end,slots:scheduleSlots()});expect(next.id).not.toBe(f.bell.id);
+ });
+ it('frees a removed class profile for the next break profile while preserving its class links',async()=>{
+  const f=await scheduleFixture(),first=await f.post('/schedule/times',profileBody(f,[f.c.id]));
+  expect((await f.a.send('/schedule/times/'+first.id+'/remove','POST',{version:first.version,reason})).status).toBe(201);
+  expect(await db.bellScheduleClass.count({where:{scheduleId:first.id}})).toBe(1);
+  const next=await f.post('/schedule/times',profileBody(f,[f.c.id]));expect(next.classes[0].classId).toBe(f.c.id);
+  expect((await f.a.send('/schedule/times?academicYearId='+f.year.id)).data.items.map((x:any)=>x.id).sort()).toEqual([f.bell.id,next.id].sort());
+ });
+ it('blocks a card with a real future lesson, then allows removal after that lesson is ended',async()=>{
+  const f=await scheduleFixture(),lesson=await f.post('/schedule/lessons',f.body);
+  const blocked=await f.a.send('/schedule/times/'+f.bell.id+'/remove','POST',{version:f.bell.version,reason});expect(blocked.status).toBe(409);expect(blocked.data.code).toBe('SCHEDULE_TIMES_IN_USE');expect(await db.bellScheduleRemoval.count()).toBe(0);
+  await f.post('/schedule/lessons/'+lesson.id+'/end',{version:lesson.version,date:f.start,reason:'Suniy darsni yakunlash'});
+  expect((await f.a.send('/schedule/times/'+f.bell.id+'/remove','POST',{version:f.bell.version,reason})).status).toBe(201);
+  expect(await db.scheduleLesson.count({where:{id:lesson.id}})).toBe(1);expect((await f.a.send('/schedule/lessons/'+lesson.id)).status).toBe(200);expect((await f.a.send('/schedule/lessons/'+lesson.id+'/history')).status).toBe(200);
+ });
+ it('removes a previously cancelled card without changing its dates or blocking the replacement',async()=>{
+  const f=await scheduleFixture(),next=await f.post('/schedule/times/'+f.bell.id+'/revise',{academicYearId:f.year.id,name:'Yangi vaqt',shift:'MORNING',weekDays:5,startDate:f.start,endDate:f.end,slots:scheduleSlots(),version:f.bell.version,reason});
+  const old=await db.bellSchedule.findUnique({where:{id:f.bell.id}});
+  expect((await f.a.send('/schedule/times/'+old.id+'/remove','POST',{version:old.version,reason})).status).toBe(201);expect(await db.bellSchedule.findUnique({where:{id:old.id}})).toEqual(old);
+  expect((await f.a.send('/schedule/times?academicYearId='+f.year.id)).data.items.map((x:any)=>x.id)).toEqual([next.id]);
+ });
+ it('rolls back the marker and date closure if the required audit cannot be written',async()=>{
+  const f=await scheduleFixture(),before=await db.bellSchedule.findUnique({where:{id:f.bell.id}});
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT bell_remove_audit_fail CHECK ("action"<>\'SCHEDULE_TIMES_REMOVED\') NOT VALID');
+  try {expect((await f.a.send('/schedule/times/'+f.bell.id+'/remove','POST',{version:f.bell.version,reason})).status).toBe(500);expect(await db.bellScheduleRemoval.count()).toBe(0);expect(await db.bellSchedule.findUnique({where:{id:f.bell.id}})).toEqual(before);} finally {await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT bell_remove_audit_fail');}
+ });
+ it('rejects unauthenticated users, all other roles, CSRF, extra fields and foreign school IDs',async()=>{
+  const f=await scheduleFixture(),path='/schedule/times/'+f.bell.id+'/remove',body={version:f.bell.version,reason},anon=new Agent();await anon.prepare();expect((await anon.send(path,'POST',body)).status).toBe(401);
+  const hash=(await db.user.findUnique({where:{id:directorId}})).passwordHash;
+  for(const role of ['TEACHER','STUDENT','PARENT','ASSISTANT','ACCOUNTANT'] as const){const id=randomUUID(),raw=token();const user=await fixtures.user.create({data:{id,login:'bell_remove_'+role.toLowerCase(),name:'Suniy rol',role,passwordHash:hash}});await db.session.create({data:{userId:id,tokenHash:digest(raw),securityVersion:user.securityVersion,expiresAt:new Date(Date.now()+3600000)}});const agent=new Agent();await agent.prepare();agent.cookies.set('maktab_session',raw);expect((await agent.send(path,'POST',body)).status).toBe(403);}
+  expect((await f.a.send(path,'POST',body,{'x-csrf-token':''})).status).toBe(403);expect((await f.a.send(path,'POST',{...body,schoolId:'foreign'})).status).toBe(400);expect((await f.a.send(path,'POST',{...body,reason:''})).status).toBe(400);expect((await f.a.send(path,'POST',{...body,version:99})).status).toBe(409);
+  const sid='bell_foreign';await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try {
+    await fixtures.school.create({data:{id:sid}});const year=await fixtures.academicYear.create({data:{schoolId:sid,name:'Suniy boshqa yil',startDate:new Date(scheduleToday()),endDate:new Date(f.end)}});const other=await fixtures.bellSchedule.create({data:{schoolId:sid,academicYearId:year.id,name:'Suniy boshqa tartib',shift:'MORNING',weekDays:5,startDate:new Date(f.start),endDate:new Date(f.end)}});
+    expect((await f.a.send('/schedule/times/'+other.id+'/remove','POST',body)).status).toBe(404);expect(await db.bellScheduleRemoval.count()).toBe(0);
+  } finally {
+    for(const table of ['BellSchedule','AcademicYear','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[sid]);
+    await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
+  }
+ });
+ it('blocks removal of default coverage required by a shared level lesson stored on another profile',async()=>{
+  const f=await scheduleFixture(),scheme=await f.post('/groups/schemes',{academicYearId:f.year.id,subjectId:f.second.id,classIds:[f.c.id,f.c2.id],mode:'LEVEL_GROUP',code:'REMOVAL_COVERAGE',name:'Suniy umumiy dars',startDate:f.start,endDate:f.end});
+  const group=await f.post('/groups',{schemeId:scheme.id,code:'RC',name:'Suniy daraja',capacity:2,teacherId:f.teacher2.id,startDate:f.start,endDate:f.end});
+  const profile=await f.post('/schedule/times',profileBody(f,[f.c2.id]));
+  await f.post('/schedule/lessons',{termId:f.term.id,slotId:profile.slots.find((s:any)=>s.weekday===1&&s.ordinal===1).id,groupId:group.id,roomId:f.room2.id,startDate:f.start,endDate:f.end});
+  const before=await db.bellSchedule.findUnique({where:{id:f.bell.id}}),r=await f.a.send('/schedule/times/'+f.bell.id+'/remove','POST',{version:f.bell.version,reason});
+  expect(r.status).toBe(409);expect(r.data.code).toBe('SCHEDULE_TIMES_IN_USE');expect(await db.bellScheduleRemoval.count()).toBe(0);expect(await db.bellSchedule.findUnique({where:{id:f.bell.id}})).toEqual(before);expect(await db.scheduleLesson.count()).toBe(1);
+ });
+ it('protects removal markers against direct active inserts and runtime updates/deletes',async()=>{
+  const f=await scheduleFixture();await expect(db.bellScheduleRemoval.create({data:{schoolId:'school',scheduleId:f.bell.id}})).rejects.toBeDefined();expect(await db.bellScheduleRemoval.count()).toBe(0);
+  await f.post('/schedule/times/'+f.bell.id+'/remove',{version:f.bell.version,reason});
+  await expect(db.bellScheduleRemoval.updateMany({data:{removedAt:new Date()}})).rejects.toBeDefined();await expect(db.bellScheduleRemoval.deleteMany({})).rejects.toBeDefined();
  });
 });

@@ -4,6 +4,8 @@ import {
   copyBellDay,
   bellDaysDiffer,
   DraftTime,
+  Bell,
+  occupiedBellClasses,
 } from "../apps/web/src/lib/schedule";
 const slots: DraftTime[] = [
   { weekday: 1, ordinal: 1, startMinute: 510, endMinute: 555 },
@@ -86,5 +88,94 @@ describe("opt-in shared school day times", () => {
       independent.find((s) => s.weekday === 1 && s.ordinal === 2)?.startMinute,
     ).toBe(565);
     expect(bellDaysDiffer(independent, 1, 5)).toBe(true);
+  });
+});
+
+describe("class choices for successive break profiles", () => {
+  const profile = (changes: Partial<Bell>): Bell => ({
+    id: "a",
+    academicYearId: "y",
+    name: "1-navbat",
+    shift: "MORNING",
+    weekDays: 5,
+    startDate: "2026-10-14",
+    endDate: "2026-11-01",
+    version: 0,
+    allClasses: false,
+    classes: [
+      {
+        classId: "c1",
+        schoolClass: {
+          id: "c1",
+          code: "1A",
+          grade: 1,
+          label: "A",
+          academicYearId: "y",
+        },
+      },
+    ],
+    slots: [],
+    ...changes,
+  });
+  it("reserves only dedicated overlapping classes in the same actual shift", () => {
+    const profiles = [
+      profile({}),
+      profile({ id: "default", allClasses: true, classes: [] }),
+      profile({
+        id: "other-shift",
+        shift: "AFTERNOON",
+        classes: [
+          {
+            classId: "c2",
+            schoolClass: {
+              id: "c2",
+              code: "1B",
+              grade: 1,
+              label: "B",
+              academicYearId: "y",
+            },
+          },
+        ],
+      }),
+    ];
+    expect([
+      ...occupiedBellClasses(profiles, "MORNING", "2026-10-14", "2026-10-31"),
+    ]).toEqual(["c1"]);
+    expect([
+      ...occupiedBellClasses(profiles, "AFTERNOON", "2026-10-14", "2026-10-31"),
+    ]).toEqual(["c2"]);
+  });
+  it("allows an adjacent new date range and ignores cancelled profiles", () => {
+    expect(
+      occupiedBellClasses([profile({})], "MORNING", "2026-11-01", "2026-12-01")
+        .size,
+    ).toBe(0);
+    expect(
+      occupiedBellClasses(
+        [profile({ startDate: "2026-10-14", endDate: "2026-10-14" })],
+        "MORNING",
+        "2026-10-14",
+        "2026-12-01",
+      ).size,
+    ).toBe(0);
+    expect(
+      occupiedBellClasses(
+        [profile({ startDate: "2026-10-31" })],
+        "MORNING",
+        "2026-10-14",
+        "2026-10-31",
+      ).has("c1"),
+    ).toBe(true);
+  });
+  it("keeps the edited profile's classes selectable but blocks other profiles", () => {
+    expect(
+      occupiedBellClasses(
+        [profile({})],
+        "MORNING",
+        "2026-10-14",
+        "2026-10-31",
+        "a",
+      ).size,
+    ).toBe(0);
   });
 });

@@ -371,3 +371,23 @@ label>textarea::placeholder{color:var(--muted);font-weight:400}
 .schedule-dialog>.card-heading{flex-wrap:nowrap;align-items:flex-start;gap:14px}
 .schedule-dialog>.card-heading h2{flex:1;min-width:0;overflow-wrap:anywhere}
 .schedule-dialog>.card-heading>.button{flex-shrink:0}
+
+/* Timetable only: small checkboxes and compact profile cards. */
+.schedule-form label.schedule-scope-choice{display:flex;justify-content:flex-start;align-items:center;gap:8px;font-size:12px;line-height:1.5;margin:0;cursor:pointer}
+.schedule-form input[type=checkbox]{display:inline-block;flex:0 0 16px;width:16px;max-width:16px;height:16px;min-height:16px;margin:0;padding:0;accent-color:var(--brand);border-radius:4px}
+.schedule-form input[type=checkbox]:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+.schedule-day-link{padding:12px 14px;border-radius:10px}.schedule-day-link>p{margin:8px 0 0;font-size:11px;line-height:1.6}
+.schedule-class-choices label{font-size:12px;cursor:pointer}.schedule-available-count{color:var(--ink);font-weight:600}
+.schedule-times .schedule-time-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px}
+.schedule-times .bell-profile-card{padding:14px;border-radius:14px;gap:10px;background:#fff;min-width:0;border-color:#e5dff3;box-shadow:0 2px 6px #7049df05}
+.schedule-times .bell-profile-card.ended{background:#fcfbfe}
+.schedule-times .bell-profile-heading{display:flex;align-items:center;gap:8px;min-width:0}
+.bell-profile-heading strong{font-size:13px;line-height:1.5;overflow-wrap:anywhere;flex:1;min-width:0}
+.bell-profile-icon{display:flex;align-items:center;justify-content:center;flex:0 0 32px;height:32px;border-radius:9px;color:var(--brand);background:#f1edfd}
+.bell-profile-status{font-size:10px;white-space:nowrap;border-radius:12px;padding:3px 7px;color:#087f63;background:#e7f6ef}.bell-profile-status.ended{color:var(--muted);background:#f0edf6}
+.bell-profile-meta,.bell-profile-periods{font-size:11px;line-height:1.6;color:var(--muted)}
+.bell-profile-classes{display:flex;flex-wrap:wrap;gap:5px}.bell-profile-classes>span{background:#f5f2fc;border-radius:5px;padding:3px 6px;font-size:10px;color:var(--ink)}
+.bell-profile-dates{display:flex;align-items:center;gap:6px;font-size:10px;line-height:1.6}
+.schedule-times .schedule-time-actions{border-top:1px solid var(--line);padding-top:10px;gap:8px;margin-top:auto}.schedule-times .schedule-time-actions .button{min-height:32px;padding:6px 8px;font-size:10px}
+@media(max-width:420px){.schedule-times .schedule-time-cards{grid-template-columns:minmax(0,1fr)}.schedule-day-link{padding:10px}.schedule-form label.schedule-scope-choice{font-size:11px}}
+.schedule-times .bell-remove-action{color:#ad354a}.schedule-times .bell-remove-action:hover:not(:disabled){background:#fff0f3;border-color:#edc4cd}

@@ -462,3 +462,64 @@ chegaralari oshirilmagan. TESTdagi TRUNCATE fixture bilan fon expiry
 tozalashining raqobatini oldini olish uchun faqat test ilovasida fon
 taymerlari to‘xtatiladi. So‘rov paytidagi expiry tekshiruvi va explicit
 cleanup testlari saqlangan; ishlab turgan ilova taymerlari o‘zgarmagan.
+
+
+## Ixcham vaqt kartalari va navbat tanlovi — 2026-10-14
+
+Chekbokslar faqat jadval formasida 16 px: umumiy inputning 43 px minimal
+balandligi va to‘liq kengligi endi ularga qo‘llanmaydi. Yozuv belgi yonida
+turadi; boshqa bo‘limlarning input/chekboks uslubi o‘zgarmagan.
+
+**Dars smenasi** sinfning haqiqiy o‘qish smenasi. **2-navbat** tanaffus yoki
+ovqatlanish tartibi bo‘lib, 1-smena ichida ham yaratiladi. Vaqt kartasidagi
+**Keyingi navbat** o‘sha dars smenasida yangi forma ochadi. Tanlangan davrda
+boshqa alohida profilga biriktirilgan sinflar ajratiladi; qolgan sinflar
+tanlash uchun chiqadi. Asosiy umumiy profil sinflarni band hisoblamaydi.
+Qaysi sinflar boshqa profilga biriktirilgani va tanlov bo‘shligining sababi
+ko‘rsatiladi. Sinflarning haqiqiy smenasi yashirincha almashtirilmaydi.
+
+Kartalarda nom, holat, smena, sinf belgilari, davr va darslar soni ixcham
+ko‘rinadi. Tahrirlash va **olib tashlash** ikonlarida nom/tooltip bor.
+
+**Olib tashlash** sabab va versiyani talab qiladi; faqat direktor,
+serverdagi sessiya/CSRF/maktab tekshiruvlari bilan bajariladi. Kelgusi
+haqiqiy dars bog‘langan kartani olib tashlash bloklanadi. Boshqa profilga
+yozilgan umumiy daraja darsi uchun kerakli asosiy qamrovni yo‘qotish ham
+DB tomonidan rad etiladi. Bo‘sh kartaning kelgusi davri bugundan (kelgusi
+karta bo‘lsa boshlanish sanasidan) yakunlanadi, shundan keyin yangi profil
+shu sinflar/davr uchun ochilishi mumkin. Oldindan yopilgan kartaning
+davri o‘zgartirilmaydi.
+
+`BellScheduleRemoval` — faqat ro‘yxatdan olib tashlash belgisi. Vaqt
+tartibi, slotlar, sinf bog‘lanishlari, oldingi darslar va audit yozuvlari
+o‘chirilmaydi; oldingi haftalar va dars tafsilotlari ko‘riladi. Marker
+faqat yopilgan/bekor qilingan profilga yoziladi. Runtime markerlarni
+tahrirlay/o‘chira olmaydi. Davr yakuni, marker va audit bitta tranzaksiyada;
+audit xatosi bo‘lsa hammasi qaytariladi. Takroriy/parallel tasdiq dublikat
+audit yaratmaydi. 016 migratsiyasi yangi jadval/guard qo‘shadi, mavjud
+biznes yozuvlarini yangilamaydi.
+
+Ushbu bosqich tekshiruvlari:
+
+- 8 yangi kartani olib tashlash integratsion/xavfsizlik testi muvaffaqiyatli:
+  bo‘sh karta/qayta yaratish, sinf qamrovi, haqiqiy kelgusi dars, bekor
+  qilingan karta, boshqa profildagi daraja darsining asosiy qamrovi,
+  atomar audit/rollback, barcha boshqa rollar/CSRF/foreign ID, immutable
+  runtime marker huquqlari va parallel takroriy tasdiq.
+- 12 yordamchi/xavfsiz xato klassifikatsiyasi testi o‘tdi (shu jumladan
+  3 yangi sinf tanlovi/davr/smena testi).
+- Kengaytirilgan jadval/import tanlovi: 53 o‘tdi, mavjud parallel guruhning
+  o‘qituvchisiz biriktiruvi testi 20 soniyalik limitga urildi. Yakuniy
+  alohida tekshiruv: **9/9** — 8 yangi test va o‘sha muvaffaqiyatsiz
+  import testi; vaqt/worker/transaction limitlari o‘zgarmagan.
+- API/web build va yakuniy TypeScript tekshiruvi o‘tdi. Ushbu bosqichda
+  to‘liq umumiy `npm test` qayta bajarilmadi; yuqoridagi 5 000 o‘quvchi
+  hajm sinovi cheklovi ushbu o‘zgarish bilan bartaraf qilindi deyilmaydi.
+- Haqiqiy Chromium: 16 px chekboks, 1-smenadagi qolgan sinflardan 2-navbat,
+  haqiqiy 2-smenadagi sinf, sabab bilan faol/yopilgan kartani olib tashlash.
+  1440/390/320 px: overflow, JS xatosi, tekshirilgan javoblarda shaxsiy
+  maydon, tashqi so‘rov va local/sessionStorage yozuvi kuzatilmadi.
+  Sun’iy ma’lumot ishlatilgan; haqiqiy maktab bazasi ko‘chirilmagan.
+- 016 lokal DEV migratsiyasidan oldin/keyin mavjud o‘quvchi, vasiy,
+  sinf/guruh, vaqt, dars va audit yozuvlari to‘liq maydonlar xeshi/soni
+  bilan solishtirildi: o‘zgarmagan. Bu production deploy tasdig‘i emas.
