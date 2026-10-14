@@ -17,6 +17,7 @@ import {
   changeBellTime,
   copyBellDay,
   bellDaysDiffer,
+  occupiedBellClasses,
 } from "@/lib/schedule";
 import { today } from "@/lib/students";
 import { Button } from "./button";
@@ -50,6 +51,7 @@ export function BellForm({
   initialShift,
   initialAllClasses,
   initialName,
+  profiles = [],
   onClose,
   onSaved,
 }: {
@@ -59,6 +61,7 @@ export function BellForm({
   initialShift?: string;
   initialAllClasses?: boolean;
   initialName?: string;
+  profiles?: Bell[];
   onClose: () => void;
   onSaved: (bell: Bell) => void;
 }) {
@@ -106,6 +109,19 @@ export function BellForm({
     [error, setError] = useState("");
   const [linkedDays, setLinkedDays] = useState(false);
   const [confirmLink, setConfirmLink] = useState(false);
+  const shiftClasses = classes.filter(
+    (c) => c.shift === shift && c.active !== false,
+  );
+  const occupied = occupiedBellClasses(profiles, shift, start, end, row?.id);
+  const availableClasses = shiftClasses.filter((c) => !occupied.has(c.id));
+  useEffect(() => {
+    setClassIds((previous) => {
+      const next = previous.filter((id) =>
+        availableClasses.some((c) => c.id === id),
+      );
+      return next.length === previous.length ? previous : next;
+    });
+  }, [profiles, shift, start, end, row?.id, classes]);
   function updateSlots(next: DraftSlot[]) {
     setSlots(linkedDays ? copyBellDay(next, day, days) : next);
   }
@@ -212,7 +228,7 @@ export function BellForm({
             />
           </label>
           <label>
-            Smena
+            Dars smenasi
             <select
               disabled={!!row}
               aria-label="Smena"
@@ -278,16 +294,17 @@ export function BellForm({
             Smenadagi barcha sinflar uchun asosiy tartib
           </label>
           <p className="muted">
-            Bir smenada tanaffus va ovqatlanish navbati turlicha bo‘lishi
-            mumkin. “1-navbat vaqt tartibi” yoki “2-navbat vaqt tartibi” nomini
-            yozib, yuqoridagi belgini olib tashlang va tegishli sinflarni
-            tanlang. Alohida tartibi yo‘q sinflar asosiy tartibdan foydalanadi.
+            2-navbat tanaffus/ovqatlanish uchun dars smenasini o‘zgartirmang.
+            Shu smenadagi qolgan sinflarni tanlang. Alohida tartibi yo‘q sinflar
+            asosiy tartibdan foydalanadi.
           </p>
           {!allClasses && (
-            <div className="schedule-class-choices">
-              {classes
-                .filter((c) => c.shift === shift && c.active !== false)
-                .map((c) => (
+            <>
+              <p className="schedule-available-count">
+                Tanlash mumkin: {availableClasses.length} ta sinf
+              </p>
+              <div className="schedule-class-choices">
+                {availableClasses.map((c) => (
                   <label key={c.id}>
                     <input
                       type="checkbox"
@@ -303,9 +320,34 @@ export function BellForm({
                     {c.code}
                   </label>
                 ))}
-            </div>
+              </div>
+              {!!occupied.size && (
+                <p className="muted">
+                  Boshqa navbatga biriktirilgan:{" "}
+                  {shiftClasses
+                    .filter((c) => occupied.has(c.id))
+                    .map((c) => c.code)
+                    .join(", ")}
+                  . Ularni almashtirish uchun o‘sha tartibni yangi davrdan
+                  tahrirlang.
+                </p>
+              )}
+              {!shiftClasses.length && (
+                <p role="status" className="muted">
+                  Bu dars smenasiga sinf biriktirilmagan. Tanaffusning 2-navbati
+                  uchun sinflaringizning amaldagi dars smenasini tanlang.
+                </p>
+              )}
+              {!!shiftClasses.length && !availableClasses.length && (
+                <p role="status" className="muted">
+                  Barcha sinflar shu davrda boshqa navbatga biriktirilgan. Avval
+                  o‘sha tartibdagi sinflarni kamaytiring yoki boshqa davr
+                  tanlang.
+                </p>
+              )}
+            </>
           )}
-          {!allClasses && !classIds.length && (
+          {!allClasses && !!availableClasses.length && !classIds.length && (
             <p role="status" className="muted">
               Kamida bitta sinfni tanlang.
             </p>
@@ -588,6 +630,76 @@ export function BellForm({
           </Button>
           <Button disabled={busy || (!allClasses && !classIds.length)}>
             {busy ? "Saqlanmoqda…" : "Saqlash"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+export function RemoveBellForm({
+  row,
+  onClose,
+  onSaved,
+}: {
+  row: Bell;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/schedule/times/" + row.id + "/remove", {
+        method: "POST",
+        body: JSON.stringify({ version: row.version, reason }),
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Amal bajarilmadi.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      className="schedule-dialog"
+      title="Vaqt tartibini olib tashlash"
+      onClose={onClose}
+    >
+      <form className="schedule-form" onSubmit={submit} aria-busy={busy}>
+        <strong>{row.name}</strong>
+        <p className="muted">
+          Karta ro‘yxatdan olinadi va uning kelgusi davri yakunlanadi. Avvalgi
+          darslar, vaqtlar va audit tarixi saqlanadi. Kelgusi darslar bog‘langan
+          bo‘lsa, avval ularni yangi tartibga o‘tkazing yoki yakunlang.
+        </p>
+        <label>
+          Sabab
+          <textarea
+            required
+            minLength={5}
+            maxLength={300}
+            placeholder="Masalan: ortiqcha vaqt tartibi yaratilgan"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="schedule-form-actions">
+          <Button secondary type="button" onClick={onClose} disabled={busy}>
+            Bekor qilish
+          </Button>
+          <Button disabled={busy || reason.trim().length < 5}>
+            <Trash2 size={16} />
+            Olib tashlashni tasdiqlash
           </Button>
         </div>
       </form>

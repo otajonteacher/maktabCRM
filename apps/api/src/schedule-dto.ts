@@ -73,6 +73,10 @@ export class EndLesson {
   @IsInt() @Min(0) version!: number;
   @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
 }
+export class RemoveBell {
+  @IsInt() @Min(0) version!: number;
+  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+}
 export class ScheduleQuery {
   @IsUUID() academicYearId!: string;
   @IsOptional() @IsEnum(ClassShift) shift?: ClassShift;

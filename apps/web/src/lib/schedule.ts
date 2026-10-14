@@ -56,6 +56,29 @@ export type DraftTime = {
   startMinute: number;
   endMinute: number;
 };
+// Default profiles are fallbacks, not class reservations. Only another
+// dedicated profile overlapping the selected dates occupies a class.
+export function occupiedBellClasses(
+  profiles: Bell[],
+  shift: string,
+  start: string,
+  end: string,
+  exceptId?: string,
+): Set<string> {
+  return new Set(
+    profiles
+      .filter(
+        (b) =>
+          b.id !== exceptId &&
+          !b.allClasses &&
+          b.shift === shift &&
+          b.startDate < b.endDate &&
+          b.startDate.slice(0, 10) <= end &&
+          b.endDate.slice(0, 10) > start,
+      )
+      .flatMap((b) => b.classes.map((c) => c.classId)),
+  );
+}
 // Keep every later lesson's own duration and pause, changing only the edited
 // day's tail. All values are minutes; there is no stored duplicate break value.
 export function changeBellTime(

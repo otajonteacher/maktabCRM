@@ -585,8 +585,16 @@ model BellSchedule {
   slots BellSlot[]
   allClasses Boolean @default(true)
   classes BellScheduleClass[]
+  removal BellScheduleRemoval?
   @@unique([id, schoolId])
   @@index([schoolId, academicYearId, shift, startDate, endDate])
+}
+model BellScheduleRemoval {
+  scheduleId String @id @db.Uuid
+  schoolId String
+  schedule BellSchedule @relation(fields: [scheduleId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  removedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([scheduleId, schoolId])
 }
 model BellScheduleClass {
   id String @id @default(uuid()) @db.Uuid

@@ -1,6 +1,8 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SCHEDULE_TIMES_IN_USE:
+    "Bu vaqt tartibiga kelgusi darslar bog‘langan. Avval ularni yangi vaqt tartibiga o‘tkazing yoki yakunlang. Tarix saqlanadi.",
   SCHEDULE_TERM:
     "Chorak tanlang. U o‘quv yiliga mos, yopilmagan va dars davrini to‘liq qamrab olgan bo‘lsin. Yopilgan yoki tugagan chorak faqat ko‘riladi.",
   SCHEDULE_COPY_STALE:
