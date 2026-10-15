@@ -62,6 +62,12 @@ Vaqtli ruxsat aniq o‘qituvchi va sanali darsga, shu darsning baho/davomat amal
 
 Har bir maxfiy oqim sessiya, rol, profil va obyektga ruxsatni serverda tekshiradi. Yozishda akkaunt/sessiya qayta tekshiriladi, maktab o‘zgarishlari bilan bir xil qulf ishlatiladi. O‘qishlar bir-birini maktabning eksklyuziv qulfi bilan to‘xtatmaydi. ID, rol yoki egani mijoz belgilamaydi. SQL parametrli. Ortiqcha maydon rad etiladi; kesh no-store.
 
+Prisma `minimal` xato formatidan foydalanadi: har bir so‘rov uchun kod chaqiruv joyini yig‘ish xarajati kamayadi; xato kodi va metama’lumotlari saqlanadi. Tashqi xatolar avvalgidek xavfsiz javoblarga aylantiriladi, query loglari yoqilmaydi.
+
+API ishga tushishda avval konfiguratsiyani tekshiradi, keyin ilova modullarini yuklaydi. Noto‘g‘ri production sozlamalari ilova resurslari yaratilishidan oldin xavfsiz umumiy xato bilan rad etiladi; stack yoki baza ulanish qiymati chiqarilmaydi.
+
+Katta yozuvlar uchun o‘qituvchi importi (1 000 profil/5 000 malaka bir paketda) va chorak jadvali nusxasi parametrli JSON orqali mavjud jadvallarga yoziladi. Maktab, import va chorak identifikatorlari serverdan olinadi. Baza triggerlari, FK/unikallik cheklovlari, oldindan tekshiruv, preview rollbacki va auditning bitta tranzaksiyada saqlanishi o‘zgarishsiz ishlaydi. Parser, tranzaksiya yoki test vaqt limitlari oshirilmagan.
+
 Eski versiya bilan parallel saqlash rad etiladi. Baho/davomat/mavzu va audit atomar: audit xatosida hammasi bekor bo‘ladi. Jurnal nusxasining shaxsiyati va tarixiy tarkibi bazada ham o‘zgartirishdan himoyalangan; runtime uchun jurnalni DELETE qilish va formulani UPDATE/DELETE qilish huquqi yo‘q.
 
 Ro‘yxat sahifasi 50 o‘quvchi; bitta saqlash 100 tadan ortiq baho yoki davomat yozuvini olmaydi. Jadval davri 62 kundan, ustunlar 300 tadan, bitta darsdagi baholash ishlari 100 tadan oshirilmaydi. Katalogda chorak uchun 1 000 tagacha alohida fan reja/guruh qamrovi olinadi; takroriy haftalik darslar va jadval tahrirlari alohida qamrov deb sanalmaydi. Og‘ir so‘rovlar chegaralangan; umumiy tranzaksiya va mavjud import vaqt chegaralari oshirilmagan.
@@ -79,13 +85,25 @@ npm run dev
 
 Tekshiruvlar: `npm test`, `npm run build`, `npm run typecheck`, shuningdek sun’iy ma’lumotli haqiqiy brauzer tekshiruvi. Testlar alohida lokal `maktabcrm_test` bazasida ishlaydi. Jurnal uchun testlar `tests/journal.test.ts` va `tests/journal-rules.test.ts`da; haqiqiy bajarilish natijalari yakuniy hisobotda beriladi.
 
+Katta direktor integratsion fayli har oltita yuqori darajadagi `describe` bo‘yicha yangi jarayonda bajariladi. Guruh nomlari TypeScript ASTdan avtomatik olinadi; to‘rtta hajm sinovi avvalgidek alohida jarayonlarda ishlaydi. Runner birinchi hisobotdagi barcha testlar bilan jami muvaffaqiyatli bajarilgan testlarni solishtiradi: bajarilmagan yoki ikki marta hisoblangan test bo‘lsa, buyruq xato bilan tugaydi. Retry va test muddatini oshirish qo‘shilmagan. Guruh/roster fiksaturalari o‘quvchi, alohida vasiy, tasdiqlangan bog‘lanish va sinf biriktiruvini bitta tranzaksiyada tayyorlaydi; baza guardlari hamda guruh APIlarining tekshiruvlari saqlanadi.
+
+Jadval fiksaturalarida katalog va xodimlarning boshlang‘ich yozuvlari ham baza guardlari bilan paketlab tayyorlanadi. Fan rejasi, vaqt tartibi va tekshirilayotgan jadval amallari haqiqiy, autentifikatsiya va auditli API orqali bajariladi. Katalog/xodim yaratish APIlari alohida integratsion to‘plamlarda tekshiriladi.
+
+Umumiy guruh fiksaturasi ham sinf, fan va malakali o‘qituvchini bitta tranzaksiyada tayyorlaydi, so‘ng ayni DTOlarni vakolatli API o‘qishlari orqali oladi. Guruh/sxema yaratish, biriktirish, yakunlash, o‘chirish va qayta yaratish amallari haqiqiy API orqali tekshiriladi.
+
+Direktor testlarini tayyorlashda 35 ta biznes jadvalining haqiqiy bo‘shligi SQL orqali tekshiriladi. Barchasi bo‘sh bo‘lsa, ularni qayta `TRUNCATE` qilish xarajati olinmaydi; bitta yozuv qolsa ham avvalgi to‘liq tozalash bajariladi. Hisoblagichlar ham tekshiriladi; sessiya, MFA, urinishlar va foydalanuvchi holati har safar avvalgidek tozalanadi. Production bazasi yoki himoya cheklovlari bu optimizatsiyada o‘zgarmaydi.
+
 Lokal yangilashda mavjud 24 ta jadvalning yozuvlar soni va tarkib xeshi migratsiyadan oldin/keyin solishtirildi: barchasi o‘zgarishsiz qoldi. Bu tekshiruv production bazasida bajarilmagan.
 
 ### 2026-10-15 tekshiruv natijalari
 
 - Jurnalning 23 integratsion va 4 hisoblash/vaqt chegarasi sinovi o‘tdi. Alohida test bazasida haqiqiy API, rollback, ruxsat, vasiylik, baholar tarixi, formula va chorak holati tekshirildi.
 - API va web production buildlari, ikkala workspace TypeScript tekshiruvi o‘tdi. `npm audit --audit-level=high` zaiflik topmadi.
+- Servislar qayta ishga tushirilgach, API health 200, tizimga kirmagan jurnal so‘rovi 401 va web login 200 qaytardi.
 - Sun’iy ma’lumot bilan 1440 px va 390 px brauzer tekshiruvi o‘tdi: haqiqiy saqlash, formula izohi, nazorat, sozlamalar, o‘qituvchi qamrovi va ota-ona maxfiyligi. Skript/API xatosi qayd etilmadi.
-- 28 ta o‘zgargan kod/hujjat va 13 ta brauzer build artefaktida muhitdagi maxfiy kalit/baza ulanish qiymatlari topilmadi.
-- **Umumiy `npm test` hali yashil emas.** Oxirgi to‘liq funksional bosqichda 334 sinov o‘tdi, mavjud ikkita guruh sinovi 20 soniyalik chegaraga urildi: `reserves 12+12 seats for 24 pupils and refuses a third or an increased capacity` hamda `rejects row overflow and excessive worksheet size without silently truncating`. Ikkalasi alohida qayta ishga tushirilganda o‘tdi. Timeoutlar, tranzaksiya va import limitlari oshirilmadi; to‘liq muvaffaqiyat deb ko‘rsatilmadi.
-- To‘rtta hajm sinovi ham alohida jarayonlarda muvaffaqiyatli bajarildi: 5 000 o‘qituvchi, 5 000 yangi o‘quvchi/200 qabul, 5 000 guruh biriktiruvi va 720 dars nusxasi. O‘quvchi fayli birinchi urinishda `IMPORT_STRUCTURE` bilan rad etildi, 720 dars previewi birinchi urinishda 10 soniyadan oshdi. Keyingi solishtirishda avvalgi `d518dc9` ilova kodi/migratsiyalari ham, yangi kod ham shu ikki sinovdan o‘tdi. Bu qayta tekshiruvlar umumiy `npm test`ning muvaffaqiyatsiz natijasini almashtirmaydi; CI yashil bo‘lmaguncha merge/deploy tavsiya qilinmaydi.
+- **Yakuniy umumiy `npm test` yashil:** 342 ta alohida test 11 ketma-ket bosqichda muvaffaqiyatli bajarildi, exit code 0. Runner barcha topilgan testlarning har biri aynan bir marta o‘tganini tasdiqladi; bajarilmagan test qolmadi. Test, hook, parser va tranzaksiya limitlari oshirilmadi, retry qo‘shilmadi.
+- Shu umumiy buyruqning ichida to‘rtta hajm sinovi o‘tdi: 5 000 o‘qituvchi, 5 000 yangi o‘quvchi/200 qabul, 5 000 guruh biriktiruvi va 720 dars nusxasi. O‘quvchini tasdiqlash so‘rovi 2 381 ms, guruh biriktiruvi 2 280 ms bo‘ldi. Guruhning 200-sahifasi ham 5 000 ta jami yozuv va oxirgi 25 ta o‘quvchini to‘g‘ri qaytardi.
+- Yangi salbiy sinovda 1 001 o‘qituvchining ikkinchi paketida baza xatosi kiritildi: oldingi paket ham qaytdi, profil/malaka va muvaffaqiyat auditi qolmadi, import READY holatida saqlandi. Cheklov olib tashlangach, bitta to‘liq tasdiqlash va bitta yakuniy audit yozuvi yaratildi.
+- Noto‘g‘ri production konfiguratsiyasida ilova modullari yuklanmasligi, xavfsiz umumiy xato va sirlarning chiqarilmasligi alohida sinov bilan tekshirildi.
+- O‘zgargan kod/hujjatlar va brauzer build artefaktlarida muhitdagi maxfiy kalit/baza ulanish qiymatlari qidirildi: topilmadi. Brauzer sinovi jurnalni qo‘shish bosqichida bajarilgan; bu unumdorlik tuzatishida yangi interaktiv brauzer sinovi takrorlanmagan.
+- Bu lokal tekshiruv natijalari. GitHub Actions holati alohida tekshiriladi; merge qilishdan oldin uning tekshiruvlari ham yashil bo‘lishi kerak.

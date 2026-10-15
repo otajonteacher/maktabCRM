@@ -15,8 +15,8 @@ const {audit}=require('../apps/api/dist/audit.js');
 const {PrismaClient}=require('@prisma/client');
 const {PrismaPg}=require('@prisma/adapter-pg');
 if(process.env.MAKTABCRM_TEST_DB!=='1' || !/^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(new URL(process.env.DATABASE_URL!).pathname)) throw new Error('Separate test database required');
-const db=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
-const fixtures=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.MIGRATION_DATABASE_URL})});
+const db=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL}),errorFormat:'minimal'});
+const fixtures=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.MIGRATION_DATABASE_URL}),errorFormat:'minimal'});
 const migration=new Client({connectionString:process.env.MIGRATION_DATABASE_URL});
 let numberMigrationPreserved=false;
 let app: Awaited<ReturnType<typeof createApp>>; let base=''; let directorId=''; let teacherId='';
@@ -67,7 +67,12 @@ beforeAll(async()=>{
   for(const [module,service] of [['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
 });
 beforeEach(async()=>{
-  await migration.query('TRUNCATE "JournalMark", "JournalAssessment", "JournalParticipant", "JournalLesson", "GradingPolicy", "JournalGrant", "JournalTermState", "JournalPermission", "BellScheduleRemoval", "ScheduleImport", "ScheduleLesson", "BellSlot", "BellScheduleClass", "BellSchedule", "GroupImport", "GroupMember", "GroupTeacherAssignment", "TeachingGroup", "ClassTeachingPlan", "GroupScheme", "StudentCreationReceipt", "StudentNumberCounter", "StudentGuardian", "ClassEnrollment", "Student", "Guardian", "StudentImport", "StaffSubject", "StaffProfile", "TeacherImport", "SchoolClass", "Term", "AcademicYear", "Subject", "Room"');
+  // Authentication-only cases leave every business table empty. Avoid rewriting
+  // 35 empty relations on every case, but check actual rows (not planner stats).
+  // Any remaining fixture still triggers the exact full reset, including counters.
+  const fixtureTables=['JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
+  const anyRows=fixtureTables.map(table=>'SELECT 1 FROM "'+table+'"').join(' UNION ALL ');
+  await migration.query('DO $reset$ BEGIN IF EXISTS ('+anyRows+') THEN TRUNCATE '+fixtureTables.map(table=>'"'+table+'"').join(',')+'; END IF; END $reset$');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
@@ -509,6 +514,17 @@ describe('teacher import reference integrity and volume boundary',()=>{
   const result=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.accepted).toBe(5000);expect(await db.staffProfile.count({where:{importId:uploaded.data.id}})).toBe(5000);expect(await db.staffSubject.count()).toBe(5000);
   const record=await db.auditEvent.findFirst({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}});expect(Object.keys(record.after).sort()).toEqual(['accepted','status']);expect(JSON.stringify(record.after)).not.toContain(teacherRow[1]);
  });
+ it('rolls back earlier teacher batches after a late database rejection and permits a clean confirmation',async()=>{
+  const {a}=await enrolled();await a.send('/academic/subjects','POST',subjectBody);
+  const rows=Array.from({length:1001},(_,i)=>[String(i).padStart(6,'0'),...teacherRow.slice(1)]),uploaded=await sendFile(a,await xlsx.zipParts(xlsx.templateParts(rows)));
+  expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
+  await migration.query('ALTER TABLE "StaffProfile" ADD CONSTRAINT reject_late_teacher_batch CHECK ("employeeNo"<>\'001000\') NOT VALID');
+  try {
+   const rejected=await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1});expect(rejected.status).toBe(500);expect(JSON.stringify(rejected.data)).not.toContain('reject_late_teacher_batch');
+   expect(await db.staffProfile.count()).toBe(0);expect(await db.staffSubject.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');expect(await db.auditEvent.count({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}})).toBe(0);
+  }finally{await migration.query('ALTER TABLE "StaffProfile" DROP CONSTRAINT reject_late_teacher_batch');}
+  expect((await a.send('/imports/teachers/'+uploaded.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1001);expect(await db.staffProfile.count()).toBe(1001);expect(await db.staffSubject.count()).toBe(1001);expect(await db.auditEvent.count({where:{entityId:uploaded.data.id,action:'TEACHER_IMPORT_COMPLETED'}})).toBe(1);
+ });
  it('rejects multipart extra fields and checks TTL cleanup without deleting business history',async()=>{
   const {a}=await enrolled();const bytes=await xlsx.zipParts(xlsx.templateParts([teacherRow]));const form=new FormData();form.set('file',new Blob([bytes]),'file.xlsx');form.set('role','DIRECTOR');const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});expect(response.status).toBe(400);
   await a.send('/academic/subjects','POST',subjectBody);const uploaded=await sendFile(a,bytes);expect(uploaded.status).toBe(201);await migration.query('UPDATE "TeacherImport" SET "createdAt"=NOW()-INTERVAL \'1 hour\',"expiresAt"=NOW()-INTERVAL \'1 second\' WHERE "id"=$1',[uploaded.data.id]);await app.get(require('../apps/api/dist/teacher-import').TeacherImportService).cleanup();expect(await db.teacherImport.count({where:{id:uploaded.data.id}})).toBe(0);expect(await db.auditEvent.count({where:{entityId:uploaded.data.id}})).toBe(1);
@@ -525,6 +541,21 @@ async function legacyStudent(number='00001'){return fixtures.student.create({dat
 async function studentClass(a:Agent,capacity=25,code='7-A'){const year=await setupYear(a);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);const result=await a.send('/academic/classes','POST',{...classFields,code,label:code.split('-')[1]||'A',capacity,academicYearId:year.id});expect(result.status).toBe(201);return {year,schoolClass:result.data};}
 async function createStudent(a:Agent,fields:Record<string,unknown>={}){const result=await a.send('/students','POST',{...studentCreate,...fields});expect(result.status).toBe(201);return result.data;}
 async function admitStudent(a:Agent,student:any,schoolClass:any,date='2026-09-01'){return a.send('/students/'+student.id+'/enroll','POST',{version:student.version,classId:schoolClass.id,startDate:date,reason:'Qabul tasdiqlandi sinov'});}
+// Group/roster tests exercise group APIs, not dozens of repeated admissions.
+// Seed equivalent pupils, individual confirmed contacts and enrollments in one
+// fixture transaction. All DB identity, date, capacity and reference guards run.
+// Student creation/admission API and audit assertions remain in their own suites.
+async function seedEnrolledStudents(schoolClass:any,firstNames:string[]) {
+ if(!firstNames.length)return [];
+ const ids=firstNames.map(()=>randomUUID()),guardianIds=firstNames.map(()=>randomUUID());
+ return fixtures.$transaction(async(tx:any)=>{
+  const rows=await tx.student.createManyAndReturn({data:firstNames.map((firstName,i)=>({...studentBody,id:ids[i],schoolId:'school',firstName,birthDate:new Date(studentBody.birthDate),status:'ACTIVE',version:1}))});
+  await tx.guardian.createMany({data:guardianIds.map(id=>({id,schoolId:'school',...guardianBody}))});
+  await tx.studentGuardian.createMany({data:ids.map((studentId,i)=>({schoolId:'school',studentId,guardianId:guardianIds[i],relationship:'FATHER',primaryContact:true,confirmedById:directorId}))});
+  await tx.classEnrollment.createMany({data:ids.map(studentId=>({schoolId:'school',studentId,classId:schoolClass.id,startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}))});
+  const byId=new Map(rows.map((row:any)=>[row.id,row]));return ids.map(id=>byId.get(id) as any);
+ });
+}
 async function sendStudentFile(a:Agent,bytes:Buffer,yearId:string,name='students.xlsx',headers:Record<string,string>={},mode='CREATE'){const form=new FormData();form.set('file',new Blob([bytes]),name);const response=await fetch(base+'/api/imports/students?academicYearId='+yearId+'&mode='+mode,{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>`${k}=${v}`).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:response.status,data:await response.json()};}
 const studentRow=['','Sinov','O‘quvchi','','2013-01-15','OGIL','7-A','2026-09-01',...contactRow];
 const contactStudentRow=['00001',...studentRow.slice(1)];
@@ -1145,13 +1176,26 @@ describe('private complete student Excel export',()=>{
 const groupToday=require('../apps/api/dist/student-rules').schoolToday;
 const groupDates={startDate:'2026-09-01',endDate:'2027-05-31'};
 async function groupFixture(capacity=5){
- const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,500);
- const subject=(await a.send('/academic/subjects','POST',subjectBody)).data,teacher=await createStaff(a,{subjectIds:[subject.id]});
+ const {a}=await enrolled();
+ // These are prerequisites for group behavior, not catalog/admission API tests.
+ // Keep database reference guards and hydrate the same public DTOs via reads.
+ const seeded=await fixtures.$transaction(async(tx:any)=>{
+  const year=await tx.academicYear.create({data:{schoolId:'school',...yearBody,startDate:new Date(yearBody.startDate),endDate:new Date(yearBody.endDate),status:'ACTIVE',version:1}});
+  const schoolClass=await tx.schoolClass.create({data:{schoolId:'school',...classFields,academicYearId:year.id,capacity:500}});
+  const subject=await tx.subject.create({data:{schoolId:'school',...subjectBody}});
+  const {subjectIds:_ids,...fields}=staffBody;
+  const teacher=await tx.staffProfile.create({data:{schoolId:'school',...fields,startDate:new Date(fields.startDate)}});
+  await tx.staffSubject.create({data:{schoolId:'school',staffId:teacher.id,subjectId:subject.id}});
+  return {year,schoolClass,subject,teacher};
+ });
+ const [classes,subjects,staff]=await Promise.all([a.send('/academic/classes?yearId='+seeded.year.id),a.send('/academic/subjects'),a.send('/staff/'+seeded.teacher.id)]);
+ for(const result of [classes,subjects,staff])expect(result.status).toBe(200);
+ const year=seeded.year,schoolClass=classes.data.items.find((x:any)=>x.id===seeded.schoolClass.id),subject=subjects.data.items.find((x:any)=>x.id===seeded.subject.id),teacher=staff.data;
  const body={academicYearId:year.id,subjectId:subject.id,code:'EN_LEVEL',name:'Suniy daraja sxemasi',mode:'LEVEL_GROUP',classIds:[schoolClass.id],...groupDates};
  const s=await a.send('/groups/schemes','POST',body);expect(s.status).toBe(201);const scheme=s.data;
  const groupBody={schemeId:scheme.id,code:'LEVEL1',name:'Suniy daraja 1',level:'Daraja 1',capacity,teacherId:teacher.id,...groupDates};
  const g=await a.send('/groups','POST',groupBody);expect(g.status).toBe(201);const group=g.data;
- const pupil=await createStudent(a);const student=(await admitStudent(a,pupil,schoolClass)).data.student;
+ const [student]=await seedEnrolledStudents(schoolClass,[studentBody.firstName]);
  const currentYear=(await a.send('/academic/years')).data.items.find(y=>y.id===year.id);
  return {a,year:currentYear,schoolClass,subject,teacher,scheme,group,student,body,groupBody};
 }
@@ -1474,7 +1518,7 @@ async function internalFixture(pupils=4){
  const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,500);
  const subject=(await a.send('/academic/subjects','POST',subjectBody)).data;
  const teachers=[]; for(let i=0;i<5;i++)teachers.push(await createStaff(a,{employeeNo:String(i+1).padStart(5,'0'),subjectIds:[subject.id]}));
- const students=[]; for(let i=0;i<pupils;i++)students.push((await admitStudent(a,await createStudent(a),schoolClass)).data.student);
+ const students=await seedEnrolledStudents(schoolClass,Array(pupils).fill(studentBody.firstName));
  const scheme=(await a.send('/groups/schemes','POST',{academicYearId:year.id,subjectId:subject.id,code:'INTERNAL',name:'Suniy sinf ichida',mode:'INTERNAL_GROUP',classIds:[schoolClass.id],...groupDates})).data;
  const body={schemeId:scheme.id,code:'G1',name:'Guruh 1',capacity:2,teacherId:teachers[0].id,...groupDates};
  return {a,year,schoolClass,subject,teachers,students,scheme,body};
@@ -1615,7 +1659,7 @@ async function exportGroups(a:Agent,schemeId:string,body:unknown={scope:'ALL',da
 describe('group workflow: scoped Excel exports and level teacher information',()=>{
  it('exports all matching pages as styled import-compatible text with only the five allowed fields',async()=>{
   const {a,year,schoolClass,scheme,group,student}=await groupFixture(40);
-  for(let i=0;i<27;i++){const p=await createStudent(a,{firstName:'Roster_'+i});await admitStudent(a,p,schoolClass);}
+  await seedEnrolledStudents(schoolClass,Array.from({length:27},(_,i)=>'Roster_'+i));
   const excludedClass=(await a.send('/academic/classes','POST',{...classFields,code:'8-Z',grade:8,label:'Z',academicYearId:year.id,capacity:30})).data;
   const outsider=await createStudent(a,{firstName:'DoNotExportOutsideScheme'});await admitStudent(a,outsider,excludedClass);
   expect((await a.send('/groups/'+group.id+'/members','POST',membersBody(group,[student.id]))).status).toBe(201);
@@ -1833,14 +1877,24 @@ const scheduleSlots=(days=5,count=2,start=510)=>Array.from({length:days},(_,d)=>
 async function scheduleFixture(){
  const {a}=await enrolled(),now=scheduleToday(),start=scheduleAdd(now,(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7),end=scheduleAdd(start,50);
  const post=async(path:string,body:unknown)=>{const r=await a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data;};
- const year=await post('/academic/years',{name:'Suniy jadval yili',startDate:now,endDate:end});
- const term=await post('/academic/years/'+year.id+'/terms',{name:'Suniy chorak',order:1,startDate:now,endDate:end});
- const subject=await post('/academic/subjects',{code:'SCH_MATH',name:'Suniy matematika'}),second=await post('/academic/subjects',{code:'SCH_ENG',name:'Suniy ingliz tili'});
- const room=await post('/academic/rooms',{code:'SCH1',name:'Suniy xona',capacity:30,type:'GENERAL'}),room2=await post('/academic/rooms',{code:'SCH2',name:'Suniy xona 2',capacity:30,type:'GENERAL'});
- const c=await post('/academic/classes',{academicYearId:year.id,code:'3A',grade:3,label:'A',shift:'MORNING',capacity:24,mainRoomId:room.id});
- const c2=await post('/academic/classes',{academicYearId:year.id,code:'3B',grade:3,label:'B',shift:'MORNING',capacity:24,mainRoomId:room2.id});
- const teacher=await post('/staff',{employeeNo:'SCH1',lastName:'Suniy',firstName:'Teacher',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id,second.id]});
- const teacher2=await post('/staff',{employeeNo:'SCH2',lastName:'Suniy',firstName:'Teacher2',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:now,subjectIds:[subject.id,second.id]});
+ // Catalog/staff creation has dedicated API suites. Prepare those prerequisites
+ // in one guarded fixture transaction; plan/bell creation and every schedule
+ // operation under test still use the real authenticated/audited API below.
+ const seeded=await fixtures.$transaction(async(tx:any)=>{
+  const year=await tx.academicYear.create({data:{schoolId:'school',name:'Suniy jadval yili',startDate:new Date(now),endDate:new Date(end)}});
+  const term=await tx.term.create({data:{schoolId:'school',academicYearId:year.id,name:'Suniy chorak',order:1,startDate:new Date(now),endDate:new Date(end)}});
+  const subjects=await tx.subject.createManyAndReturn({data:[{schoolId:'school',code:'SCH_MATH',name:'Suniy matematika'},{schoolId:'school',code:'SCH_ENG',name:'Suniy ingliz tili'}]});
+  const subject=subjects.find((x:any)=>x.code==='SCH_MATH'),second=subjects.find((x:any)=>x.code==='SCH_ENG');
+  const rooms=await tx.room.createManyAndReturn({data:[{schoolId:'school',code:'SCH1',name:'Suniy xona',capacity:30,type:'GENERAL'},{schoolId:'school',code:'SCH2',name:'Suniy xona 2',capacity:30,type:'GENERAL'}]});
+  const room=rooms.find((x:any)=>x.code==='SCH1'),room2=rooms.find((x:any)=>x.code==='SCH2');
+  const classes=await tx.schoolClass.createManyAndReturn({data:[{schoolId:'school',academicYearId:year.id,code:'3A',grade:3,label:'A',shift:'MORNING',capacity:24,mainRoomId:room.id},{schoolId:'school',academicYearId:year.id,code:'3B',grade:3,label:'B',shift:'MORNING',capacity:24,mainRoomId:room2.id}]});
+  const c=classes.find((x:any)=>x.code==='3A'),c2=classes.find((x:any)=>x.code==='3B');
+  const teachers=await tx.staffProfile.createManyAndReturn({data:[{schoolId:'school',employeeNo:'SCH1',lastName:'Suniy',firstName:'Teacher',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:new Date(now)},{schoolId:'school',employeeNo:'SCH2',lastName:'Suniy',firstName:'Teacher2',kind:'TEACHER',position:'O‘qituvchi',phone:'',startDate:new Date(now)}]});
+  await tx.staffSubject.createMany({data:teachers.flatMap((t:any)=>subjects.map((s:any)=>({schoolId:'school',staffId:t.id,subjectId:s.id})))});
+  const teacher=teachers.find((x:any)=>x.employeeNo==='SCH1'),teacher2=teachers.find((x:any)=>x.employeeNo==='SCH2');
+  return {year,term,subject,second,room,room2,c,c2,teacher:{...teacher,subjectIds:subjects.map((s:any)=>s.id)},teacher2:{...teacher2,subjectIds:subjects.map((s:any)=>s.id)}};
+ });
+ const {year,term,subject,second,room,room2,c,c2,teacher,teacher2}=JSON.parse(JSON.stringify(seeded));
  const plan=await post('/groups/plans',{classId:c.id,subjectId:subject.id,teacherId:teacher.id,startDate:start,endDate:end});
  const bell=await post('/schedule/times',{academicYearId:year.id,name:'Suniy asosiy vaqtlar',shift:'MORNING',weekDays:5,startDate:start,endDate:end,slots:scheduleSlots()});
  const slot=bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===1),body={termId:term.id,slotId:slot.id,planId:plan.id,roomId:room.id,startDate:start,endDate:end};

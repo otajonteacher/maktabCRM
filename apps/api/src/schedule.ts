@@ -1010,7 +1010,18 @@ export class ScheduleService {
         // Preview executes these same scoped writes and DB conflict guards but
         // always rolls them back. Confirm cannot bypass validation by forging IDs
         // or a digest, and preview leaves no data/audit artifacts.
-        await tx.scheduleLesson.createMany({ data });
+        // Keep the same INSERT statement/row guards for preview and confirm,
+        // with one bound JSON document instead of thousands of ORM parameters.
+        const rows = data.map(x => ({
+          id: x.id, seriesId: x.seriesId, slotId: x.slotId, planId: x.planId,
+          groupId: x.groupId, roomId: x.roomId, teacherId: x.teacherId,
+          startDate: typeof x.startDate === 'string' ? x.startDate.slice(0,10) : stamp(x.startDate),
+          endDate: typeof x.endDate === 'string' ? x.endDate.slice(0,10) : stamp(x.endDate),
+        }));
+        await tx.$executeRaw`
+          INSERT INTO "ScheduleLesson" ("id","seriesId","schoolId","termId","slotId","planId","groupId","roomId","teacherId","startDate","endDate")
+          SELECT r."id",r."seriesId",${sid},${to.id}::uuid,r."slotId",r."planId",r."groupId",r."roomId",r."teacherId",r."startDate",r."endDate"
+          FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("id" uuid,"seriesId" uuid,"slotId" uuid,"planId" uuid,"groupId" uuid,"roomId" uuid,"teacherId" uuid,"startDate" date,"endDate" date)`;
         const result = {
           sourceTerm: from,
           targetTerm: to,

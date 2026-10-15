@@ -10,7 +10,7 @@ const { createApp } = require('../apps/api/dist/app'), { digest, token } = requi
 const { Database } = require('../apps/api/dist/database'), { JournalService } = require('../apps/api/dist/journal');
 if (process.env.MAKTABCRM_TEST_DB !== '1' || !/^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(new URL(process.env.DATABASE_URL!).pathname))
     throw Error('Separate test database required');
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) }), fixtures = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.MIGRATION_DATABASE_URL }) }), migration = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),errorFormat:'minimal' }), fixtures = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.MIGRATION_DATABASE_URL }),errorFormat:'minimal' }), migration = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
 let app: any, base = '', fixture: any;
 const syntheticPassword = 'Synthetic-journal-test-only-2026!';
 class Agent {

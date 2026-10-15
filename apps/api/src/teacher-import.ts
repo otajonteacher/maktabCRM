@@ -386,18 +386,18 @@ export class TeacherImportService implements OnModuleDestroy {
         normalizedHash(checked.bodies) !== preview.normalizedHash
       )
         throw new ImportError("IMPORT_CHANGED", 409);
-      // Keep each statement below PostgreSQL's parameter limit and serialize adapter queries in this transaction.
+      // Use one bound JSON parameter per bounded batch, instead of compiling
+      // thousands of ORM value parameters. Row triggers, FKs and uniqueness
+      // checks still run, under the same actor/school locks and atomic audit.
       const created: { id: string; employeeNo: string }[] = [];
       for (let start = 0; start < checked.bodies.length; start += 1000) {
+        const rows = checked.bodies.slice(start, start + 1000).map(body => this.staff.data(body));
         created.push(
-          ...(await tx.staffProfile.createManyAndReturn({
-            data: checked.bodies.slice(start, start + 1000).map((body) => ({
-              schoolId: req.actor.schoolId,
-              importId: id,
-              ...this.staff.data(body),
-            })),
-            select: { id: true, employeeNo: true },
-          })),
+          ...(await tx.$queryRaw<{ id: string; employeeNo: string }[]>`
+            INSERT INTO "StaffProfile" ("id","schoolId","importId","employeeNo","lastName","firstName","middleName","phone","kind","position","startDate")
+            SELECT gen_random_uuid(),${req.actor.schoolId},${id}::uuid,r."employeeNo",r."lastName",r."firstName",r."middleName",r."phone",r."kind"::"StaffKind",r."position",r."startDate"::date
+            FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("employeeNo" text,"lastName" text,"firstName" text,"middleName" text,"phone" text,"kind" text,"position" text,"startDate" text)
+            RETURNING "id","employeeNo"`),
         );
       }
       const byNumber = new Map(created.map((row) => [row.employeeNo, row.id]));
@@ -408,10 +408,13 @@ export class TeacherImportService implements OnModuleDestroy {
           subjectId,
         })),
       );
-      for (let start = 0; start < assignments.length; start += 5000)
-        await tx.staffSubject.createMany({
-          data: assignments.slice(start, start + 5000),
-        });
+      for (let start = 0; start < assignments.length; start += 5000) {
+        const rows = assignments.slice(start, start + 5000).map(({ staffId, subjectId }) => ({ staffId, subjectId }));
+        await tx.$executeRaw`
+          INSERT INTO "StaffSubject" ("id","schoolId","staffId","subjectId")
+          SELECT gen_random_uuid(),${req.actor.schoolId},r."staffId",r."subjectId"
+          FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r("staffId" uuid,"subjectId" uuid)`;
+      }
       await tx.teacherImport.update({
         where: { id },
         data: {

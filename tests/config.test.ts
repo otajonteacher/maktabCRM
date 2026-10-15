@@ -17,6 +17,20 @@ describe('startup configuration privacy', () => {
     expect(result.stderr + result.stdout).not.toContain(synthetic);
     expect(result.stderr + result.stdout).not.toContain(environment.DATABASE_URL);
   });
+  it('rejects invalid production configuration before loading application resources', () => {
+    const probe = `const Module = require('node:module');
+      const load = Module._load;
+      Module._load = function(name, ...rest) {
+        if (name === './app') { process.stderr.write('APPLICATION_LOADED_BEFORE_VALIDATION'); throw Error('Application resource probe'); }
+        return load.call(this, name, ...rest);
+      };
+      require('./apps/api/dist/production.js');`;
+    const result = spawnSync(process.execPath, ['-e', probe], {env: environment, encoding: 'utf8'});
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('API ishga tushmadi. Baza ulanishi va maxfiy konfiguratsiyani tekshiring.');
+    expect(result.stderr + result.stdout).not.toContain(synthetic);
+    expect(result.stderr + result.stdout).not.toContain(environment.DATABASE_URL);
+  });
 });
 
 describe('explicit production ingress configuration',()=>{
