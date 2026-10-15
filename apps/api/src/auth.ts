@@ -39,7 +39,13 @@ export class AuthService {
     await this.limit('account:' + login, 5);
     const user = await this.db.user.findUnique({where: {login}});
     const valid = await argon2.verify(user?.passwordHash || await this.dummy, body.password);
-    if (!valid || !user?.active || !(new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role)) {
+    const linked = valid && user && (user.role === Role.TEACHER
+      ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
+      : user.role === Role.PARENT ? await this.db.guardian.count({where:{schoolId:user.schoolId,userId:user.id,active:true}})
+      : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id}})
+      : user.role === Role.ASSISTANT ? await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}})
+      : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
+    if (!valid || !user?.active || !linked) {
       await this.denied(user?.id || null, user?.name, user?.role); throw new UnauthorizedException();
     }
     const raw = token();

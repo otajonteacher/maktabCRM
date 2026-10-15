@@ -240,7 +240,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
               {plans?.items.map((p) => (
                 <tr key={p.id}>
                   <td>{p.schoolClass.code}</td>
-                  <td>{p.subject.name}</td>
+                  <td>{p.mode==='WHOLE_CLASS'?<Link className="text-button" href={`/dashboard/journal?year=${year.id}&scope=${p.id}`}>{p.subject.name}<ArrowUpRight size={13}/></Link>:p.subject.name}</td>
                   <td>{modeNames[p.mode]}</td>
                   <td>
                     {p.teacher

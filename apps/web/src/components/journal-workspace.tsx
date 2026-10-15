@@ -1,0 +1,63 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { BookOpen, GraduationCap, LogOut, ShieldCheck } from 'lucide-react';
+import { api } from '@/lib/api';
+import { civilDate } from '@/lib/academic';
+import { JournalPerson, journalName, markNames } from '@/lib/journal';
+import { Button } from './button';
+import { JournalManager } from './journal-manager';
+type Mine = {
+    students: JournalPerson[];
+    items: {
+        id: string;
+        studentId: string;
+        score: number | null;
+        status: string;
+        comment: string;
+        lesson: {
+            date: string;
+            subjectName: string;
+            topic: string;
+            ordinal: number;
+        };
+        assessment: {
+            name: string;
+            kind: string;
+        };
+    }[];
+    finals: {
+        termId: string;
+        studentId: string;
+        subjectName: string;
+        termName: string;
+        value: number;
+    }[];
+    annuals: {
+        studentId: string;
+        subjectName: string;
+        yearName: string;
+        value: number;
+    }[];
+    page: number;
+    hasNext: boolean;
+};
+export function JournalWorkspace({ name, role }: {
+    name: string;
+    role: string;
+}) {
+    const personal = role === 'PARENT' || role === 'STUDENT';
+    const [data, setData] = useState<Mine | null>(null), [page, setPage] = useState(1), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+    useEffect(() => { if (!personal)
+        return; const c = new AbortController(); setData(null); api<Mine>('/journal/mine?page=' + page, { signal: c.signal }).then(d => { if (!c.signal.aborted)
+        setData(d); }).catch(e => { if (!c.signal.aborted)
+        setError(e instanceof Error ? e.message : 'Baholar ochilmadi.'); }); return () => c.abort(); }, [personal, page]);
+    async function logout() { setBusy(true); try {
+        await api('/auth/logout', { method: 'POST' });
+        window.location.assign('/login');
+    }
+    catch {
+        setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');
+        setBusy(false);
+    } }
+    return <div className="journal-personal"><header className="topbar"><span className="journal-personal-brand"><GraduationCap size={24}/>MaktabCRM</span><span className="muted">{name}</span><Button secondary disabled={busy} onClick={logout} aria-label="Tizimdan chiqish"><LogOut size={17}/></Button></header><main><div className="page-heading"><div><span className="eyebrow">{role === 'TEACHER' ? 'O‘QITUVCHI KABINETI' : role === 'PARENT' ? 'OTA-ONA KABINETI' : role === 'STUDENT' ? 'O‘QUVCHI KABINETI' : 'YORDAMCHI KABINETI'}</span><h1>{personal ? 'Baholar va natijalar' : 'Elektron jurnal'}</h1><p className="muted">{personal ? 'Faqat sizga ruxsat berilgan o‘quvchi ma’lumotlari' : 'Sizga biriktirilgan darslar va jurnal vakolatlari'}</p></div><ShieldCheck size={23}/></div>{error && <p className="alert error" role="alert">{error}</p>}{!personal ? <JournalManager /> : !data ? <p role="status">Baholar yuklanmoqda…</p> : <>{data.students.map(p => <section className="card" key={p.id}><div className="card-heading"><div><h2>{journalName(p)}</h2><p className="muted">{p.studentNo}</p></div><BookOpen size={23}/></div><div className="journal-own-marks">{data.items.filter(m => m.studentId === p.id).map(m => <article key={m.id}><div><strong>{m.lesson.subjectName}</strong><small>{civilDate(m.lesson.date)} · {m.lesson.ordinal}-dars · {m.assessment.name}</small>{m.lesson.topic && <p>{m.lesson.topic}</p>}{m.comment && <p className="journal-own-comment">{m.comment}</p>}</div><span className="journal-own-score">{m.status === 'SCORED' ? m.score : markNames[m.status]}</span></article>)}{!data.items.some(m => m.studentId === p.id) && <p className="muted">Bu sahifada baho yo‘q.</p>}</div><h3>Yakunlangan choraklar</h3><div className="journal-policy-list">{data.finals.filter(f => f.studentId === p.id).map(f => <div key={f.termId + f.subjectName}><strong>{f.subjectName} · {f.termName}</strong><span className="journal-score">{f.value}</span></div>)}{!data.finals.some(f => f.studentId === p.id) && <p className="muted">Yakuniy natijalar chorak yopilgach ko‘rinadi.</p>}{data.annuals?.filter(a => a.studentId === p.id).map(a => <div key={a.yearName + a.subjectName}><strong>{a.subjectName} · {a.yearName} · Yillik</strong><span className="journal-score">{a.value}</span></div>)}</div></section>)}{!data.students.length && <section className="card"><h2>Ko‘rish uchun o‘quvchi bog‘lanmagan</h2><p className="muted">Bog‘lanishni tekshirish uchun maktab ma’muriyatiga murojaat qiling.</p></section>}<div className="journal-actions"><Button secondary disabled={page === 1} onClick={() => setPage(page - 1)}>Oldingi</Button><span>{page}-sahifa</span><Button secondary disabled={!data.hasNext} onClick={() => setPage(page + 1)}>Keyingi</Button></div></>}</main></div>;
+}

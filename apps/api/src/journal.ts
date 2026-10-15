@@ -1,0 +1,825 @@
+import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException,HttpException } from '@nestjs/common';
+import { Prisma, JournalLesson } from '@prisma/client';
+import { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import * as argon2 from 'argon2';
+import { Database } from './database';
+import { Authenticated, AuthRequest, Director } from './security';
+import { audit } from './audit';
+import { dateOnly, nextDate, schoolToday } from './student-rules';
+import { JournalError, calculate, dayOpen, rounded, ResultSource, stamp } from './journal-rules';
+import { AccountBody,AccountStateBody, AssessmentBody, CancelJournal, GrantBody, JournalQuery, OpenJournal, PermissionBody, PolicyBody, ReasonBody, SaveJournal, TermJournalBody } from './journal-dto';
+import { workbookParts, worksheet, XLSX_MIME } from './xlsx-workbook';
+import { zipParts } from './teacher-xlsx';
+type Tx = Prisma.TransactionClient;
+const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
+const person = { id: true, lastName: true, firstName: true, middleName: true } as const;
+const studentSelect = { ...person, studentNo: true } as const;
+const fullname = (p: {
+    lastName: string;
+    firstName: string;
+    middleName: string;
+}) => [p.lastName, p.firstName, p.middleName].filter(Boolean).join(' ');
+const sourceSelect = { id: true, schoolId: true, seriesId: true, termId: true, teacherId: true, planId: true, groupId: true, startDate: true, endDate: true,
+    slot: { select: { ordinal: true, weekday: true, startMinute: true, endMinute: true } }, room: { select: { name: true } }, teacher: { select: { ...person, userId: true, active: true,startDate:true,endDate:true } },
+    plan: { select: { id: true, subjectId: true, teacherId: true, startDate: true, endDate: true, subject: { select: { name: true } }, schoolClass: { select: { id: true, code: true, academicYearId: true } } } },
+    group: { select: { id: true, name: true, startDate: true, endDate: true, scheme: { select: { mode: true, academicYearId: true, subjectId: true, subject: { select: { name: true } } } } } } } as const;
+type Source = Prisma.ScheduleLessonGetPayload<{
+    select: typeof sourceSelect;
+}>;
+type Access = {
+    read: boolean;
+    correct: boolean;
+    reopen: boolean;
+    manage: boolean;
+    staffId: string | null;
+};
+const scopeOf = (s: Source) => s.groupId || s.planId!;
+const subjectOf = (s: Source) => s.group?.scheme.subjectId || s.plan!.subjectId;
+const yearOf = (s: Source) => s.group?.scheme.academicYearId || s.plan!.schoolClass.academicYearId;
+@Injectable()
+export class JournalService {
+    private readonly exports=new Set<string>();
+    constructor(private readonly db: Database) { }
+    async transaction<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, readOnly=false,otherUserId?:string) {
+        try {
+            return await this.db.$transaction(async (tx) => {
+                if(otherUserId)await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" IN (${r.actor.id}::uuid,${otherUserId}::uuid) ORDER BY "id" FOR UPDATE`);
+                else await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id"=${r.actor.id}::uuid FOR UPDATE`;
+                await tx.$queryRaw `SELECT "id" FROM "Session" WHERE "id"=${r.sessionId}::uuid FOR UPDATE`;
+                const [u, s] = await Promise.all([tx.user.findUnique({ where: { id: r.actor.id },select:{id:true,active:true,role:true,schoolId:true,securityVersion:true} }), tx.session.findUnique({ where: { id: r.sessionId } })]);
+                const now = new Date();
+                if (!u?.active || u.role !== r.actor.role || u.schoolId !== r.actor.schoolId || u.securityVersion !== r.actor.securityVersion || !s || s.userId !== u.id || s.securityVersion !== u.securityVersion || s.expiresAt <= now || s.lastSeenAt.getTime() <= now.getTime() - 1800000)
+                    throw new ForbiddenException();
+                if(readOnly) await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR SHARE`;
+                else await tx.$queryRaw `SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR UPDATE`;
+                return work(tx);
+            }, { maxWait: 5000, timeout: 10000 });
+        }
+        catch (e) {
+            if (e instanceof ForbiddenException || e instanceof JournalError && e.getStatus() === 403)
+                await this.db.$transaction(tx => audit(tx, { actorId: r.actor.id, actorName: r.actor.name, actorRole: r.actor.role, action: 'ACCESS_DENIED', entityId: 'journal-authorization' }));
+            if (e instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2025', 'P2034'].includes(e.code))
+                throw new JournalError('JOURNAL_STALE');
+            throw e;
+        }
+    }
+    async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){return this.transaction(r,work,true)}
+    async access(tx: Tx, r: AuthRequest): Promise<Access> {
+        if (r.actor.role === 'DIRECTOR')
+            return { read: true, correct: true, reopen: true, manage: true, staffId: null };
+        if (r.actor.role === 'ASSISTANT') {
+            const p = await tx.journalPermission.findFirst({ where: { userId: r.actor.id, schoolId: r.actor.schoolId } });
+            if (!p?.canRead)
+                throw new ForbiddenException();
+            return { read: true, correct: p.canCorrect, reopen: p.canReopen, manage: false, staffId: null };
+        }
+        if (r.actor.role === 'TEACHER') {
+            const p = await tx.staffProfile.findFirst({ where: { userId: r.actor.id, schoolId: r.actor.schoolId, active: true, kind: 'TEACHER' }, select: { id: true } });
+            if (p)
+                return { read: true, correct: false, reopen: false, manage: false, staffId: p.id };
+        }
+        throw new ForbiddenException();
+    }
+    async record(tx: Tx, r: AuthRequest, action: string, entityId: string, after: unknown, before?: unknown, reason?: string) { await audit(tx, { actorId: r.actor.id, actorName: r.actor.name, actorRole: r.actor.role, action, entityId, after: json(after), ...(before !== undefined ? { before: json(before) } : {}), ...(reason ? { reason } : {}) }); }
+    async term(tx: Tx, r: AuthRequest, id?: string) { if (!id)
+        throw new JournalError('JOURNAL_SOURCE', 400); const t = await tx.term.findFirst({ where: { id, schoolId: r.actor.schoolId }, include: { academicYear: { select: { status: true } } } }); if (!t)
+        throw new NotFoundException(); return t; }
+    async canScope(tx: Tx, r: AuthRequest, a: Access, scopeId: string, termId: string) {
+        if (!a.staffId)
+            return;
+        const t = await this.term(tx, r, termId);
+        const count = await tx.scheduleLesson.count({ where: { schoolId: r.actor.schoolId, termId, teacherId: a.staffId, OR: [{ planId: scopeId }, { groupId: scopeId }] } });
+        const saved = await tx.journalLesson.count({ where: { schoolId: r.actor.schoolId, termId, scopeId, teacherId: a.staffId } });
+        if (!count && !saved)
+            throw new ForbiddenException();
+    }
+    async lesson(tx: Tx, r: AuthRequest, id: string, a: Access) { const l = await tx.journalLesson.findFirst({ where: { id, schoolId: r.actor.schoolId } }); if (!l)
+        throw new NotFoundException(); await this.canScope(tx, r, a, l.scopeId, l.termId); return l; }
+    async window(tx: Tx, r: AuthRequest, l: JournalLesson, a: Access, reason?: string) {
+        const t = await this.term(tx, r, l.termId), state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+        if ((t.status === 'CLOSED' && !state) || state?.closedAt || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
+            throw new JournalError('JOURNAL_TERM_CLOSED');
+        if (stamp(l.date) > schoolToday())
+            throw new JournalError('JOURNAL_FUTURE');
+        if (l.cancelled)
+            throw new JournalError('JOURNAL_SOURCE');
+        if (a.staffId) {
+            if (l.teacherId !== a.staffId)
+                throw new ForbiddenException();
+            // A grant only restores the time window; it never creates an underlying teacher assignment.
+            const source = await tx.scheduleLesson.findFirst({ where: { id: l.sourceId, schoolId: r.actor.schoolId }, select: sourceSelect });
+            if (!source || !await this.assignment(tx, r, source, l.date, a.staffId))
+                throw new ForbiddenException();
+            if (!dayOpen(stamp(l.date)) && !await tx.journalGrant.count({ where: { schoolId: r.actor.schoolId, lessonId: l.id, userId: r.actor.id, revokedAt: null, expiresAt: { gt: new Date() } } }))
+                throw new JournalError('JOURNAL_CLOSED');
+        }
+        else if (!a.correct)
+            throw new ForbiddenException();
+        if (!dayOpen(stamp(l.date)) && !a.staffId && !reason)
+            throw new JournalError('JOURNAL_REASON', 400);
+    }
+    async assignment(tx: Tx, r: AuthRequest, s: Source, date: Date, staffId: string) {
+        if (s.teacherId !== staffId ||s.teacher.startDate>date||s.teacher.endDate&&s.teacher.endDate<date||stamp(date)>=schoolToday()&&!s.teacher.active)
+            return false;
+        if (s.plan)
+            return s.plan.teacherId === staffId && s.plan.startDate <= date && s.plan.endDate > date;
+        return !!await tx.groupTeacherAssignment.count({ where: { schoolId: r.actor.schoolId, groupId: s.groupId!, teacherId: staffId, startDate: { lte: date }, endDate: { gt: date } } });
+    }
+    async catalog(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const a = await this.access(tx, r), sid = r.actor.schoolId;
+            const years = await tx.academicYear.findMany({ where: { schoolId: sid }, select: { id: true, name: true, status: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 100 });
+            const yearId = q.academicYearId || years.find(y => y.status === 'ACTIVE')?.id || years[0]?.id;
+            const terms = yearId ? await tx.term.findMany({ where: { schoolId: sid, academicYearId: yearId }, select: { id: true, name: true, startDate: true, endDate: true, status: true, version: true }, orderBy: { order: 'asc' } }) : [];
+            const scopeTerm=!q.termId&&q.scopeId&&yearId?await tx.scheduleLesson.findFirst({where:{schoolId:sid,OR:[{planId:q.scopeId},{groupId:q.scopeId}],slot:{schedule:{academicYearId:yearId}},...(a.staffId?{teacherId:a.staffId}:{})},select:{termId:true},orderBy:{startDate:'desc'}}):null;
+            const termId = q.termId || scopeTerm?.termId || terms.find(t => t.status === 'OPEN')?.id || terms[0]?.id;
+            if (q.termId && !terms.some(t => t.id === q.termId))
+                throw new NotFoundException();
+            // Count course scopes, not repeated weekly periods or historical revisions.
+            const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
+            const saved = termId ? await tx.journalLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: { scopeId: true, scopeName: true, subjectId: true, subjectName: true, mode: true }, distinct: ['scopeId'], take: 1001 }) : [];
+            if (sources.length > 1000 || saved.length > 1000)
+                throw new JournalError('JOURNAL_LIMIT', 400);
+            const scopes = new Map<string, {
+                id: string;
+                name: string;
+                subjectId: string;
+                subjectName: string;
+                mode: string;
+            }>();
+            for (const s of sources)
+                scopes.set(scopeOf(s), { id: scopeOf(s), name: s.group?.name || s.plan!.schoolClass.code, subjectId: subjectOf(s), subjectName: s.group?.scheme.subject.name || s.plan!.subject.name, mode: s.group?.scheme.mode || 'WHOLE_CLASS' });
+            for (const s of saved)
+                if (!scopes.has(s.scopeId))
+                    scopes.set(s.scopeId, { id: s.scopeId, name: s.scopeName, subjectId: s.subjectId, subjectName: s.subjectName, mode: s.mode });
+            const school = await tx.school.findUniqueOrThrow({ where: { id: sid }, select: { name: true, shortName: true, color: true, slogan: true } });
+            return { school, years, terms, scopes: [...scopes.values()].sort((x, y) => x.name.localeCompare(y.name, 'uz')), yearId, termId, access: a, serverNow: new Date().toISOString() };
+        });
+    }
+    async sources(tx: Tx, r: AuthRequest, scopeId: string, termId: string) { return tx.scheduleLesson.findMany({ where: { schoolId: r.actor.schoolId, termId, OR: [{ planId: scopeId }, { groupId: scopeId }] }, select: sourceSelect, orderBy: { startDate: 'asc' }, take: 1001 }); }
+    async roster(tx: Tx, r: AuthRequest, s: Source, date: Date) {
+        const where: Prisma.ClassEnrollmentWhereInput = { schoolId: r.actor.schoolId, startDate: { lte: date }, endDate: { gt: date } };
+        if (s.plan)
+            where.classId = s.plan.schoolClass.id;
+        else
+            where.groupMemberships = { some: { schoolId: r.actor.schoolId, groupId: s.groupId!, startDate: { lte: date }, endDate: { gt: date } } };
+        const rows = await tx.classEnrollment.findMany({ where, select: { studentId: true, classId: true, schoolClass: { select: { code: true } } }, take: 5001 });
+        if (rows.length > 5000)
+            throw new JournalError('JOURNAL_LIMIT', 400);
+        return rows;
+    }
+    async open(r: AuthRequest, b: OpenJournal) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r), date = dateOnly(b.date), s = await tx.scheduleLesson.findFirst({ where: { id: b.sourceId, schoolId: r.actor.schoolId }, select: sourceSelect });
+            if (!s || !s.termId)
+                throw new NotFoundException();
+            await this.canScope(tx, r, a, scopeOf(s), s.termId);
+            const existing = await tx.journalLesson.findUnique({ where: { seriesId_date: { seriesId: s.seriesId, date } } });
+            if (existing)
+                return { id: existing.id };
+            const t = await this.term(tx, r, s.termId);
+            if (b.date > schoolToday())
+                throw new JournalError('JOURNAL_FUTURE');
+            if (s.startDate > date || s.endDate <= date || t.startDate > date || t.endDate < date || (date.getUTCDay() || 7) !== s.slot.weekday || !await this.assignment(tx, r, s, date, s.teacherId))
+                throw new JournalError('JOURNAL_SOURCE');
+            const state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+            if ((t.status === 'CLOSED' && !state) || state?.closedAt || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
+                throw new JournalError('JOURNAL_TERM_CLOSED');
+            if (a.staffId && (a.staffId !== s.teacherId || !dayOpen(b.date)))
+                throw new JournalError('JOURNAL_CLOSED');
+            if (!a.staffId && !a.correct)
+                throw new ForbiddenException();
+            const l = await tx.journalLesson.create({ data: { schoolId: r.actor.schoolId, sourceId: s.id, seriesId: s.seriesId, scopeId: scopeOf(s), academicYearId: yearOf(s), termId: t.id, subjectId: subjectOf(s), teacherId: s.teacherId, groupId: s.groupId, date, ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, mode: s.group?.scheme.mode || 'WHOLE_CLASS', subjectName: s.group?.scheme.subject.name || s.plan!.subject.name, teacherName: fullname(s.teacher), scopeName: s.group?.name || s.plan!.schoolClass.code, roomName: s.room.name } });
+            const roster = await this.roster(tx, r, s, date);
+            if (roster.length)
+                await tx.journalParticipant.createMany({ data: roster.map(p => ({ schoolId: r.actor.schoolId, lessonId: l.id, studentId: p.studentId, classId: p.classId, classCode: p.schoolClass.code })) });
+            await tx.journalAssessment.create({ data: { schoolId: r.actor.schoolId, lessonId: l.id, kind: 'CURRENT', name: 'Joriy baholash' } });
+            await this.record(tx, r, 'JOURNAL_LESSON_OPENED', l.id, { sourceId: s.id, date: b.date, students: roster.length });
+            return { id: l.id };
+        });
+    }
+    async detail(r: AuthRequest, id: string, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const a = await this.access(tx, r), l = await this.lesson(tx, r, id, a);
+            const all = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id }, orderBy: { studentId: 'asc' } });
+            const ids = all.map(x => x.studentId), pupils = await tx.student.findMany({ where: { schoolId: r.actor.schoolId, id: { in: ids }, ...(q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { studentNo: { contains: q.q, mode: 'insensitive' } }] } : {}) }, select: studentSelect, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 });
+            const assessments = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+            const marks = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, studentId: { in: pupils.map(x => x.id) } } });
+            const grants = await tx.journalGrant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, revokedAt: null, expiresAt: { gt: new Date() }, ...(a.staffId ? { userId: r.actor.id } : {}) }, select: { id: true, userId: true, expiresAt: true }, take: 100 });
+            let editable = true, lockMessage = '';
+            try {
+                await this.window(tx, r, l, a, 'read-window-check');
+            }
+            catch (e) {
+                editable = false;
+                lockMessage = e instanceof JournalError ? String((e.getResponse() as {
+                    message: string;
+                }).message) : 'Bu darsni o‘zgartirish vakolati yo‘q.';
+            }
+            const teacher = await tx.staffProfile.findFirst({ where: { id: l.teacherId, schoolId: r.actor.schoolId }, select: { userId: true } });
+            const courseLessons = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, termId: l.termId, scopeId: l.scopeId, date: { lte: l.date } }, select: { id: true } });
+            const retakeRoots = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: courseLessons.map(x => x.id) }, rootId: null, id: { notIn: assessments.map(x => x.id) } }, select: { id: true, name: true, kind: true, lessonId: true }, take: 500 });
+            return { lesson: { ...l, privateNote: a.staffId && a.staffId !== l.teacherId ? '' : l.privateNote }, assessments, retakeRoots, students: pupils.map(p => ({ ...p, ...all.find(x => x.studentId === p.id) })), marks, total: all.length, page: q.page, hasNext: q.page * 50 < all.length, editable, lockMessage, grants, teacherUserId: teacher?.userId || null, access: a, serverNow: new Date().toISOString() };
+        });
+    }
+    async save(r: AuthRequest, id: string, b: SaveJournal) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r), l = await this.lesson(tx, r, id, a);
+            await this.window(tx, r, l, a, b.reason);
+            if (l.version !== b.version)
+                throw new JournalError('JOURNAL_STALE');
+            const assessment = await tx.journalAssessment.findFirst({ where: { id: b.assessmentId, schoolId: r.actor.schoolId, lessonId: id } });
+            if (!assessment)
+                throw new NotFoundException();
+            const ids = [...b.marks.map(m => m.studentId), ...b.attendance.map(x => x.studentId)];
+            if (new Set(b.marks.map(m => m.studentId)).size !== b.marks.length || new Set(b.attendance.map(m => m.studentId)).size !== b.attendance.length)
+                throw new JournalError('JOURNAL_MARK', 400);
+            const roster = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, studentId: { in: ids } } });
+            if (ids.some(x => !roster.some(p => p.studentId === x)))
+                throw new JournalError('JOURNAL_ROSTER', 400);
+            const old = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, assessmentId: assessment.id, studentId: { in: b.marks.map(x => x.studentId) } } });
+            const changes: unknown[] = [];
+            for (const m of b.marks) {
+                if ((m.status === 'SCORED') !== (m.score !== null))
+                    throw new JournalError('JOURNAL_MARK', 400);
+                const previous = old.find(x => x.studentId === m.studentId);
+                if ((previous?.version ?? -1) !== m.version)
+                    throw new JournalError('JOURNAL_STALE');
+                if (previous && a.staffId && previous.authorId !== r.actor.id)
+                    throw new JournalError('JOURNAL_AUTHOR', 403);
+                if ((previous || m.status === 'VOIDED') && !b.reason)
+                    throw new JournalError('JOURNAL_REASON', 400);
+                const data = { score: m.score, status: m.status, comment: m.comment, visibleComment: m.visibleComment };
+                const next = previous ? await tx.journalMark.update({ where: { id: previous.id, version: m.version }, data: { ...data, version: { increment: 1 }, updatedAt: new Date() } }) : await tx.journalMark.create({ data: { ...data, schoolId: r.actor.schoolId, lessonId: id, assessmentId: assessment.id, studentId: m.studentId, authorId: r.actor.id } });
+                changes.push({ studentId: m.studentId, before: previous || null, after: next });
+            }
+            const attendanceChanges: unknown[] = [];
+            for (const p of b.attendance) {
+                const previous = roster.find(x => x.studentId === p.studentId)!;
+                if (previous.attendance !== 'UNKNOWN' && !b.reason)
+                    throw new JournalError('JOURNAL_REASON', 400);
+                await tx.journalParticipant.update({ where: { lessonId_studentId: { lessonId: id, studentId: p.studentId } }, data: { attendance: p.attendance, attendanceNote: p.attendanceNote } });
+                attendanceChanges.push({ studentId: p.studentId, before: { attendance: previous.attendance, note: previous.attendanceNote }, after: p });
+            }
+            if ((l.topic && l.topic !== b.topic || l.privateNote && l.privateNote !== b.privateNote) && !b.reason)
+                throw new JournalError('JOURNAL_REASON', 400);
+            await tx.journalLesson.update({ where: { id, version: b.version }, data: { topic: b.topic, privateNote: b.privateNote, version: { increment: 1 } } });
+            await this.record(tx, r, 'JOURNAL_SAVED', id, { topic: b.topic, privateNote: b.privateNote, marks: changes, attendance: attendanceChanges, late: !dayOpen(stamp(l.date)) }, { topic: l.topic, privateNote: l.privateNote }, b.reason);
+            // Time is rechecked at the end, including requests crossing 20:00 or a grant's expiry while saving.
+            await this.window(tx, r, l, a, b.reason);
+            return { ok: true, version: b.version + 1 };
+        });
+    }
+    async assessment(r: AuthRequest, id: string, b: AssessmentBody) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r), l = await this.lesson(tx, r, id, a);
+            await this.window(tx, r, l, a, b.reason);
+            if (l.version !== b.version)
+                throw new JournalError('JOURNAL_STALE');
+            if(await tx.journalAssessment.count({where:{schoolId:r.actor.schoolId,lessonId:id}})>=100)throw new JournalError('JOURNAL_LIMIT',400);
+            if (b.rootId) {
+                const root = await tx.journalAssessment.findFirst({ where: { id: b.rootId, schoolId: r.actor.schoolId, rootId: null } }), base = root ? await tx.journalLesson.findUnique({ where: { id: root.lessonId } }) : null;
+                if (!root || !base || base.scopeId !== l.scopeId || base.termId !== l.termId || base.subjectId !== l.subjectId || base.date > l.date || root.kind !== b.kind)
+                    throw new JournalError('JOURNAL_RETAKE', 400);
+            }
+            const result = await tx.journalAssessment.create({ data: { schoolId: r.actor.schoolId, lessonId: id, kind: b.kind, name: b.name, rootId: b.rootId } });
+            await tx.journalLesson.update({ where: { id }, data: { version: { increment: 1 } } });
+            await this.record(tx, r, 'JOURNAL_ASSESSMENT_CREATED', result.id, result, undefined, b.reason);
+            await this.window(tx, r, l, a, b.reason);
+            return result;
+        });
+    }
+    async cancel(r: AuthRequest, id: string, b: CancelJournal) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (!a.correct)
+                throw new ForbiddenException();
+            const l = await this.lesson(tx, r, id, a);
+            await this.window(tx, r, l, a, b.reason);
+            if (l.version !== b.version)
+                throw new JournalError('JOURNAL_STALE');
+            await tx.journalLesson.update({ where: { id, version: b.version }, data: { cancelled: true, version: { increment: 1 } } });
+            await this.record(tx, r, 'JOURNAL_LESSON_CANCELLED', id, { cancelled: true }, l, b.reason);
+            return { ok: true };
+        });
+    }
+    async history(r: AuthRequest, id: string, q: JournalQuery) { return this.read(r, async (tx) => { const a = await this.access(tx, r), lesson = await this.lesson(tx, r, id, a); const items = await tx.auditEvent.findMany({ where: { entityId: id, action: { in: ['JOURNAL_SAVED', 'JOURNAL_LESSON_OPENED', 'JOURNAL_LESSON_CANCELLED'] } }, select: { id: true, action: true, actorName: true, createdAt: true, before: true, after: true, reason: true }, orderBy: { sequence: 'desc' }, skip: (q.page - 1) * 25, take: 26 }); const omitNote = (value: unknown) => { if (!value || typeof value !== 'object' || Array.isArray(value))
+        return value; const { privateNote, ...rest } = value as Record<string, unknown>; return rest; }; return { items: items.slice(0, 25).map(x => a.staffId && a.staffId !== lesson.teacherId ? { ...x, before: omitNote(x.before), after: omitNote(x.after) } : x), page: q.page, hasNext: items.length > 25 }; }); }
+    async grid(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const a = await this.access(tx, r), t = await this.term(tx, r, q.termId);
+            if (!q.scopeId)
+                throw new JournalError('JOURNAL_SOURCE', 400);
+            await this.canScope(tx, r, a, q.scopeId, t.id);
+            const from = q.from ? dateOnly(q.from) : t.startDate, to = q.to ? dateOnly(q.to) : t.endDate;
+            if (from > to || to.getTime() - from.getTime() > 62 * 86400000)
+                throw new JournalError('JOURNAL_LIMIT', 400);
+            const sources = await this.sources(tx, r, q.scopeId, t.id), saved = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, termId: t.id, scopeId: q.scopeId, date: { gte: from, lte: to } }, orderBy: [{ date: 'asc' }, { ordinal: 'asc' }], take: 1001 });
+            if (sources.length > 1000 || saved.length > 1000)
+                throw new JournalError('JOURNAL_LIMIT', 400);
+            if (!sources.length && !saved.length)
+                throw new NotFoundException();
+            const columns = new Map<string, {
+                key: string;
+                id: string | null;
+                sourceId: string;
+                date: string;
+                ordinal: number;
+                startMinute: number;
+                endMinute: number;
+                teacherName: string;
+                topic: string;
+                cancelled: boolean;
+                classIds: string[];
+            }>();
+            const rosterIds = new Set<string>(), eligibility = new Map<string, Set<string>>();
+            for (const s of sources) {
+                for (let date = new Date(Math.max(from.getTime(), s.startDate.getTime(), t.startDate.getTime())); date <= to && date < s.endDate && date <= t.endDate; date = nextDate(date)) {
+                    if ((date.getUTCDay() || 7) !== s.slot.weekday)
+                        continue;
+                    if (columns.size >= 300)
+                        throw new JournalError('JOURNAL_LIMIT', 400);
+                    const key = s.seriesId + ':' + stamp(date), roster = await this.roster(tx, r, s, date);
+                    eligibility.set(key, new Set(roster.map(x => x.studentId)));
+                    roster.forEach(x => rosterIds.add(x.studentId));
+                    columns.set(key, { key, id: null, sourceId: s.id, date: stamp(date), ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, teacherName: fullname(s.teacher), topic: '', cancelled: false, classIds: [...new Set(roster.map(x => x.classId))] });
+                }
+            }
+            const savedParticipants = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) } } });
+            for (const l of saved) {
+                const key = l.seriesId + ':' + stamp(l.date), parts = savedParticipants.filter(x => x.lessonId === l.id);
+                eligibility.set(key, new Set(parts.map(x => x.studentId)));
+                parts.forEach(x => rosterIds.add(x.studentId));
+                columns.set(key, { key, id: l.id, sourceId: l.sourceId, date: stamp(l.date), ordinal: l.ordinal, startMinute: l.startMinute, endMinute: l.endMinute, teacherName: l.teacherName, topic: l.topic, cancelled: l.cancelled, classIds: [...new Set(parts.map(x => x.classId))] });
+            }
+            const pupilWhere: Prisma.StudentWhereInput = { schoolId: r.actor.schoolId, id: { in: [...rosterIds] }, ...(q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { studentNo: { contains: q.q, mode: 'insensitive' } }] } : {}) };
+            const total = await tx.student.count({ where: pupilWhere }), students = await tx.student.findMany({ where: pupilWhere, select: studentSelect, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 });
+            const assessments = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+            const marks = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) }, studentId: { in: students.map(x => x.id) } } });
+            const subjectId = sources[0] ? subjectOf(sources[0]) : saved[0].subjectId, state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+            const calculated = state?.closedAt ? (state.results as unknown as Awaited<ReturnType<JournalService['resultRows']>>).filter(x => x.subjectId === subjectId && students.some(p => p.id === x.studentId)) : await this.resultRows(tx, r, t.id, students.map(x => x.id), subjectId);
+            return { term: t, columns: [...columns.values()].sort((x, y) => x.date.localeCompare(y.date) || x.ordinal - y.ordinal), students: students.map(p => ({ ...p, eligibleKeys: [...eligibility].filter(([, ids]) => ids.has(p.id)).map(([key]) => key) })), assessments, marks, averages: calculated.map(x => ({ studentId: x.studentId, average: x.average, count: x.count, status: x.status })), attendance: savedParticipants.filter(x => students.some(s => s.id === x.studentId)), total, page: q.page, hasNext: q.page * 50 < total, access: a, serverNow: new Date().toISOString() };
+        });
+    }
+    async policies(r: AuthRequest, q: JournalQuery) { return this.read(r, async (tx) => { await this.access(tx, r); if (r.actor.role !== 'DIRECTOR' && r.actor.role !== 'ASSISTANT')
+        throw new ForbiddenException(); return { items: await tx.gradingPolicy.findMany({ where: { schoolId: r.actor.schoolId, ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}), ...(q.subjectId ? { subjectId: q.subjectId } : {}) }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }], take: 100 }) }; }); }
+    async policy(r: AuthRequest, b: PolicyBody) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (!a.manage)
+                throw new ForbiddenException();
+            const year = await tx.academicYear.findFirst({ where: { id: b.academicYearId, schoolId: r.actor.schoolId, status: { notIn: ['CLOSED', 'ARCHIVED'] } } });
+            const term = await tx.term.findFirst({ where: { schoolId: r.actor.schoolId, academicYearId: b.academicYearId, startDate: dateOnly(b.effectiveFrom) } });
+            if (!year || !term)
+                throw new JournalError('JOURNAL_POLICY_DATE', 400);
+            if (!await tx.subject.count({ where: { id: b.subjectId, schoolId: r.actor.schoolId } }))
+                throw new NotFoundException();
+            if (b.classId && !await tx.schoolClass.count({ where: { id: b.classId, schoolId: r.actor.schoolId, academicYearId: b.academicYearId } }))
+                throw new NotFoundException();
+            const row = await tx.gradingPolicy.create({ data: { schoolId: r.actor.schoolId, academicYearId: b.academicYearId, subjectId: b.subjectId, classId: b.classId, effectiveFrom: dateOnly(b.effectiveFrom), minimumCount: b.minimumCount, rounding: b.rounding, annualPrecision: b.annualPrecision, retake: b.retake, createdById: r.actor.id } });
+            await this.record(tx, r, 'GRADING_POLICY_CREATED', row.id, row, undefined, b.reason);
+            return row;
+        });
+    }
+    async policyFor(tx: Tx, sid: string, yearId: string, subjectId: string, classId: string, date: Date) { const rows = await tx.gradingPolicy.findMany({ where: { schoolId: sid, academicYearId: yearId, subjectId, effectiveFrom: { lte: date }, OR: [{ classId }, { classId: null }] }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] }); return rows.find(x => x.classId === classId) || rows.find(x => !x.classId) || null; }
+    async resultRows(tx: Tx, r: AuthRequest, termId: string, studentIds?: string[], subjectId?: string) {
+        const term = await this.term(tx, r, termId), sid = r.actor.schoolId;
+        const rows = await tx.$queryRaw<{
+            id: string;
+            studentId: string;
+            classId: string;
+            subjectId: string;
+            assessmentId: string;
+            rootId: string | null;
+            score: number;
+            date: Date;
+            updatedAt: Date;
+            attemptAt: Date;
+            kind: string;
+            name: string;
+        }[]>(Prisma.sql `
+   SELECT m."id",m."studentId",p."classId",l."subjectId",a."id" AS "assessmentId",a."rootId",m."score",l."date",m."updatedAt",a."createdAt" AS "attemptAt",a."kind",a."name"
+   FROM "JournalMark" m JOIN "JournalLesson" l ON l."id"=m."lessonId" AND l."schoolId"=m."schoolId"
+   JOIN "JournalAssessment" a ON a."id"=m."assessmentId" JOIN "JournalParticipant" p ON p."lessonId"=l."id" AND p."studentId"=m."studentId"
+   WHERE l."schoolId"=${sid} AND l."termId"=${termId}::uuid AND NOT l."cancelled" AND m."status"='SCORED'
+   ${studentIds ? Prisma.sql `AND m."studentId" IN (${Prisma.join(studentIds.length ? studentIds : ['00000000-0000-4000-8000-000000000000'])})` : Prisma.empty}
+   ${subjectId ? Prisma.sql `AND l."subjectId"=${subjectId}::uuid` : Prisma.empty}
+   ORDER BY l."date",a."createdAt",a."id",m."id" LIMIT 100001`);
+        if (rows.length > 100000)
+            throw new JournalError('JOURNAL_LIMIT', 400);
+        // One result per pupil+subject, even after class/group transfers. Use the latest class for policy scope.
+        const grouped = new Map<string, typeof rows>();
+        for (const row of rows) {
+            const key = row.studentId + ':' + row.subjectId;
+            const bucket = grouped.get(key) || [];
+            bucket.push(row);
+            grouped.set(key, bucket);
+        }
+        const enrollment=await tx.classEnrollment.findMany({where:{schoolId:sid,studentId:{in:[...new Set(rows.map(x=>x.studentId))]},schoolClass:{academicYearId:term.academicYearId},startDate:{lte:term.endDate},endDate:{gt:term.startDate},NOT:{startDate:{equals:tx.classEnrollment.fields.endDate}}},select:{studentId:true,classId:true},orderBy:[{startDate:'desc'},{id:'desc'}]});
+        const primary=new Map<string,string>();for(const e of enrollment)if(!primary.has(e.studentId))primary.set(e.studentId,e.classId);
+        const output = [], policies = await tx.gradingPolicy.findMany({ where: { schoolId: sid, academicYearId: term.academicYearId, subjectId: { in: [...new Set(rows.map(x => x.subjectId))] }, effectiveFrom: { lte: term.startDate } }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] });
+        for (const values of grouped.values()) {
+            const last = values[values.length - 1], classId=primary.get(last.studentId)||last.classId,subjectPolicies = policies.filter(p => p.subjectId === last.subjectId), policy = subjectPolicies.find(p => p.classId === classId) || subjectPolicies.find(p => !p.classId) || null;
+            const sources: ResultSource[] = values.map(x => ({ ...x, date: stamp(x.date), updatedAt: x.updatedAt.toISOString(), attemptAt: x.attemptAt.toISOString() }));
+            const result=calculate(sources,policy);
+            output.push({ studentId: last.studentId, subjectId: last.subjectId, classId, policyId: policy?.id || null, policy, ...result,sourceIds:result.sources.map(x=>x.id),calculatedAt:new Date().toISOString() });
+        }
+        return output;
+    }
+    async frozenRows(tx:Tx,r:AuthRequest,stored:unknown,studentIds:string[],subjectId:string){
+        const rows=(stored as Awaited<ReturnType<JournalService['resultRows']>>).filter(x=>studentIds.includes(x.studentId)&&x.subjectId===subjectId);
+        const ids=rows.flatMap(x=>x.sourceIds||[]);if(ids.length>50000)throw new JournalError('JOURNAL_LIMIT',400);
+        if(!ids.length)return rows;
+        const marks=await tx.journalMark.findMany({where:{schoolId:r.actor.schoolId,id:{in:ids},studentId:{in:studentIds}},select:{id:true,assessmentId:true,lessonId:true,score:true,updatedAt:true}});
+        const assessments=await tx.journalAssessment.findMany({where:{schoolId:r.actor.schoolId,id:{in:marks.map(x=>x.assessmentId)}},select:{id:true,kind:true,name:true,rootId:true,createdAt:true}}),lessons=await tx.journalLesson.findMany({where:{schoolId:r.actor.schoolId,id:{in:marks.map(x=>x.lessonId)}},select:{id:true,date:true}});
+        const sources=new Map(marks.map(m=>{const a=assessments.find(a=>a.id===m.assessmentId)!,l=lessons.find(l=>l.id===m.lessonId)!;return[m.id,{id:m.id,assessmentId:m.assessmentId,rootId:a.rootId,score:m.score!,date:stamp(l.date),updatedAt:m.updatedAt.toISOString(),attemptAt:a.createdAt.toISOString(),kind:a.kind,name:a.name}]}));
+        return rows.map(x=>({...x,sources:(x.sourceIds||[]).map(id=>sources.get(id)).filter((x):x is NonNullable<typeof x>=>!!x)}));
+    }
+    async closureResults(tx:Tx,r:AuthRequest,termId:string){
+        const people=await tx.$queryRaw<{studentId:string}[]>`SELECT DISTINCT p."studentId" FROM "JournalParticipant" p JOIN "JournalLesson" l ON l."id"=p."lessonId" AND l."schoolId"=p."schoolId" WHERE l."schoolId"=${r.actor.schoolId} AND l."termId"=${termId}::uuid LIMIT 10001`;
+        if(people.length>10000)throw new JournalError('JOURNAL_LIMIT',400);
+        const output:Awaited<ReturnType<JournalService['resultRows']>>=[];
+        // Bound working memory by pupils; frozen results retain source IDs, not duplicated lesson descriptions.
+        for(let i=0;i<people.length;i+=50){const rows=await this.resultRows(tx,r,termId,people.slice(i,i+50).map(x=>x.studentId));output.push(...rows.map(x=>({...x,sources:[]})))}
+        return output;
+    }
+    async closureMissing(tx:Tx,r:AuthRequest,t:Awaited<ReturnType<JournalService['term']>>,results:Awaited<ReturnType<JournalService['resultRows']>>){
+        const plans=await tx.classTeachingPlan.findMany({where:{schoolId:r.actor.schoolId,schoolClass:{academicYearId:t.academicYearId},startDate:{lte:t.endDate},endDate:{gt:t.startDate},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}},select:{classId:true,subjectId:true,startDate:true,endDate:true}});
+        const enrollment=await tx.classEnrollment.findMany({where:{schoolId:r.actor.schoolId,classId:{in:plans.map(x=>x.classId)},startDate:{lte:t.endDate},endDate:{gt:t.startDate},NOT:{startDate:{equals:tx.classEnrollment.fields.endDate}}},select:{studentId:true,classId:true,startDate:true,endDate:true},take:50001});if(enrollment.length>50000)throw new JournalError('JOURNAL_LIMIT',400);
+        const ready=new Set(results.filter(x=>x.status==='READY').map(x=>x.studentId+':'+x.subjectId)),missing=new Map<string,{studentId:string;subjectId:string;classId:string}>();
+        for(const p of plans)for(const e of enrollment.filter(x=>x.classId===p.classId&&x.startDate<p.endDate&&x.endDate>p.startDate)){const key=e.studentId+':'+p.subjectId;if(!ready.has(key))missing.set(key,{studentId:e.studentId,subjectId:p.subjectId,classId:e.classId})}
+        return [...missing.values()];
+    }
+    async results(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const a = await this.access(tx, r), term = await this.term(tx, r, q.termId);
+            if (!q.scopeId)
+                throw new JournalError('JOURNAL_SOURCE', 400);
+            await this.canScope(tx, r, a, q.scopeId, term.id);
+            const sources = await this.sources(tx, r, q.scopeId, term.id), snapshots = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, scopeId: q.scopeId, termId: term.id }, select: { id: true, subjectId: true } });
+            const subjectId = sources[0] ? subjectOf(sources[0]) : snapshots[0]?.subjectId;
+            if (!subjectId)
+                throw new NotFoundException();
+            const ids = new Set((await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: snapshots.map(x => x.id) } }, select: { studentId: true } })).map(x => x.studentId));
+            for (const source of sources) {
+                const from = new Date(Math.max(source.startDate.getTime(), term.startDate.getTime())), until = new Date(Math.min(source.endDate.getTime(), nextDate(term.endDate).getTime()));
+                if (from >= until)
+                    continue;
+                const current = await tx.classEnrollment.findMany({ where: { schoolId: r.actor.schoolId, startDate: { lt: until }, endDate: { gt: from }, ...(source.plan ? { classId: source.plan.schoolClass.id } : { groupMemberships: { some: { groupId: source.groupId!, startDate: { lt: until }, endDate: { gt: from } } } }) }, select: { studentId: true }, take: 5001 });
+                current.forEach(x => ids.add(x.studentId));
+            }
+            const where: Prisma.StudentWhereInput = { schoolId: r.actor.schoolId, id: { in: [...ids] }, ...(q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { studentNo: { contains: q.q, mode: 'insensitive' } }] } : {}) };
+            const students = await tx.student.findMany({ where, select: studentSelect, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 }), total = await tx.student.count({ where }), terms = await tx.term.findMany({ where: { schoolId: r.actor.schoolId, academicYearId: term.academicYearId }, orderBy: { order: 'asc' }, select: { id: true, name: true, status: true, startDate: true } });
+            const perTerm: {
+                term: typeof terms[number];
+                final: boolean;
+                rows: Awaited<ReturnType<JournalService['resultRows']>>;
+            }[] = [];
+            for (const t of terms) {
+                const frozen = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+                const all = frozen?.closedAt ? await this.frozenRows(tx,r,frozen.results,students.map(x=>x.id),subjectId) : await this.resultRows(tx, r, t.id, students.map(x => x.id), subjectId);
+                perTerm.push({ term: t, final: !!frozen?.closedAt, rows: all });
+            }
+            return { students: students.map(student => { const values = perTerm.map(t => ({ termId: t.term.id, final: t.final, result: t.rows.find(x => x.studentId === student.id) || null })); const latest = [...values].reverse().find(x => x.result?.policy)?.result?.policy; const complete = terms.length > 0 && values.every(x => x.final && x.result?.status === 'READY'); const annual = complete && latest ? this.annual(values.map(x => x.result!), latest.annualPrecision, latest.rounding) : null; return { ...student, terms: values, annual, annualStatus: complete ? 'FINAL' : 'INCOMPLETE' }; }), terms, total, page: q.page, hasNext: q.page * 50 < total, access: a };
+        });
+    }
+    annual(results: {
+        sum: number;
+        count: number;
+        value: number | null;
+    }[], precision: string, rounding: string) {
+        // Rational arithmetic avoids rounding each quarter before an EXACT annual calculation.
+        let numerator = 0n, denominator = 1n;
+        for (const r of results) {
+            const n = precision === 'ROUNDED' ? BigInt(Math.round(r.value! * 10)) : BigInt(r.sum), d = precision === 'ROUNDED' ? 10n : BigInt(r.count);
+            numerator = numerator * d + n * denominator;
+            denominator *= d;
+        }
+        denominator *= BigInt(results.length);
+        const factor = rounding === 'ONE_DECIMAL' ? 10n : 1n;
+        return Number((2n * numerator * factor + denominator) / (2n * denominator)) / Number(factor);
+    }
+    async termAction(r: AuthRequest, id: string, b: TermJournalBody) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (!a.reopen)
+                throw new ForbiddenException();
+            const t = await this.term(tx, r, id);
+            if (['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
+                throw new JournalError('JOURNAL_TERM_CLOSED');
+            const old = await tx.journalTermState.findUnique({ where: { termId: id } });
+            if ((old?.version ?? 0) !== b.version)
+                throw new JournalError('JOURNAL_STALE');
+            if (b.action === 'REOPEN') {
+                if (!old?.closedAt && t.status !== 'CLOSED')
+                    throw new JournalError('JOURNAL_STALE');
+                await tx.journalTermState.upsert({ where: { termId: id }, create: { termId: id, schoolId: r.actor.schoolId, results: [], version: 1 }, update: { closedAt: null, version: { increment: 1 } } });
+                // Reopen academic entry only. The immutable timetable term remains closed so historic schedules cannot change.
+                await this.record(tx, r, 'JOURNAL_TERM_REOPENED', id, { closed: false }, old, b.reason);
+                return { ok: true };
+            }
+            if (old?.closedAt)
+                throw new JournalError('JOURNAL_STALE');
+            const results = await this.closureResults(tx, r, id),missing=await this.closureMissing(tx,r,t,results);
+            if (missing.length || results.some(x => x.status !== 'READY') || !results.length)
+                throw new JournalError('JOURNAL_POLICY');
+            const next = await tx.journalTermState.upsert({ where: { termId: id }, create: { termId: id, schoolId: r.actor.schoolId, closedAt: new Date(), results: json(results), version: 1 }, update: { closedAt: new Date(), results: json(results), version: { increment: 1 } } });
+            if (t.status !== 'CLOSED')
+                await tx.term.update({ where: { id }, data: { status: 'CLOSED', version: { increment: 1 } } });
+            await this.record(tx, r, 'JOURNAL_TERM_CLOSED', id, { version: next.version, results: results.length, policyIds: [...new Set(results.map(x => x.policyId))] }, old, b.reason);
+            return { ok: true };
+        });
+    }
+    async review(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (a.staffId)
+                throw new ForbiddenException();
+            const t = await this.term(tx, r, q.termId);
+            const where = { schoolId: r.actor.schoolId, termId: t.id };
+            const state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+            const lessons = await tx.journalLesson.findMany({ where: { ...where, cancelled: false, topic: '' }, select: { id: true, date: true, subjectName: true, scopeName: true, teacherName: true }, orderBy: { date: 'desc' }, take: 50 });
+            const grants = await tx.journalGrant.findMany({ where: { schoolId: r.actor.schoolId, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true, lessonId: true, userId: true, expiresAt: true, reason: true }, orderBy: { expiresAt: 'asc' }, take: 50 });
+            const missing=state?.closedAt?[]:await this.closureMissing(tx,r,t,await this.closureResults(tx,r,t.id)),preview=missing.slice(0,50);
+            const pupils=await tx.student.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.studentId)}},select:studentSelect}),subjects=await tx.subject.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.subjectId)}},select:{id:true,name:true}}),classes=await tx.schoolClass.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.classId)}},select:{id:true,code:true}});
+            return { term: { ...t, status: state && !state.closedAt ? 'OPEN' : t.status }, state: state ? { version: state.version, closedAt: state.closedAt } : null, missingTopics: lessons, missingCount:missing.length,missingGrades:preview.map(x=>({...x,studentName:fullname(pupils.find(p=>p.id===x.studentId)!),subjectName:subjects.find(s=>s.id===x.subjectId)?.name||'',classCode:classes.find(c=>c.id===x.classId)?.code||''})),grants, access: a };
+        });
+    }
+    async grant(r: AuthRequest, id: string, b: GrantBody) {
+        return this.transaction(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (!a.reopen)
+                throw new ForbiddenException();
+            const l = await this.lesson(tx, r, id, a), expiresAt = new Date(b.expiresAt), now = new Date();
+            const teacher = await tx.staffProfile.findFirst({ where: { id: l.teacherId, schoolId: r.actor.schoolId, userId: b.userId, active: true, kind: 'TEACHER' } });
+            const u = await tx.user.findFirst({ where: { id: b.userId, schoolId: r.actor.schoolId, role: 'TEACHER', active: true } });
+            if (!teacher || !u || expiresAt <= now || expiresAt.getTime() - now.getTime() > 86400000)
+                throw new JournalError('JOURNAL_GRANT', 400);
+            const t = await this.term(tx, r, l.termId), state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
+            if (t.status === 'CLOSED' && (!state || state.closedAt))
+                throw new JournalError('JOURNAL_TERM_CLOSED');
+            const g = await tx.journalGrant.create({ data: { schoolId: r.actor.schoolId, lessonId: id, userId: b.userId, expiresAt, reason: b.reason, createdById: r.actor.id } });
+            await this.record(tx, r, 'JOURNAL_GRANT_CREATED', g.id, g, undefined, b.reason);
+            return { id: g.id, expiresAt };
+        });
+    }
+    async revoke(r: AuthRequest, id: string, b: ReasonBody) { return this.transaction(r, async (tx) => { const a = await this.access(tx, r); if (!a.reopen)
+        throw new ForbiddenException(); const old = await tx.journalGrant.findFirst({ where: { id, schoolId: r.actor.schoolId, revokedAt: null } }); if (!old)
+        throw new NotFoundException(); await tx.journalGrant.update({ where: { id }, data: { revokedAt: new Date() } }); await this.record(tx, r, 'JOURNAL_GRANT_REVOKED', id, { revoked: true }, old, b.reason); return { ok: true }; }); }
+    async mine(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            const sid = r.actor.schoolId, now = new Date();
+            let ids: string[] = [];
+            if (r.actor.role === 'STUDENT')
+                ids = (await tx.student.findMany({ where: { schoolId: sid, userId: r.actor.id }, select: { id: true } })).map(x => x.id);
+            else if (r.actor.role === 'PARENT')
+                ids = (await tx.studentGuardian.findMany({ where: { schoolId: sid, guardian: { userId: r.actor.id, active: true }, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, select: { studentId: true } })).map(x => x.studentId);
+            else
+                throw new ForbiddenException();
+            const students = await tx.student.findMany({ where: { schoolId: sid, id: { in: ids } }, select: studentSelect });
+            const where: Prisma.JournalMarkWhereInput = { schoolId: sid, studentId: { in: ids }, status: { not: 'VOIDED' } };
+            const total = await tx.journalMark.count({ where });
+            const marks = await tx.journalMark.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 50, take: 50 });
+            const lessons = await tx.journalLesson.findMany({ where: { schoolId: sid, id: { in: marks.map(x => x.lessonId) }, cancelled: false }, select: { id: true, date: true, subjectName: true, topic: true, ordinal: true } });
+            const assessments = await tx.journalAssessment.findMany({ where: { schoolId: sid, id: { in: marks.map(x => x.assessmentId) } }, select: { id: true, name: true, kind: true } });
+            const frozen = await tx.journalTermState.findMany({ where: { schoolId: sid, closedAt: { not: null }, ...(q.termId ? { termId: q.termId } : {}) }, take: 100 });
+            const finals = frozen.flatMap(s => (s.results as unknown as {
+                studentId: string;
+                subjectId: string;
+                value: number;
+            }[]).filter(x => ids.includes(x.studentId)).map(x => ({ termId: s.termId, studentId: x.studentId, subjectId: x.subjectId, value: x.value })));
+            const subjects = await tx.subject.findMany({ where: { schoolId: sid, id: { in: finals.map(x => x.subjectId) } }, select: { id: true, name: true } }), terms = await tx.term.findMany({ where: { schoolId: sid }, select: { id: true, name: true, academicYearId: true, order: true }, orderBy: { order: 'asc' }, take: 400 });
+            const years = await tx.academicYear.findMany({ where: { schoolId: sid, id: { in: terms.map(t => t.academicYearId) } }, select: { id: true, name: true } });
+            const annuals: {
+                studentId: string;
+                subjectName: string;
+                yearName: string;
+                value: number;
+            }[] = [];
+            for (const year of years)
+                for (const student of students)
+                    for (const subject of subjects) {
+                        const expected = terms.filter(t => t.academicYearId === year.id), values = expected.map(t => { const state = frozen.find(s => s.termId === t.id); return state ? (state.results as unknown as Awaited<ReturnType<JournalService['resultRows']>>).find(x => x.studentId === student.id && x.subjectId === subject.id) : undefined; });
+                        const latest = [...values].reverse().find(x => x?.policy)?.policy;
+                        if (expected.length && latest && values.every(x => x?.status === 'READY'))
+                            annuals.push({ studentId: student.id, subjectName: subject.name, yearName: year.name, value: this.annual(values as NonNullable<typeof values[number]>[], latest.annualPrecision, latest.rounding) });
+                    }
+            return { students, items: marks.filter(m => lessons.some(l => l.id === m.lessonId)).map(m => ({ id: m.id, studentId: m.studentId, score: m.score, status: m.status, comment: m.visibleComment ? m.comment : '', lesson: lessons.find(l => l.id === m.lessonId), assessment: assessments.find(a => a.id === m.assessmentId) })), finals: finals.map(x => ({ ...x, subjectName: subjects.find(s => s.id === x.subjectId)?.name, termName: terms.find(t => t.id === x.termId)?.name })), annuals, page: q.page, hasNext: q.page * 50 < total };
+        });
+    }
+    async accounts(r: AuthRequest, q: JournalQuery) {
+        return this.read(r, async (tx) => {
+            if (!(await this.access(tx, r)).manage)
+                throw new ForbiddenException();
+            const sid = r.actor.schoolId;
+            const users = await tx.user.findMany({ where: { schoolId: sid, role: { in: ['ASSISTANT', 'TEACHER', 'PARENT', 'STUDENT'] } }, select: { id: true, name: true, login: true, role: true, active: true,securityVersion:true }, orderBy: { name: 'asc' }, skip: (q.page - 1) * 50, take: 51 });
+            const permissions = await tx.journalPermission.findMany({ where: { schoolId: sid, userId: { in: users.map(x => x.id) } } });
+            const query = q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' as const } }, { firstName: { contains: q.q, mode: 'insensitive' as const } }] } : {};
+            const [staff, guardians, students] = await Promise.all([tx.staffProfile.findMany({ where: { schoolId: sid, userId: null, active: true, kind: 'TEACHER', ...query }, select: person, take: 50 }), tx.guardian.findMany({ where: { schoolId: sid, userId: null, active: true, ...query }, select: person, take: 50 }), tx.student.findMany({ where: { schoolId: sid, userId: null, ...query }, select: studentSelect, take: 50 })]);
+            return { users: users.slice(0, 50).map(({securityVersion,...u})=>({...u,version:securityVersion})), permissions, profiles: { TEACHER: staff, PARENT: guardians, STUDENT: students }, page: q.page, hasNext: users.length > 50 };
+        });
+    }
+    async account(r: AuthRequest, b: AccountBody) {
+        // Argon2 work happens before the short transaction, never inside a DB lock.
+        const hash = await argon2.hash(b.password, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3 });
+        return this.transaction(r, async (tx) => {
+            if (!(await this.access(tx, r)).manage)
+                throw new ForbiddenException();
+            const linked = b.role === 'TEACHER' ? await tx.staffProfile.findFirst({ where: { id: b.profileId, schoolId: r.actor.schoolId, kind: 'TEACHER', active: true }, select: { userId: true } }) : b.role === 'PARENT' ? await tx.guardian.findFirst({ where: { id: b.profileId, schoolId: r.actor.schoolId, active: true }, select: { userId: true } }) : await tx.student.findFirst({ where: { id: b.profileId, schoolId: r.actor.schoolId }, select: { userId: true } });
+            if (!linked || linked.userId || await tx.user.count({ where: { login: b.login } }))
+                throw new JournalError('JOURNAL_ACCOUNT', 400);
+            const id = randomUUID();
+            await tx.$queryRaw `SELECT create_academic_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.login},${hash},${b.role},${b.profileId}::uuid)`;
+            await this.record(tx, r, 'ACADEMIC_ACCOUNT_CREATED', id, { role: b.role, profileId: b.profileId, login: b.login });
+            return { id, login: b.login, role: b.role };
+        });
+    }
+    async permission(r: AuthRequest, id: string, b: PermissionBody) {
+        return this.transaction(r, async (tx) => {
+            if (!(await this.access(tx, r)).manage)
+                throw new ForbiddenException();
+            if (!await tx.user.count({ where: { id, schoolId: r.actor.schoolId, role: 'ASSISTANT' } }) || !b.canRead && (b.canCorrect || b.canReopen))
+                throw new ForbiddenException();
+            const old = await tx.journalPermission.findUnique({ where: { userId: id } });
+            if ((old?.version ?? 0) !== b.version)
+                throw new JournalError('JOURNAL_STALE');
+            const data = { canRead: b.canRead, canCorrect: b.canCorrect, canReopen: b.canReopen };
+            const row = await tx.journalPermission.upsert({ where: { userId: id }, create: { userId: id, schoolId: r.actor.schoolId, ...data, version: 1 }, update: { ...data, version: { increment: 1 } } });
+            await this.record(tx, r, 'JOURNAL_PERMISSION_CHANGED', id, row, old, b.reason);
+            return row;
+        });
+    }
+    async accountState(r:AuthRequest,id:string,b:AccountStateBody){return this.transaction(r,async tx=>{
+        if(!(await this.access(tx,r)).manage)throw new ForbiddenException();
+        const old=await tx.user.findFirst({where:{id,schoolId:r.actor.schoolId,role:{in:['TEACHER','PARENT','STUDENT','ASSISTANT']}},select:{id:true,active:true,securityVersion:true,role:true}});if(!old)throw new NotFoundException();
+        if(old.securityVersion!==b.version||old.active===b.active)throw new JournalError('JOURNAL_STALE');
+        const [result]=await tx.$queryRaw<{version:number}[]>`SELECT set_academic_account_state(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.active}) AS version`;
+        const grants=await tx.journalGrant.findMany({where:{schoolId:r.actor.schoolId,userId:id,revokedAt:null,expiresAt:{gt:new Date()}},select:{id:true}});
+        if(grants.length)await tx.journalGrant.updateMany({where:{schoolId:r.actor.schoolId,id:{in:grants.map(x=>x.id)},revokedAt:null},data:{revokedAt:new Date()}});
+        await this.record(tx,r,'ACADEMIC_ACCOUNT_STATE_CHANGED',id,{active:b.active,version:result.version,grantsRevoked:grants.map(x=>x.id)},old,b.reason);return{id,active:b.active,version:result.version};
+    },false,id)}
+    async export(r: AuthRequest, q: JournalQuery) {
+        if(this.exports.has(r.actor.id)||this.exports.size>=2)throw new HttpException('Busy',429);
+        this.exports.add(r.actor.id);
+        try{
+        // Export the explicitly selected page, using exactly the same authorized projection as the UI.
+        const result = await this.grid(r, q);
+        const rows = [['oquvchi_raqami', 'familyasi', 'ismi', 'otasining_ismi', ...result.columns.map(x => x.date + ' · ' + x.ordinal + '-dars')], ...result.students.map(p => [p.studentNo, p.lastName, p.firstName, p.middleName, ...result.columns.map(c => result.marks.filter(m => m.lessonId === c.id && m.studentId === p.id && m.status === 'SCORED').map(m => String(m.score)).join(' / '))])];
+        const bytes = await zipParts(workbookParts([{ name: 'Jurnal', xml: worksheet(rows, [24, 25, 24, 28, ...result.columns.map(() => 20)], 4 * 1024 * 1024) }]));
+        await this.transaction(r, async (tx) => { const a = await this.access(tx, r); await this.canScope(tx, r, a, q.scopeId!, q.termId!); await this.record(tx, r, 'JOURNAL_EXPORTED', q.scopeId!, { termId: q.termId, page: q.page, students: result.students.length, columns: result.columns.length }); });
+        return bytes;
+        }catch(error){if(error instanceof RangeError)throw new JournalError('JOURNAL_LIMIT',400);throw error}finally{this.exports.delete(r.actor.id)}
+    }
+}
+@Controller('journal')
+@Authenticated()
+export class JournalController {
+    constructor(private readonly service: JournalService) { }
+    @Get('catalog')
+    catalog(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.catalog(r, q); }
+    @Get('grid')
+    grid(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.grid(r, q); }
+    @Post('lessons/open')
+    open(
+    @Req()
+    r: AuthRequest,
+    @Body()
+    b: OpenJournal) { return this.service.open(r, b); }
+    @Get('lessons/:id')
+    detail(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Query()
+    q: JournalQuery) { return this.service.detail(r, id, q); }
+    @Post('lessons/:id/save')
+    save(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: SaveJournal) { return this.service.save(r, id, b); }
+    @Post('lessons/:id/assessments')
+    assessment(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: AssessmentBody) { return this.service.assessment(r, id, b); }
+    @Post('lessons/:id/cancel')
+    cancel(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: CancelJournal) { return this.service.cancel(r, id, b); }
+    @Get('lessons/:id/history')
+    history(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Query()
+    q: JournalQuery) { return this.service.history(r, id, q); }
+    @Get('policies')
+    policies(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.policies(r, q); }
+    @Post('policies')
+    @Director()
+    policy(
+    @Req()
+    r: AuthRequest,
+    @Body()
+    b: PolicyBody) { return this.service.policy(r, b); }
+    @Get('results')
+    results(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.results(r, q); }
+    @Get('review')
+    review(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.review(r, q); }
+    @Post('terms/:id')
+    term(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: TermJournalBody) { return this.service.termAction(r, id, b); }
+    @Post('lessons/:id/grants')
+    grant(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: GrantBody) { return this.service.grant(r, id, b); }
+    @Post('grants/:id/revoke')
+    revoke(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: ReasonBody) { return this.service.revoke(r, id, b); }
+    @Get('mine')
+    mine(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.mine(r, q); }
+    @Get('accounts')
+    @Director()
+    accounts(
+    @Req()
+    r: AuthRequest,
+    @Query()
+    q: JournalQuery) { return this.service.accounts(r, q); }
+    @Post('accounts')
+    @Director()
+    account(
+    @Req()
+    r: AuthRequest,
+    @Body()
+    b: AccountBody) { return this.service.account(r, b); }
+    @Post('accounts/:id/state') @Director()
+    accountState(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:AccountStateBody){return this.service.accountState(r,id,b)}
+    @Post('permissions/:id')
+    @Director()
+    permission(
+    @Req()
+    r: AuthRequest,
+    @Param('id', new ParseUUIDPipe())
+    id: string,
+    @Body()
+    b: PermissionBody) { return this.service.permission(r, id, b); }
+    @Post('export')
+    async export(
+    @Req()
+    r: AuthRequest,
+    @Body()
+    q: JournalQuery,
+    @Res()
+    res: Response) { const bytes = await this.service.export(r, q); res.setHeader('Content-Type', XLSX_MIME); res.setHeader('Content-Disposition', 'attachment; filename="elektron-jurnal.xlsx"'); res.send(bytes); }
+}

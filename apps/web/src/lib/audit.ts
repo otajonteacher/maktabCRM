@@ -11,6 +11,19 @@ export type Audit = {
 };
 export type AuditPage = { items: Audit[]; nextCursor: string | null };
 export const actionNames: Record<string, string> = {
+  JOURNAL_LESSON_OPENED: 'Sanali jurnal darsi ochildi',
+  JOURNAL_SAVED: 'Baho, davomat yoki dars mavzusi saqlandi',
+  JOURNAL_ASSESSMENT_CREATED: 'Baholash ishi yaratildi',
+  JOURNAL_LESSON_CANCELLED: 'Sanali jurnal darsi bekor qilindi',
+  GRADING_POLICY_CREATED: 'Baholash siyosati tasdiqlandi',
+  JOURNAL_TERM_CLOSED: 'Chorak natijalari yakunlandi',
+  JOURNAL_TERM_REOPENED: 'Chorak jurnali qayta ochildi',
+  JOURNAL_GRANT_CREATED: 'Jurnalga vaqtli ruxsat berildi',
+  JOURNAL_GRANT_REVOKED: 'Jurnalga vaqtli ruxsat bekor qilindi',
+  JOURNAL_EXPORTED: 'Elektron jurnal Excelga eksport qilindi',
+  ACADEMIC_ACCOUNT_STATE_CHANGED: 'Akademik akkauntning kirish huquqi o‘zgardi',
+  ACADEMIC_ACCOUNT_CREATED: 'Jurnal uchun shaxsiy akkaunt yaratildi',
+  JOURNAL_PERMISSION_CHANGED: 'Yordamchining jurnal huquqlari o‘zgardi',
   DIRECTOR_CREATED: "Direktor yaratildi",
   MFA_ENABLED: "Autentifikator ulandi",
   LOGIN: "Tizimga kirdi",
@@ -82,6 +95,7 @@ export const roleNames: Record<string, string> = {
   ANONYMOUS: "Kirish urinishi",
 };
 export const fieldNames: Record<string, string> = {
+  topic: 'Dars mavzusi', privateNote: 'O‘qituvchining shaxsiy qaydi', marks: 'Baho o‘zgarishlari', attendance: 'Davomat o‘zgarishlari', late: 'Kech kiritilgan yozuv', minimumCount: 'Minimal baholar soni', rounding: 'Yaxlitlash', annualPrecision: 'Yillik hisoblash aniqligi', retake: 'Qayta topshirish qoidasi', policyIds: 'Formula versiyalari', results: 'Yakunlangan natijalar soni', scopeId: 'Sinf yoki guruh manbasi', profileId: 'Profil', canRead: 'Jurnalni ko‘rish', canCorrect: 'Jurnalni tuzatish', canReopen: 'Jurnalni qayta ochish',
   termId: "Chorak IDsi",
   sourceTermId: "Manba chorak IDsi",
   targetTermId: "Yangi chorak IDsi",

@@ -650,6 +650,123 @@ model ScheduleLesson {
   @@index([roomId])
 }
 
+model JournalLesson {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  sourceId String @db.Uuid
+  seriesId String @db.Uuid
+  scopeId String @db.Uuid
+  academicYearId String @db.Uuid
+  termId String @db.Uuid
+  subjectId String @db.Uuid
+  teacherId String @db.Uuid
+  groupId String? @db.Uuid
+  date DateTime @db.Date
+  ordinal Int
+  startMinute Int
+  endMinute Int
+  mode String
+  subjectName String
+  teacherName String
+  scopeName String
+  roomName String
+  topic String @default("")
+  privateNote String @default("")
+  cancelled Boolean @default(false)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([sourceId, date])
+  @@unique([seriesId, date])
+  @@unique([id, schoolId])
+  @@index([schoolId, termId, scopeId, date])
+  @@index([schoolId, academicYearId, subjectId, date])
+}
+model JournalParticipant {
+  schoolId String
+  lessonId String @db.Uuid
+  studentId String @db.Uuid
+  classId String @db.Uuid
+  classCode String
+  attendance String @default("UNKNOWN")
+  attendanceNote String @default("")
+  @@id([lessonId, studentId])
+  @@unique([lessonId, studentId, schoolId])
+  @@index([schoolId, studentId, lessonId])
+}
+model JournalAssessment {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  lessonId String @db.Uuid
+  kind String
+  name String
+  rootId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, lessonId, schoolId])
+  @@unique([id, schoolId])
+  @@index([lessonId])
+  @@index([rootId])
+}
+model JournalMark {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  lessonId String @db.Uuid
+  assessmentId String @db.Uuid
+  studentId String @db.Uuid
+  score Int?
+  status String
+  comment String @default("")
+  visibleComment Boolean @default(false)
+  authorId String @db.Uuid
+  version Int @default(0)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([assessmentId, studentId])
+  @@index([schoolId, studentId, lessonId])
+}
+model GradingPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  academicYearId String @db.Uuid
+  subjectId String @db.Uuid
+  classId String? @db.Uuid
+  effectiveFrom DateTime @db.Date
+  minimumCount Int
+  rounding String
+  annualPrecision String
+  retake String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, schoolId])
+  @@index([schoolId, academicYearId, subjectId, effectiveFrom])
+}
+model JournalGrant {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  lessonId String @db.Uuid
+  userId String @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, lessonId, userId, expiresAt])
+}
+model JournalTermState {
+  termId String @id @db.Uuid
+  schoolId String
+  closedAt DateTime? @db.Timestamptz(3)
+  version Int @default(0)
+  // Frozen source/result/policy references. Only authorized users receive scoped projections.
+  results Json
+}
+model JournalPermission {
+  userId String @id @db.Uuid
+  schoolId String
+  canRead Boolean @default(false)
+  canCorrect Boolean @default(false)
+  canReopen Boolean @default(false)
+  version Int @default(0)
+}
+
 model ScheduleImport {
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")

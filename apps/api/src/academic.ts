@@ -218,6 +218,10 @@ export class AcademicController {
     return this.service.write(req,async tx=>{
       const old=await tx.term.findFirst({where:{id,schoolId:req.actor.schoolId},select:termSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);
       const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);if(old.status==='CLOSED')throw new AcademicError('TERM_READONLY',409);
+      if(await tx.journalLesson.count({where:{schoolId:req.actor.schoolId,termId:id}})) {
+        // Academic settings cannot bypass the journal's formula/freeze/reopen workflow or move dated lessons between terms.
+        if(body.status!==old.status||body.startDate!==old.startDate.toISOString().slice(0,10)||body.endDate!==old.endDate.toISOString().slice(0,10))throw new HttpException('Jurnal mavjud chorakni elektron jurnal orqali boshqaring.',409);
+      }
       const dates=range(body);await this.service.termDates(tx,year,dates,id);
       if(body.status==='OPEN'&&(year.status!=='ACTIVE'||await tx.term.count({where:{academicYearId:year.id,id:{not:id},status:'OPEN'}})))throw new AcademicError('TERM_OPEN',409);
       return this.service.record(tx,req,'TERM_UPDATED',await tx.term.update({where:{id},data:{...dates,order:body.order,status:body.status,version:{increment:1}},select:termSelect}),old);

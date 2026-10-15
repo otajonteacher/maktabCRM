@@ -1156,6 +1156,9 @@ export function ScheduleManager() {
               </dd>
             </dl>
             <div className="schedule-detail-actions">
+              {detail.termId&&<Button secondary asChild><a href={"/dashboard/journal?source="+detail.id+"&date="+detail.date+"&year="+detail.slot.schedule.academicYearId+"&term="+(detail.termId||" ")+"&scope="+(detail.groupId||detail.planId||" ")}>
+                <BookOpen size={16}/>Jurnalni ochish
+              </a></Button>}
               <Button
                 secondary
                 disabled={
