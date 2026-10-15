@@ -111,7 +111,7 @@ HTTP so‘rovi **3 260 ms**, shu testning tayyorlash/upload/tasdiqlash bilan
 jami vaqti **8 541 ms**. Bu lokal sun’iy fixture natijasi; istalgan server
 uchun kafolat yoki production maktab ma’lumotlari bilan o‘lchov emas.
 
-**Umumiy `npm test` hali muvaffaqiyatli emas:** keyingi 5 000 qatorli
+**2026-10-14 dagi umumiy `npm test` muvaffaqiyatli emas edi:** keyingi 5 000 qatorli
 guruhga taqsimlash sinovi confirmda 500 berdi. Alohida qayta tekshiruv
 ham muvaffaqiyatsiz; faqat lokal TEST diagnostikasi P2028 va 11 421 ms
 tranzaksiya vaqtini qayd etdi. Shu sabab runner 720 darsli hajm bosqichiga
@@ -134,3 +134,14 @@ Review/merge va zaxira bo‘yicha mavjud deploy tartibidan so‘ng
 migratsiyasiz ishga tushirmang. So‘ng mavjud build/start yoki lokal
 `npm run dev` tartibidan foydalaning. Mavjud import shabloni va ustunlarni
 yangilash talab qilinmaydi. Bu branch productionga deploy qilinmagan.
+
+2026-10-15 davomiy tekshiruv: umumiy suite ichida o‘quvchi importida yana
+vaqt muammosi kuzatildi. 019 migratsiya hisoblagichning qator boshiga
+takroriy so‘rovlarini kamaytiradi; invoker input guardi, NUMERIC diapazoni,
+immutability, ACL va atomarlik saqlangan. Raqamlar bo‘yicha 15 test va
+5 000 yangi o‘quvchi hajm sinovi qayta o‘tdi. Natijalar hamda guruh
+biriktirish tuzatishi [yangi qaydda](GURUH-IMPORT-UNUMDORLIGI.md).
+
+2026-10-15 yakuniy qayta tekshiruv: **313/313** test, barcha to‘rtta hajm
+bosqichi ham o‘tdi; bajarilmay qolgan test yo‘q. O‘quvchi confirmi 3 129 ms,
+guruh confirmi 3 744 ms. Oldingi qolgan vaqt muammosi shu bosqichda tuzatildi.

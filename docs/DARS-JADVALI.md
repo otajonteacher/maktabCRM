@@ -529,3 +529,9 @@ Ushbu bosqich tekshiruvlari:
 o‘tdi; 10 soniyalik tranzaksiya chegarasi saqlangan. 720 darsli chorak
 nusxalashning maqsadli sinovi ham o‘tdi. Umumiy suite esa 5 000 mavjud
 o‘quvchini guruhlarga taqsimlashning alohida vaqt muammosi sabab hali yashil emas.
+
+2026-10-15 yakuni: [guruh/import unumdorligi tuzatishida](GURUH-IMPORT-UNUMDORLIGI.md)
+5 000 guruh biriktirish muammosi va o‘quvchi counterining qolgan xarajati
+kamaytirildi. Umumiy `npm test` **313/313**, jumladan 720 darsli chorak
+nusxalash; o‘tkazilmagan test qolmadi. Oldingi sanalardagi xatolar yuqorida
+tarixiy natijalar sifatida saqlangan.

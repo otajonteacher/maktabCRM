@@ -967,6 +967,7 @@ export class GroupService {
     rows: AssignmentRow[],
   ) {
     await this.scheme(tx, schoolId, schemeId, true);
+    const today = dateOnly(schoolToday());
     const issues: AssignmentIssue[] = [],
       seen = new Set<string>(),
       valid: AssignmentRow[] = [];
@@ -1074,7 +1075,7 @@ export class GroupService {
       }
       if (
         r.lastName != null &&
-        (r.startDate > dateOnly(schoolToday()) ||
+        (r.startDate > today ||
           !r.endDate ||
           r.endDate.getTime() !== r.groupEnd?.getTime())
       ) {
@@ -1154,20 +1155,26 @@ export class GroupService {
     bodies: Assignment[],
   ) {
     const additions = bodies.filter((b) => !b.unchanged);
-    if (additions.length)
-      await tx.groupMember.createMany({
-        data: additions.map((b) => ({
-          id: randomUUID(),
-          schoolId,
-          schemeId: b.schemeId,
-          groupId: b.groupId,
-          studentId: b.studentId,
-          enrollmentId: b.enrollmentId,
-          planId: b.planId,
-          startDate: dateOnly(b.startDate),
-          endDate: dateOnly(b.endDate),
-        })),
-      });
+    if (additions.length) {
+      // Keep one statement so the database capacity/schedule guards see the
+      // complete batch. IDs and source periods come from validateRows; school
+      // is a separate server parameter, never a field accepted from the file.
+      const rows = additions.map((b) => ({
+        id: randomUUID(),
+        schemeId: b.schemeId,
+        groupId: b.groupId,
+        studentId: b.studentId,
+        enrollmentId: b.enrollmentId,
+        planId: b.planId,
+        startDate: b.startDate,
+        endDate: b.endDate,
+      }));
+      await tx.$executeRaw`
+        INSERT INTO "GroupMember" ("id","schoolId","schemeId","groupId","studentId","enrollmentId","planId","startDate","endDate")
+        SELECT x.id,${schoolId},x."schemeId",x."groupId",x."studentId",x."enrollmentId",x."planId",x."startDate",x."endDate"
+        FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+        AS x(id uuid,"schemeId" uuid,"groupId" uuid,"studentId" uuid,"enrollmentId" uuid,"planId" uuid,"startDate" date,"endDate" date)`;
+    }
     return additions.length;
   }
   members(req: AuthRequest, id: string, b: MembersBody, move?: MoveBody) {
