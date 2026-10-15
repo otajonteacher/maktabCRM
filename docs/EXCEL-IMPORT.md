@@ -160,3 +160,11 @@ CREATE qaydi yil va normalizatsiyalangan o‘quvchi profil to‘plamiga bog‘la
 `maktabcrm:groups:v2` markerli `guruhlar-v2.xlsx` shabloniga qat’iy besh ustun: `oquvchi_raqami`, `familiya`, `ism`, `otasining_ismi`, `guruh_kodi`. Raqam va F.I.Sh. mavjud kartaga mosligi tekshiriladi. Boshlanish va tugash sanalari guruhdan olinadi; sinf/reja/o‘qituvchi davri ularni to‘liq qamramasa import rad etiladi. Eski v1 namuna va preview yangi import uchun ishlatilmaydi; yangi namuna olib qayta tekshiring. Amaldagi worker ZIP/XML xavfsizlik cheklovlari shu turga ham qo‘llanadi; import schema allowlist kengaytirildi, bajariladigan OOXML tarkibi qabul qilinmaydi. Barcha kataklar matn; mavjud pupil/scheme/group/source periods serverda tekshiriladi. Yangi akkaunt, guruh yoki pupil yaratish, raqamni almashtirish va yashirin avtomatik ko‘chirish bu oqimga kirmaydi.
 
 Preview aynan yuklagan actor/sessiya/maktabga bog‘langan va AES-GCM orqali alohida kontekstda shifrlangan; 30 daqiqada eskiradi. Tasdiqlashda manbalar va sxema/guruh versiyalari qayta tekshiriladi. Qatorlar, preview holati va audit atomar saqlanadi; takroriy tasdiqlash idempotent. [Guruhlar tekshiruv qaydi](GURUHLAR-TEKSHIRUV.md). Bu jadval importi emas; jadval to‘qnashuvlari keyingi modulda amalga oshiriladi.
+
+## 9. 5 000 o‘quvchi importi unumdorligi — 2026-10-14
+
+5 000 yangi o‘quvchini tasdiqlashdagi raqam ajratish va XML xotira xarajati
+[unumdorlik tuzatishida](OQUVCHI-IMPORT-UNUMDORLIGI.md) bayon qilingan.
+10 soniyalik tranzaksiya, 5 soniyalik/128 MB parser va fayl/qator cheklovlari
+saqlangan. Oldindan tayyorlangan parser ko‘pi bilan ikkita va har biri bir
+fayldan keyin yopiladi; turli importlar o‘rtasida worker holati qayta ishlatilmaydi.

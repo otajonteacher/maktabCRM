@@ -31,7 +31,10 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
     const parts = templateParts([row]);
     parts["xl/worksheets/sheet2.xml"] = parts[
       "xl/worksheets/sheet2.xml"
-    ].replace('<is><t xml:space="preserve"></t></is>', "");
+    ].replace(
+      '<c r="D2" s="1" t="inlineStr"/>',
+      '<c r="D2" s="1" t="inlineStr"><is><t xml:space="preserve"></t></is></c>',
+    );
     expect(await parseInWorker(await zipParts(parts))).toEqual([row]);
   });
   it("round-trips the versioned template, apostrophes, leading zeros and a text +998 phone", async () => {
@@ -130,7 +133,9 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
       await rejects(bytes);
     const bytes = await zipParts(templateParts([row]));
     await rejects(bytes.subarray(0, bytes.length - 20));
-    await rejects(Buffer.concat([bytes, Buffer.from("hidden trailing payload")]));
+    await rejects(
+      Buffer.concat([bytes, Buffer.from("hidden trailing payload")]),
+    );
     const directory = Buffer.from(bytes);
     directory.writeUInt32LE(0, directory.length - 22 + 16);
     await rejects(directory);
@@ -172,7 +177,9 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
   });
   it("stops compressed expansion, excess entry/row/cell/depth budgets inside the worker", async () => {
     await rejects(
-      await zipParts({ "xl/sharedStrings.xml": Buffer.alloc(50 * 1024 * 1024 + 1, 65) }),
+      await zipParts({
+        "xl/sharedStrings.xml": Buffer.alloc(50 * 1024 * 1024 + 1, 65),
+      }),
     );
     const parts: Record<string, string> = {};
     for (let i = 0; i < 513; i++) parts[`entry${i}.xml`] = "x";
@@ -207,5 +214,75 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
     expect(
       (await parseInWorker(await zipParts(templateParts(rows)))).length,
     ).toBe(5000);
+  });
+  it("streams all 5000 student rows with their full sixteen columns intact", async () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => [
+      "",
+      "Suniy",
+      "Pupil_" + i,
+      "",
+      "2013-01-15",
+      "OGIL",
+      "",
+      "",
+      "Suniy",
+      "Guardian",
+      "",
+      "OTA",
+      "+998901234567",
+      "",
+      "",
+      "",
+    ]);
+    const result = await parseInWorker(
+      await zipParts(templateParts(rows, "students")),
+      "students",
+    );
+    expect(result).toEqual(rows);
+  });
+  it("does not stop validation after streamed rows or accept a late protected worksheet", async () => {
+    const parts = templateParts([row]);
+    parts["xl/worksheets/sheet2.xml"] = parts[
+      "xl/worksheets/sheet2.xml"
+    ].replace("</sheetData>", "</sheetData><sheetProtection/>");
+    await rejects(await zipParts(parts));
+  });
+  it("keeps warmed parsers bounded and isolates concurrently parsed schemas and values", async () => {
+    const student = [
+      "",
+      "Suniy",
+      "Other_pupil",
+      "",
+      "2013-01-15",
+      "QIZ",
+      "",
+      "",
+      "Suniy",
+      "Guardian",
+      "",
+      "ONA",
+      "+998900000000",
+      "",
+      "",
+      "",
+    ];
+    const a = await zipParts(templateParts([row])),
+      b = await zipParts(templateParts([student], "students"));
+    const first = parseInWorker(a),
+      second = parseInWorker(b, "students");
+    await expect(parseInWorker(a)).rejects.toThrow("Parser busy");
+    expect(await first).toEqual([row]);
+    expect(await second).toEqual([student]);
+    expect(await parseInWorker(a)).toEqual([row]);
+  });
+  it("replaces a failed single-use parser without carrying its state into the next file", async () => {
+    const invalid = templateParts([row]);
+    invalid["xl/worksheets/sheet2.xml"] = invalid[
+      "xl/worksheets/sheet2.xml"
+    ].replace("</sheetData>", "<f>1+1</f></sheetData>");
+    await rejects(await zipParts(invalid));
+    expect(await parseInWorker(await zipParts(templateParts([row])))).toEqual([
+      row,
+    ]);
   });
 });

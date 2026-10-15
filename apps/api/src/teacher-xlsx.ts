@@ -337,7 +337,12 @@ function expectedXmlNamespace(part: string) {
           ? SS
           : null;
 }
-function xml(data: Buffer, part: string, columns: number): Node {
+function xml(
+  data: Buffer,
+  part: string,
+  columns: number,
+  consumeRow?: (row: Node) => void,
+): Node {
   const parser = new SaxesParser({ xmlns: true });
   const expected = expectedXmlNamespace(part);
   const inlineNamespaces =
@@ -453,7 +458,22 @@ function xml(data: Buffer, part: string, columns: number): Node {
     throw Error("CDATA");
   });
   parser.on("closetag", () => {
-    stack.pop();
+    const node = stack.pop();
+    // Every token still passes the same namespace/formula/attribute/depth/node
+    // guards. Consume only direct sheetData rows, after their XML is complete.
+    // Office metadata stripping affects workbook/styles/theme, never these rows.
+    if (
+      consumeRow &&
+      node?.name === "row" &&
+      stack.length === 2 &&
+      stack[0].name === "worksheet" &&
+      stack[1].name === "sheetData"
+    ) {
+      consumeRow(node);
+      const siblings = stack[1].children;
+      if (siblings[siblings.length - 1] !== node) throw Error("Structure");
+      siblings.pop();
+    }
   });
   parser.write(new TextDecoder("utf-8", { fatal: true }).decode(data)).close();
   if (!root) throw Error("XML");
@@ -779,30 +799,12 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
     );
   });
 }
-function cells(
-  sheet: Node,
-  shared: string[],
-  columns: number,
-  maxRows: number,
-): string[][] {
-  if (
-    sheet.name !== "worksheet" ||
-    sheet.children.some((n) =>
-      ["sheetProtection", "autoFilter", "mergeCells", "drawing"].includes(
-        n.name,
-      ),
-    )
-  )
-    throw Error("Sheet");
-  for (const cols of children(sheet, "cols"))
-    for (const col of cols.children)
-      if (col.attrs.hidden === "1" || col.attrs.hidden === "true")
-        throw Error("Hidden");
-  const rows = children(child(sheet, "sheetData"), "row");
-  if (rows.length > maxRows) throw Error("Rows");
-  let lastRow = 0;
+function rowCollector(shared: string[], columns: number, maxRows: number) {
+  let lastRow = 0,
+    count = 0;
   const result: string[][] = [];
-  for (const row of rows) {
+  function add(row: Node) {
+    if (++count > maxRows) throw Error("Rows");
     const rn = Number(row.attrs.r);
     if (
       !Number.isInteger(rn) ||
@@ -865,7 +867,37 @@ function cells(
     while (result.length < rn - 1) result.push(Array(columns).fill(""));
     result.push(values);
   }
-  return result;
+  return { add, result };
+}
+function cells(
+  sheet: Node,
+  shared: string[],
+  columns: number,
+  maxRows: number,
+  streamed?: string[][],
+): string[][] {
+  if (
+    sheet.name !== "worksheet" ||
+    sheet.children.some((n) =>
+      ["sheetProtection", "autoFilter", "mergeCells", "drawing"].includes(
+        n.name,
+      ),
+    )
+  )
+    throw Error("Sheet");
+  for (const cols of children(sheet, "cols"))
+    for (const col of cols.children)
+      if (col.attrs.hidden === "1" || col.attrs.hidden === "true")
+        throw Error("Hidden");
+  const rows = children(child(sheet, "sheetData"), "row");
+  if (rows.length > maxRows) throw Error("Rows");
+  if (streamed) {
+    if (rows.length) throw Error("Structure");
+    return streamed;
+  }
+  const reader = rowCollector(shared, columns, maxRows);
+  for (const row of rows) reader.add(row);
+  return reader.result;
 }
 export async function parseTeacherXlsx(
   buffer: Buffer,
@@ -876,6 +908,8 @@ export async function parseTeacherXlsx(
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
     if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
+    // Defer worksheets until their named sheet, column and row limits are known.
+    if (name.startsWith("xl/worksheets/")) continue;
     const node = xml(data, name, headers.length);
     if (!name.startsWith("xl/worksheets/") && name !== "xl/sharedStrings.xml") {
       const expected = expectedXmlNamespace(name);
@@ -1035,35 +1069,47 @@ export async function parseTeacherXlsx(
     )
       throw Error("Sheet");
     used.add(ref.target);
-    data.set(
-      name,
-      cells(
-        get(ref.target),
-        shared,
-        name === "Yoriqnoma" ? 1 : headers.length,
-        name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : 5001) : 100,
-      ),
-    );
+    const columns = name === "Yoriqnoma" ? 1 : headers.length;
+    const maxRows =
+      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : 5001) : 100;
+    const reader = rowCollector(shared, columns, maxRows);
+    const bytes = parts.get(ref.target);
+    if (!bytes) throw Error("Missing part");
+    const sheetNode = xml(bytes, ref.target, headers.length, reader.add);
+    data.set(name, cells(sheetNode, shared, columns, maxRows, reader.result));
   }
+  // An unreferenced permitted part is still scanned; hidden unsafe XML cannot
+  // escape validation merely because the workbook does not link to it.
+  for (const [name, bytes] of parts)
+    if (name.startsWith("xl/worksheets/") && !used.has(name))
+      xml(bytes, name, headers.length);
+
   if (data.get("Yoriqnoma")?.[0]?.[0] !== version) throw Error("Version");
   const rows = data.get("Malumotlar")!;
   if (JSON.stringify(rows[0]) !== JSON.stringify(headers))
     throw Error("Headers");
   return rows.slice(1);
 }
-export function parseInWorker(
-  buffer: Buffer,
-  kind: ImportKind = "teachers",
-): Promise<string[][]> {
-  schema(kind);
-  return new Promise((resolve, reject) => {
+type ParserSlot = {
+  worker: Worker;
+  ready: Promise<void>;
+  busy: boolean;
+  disposed: boolean;
+};
+const parserSlots = new Set<ParserSlot>();
+// Blank, single-use workers are prepared before files arrive. At most two
+// workers exist, including idle/busy/terminating slots; file budgets start at
+// parseInWorker invocation and are never reset by the readiness handshake.
+function prepareParserSlots() {
+  if (!isMainThread) return;
+  while (parserSlots.size < 2) {
     const worker = new Worker(
       __filename.endsWith(".js")
         ? __filename
         : resolvePath(__dirname, "../dist/teacher-xlsx.js"),
       {
         execArgv: [],
-        workerData: { buffer, kind },
+        workerData: { warmParser: true },
         resourceLimits: {
           maxOldGenerationSizeMb: 128,
           maxYoungGenerationSizeMb: 16,
@@ -1071,27 +1117,82 @@ export function parseInWorker(
         },
       },
     );
+    let ready!: () => void, failed!: (e: Error) => void;
+    const slot: ParserSlot = {
+      worker,
+      ready: new Promise<void>((resolve, reject) => {
+        ready = resolve;
+        failed = reject;
+      }),
+      busy: false,
+      disposed: false,
+    };
+    // A worker startup failure remains a safe failed parser, never an unhandled
+    // rejection or an automatic crash/restart loop.
+    void slot.ready.catch(() => {});
+    worker.on("message", (value) => {
+      if (value?.parserReady === true) ready();
+    });
+    worker.on("error", () => {
+      failed(Error("Parser startup"));
+    });
+    worker.once("exit", () => {
+      slot.disposed = true;
+      parserSlots.delete(slot);
+      failed(Error("Parser stopped"));
+    });
+    worker.unref();
+    parserSlots.add(slot);
+  }
+}
+export function parseInWorker(
+  buffer: Buffer,
+  kind: ImportKind = "teachers",
+): Promise<string[][]> {
+  schema(kind);
+  prepareParserSlots();
+  const slot = [...parserSlots].find((s) => !s.busy && !s.disposed);
+  if (!slot) return Promise.reject(Error("Parser busy"));
+  slot.busy = true;
+  slot.worker.ref();
+  return new Promise((resolve, reject) => {
     let done = false;
-    function finish(error: Error | null, result?: string[][]) {
+    const timer = setTimeout(() => finish(Error("Parser timeout")), 5000);
+    function finish(error: Error | null, rows?: string[][]) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      void worker.terminate();
-      if (error) reject(error);
-      else resolve(result!);
+      slot!.disposed = true;
+      // Destroy the entire used worker before refilling: no file, rows, parser
+      // state or authenticated user's data is reused for a different request.
+      void slot!.worker.terminate().finally(() => {
+        parserSlots.delete(slot!);
+        prepareParserSlots();
+        if (error) reject(error);
+        else resolve(rows!);
+      });
     }
-    const timer = setTimeout(() => finish(Error("Parser timeout")), 5000);
-    worker.on("message", (value) =>
-      value.ok ? finish(null, value.rows) : finish(Error("Invalid XLSX")),
-    );
-    worker.on("error", () => finish(Error("Parser budget")));
-    worker.on("exit", (code) => {
+    slot.worker.on("message", (value) => {
+      if (value?.parserReady === true) return;
+      value?.ok ? finish(null, value.rows) : finish(Error("Invalid XLSX"));
+    });
+    slot.worker.once("error", () => finish(Error("Parser budget")));
+    slot.worker.once("exit", () => {
       if (!done) finish(Error("Parser stopped"));
     });
+    void slot.ready
+      .then(() => {
+        if (!done) slot.worker.postMessage({ buffer, kind });
+      })
+      .catch(() => finish(Error("Parser stopped")));
   });
 }
-if (!isMainThread && parentPort) {
-  parseTeacherXlsx(Buffer.from(workerData.buffer), workerData.kind)
-    .then((rows) => parentPort!.postMessage({ ok: true, rows }))
-    .catch(() => parentPort!.postMessage({ ok: false }));
+if (isMainThread) prepareParserSlots();
+if (!isMainThread && parentPort && workerData?.warmParser === true) {
+  parentPort.once("message", (input) => {
+    parseTeacherXlsx(Buffer.from(input.buffer), input.kind)
+      .then((rows) => parentPort!.postMessage({ ok: true, rows }))
+      .catch(() => parentPort!.postMessage({ ok: false }));
+  });
+  parentPort.postMessage({ parserReady: true });
 }

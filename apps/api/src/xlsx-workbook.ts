@@ -48,7 +48,13 @@ export function worksheet(
   let size = Buffer.byteLength(chunks[0]);
   rows.forEach((values, i) => {
     const style = i === 0 ? 2 : i % 2 === 0 ? 3 : 1;
-    const chunk = `<row r="${i + 1}"${i === 0 ? ' ht="42" customHeight="1"' : ""}>${values.map((value, col) => `<c r="${columnName(col)}${i + 1}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`).join("")}</row>`;
+    const cells = values.map((value, col) => {
+      const cell = `<c r="${columnName(col)}${i + 1}" s="${style}" t="inlineStr"`;
+      return value === ""
+        ? cell + "/>"
+        : cell + `><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+    }).join("");
+    const chunk = `<row r="${i + 1}"${i === 0 ? ' ht="42" customHeight="1"' : ""}>${cells}</row>`;
     size += Buffer.byteLength(chunk);
     if (size + 32 > maxBytes) throw new RangeError("Workbook size limit");
     chunks.push(chunk);

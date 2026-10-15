@@ -523,3 +523,9 @@ Ushbu bosqich tekshiruvlari:
 - 016 lokal DEV migratsiyasidan oldin/keyin mavjud o‘quvchi, vasiy,
   sinf/guruh, vaqt, dars va audit yozuvlari to‘liq maydonlar xeshi/soni
   bilan solishtirildi: o‘zgarmagan. Bu production deploy tasdig‘i emas.
+
+2026-10-14 yangilanish: oldingi 5 000 yangi o‘quvchi importi
+[unumdorlik tuzatishidan](OQUVCHI-IMPORT-UNUMDORLIGI.md) so‘ng hajm sinovidan
+o‘tdi; 10 soniyalik tranzaksiya chegarasi saqlangan. 720 darsli chorak
+nusxalashning maqsadli sinovi ham o‘tdi. Umumiy suite esa 5 000 mavjud
+o‘quvchini guruhlarga taqsimlashning alohida vaqt muammosi sabab hali yashil emas.

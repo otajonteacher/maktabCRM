@@ -294,52 +294,70 @@ export class StudentImportService implements OnModuleDestroy {
   ) {
     const year = await this.academic.year(tx, schoolId, academicYearId);
     if (mode === "CREATE") this.academic.editable(year.status);
+    const today = schoolToday();
     const classes = await tx.schoolClass.findMany({
       where: {
         schoolId,
         academicYearId,
         active: true,
-        code: { in: rows.map((r) => r.values[6].trim().toUpperCase()) },
+        code: {
+          in: [
+            ...new Set(
+              rows.map((r) => r.values[6].trim().toUpperCase()).filter(Boolean),
+            ),
+          ],
+        },
       },
       select: { id: true, code: true, capacity: true },
     });
     const byCode = new Map(classes.map((c) => [c.code, c]));
-    const existing = await tx.student.findMany({
-      where: {
-        schoolId,
-        studentNo: { in: rows.map((r) => r.values[0].trim().toUpperCase()) },
-      },
-      select: {
-        id: true,
-        studentNo: true,
-        lastName: true,
-        firstName: true,
-        middleName: true,
-        birthDate: true,
-        gender: true,
-        version: true,
-        guardians: {
-          where: { validTo: null },
-          select: {
-            relationship: true,
-            guardian: {
-              select: {
-                id: true,
-                lastName: true,
-                firstName: true,
-                middleName: true,
-                phone: true,
-                secondaryPhone: true,
-                email: true,
-                telegram: true,
-                version: true,
-                active: true,
+    const existing =
+      mode === "CONTACTS"
+        ? await tx.student.findMany({
+            where: {
+              schoolId,
+              studentNo: {
+                in: [
+                  ...new Set(
+                    rows
+                      .map((r) => r.values[0].trim().toUpperCase())
+                      .filter(Boolean),
+                  ),
+                ],
               },
             },
-          },
-        },
-      },
-    });
+            select: {
+              id: true,
+              studentNo: true,
+              lastName: true,
+              firstName: true,
+              middleName: true,
+              birthDate: true,
+              gender: true,
+              version: true,
+              guardians: {
+                where: { validTo: null },
+                select: {
+                  relationship: true,
+                  guardian: {
+                    select: {
+                      id: true,
+                      lastName: true,
+                      firstName: true,
+                      middleName: true,
+                      phone: true,
+                      secondaryPhone: true,
+                      email: true,
+                      telegram: true,
+                      version: true,
+                      active: true,
+                    },
+                  },
+                },
+              },
+            },
+          })
+        : [];
     const existingByNumber = new Map(existing.map((s) => [s.studentNo, s]));
     const seen = new Set<string>(),
       issues: Issue[] = [],
@@ -421,7 +439,7 @@ export class StudentImportService implements OnModuleDestroy {
             ? "Tug‘ilgan sana haqiqiy YYYY-MM-DD matni bo‘lsin."
             : "Maydon formati yoki uzunligi noto‘g‘ri.",
         );
-      if (birthDate && birthDate > schoolToday())
+      if (birthDate && birthDate > today)
         issue(row, 4, "Tug‘ilgan sana kelajakda bo‘lmasin.");
       if (gender && !["OGIL", "QIZ"].includes(gender))
         issue(row, 5, "Jins OGIL, QIZ yoki bo‘sh bo‘lsin.");
@@ -523,7 +541,7 @@ export class StudentImportService implements OnModuleDestroy {
             parsed.toISOString().slice(0, 10) === date &&
             parsed >= year.startDate &&
             parsed <= year.endDate &&
-            date <= schoolToday() &&
+            date <= today &&
             (!birthDate || date >= birthDate);
         }
         if (date && !validDate)
@@ -842,21 +860,21 @@ export class StudentImportService implements OnModuleDestroy {
           )
             throw new StudentImportError("IMPORT_DUPLICATE", 409);
           await tx.$executeRaw`INSERT INTO "StudentCreationReceipt" ("schoolId","contentHash","importId") VALUES (${req.actor.schoolId},${contentHash},${id}::uuid)`;
-          for (let start = 0; start < checked.bodies.length; start += 1000) {
-            await tx.student.createMany({
-              data: created
-                .slice(start, start + 1000)
-                .map(({ id: studentId, body }) => ({
-                  id: studentId,
-                  schoolId: req.actor.schoolId,
-                  importId: id,
-                  ...this.students.data(body.profile),
-                  status: body.classId
-                    ? ("ACTIVE" as const)
-                    : ("READY" as const),
-                })),
-            });
-          }
+          // Allocate this confirmed import's number range once inside the same
+          // transaction. The bounded definer function keeps every row guard,
+          // immutable identity and runtime column restriction in place.
+          const rows = created.map(({ id: studentId, body }) => ({
+            id: studentId,
+            ...this.students.data(body.profile),
+            status: body.classId ? "ACTIVE" : "READY",
+          }));
+          const result = await tx.$queryRaw<{ count: number }[]>`
+            SELECT public.import_student_batch(
+              ${req.actor.schoolId}, ${id}::uuid, ${req.actor.id}::uuid,
+              ${req.sessionId}::uuid, ${JSON.stringify(rows)}::jsonb
+            ) AS count`;
+          if (result[0]?.count !== created.length)
+            throw new StudentImportError("IMPORT_CHANGED", 409);
           const enrollments = created
             .filter(({ body }) => body.classId)
             .map(({ id: studentId, body }) => ({
@@ -878,28 +896,32 @@ export class StudentImportService implements OnModuleDestroy {
             studentId: job.mode === "CREATE" ? created[index].id : b.studentId!,
           }))
           .filter((a) => !a.body.unchanged);
-        for (let start = 0; start < additions.length; start += 1000) {
-          const batch = additions.slice(start, start + 1000);
-          await tx.guardian.createMany({
-            data: batch.map((a) => ({
-              id: a.id,
-              schoolId: req.actor.schoolId,
-              ...this.students.contactData(a.body.guardian),
-            })),
-          });
-          await tx.studentGuardian.createMany({
-            data: batch.map((a) => ({
-              schoolId: req.actor.schoolId,
-              studentId: a.studentId,
-              guardianId: a.id,
-              importId: id,
-              relationship: a.body.guardian.relationship,
-              primaryContact: true,
-              financialAccess: false,
-              notifications: false,
-              confirmedById: req.actor.id,
-            })),
-          });
+        const batchSize = job.mode === "CREATE" ? 5000 : 1000;
+        for (let start = 0; start < additions.length; start += batchSize) {
+          const batch = additions.slice(start, start + batchSize);
+          const contacts = batch.map((a) => ({
+            id: a.id,
+            ...this.students.contactData(a.body.guardian),
+          }));
+          // Two bounded JSON parameters avoid thousands of duplicate SQL
+          // placeholders. Ordinary runtime INSERT privileges and every DB
+          // profile/guardian/foreign-key guard remain in force.
+          await tx.$executeRaw`
+            INSERT INTO "Guardian" ("id","schoolId","lastName","firstName","middleName","phone","secondaryPhone","email","telegram")
+            SELECT x.id,${req.actor.schoolId},x."lastName",x."firstName",x."middleName",x.phone,x."secondaryPhone",x.email,x.telegram
+            FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb)
+            AS x(id uuid,"lastName" text,"firstName" text,"middleName" text,phone text,"secondaryPhone" text,email text,telegram text)`;
+          const links = batch.map((a) => ({
+            studentId: a.studentId,
+            guardianId: a.id,
+            relationship: a.body.guardian.relationship,
+          }));
+          await tx.$executeRaw`
+            INSERT INTO "StudentGuardian" ("id","schoolId","studentId","guardianId","importId","relationship","primaryContact","financialAccess","notifications","confirmedById")
+            SELECT gen_random_uuid(),${req.actor.schoolId},x."studentId",x."guardianId",${id}::uuid,
+              x.relationship::public."GuardianRelationship",true,false,false,${req.actor.id}::uuid
+            FROM jsonb_to_recordset(${JSON.stringify(links)}::jsonb)
+            AS x("studentId" uuid,"guardianId" uuid,relationship text)`;
           if (job.mode === "CONTACTS")
             await tx.student.updateMany({
               where: {
