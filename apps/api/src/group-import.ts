@@ -160,7 +160,7 @@ export class GroupImportService implements OnModuleDestroy {
         where: {
           schoolId,
           schemeId,
-          code: { in: rows.map((r) => r.groupCode) },
+          code: { in: [...new Set(rows.map((r) => r.groupCode))] },
         },
         select: { id: true, version: true },
         orderBy: { id: "asc" },

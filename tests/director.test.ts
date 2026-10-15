@@ -1300,7 +1300,7 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   await migration.query(`INSERT INTO "ClassEnrollment" ("id","schoolId","studentId","classId","startDate","endDate") SELECT gen_random_uuid(),'school',s."id",($1::uuid[])[((substring(s."studentNo" from 7)::int-1)/500)+1],DATE '2026-09-01',DATE '2027-06-01' FROM "Student" s WHERE s."studentNo"<>'MAKTAB1'`,[classIds]);
   const rows=Array.from({length:5000},(_,i)=>i===0?groupRow(student,codes[0]):['MAKTAB'+(i+1),'Suniy','GroupBulk_'+(i+1),'',codes[Math.floor(i/500)]]);
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
-  const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);
+  const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);console.info('5000-group confirmation request: '+Math.round(performance.now()-started)+' ms');
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
   const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
  },60_000);
@@ -2446,4 +2446,219 @@ describe('bounded import number allocation: privileges, rollback and exact arith
  it('rolls back an allocated range when a later row violates uniqueness and preserves the next manual number',async()=>{
   const {a,job}=await ready(2),row=profile();await expect(db.$transaction(async(tx:any)=>{await receipt(tx,job);return batch(tx,job,[row,row]);})).rejects.toBeDefined();expect(await db.student.count()).toBe(0);expect(await db.studentCreationReceipt.count()).toBe(0);expect((await createStudent(a)).studentNo).toBe('MAKTAB1');
  });
+});
+
+describe("group import batch persistence: source guards, versions and rollback", () => {
+  async function pair() {
+    const f = await groupFixture(5),
+      pupil = await createStudent(f.a, { firstName: "Synthetic_second" });
+    const admitted = await admitStudent(f.a, pupil, f.schoolClass);
+    expect(admitted.status).toBe(201);
+    const students = [f.student, admitted.data.student];
+    const uploaded = await groupFile(
+      f.a,
+      await xlsx.zipParts(
+        xlsx.templateParts(
+          students.map((s) => groupRow(s, f.group.code)),
+          "groups",
+        ),
+      ),
+      f.scheme.id,
+    );
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.data.status).toBe("READY");
+    return { ...f, students, job: uploaded.data };
+  }
+  async function snapshot(f: any) {
+    return {
+      group: await db.teachingGroup.findUnique({ where: { id: f.group.id } }),
+      pupils: await db.student.findMany({ orderBy: { id: "asc" } }),
+      enrollments: await db.classEnrollment.findMany({
+        orderBy: { id: "asc" },
+      }),
+      teachers: await db.groupTeacherAssignment.findMany({
+        orderBy: { id: "asc" },
+      }),
+    };
+  }
+  async function unchangedAfterFailure(f: any, before: any) {
+    expect(await snapshot(f)).toEqual(before);
+    expect(await db.groupMember.count()).toBe(0);
+    expect(
+      await db.auditEvent.count({
+        where: { entityId: f.job.id, action: "GROUP_IMPORT_COMPLETED" },
+      }),
+    ).toBe(0);
+    const job = await db.groupImport.findUnique({ where: { id: f.job.id } });
+    expect(job.status).toBe("READY");
+    expect(job.encryptedPreview).toBeTruthy();
+  }
+  it("preserves each source and per-row group versions across multiple groups and idempotent reimports", async () => {
+    const f = await groupFixture(5),
+      second = await f.a.send("/groups", "POST", {
+        ...f.groupBody,
+        code: "LEVEL2",
+        name: "Synthetic second level",
+      });
+    expect(second.status).toBe(201);
+    const students = [f.student];
+    for (let i = 0; i < 2; i++) {
+      const pupil = await createStudent(f.a, {
+          firstName: "Synthetic_batch_" + i,
+        }),
+        admitted = await admitStudent(f.a, pupil, f.schoolClass);
+      expect(admitted.status).toBe(201);
+      students.push(admitted.data.student);
+    }
+    const rows = students.map((s, i) =>
+        groupRow(s, i === 2 ? second.data.code : f.group.code),
+      ),
+      bytes = await xlsx.zipParts(xlsx.templateParts(rows, "groups"));
+    const uploaded = await groupFile(f.a, bytes, f.scheme.id);
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.data.status).toBe("READY");
+    const versions = () =>
+        db.teachingGroup.findMany({
+          where: { schemeId: f.scheme.id },
+          orderBy: { id: "asc" },
+          select: { id: true, version: true },
+        }),
+      before = await versions();
+    const confirm = (id: string) =>
+      f.a.send("/imports/groups/" + id + "/confirm", "POST", { version: 1 });
+    expect((await confirm(uploaded.data.id)).data).toMatchObject({
+      accepted: 3,
+      unchanged: 0,
+      status: "COMPLETED",
+    });
+    const members = await db.groupMember.findMany({
+        orderBy: { studentId: "asc" },
+      }),
+      enrollments = await db.classEnrollment.findMany();
+    expect(members).toHaveLength(3);
+    for (const [i, pupil] of students.entries()) {
+      const member = members.find((m: any) => m.studentId === pupil.id);
+      expect(member).toMatchObject({
+        schoolId: "school",
+        schemeId: f.scheme.id,
+        groupId: i === 2 ? second.data.id : f.group.id,
+        planId: f.scheme.plans[0].id,
+        enrollmentId: enrollments.find((e: any) => e.studentId === pupil.id).id,
+        startDate: new Date("2026-09-01"),
+        endDate: new Date("2027-06-01"),
+      });
+    }
+    const after = await versions();
+    expect(after).toEqual(
+      before.map((g: any) => ({
+        ...g,
+        version: g.version + (g.id === f.group.id ? 2 : 1),
+      })),
+    );
+    expect((await confirm(uploaded.data.id)).data.accepted).toBe(3);
+    const again = await groupFile(f.a, bytes, f.scheme.id);
+    expect(again.status).toBe(201);
+    expect(again.data.status).toBe("READY");
+    expect((await confirm(again.data.id)).data).toMatchObject({
+      accepted: 0,
+      unchanged: 3,
+    });
+    expect(
+      await db.groupMember.findMany({ orderBy: { studentId: "asc" } }),
+    ).toEqual(members);
+    expect(await versions()).toEqual(after);
+    const events = await db.auditEvent.findMany({
+      where: {
+        entityId: { in: [uploaded.data.id, again.data.id] },
+        action: "GROUP_IMPORT_COMPLETED",
+      },
+      select: { actorId: true, after: true },
+    });
+    expect(events).toHaveLength(2);
+    expect(events.every((e: any) => e.actorId === directorId)).toBe(true);
+    expect(events.map((e: any) => e.after.accepted).sort()).toEqual([0, 3]);
+    for (const pupil of students)
+      expect(JSON.stringify(events)).not.toContain(pupil.studentNo);
+    await db.groupMember.updateMany({
+      data: { endDate: new Date("2026-10-01") },
+    });
+    const closed = await versions();
+    expect(closed).toEqual(
+      after.map((g: any) => ({
+        ...g,
+        version: g.version + (g.id === f.group.id ? 2 : 1),
+      })),
+    );
+    expect(
+      (
+        await db.groupMember.updateMany({
+          where: { id: randomUUID() },
+          data: { endDate: new Date("2026-10-01") },
+        })
+      ).count,
+    ).toBe(0);
+    expect(await versions()).toEqual(closed);
+  });
+  it("rejects a late mismatched enrollment in the SQL batch without partial members, versions or audit", async () => {
+    const f = await pair(),
+      before = await snapshot(f),
+      service = app.get(require("../apps/api/dist/groups").GroupService),
+      insert = service.insertMembers.bind(service);
+    vi.spyOn(service, "insertMembers").mockImplementationOnce(
+      (tx: any, schoolId: string, bodies: any[]) =>
+        insert(
+          tx,
+          schoolId,
+          bodies.map((b, i) =>
+            i === 1 ? { ...b, enrollmentId: bodies[0].enrollmentId } : b,
+          ),
+        ),
+    );
+    const result = await f.a.send(
+      "/imports/groups/" + f.job.id + "/confirm",
+      "POST",
+      { version: 1 },
+    );
+    expect(result.status).toBe(500);
+    expect(JSON.stringify(result.data)).not.toMatch(
+      /INSERT|GroupMember|enrollmentId|Synthetic_second/,
+    );
+    await unchangedAfterFailure(f, before);
+    const retried = await f.a.send(
+      "/imports/groups/" + f.job.id + "/confirm",
+      "POST",
+      { version: 1 },
+    );
+    expect(retried.status).toBe(201);
+    expect(retried.data.accepted).toBe(2);
+  });
+  it("enforces database capacity after application validation and rolls back the late capacity change too", async () => {
+    const f = await pair(),
+      before = await snapshot(f),
+      service = app.get(require("../apps/api/dist/groups").GroupService),
+      insert = service.insertMembers.bind(service);
+    vi.spyOn(service, "insertMembers").mockImplementationOnce(
+      async (tx: any, schoolId: string, bodies: any[]) => {
+        await tx.teachingGroup.update({
+          where: { id: f.group.id },
+          data: { capacity: 1 },
+        });
+        return insert(tx, schoolId, bodies);
+      },
+    );
+    const result = await f.a.send(
+      "/imports/groups/" + f.job.id + "/confirm",
+      "POST",
+      { version: 1 },
+    );
+    expect(result.status).toBe(500);
+    await unchangedAfterFailure(f, before);
+    const retried = await f.a.send(
+      "/imports/groups/" + f.job.id + "/confirm",
+      "POST",
+      { version: 1 },
+    );
+    expect(retried.status).toBe(201);
+    expect(retried.data.accepted).toBe(2);
+  });
 });

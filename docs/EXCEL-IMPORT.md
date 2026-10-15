@@ -168,3 +168,7 @@ Preview aynan yuklagan actor/sessiya/maktabga bog‘langan va AES-GCM orqali alo
 10 soniyalik tranzaksiya, 5 soniyalik/128 MB parser va fayl/qator cheklovlari
 saqlangan. Oldindan tayyorlangan parser ko‘pi bilan ikkita va har biri bir
 fayldan keyin yopiladi; turli importlar o‘rtasida worker holati qayta ishlatilmaydi.
+
+2026-10-15: 018–019 migratsiyalar bilan [katta import/guruh taqsimlash](GURUH-IMPORT-UNUMDORLIGI.md)
+optimallashtirildi. Excel ustunlari/versiyalari, ruxsatlar, fayl/parser limitlari
+va atomar audit saqlangan. Umumiy tekshiruv: 313/313 test.
