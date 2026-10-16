@@ -19,10 +19,10 @@ Dars jadvali kartasi va butun sinf fan rejasida jurnalga havola bor. Kelgusi san
 
 - Asosiy joriy ish katakda; boshqa/nazorat/qayta topshirish natijalari **+N** belgisi va tafsilotlarda ko‘rinadi. Tez kiritish ularni almashtirmaydi.
 - `0` haqiqiy ball; bo‘sh katak saqlangan bahoni o‘chirmaydi. Bekor qilish tafsilotlarda sabab bilan bajariladi.
-- Bir katakka bir vaqtda bitta so‘rov ketadi. Bir o‘quvchining turli darslardagi so‘rovlari ham navbatlanadi: kechikkan eski javob o‘rtachani orqaga qaytarmaydi; boshqa o‘quvchilar uchun navbat alohida. Server javobi 15 soniyada kelmasa katak xato holatiga o‘tadi va qiymat qoladi. So‘rov vaqtida yozilgan yangi qiymat yo‘qolmaydi. Mavjud bahoni tuzatish va direktorning yopiq sanadagi amali sabab talab qiladi.
+- Bir katakka bir vaqtda bitta so‘rov ketadi. Bir o‘quvchining turli darslardagi so‘rovlari ham navbatlanadi: kechikkan eski javob o‘rtachani orqaga qaytarmaydi; boshqa o‘quvchilar uchun navbat alohida. Server javobi 15 soniyada kelmasa katak xato holatiga o‘tadi va qiymat qoladi. So‘rov vaqtida yozilgan yangi qiymat yo‘qolmaydi. Biriktirilgan o‘qituvchi o‘zining shu kungi faol raqamli bahosini 20:00 gacha izohsiz tuzatadi; har bir saqlash auditga yoziladi. Bekor qilish/tiklash, izoh/ko‘rinishni almashtirish va direktorning mavjud bahoga tuzatishi sabab talab qiladi. Muddatidan keyingi grant bilan mavjud bahoni tuzatishda ham sabab kerak.
 - Saqlanmoqda / saqlandi / xato holatlari bor. Xatoda qiymat qoladi; qayta urinish foydalanuvchi tomonidan tanlanadi. Eski versiya avtomatik yangilanib, boshqa o‘qituvchining ishi ustidan yozilmaydi. Javobi yo‘qolgan saqlash qaytarilganda versiya to‘qnashuvi chiqishi mumkin: qoralamani tekshirib, qaytaring va jurnalni yangilang.
 - O‘rtacha server tasdig‘idan olinadi. Saqlanmagan bahoda filtrlar, qidiruv, sahifalash, tafsilotlar va yon menyudan o‘tish to‘xtatiladi. Sahifani yopishda brauzer ogohlantiradi; qo‘llab-quvvatlaydigan brauzerlarda Navigation API Back/Forwardni ham ushlab qoladi. Qoralamalar doimiy brauzer xotirasiga yozilmaydi.
-- Kompyuterda dars ustuni 70 px, oddiy qator 46 px; ism va sana sarlavhalari qotib turadi. Telefonda kunlik ko‘rinish va raqamli klaviatura ishlaydi.
+- Kompyuterda jurnal mavjud kenglikni to‘ldiradi; dars ustuni kamida 70 px, baho inputi 40 px, oddiy qator 46 px. Ko‘p sana bo‘lsa gorizontal skrol ishlaydi; ism va sana sarlavhalari qotib turadi. Telefonda kunlik ko‘rinish va raqamli klaviatura ishlaydi.
 - **To‘ldirish nazorati** tanlangan fan hamda sinf/guruhni serverda qo‘llaydi: mavzular, vaqtli ruxsatlar va yetishmayotgan natijalar bir qamrovda. Guruh uchun tarixiy a’zolik va saqlangan tarkib hisobga olinadi. Fan/qamrov mos kelmasa so‘rov rad etiladi.
 - **Butun maktab bo‘yicha chorakni yakunlash** alohida karta; filtrga bog‘liq emas va server barcha maktab natijalarini qayta tekshiradi.
 - Tez kiritishda sanali dars/tarkib, baho va audit bir tranzaksiyada yaratiladi. Mavzu, davomat, izohlar, ko‘rinish va oldingi muallif o‘zgarmaydi. Sessiya, maktab, o‘qituvchi biriktiruvi, tarkib, baho versiyasi, chorak, grant va 20:00 cheklovi serverda tekshiriladi; muddat saqlash oxirida yana tekshiriladi.
@@ -30,8 +30,9 @@ Dars jadvali kartasi va butun sinf fan rejasida jurnalga havola bor. Kelgusi san
 
 ## Baholash siyosati
 
-Yagona tahrir joyi: **Elektron jurnal → Baholash siyosati** (avvalgi sozlamalar havolasi ham ishlaydi). Faqat direktor yangi versiyani tasdiqlaydi.
+Yagona tahrir joyi: **Elektron jurnal → Baholash siyosati** (avvalgi sozlamalar havolasi ham ishlaydi). Faqat direktor yangi versiyani tasdiqlaydi. **Qo‘llanma · PDF** tugmasida [to‘liq foydalanuvchi qo‘llanmasi](BAHOLASH-SIYOSATI-QOLLANMA.md) mavjud: har bir maydon, sinf istisnosi, hisoblash, yillik natija va qayta topshirish misollari tushuntirilgan. PDF faqat `/api/journal/policies/guide` orqali autentifikatsiya va amaldagi jurnalni ko‘rish huquqi bilan beriladi; ochiq statik papkada emas, `private, no-store` javobidir. Direktor va ruxsatli yordamchi o‘qiydi.
 
+- Qalam belgisida qiymatlar formaga olinadi. Tahrir yangi versiya yaratadi; o‘quv yili, fan va sinf qamrovi o‘zgarmaydi. `replacesId` serverda tekshiriladi; eski versiya va parallel tahrir rad etiladi. Boshqa chorak sanasida qoida mavjud bo‘lsa, o‘sha sananing so‘nggi versiyasi tahrirlanadi. Oldingi/yangi qiymatlar hamda sabab asosiy amal bilan bitta tranzaksiyada auditga yoziladi.
 - Kiritiladigan akademik ball: 0–100 butun son.
 - Chorak formulasi: barcha faol joriy va nazorat natijalari teng og‘irlikda o‘rtachalanadi. Nazoratga yashirin ikki karra og‘irlik berilmaydi.
 - Minimal baholar soni majburiy; tizim maktab o‘rniga son tanlamaydi.
@@ -85,7 +86,7 @@ Eski versiya bilan parallel saqlash rad etiladi. Baho/davomat/mavzu va audit ato
 
 Ro‘yxat sahifasi 50 o‘quvchi; bitta saqlash 100 tadan ortiq baho yoki davomat yozuvini olmaydi. Jadval davri 62 kundan, ustunlar 300 tadan, bitta darsdagi baholash ishlari 100 tadan oshirilmaydi. Katalogda chorak uchun 1 000 tagacha alohida fan reja/guruh qamrovi olinadi; takroriy haftalik darslar va jadval tahrirlari alohida qamrov deb sanalmaydi. Og‘ir so‘rovlar chegaralangan; umumiy tranzaksiya va mavjud import vaqt chegaralari oshirilmagan.
 
-Excel eksporti aniq belgilangan **joriy sahifaga** tegishli. Faqat shu sinf/guruhning ruxsatli ma’lumotlari, matn kataklari va audit ishlatiladi. Fayl ochiq katalogda saqlanmaydi. Baholar importi, PDF eksporti va uy vazifasi topshirish moduli bu o‘zgarishga kirmaydi.
+Excel eksporti aniq belgilangan **joriy sahifaga** tegishli. Faqat shu sinf/guruhning ruxsatli ma’lumotlari, matn kataklari va audit ishlatiladi. Fayl ochiq katalogda saqlanmaydi. Baholar importi, jurnalning PDF eksporti va uy vazifasi topshirish moduli bu o‘zgarishga kirmaydi; baholash siyosatining PDF qo‘llanmasi alohida mavjud.
 
 ## O‘rnatish va tekshirish
 
@@ -128,3 +129,18 @@ Lokal yangilashda mavjud 24 ta jadvalning yozuvlar soni va tarkib xeshi migratsi
 - Yakuniy `npm run build`, `npm run typecheck` o‘tdi. `npm audit --audit-level=high`: **0 zaiflik**. Qo‘shilgan satrlarda xususiy kalit, baza URLsi yoki token andozasi topilmadi; bu to‘liq maxfiylik auditi o‘rnini bosmaydi.
 - Alohida test bazasidagi sun’iy ma’lumot bilan haqiqiy Chromium: **1440 px va 390 px**; avtomatik saqlash, Enter/Tab, sabab bilan tuzatish, uzilgan so‘rovdan keyin qiymat va qayta urinish, saqlanmagan bahoda yon menyudan chiqishni bloklash, filtrli nazorat, alohida maktab choragi kartasi, ichki menyu va ota-ona izolyatsiyasi tekshirildi. O‘lchov: ball inputi 40 px, dars ustuni 70 px, qator 46 px. Skript xatosi kuzatilmadi. Qo‘shimcha yordamchi sinovda kutib qolgan CSRF so‘rovi ham bekor qilinishi va undan keyin baho POSTi yuborilmasligi tekshirildi.
 - Sinov uchun oddiy ilova bazasi tozalanmadi; foydalanuvchining mavjud dizayn fayllari o‘zgartirilmadi. Bu lokal natijalar; GitHub Actions va production holati alohida tekshiriladi.
+
+## PDF qo‘llanmani yangilash
+
+Manba: `docs/BAHOLASH-SIYOSATI-QOLLANMA.md`; yig‘uvchi: `scripts/build-grading-guide.py`; tayyor fayl: `apps/api/resources/guides/baholash-siyosati.pdf`. Ixtiyoriy mualliflik muhiti Python + ReportLab + DejaVu Sans bilan `python scripts/build-grading-guide.py` orqali qayta yig‘adi. Oddiy `npm ci`, build va API ishida Python yoki yangi paket talab qilinmaydi. Deployda API `dist/` papkasi bilan birga `apps/api/resources/` ham olib o‘tilishi kerak. Bu yangilanish uchun migratsiya kerak emas.
+
+## 2026-10-16 — jurnal kengligi, shu kungi tuzatish va siyosat qo‘llanmasi
+
+- Jurnal mavjud kenglikni to‘ldiradi. 40 px ball inputi va 46 px qator saqlanadi; kelasi sanalar ko‘rinadi, yozish serverda ham yopiq.
+- Biriktirilgan o‘qituvchining o‘z shu kungi faol bahosiga raqamli tuzatishi 20:00 gacha sababsiz bajariladi. Har bir qiymat, jumladan 8 → 88, auditda qoladi. Muallif, eski versiya, tarkib va ruxsat himoyalari saqlanadi. Bekor qilish/tiklash, izoh va kechki ruxsatli tuzatishlarda sabab talabi saqlanadi. Muddat va sababdan ozodlik tranzaksiya oxirida ham qayta tekshiriladi.
+- Siyosat qalam belgisida formaga olinadi, saqlash yangi o‘zgarmas versiya yaratadi. Maktab yozish qulfi ostida yangi versiyaning saralash vaqti avvalgisidan kamida 1 ms keyin belgilanadi: bir xil yoki orqaga siljigan soatda ham UUID tasodifiyligi eng so‘nggi qoidani tanlamaydi. Auditdagi amal vaqti server soatidan alohida qayd etiladi. Mijoz `createdAt`ni yubora olmaydi.
+- Bir xil soat va orqaga siljigan soat bilan parallel tahrir sinovi uch ketma-ket mustaqil ishga tushirishda o‘tdi. Bir so‘rov 201, eskirgan ikkinchisi 409; eski qoida o‘zgarmadi, yangi qoida va audit atomar saqlandi.
+- 7 betlik PDF va Markdown manbasi qo‘shildi. Qo‘llanma o‘zbekcha shriftlar, jadval va hisoblash misollari bilan tekshirildi; JavaScript, ilova yoki tashqi bajariladigan amal yo‘q. Fayl ochiq statik papkada emas.
+- 1440/390 px haqiqiy Chromium tekshiruvi: jurnal jadvali/o‘rovchisi 1332/1332 px; input 40 px, qator 46 px. 8 → 88 izohsiz saqlandi va ikkala qiymat auditga tushdi; kelasi sanalar yopiq, uzilgan so‘rovdan keyin qoralama/qayta urinish, siyosat formasi, yangi versiya, PDF va mobil ko‘rinish o‘tdi. Skript xatosi 0. Keyingi server versiya-tartibi tuzatishi shu API uchun alohida parallel/soat sinovlari bilan qayta tekshirildi.
+- API/web build, TypeScript va `npm audit --audit-level=high` o‘tdi; auditda 0 zaiflik. Stage qilingan fayllar va brauzer artefaktlarida lokal maxfiy qiymatlar topilmadi. Faqat sun’iy test ma’lumotlari ishlatildi; mavjud maktab bazasi tozalanmadi va foydalanuvchining dizayn fayllari o‘zgartirilmadi.
+- Oldingi umumiy yugurishda 5 000 guruh biriktiruvi saqlandi, ammo oxirgi roster sahifasi bir marta 500 qaytardi. Mustaqil takroriy hajm sinovi o‘tdi; saqlangan test ma’lumotlaridagi roster SQL tekshiruvi 171 ms bo‘ldi. Guruhlar kodi yoki vaqt limitlari o‘zgartirilmadi. Yakuniy to‘liq `npm test`: **362 ta alohida test, 11 ketma-ket bosqich, exit code 0; bajarilmagan test qolmadi**. Barcha to‘rtta hajm sinovi ham o‘tdi. 5 000 o‘quvchini tasdiqlash 2 853 ms, 5 000 guruh biriktiruvi 2 667 ms bo‘ldi; rosterning 200-sahifasi 5 000 ta jami yozuv, oxirgi 25 ta o‘quvchi va `hasNext=false`ni to‘g‘ri qaytardi. Bu lokal tekshiruv; GitHub Actions holati alohida ko‘riladi.

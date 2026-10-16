@@ -5,6 +5,25 @@ const seed: QuickSeed = { sourceId: 'source', date: '2026-10-16', studentId: 'pu
 function result(score: number, version = 0): QuickMarkResult { return { lessonId: 'lesson', assessment: { id: 'assessment', lessonId: 'lesson', kind: 'CURRENT', name: 'Current', rootId: null }, mark: { id: 'mark', studentId: 'pupil', lessonId: 'lesson', assessmentId: 'assessment', score, version, status: 'SCORED', comment: '', visibleComment: false, authorId: 'teacher' }, average: { studentId: 'pupil', average: score, count: 1, status: 'READY' } }; }
 afterEach(() => vi.useRealTimers());
 describe('quick grade queue', () => {
+    it('saves 8 then 88 without a reason when the server permits same-day numeric corrections', async () => {
+        vi.useFakeTimers();
+        const send = vi.fn(async b => result(b.score, b.version + 1)), saved = vi.fn(), queue = new QuickGrades(send, () => {}, saved);
+        const today = { ...seed, correctionReasonRequired: false };
+        queue.change('cell', today, '8'); await vi.advanceTimersByTimeAsync(700);
+        expect(queue.get('cell', today).phase).toBe('saved');
+        queue.change('cell', today, '88'); await vi.advanceTimersByTimeAsync(700);
+        expect(send.mock.calls.map(([b]) => [b.score, b.version, b.reason])).toEqual([[8, -1, undefined], [88, 0, undefined]]);
+        expect(saved).toHaveBeenCalledTimes(2); expect(queue.pending).toBe(false);
+    });
+    it('honors a new server reason requirement without losing or rebasing the draft', async () => {
+        const send = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Reason now required'), { code: 'JOURNAL_REASON' })).mockResolvedValue(result(88, 1));
+        const queue = new QuickGrades(send, () => {}, () => {}), today = { ...seed, score: 8, version: 0, correctionReasonRequired: false };
+        queue.change('cell', today, '88'); await queue.flush('cell');
+        expect(queue.get('cell', today)).toMatchObject({ value: '88', saved: '8', phase: 'reason', seed: { version: 0 } });
+        await queue.confirmReason('cell', 'Authorized late correction');
+        expect(send.mock.calls[1][0]).toMatchObject({ score: 88, version: 0, reason: 'Authorized late correction' });
+        expect(queue.pending).toBe(false);
+    });
     it('debounces typing, saves real zero and only reports a confirmed average', async () => {
         vi.useFakeTimers(); const send = vi.fn(async b => result(b.score)), saved = vi.fn(), queue = new QuickGrades(send, () => {}, saved);
         queue.change('cell', seed, '8'); await vi.advanceTimersByTimeAsync(500); queue.change('cell', seed, '80');

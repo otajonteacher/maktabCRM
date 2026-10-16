@@ -86,6 +86,129 @@ const query = (f = fixture) => new URLSearchParams({ termId: f.term.id, scopeId:
 function saveBody(d: any, studentId = fixture.students[0].id, score: number | null = 80) { return { version: d.lesson.version, assessmentId: d.assessments[0].id, topic: 'Synthetic equations', privateNote: 'Private teacher note', marks: [{ studentId, score, status: score === null ? 'PENDING' : 'SCORED', comment: 'Synthetic private comment', visibleComment: false, version: d.marks.find((m: any) => m.studentId === studentId && m.assessmentId === d.assessments[0].id)?.version ?? -1 }], attendance: [] }; }
 const policy = (f = fixture, extra = {}) => ({ academicYearId: f.year.id, subjectId: f.subject.id, effectiveFrom: day(f.start), minimumCount: 1, rounding: 'INTEGER', annualPrecision: 'EXACT', retake: 'LAST', reason: 'Synthetic approved grading rule', ...extra });
 describe('electronic journal: real APIs, security and immutable history', () => {
+    it('records every same-day teacher correction without a reason and closes exactly at 20:00', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, version: -1, score: 8 };
+        const first = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(first.status).toBe(201);
+        await tick(f.d + 'T14:59:59.000Z');
+        const corrected = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 88, version: 0 });
+        expect(corrected.status, JSON.stringify(corrected.data)).toBe(201);
+        expect(corrected.data.mark).toMatchObject({ score: 88, version: 1, authorId: f.users.TEACHER.id });
+        const events = await db.auditEvent.findMany({ where: { action: 'JOURNAL_SAVED', entityId: first.data.lessonId }, orderBy: { sequence: 'asc' } });
+        expect(events.map((e:any) => e.after.marks[0].after.score)).toEqual([8, 88]);
+        expect(events[1].after.marks[0].before.score).toBe(8); expect(events.every((e:any) => e.actorId === f.users.TEACHER.id && !e.reason)).toBe(true);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: 0 })).data.code).toBe('JOURNAL_STALE');
+        const grid = await f.teacherAgent.send('/journal/grid?' + query());
+        expect(grid.data.columns.find((c:any) => c.date === f.d)).toMatchObject({ quickEditable: true, correctionReasonRequired: false });
+        expect(grid.data.columns.some((c:any) => c.date > f.d)).toBe(true);
+        expect(grid.data.columns.filter((c:any) => c.date > f.d).every((c:any) => !c.quickEditable)).toBe(true);
+        const future = grid.data.columns.find((c:any) => c.date > f.d);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, date: future.date, version: -1 })).data.code).toBe('JOURNAL_FUTURE');
+        await tick(f.d + 'T15:00:00.000Z');
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: 1 })).data.code).toBe('JOURNAL_CLOSED');
+        expect((await db.journalMark.findUnique({ where: { id: first.data.mark.id } })).score).toBe(88);
+        const granted = await f.a.send('/journal/lessons/' + first.data.lessonId + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic late permission' });
+        expect(granted.status).toBe(201);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: 1 })).data.code).toBe('JOURNAL_REASON');
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: 1, reason: 'Synthetic authorized late correction' })).status).toBe(201);
+    });
+    it('rechecks the reason exemption at commit even when a live grant spans 20:00', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 8, version: -1 };
+        const first = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(first.status).toBe(201);
+        await tick(f.d + 'T14:59:59.000Z');
+        expect((await f.a.send('/journal/lessons/' + first.data.lessonId + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic grant spanning deadline' })).status).toBe(201);
+        const d = (await f.teacherAgent.send('/journal/lessons/' + first.data.lessonId)).data, service = app.get(JournalService), original = service.record.bind(service);
+        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(f.d + 'T15:00:00.000Z')); });
+        try {
+            const requests = [
+                ['/journal/marks/quick', { ...body, version: 0, score: 88 }],
+                ['/journal/lessons/' + d.lesson.id + '/save', { version: d.lesson.version, assessmentId: d.assessments[0].id, topic: '', privateNote: '', marks: [{ studentId: f.students[0].id, version: 0, score: 88, status: 'SCORED', comment: '', visibleComment: false }], attendance: [] }],
+            ] as const;
+            for (const [path, payload] of requests) {
+                await tick(f.d + 'T14:59:59.000Z');
+                expect((await f.teacherAgent.send(path, 'POST', payload)).data.code).toBe('JOURNAL_REASON');
+                expect(await db.journalMark.findUnique({ where: { id: first.data.mark.id } })).toMatchObject({ score: 8, version: 0 });
+                expect(await db.auditEvent.count({ where: { action: 'JOURNAL_SAVED', entityId: first.data.lessonId } })).toBe(1);
+            }
+        } finally { spy.mockRestore(); }
+    });
+    it('allows numeric corrections in the detailed editor but retains cancellation and comment reasons', async () => {
+        const f = fixture, d = await open();
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).status).toBe(201);
+        let current = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(current, undefined, 88))).status).toBe(201);
+        current = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
+        const change = saveBody(current, undefined, 90);
+        change.marks[0].comment = 'Synthetic changed private comment';
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', change)).data.code).toBe('JOURNAL_REASON');
+        const cancel = saveBody(current, undefined, null); cancel.marks[0].status = 'VOIDED';
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', cancel)).data.code).toBe('JOURNAL_REASON');
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', { ...cancel, reason: 'Synthetic wrong assessment' })).status).toBe(201);
+        const voided = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, version: voided.marks[0].version, score: 88 })).data.code).toBe('JOURNAL_REASON');
+    });
+    it('delivers the bundled PDF only after authentication and current journal read permission', async () => {
+        const f = fixture, path = '/journal/policies/guide', anon = new Agent(); await anon.prepare();
+        expect((await anon.send(path)).status).toBe(401);
+        for (const a of [f.parent, f.student, f.teacherAgent, f.accountant, f.assistant]) expect((await a.send(path)).status).toBe(403);
+        const pdf = await f.a.send(path); expect(pdf.status).toBe(200);
+        expect(pdf.headers.get('content-type')).toContain('application/pdf'); expect(pdf.headers.get('cache-control')).toContain('no-store');
+        expect(pdf.headers.get('x-content-type-options')).toBe('nosniff'); expect(pdf.headers.get('content-disposition')).toContain('baholash-siyosati.pdf');
+        expect(pdf.data.subarray(0, 5).toString()).toBe('%PDF-'); expect(pdf.data.length).toBeGreaterThan(10000);
+        const permissions = { canRead: true, canCorrect: false, canReopen: false, reason: 'Synthetic guide reader' };
+        expect((await f.a.send('/journal/permissions/' + f.users.ASSISTANT.id, 'POST', { ...permissions, version: 0 })).status).toBe(201);
+        expect((await f.assistant.send(path)).status).toBe(200);
+        expect((await f.a.send('/journal/permissions/' + f.users.ASSISTANT.id, 'POST', { ...permissions, canRead: false, version: 1 })).status).toBe(201);
+        expect((await f.assistant.send(path)).status).toBe(403);
+    });
+    it('creates immutable policy revisions, audits before/after and rejects concurrent stale edits', async () => {
+        const f = fixture, first = await f.a.send('/journal/policies', 'POST', policy()); expect(first.status).toBe(201);
+        const body = policy(f, { replacesId: first.data.id, minimumCount: 4, retake: 'BEST', reason: 'Synthetic approved policy revision' });
+        const pair = await Promise.all([f.a.send('/journal/policies', 'POST', body), f.a.send('/journal/policies', 'POST', body)]);
+        expect(pair.map(x => x.status).sort()).toEqual([201, 409]);
+        const revised = pair.find(x => x.status === 201)!.data;
+        expect(revised.id).not.toBe(first.data.id); expect(await db.gradingPolicy.count()).toBe(2);
+        expect(Date.parse(revised.createdAt)).toBeGreaterThan(Date.parse(first.data.createdAt));
+        expect(await db.gradingPolicy.findUnique({ where: { id: first.data.id } })).toMatchObject({ minimumCount: 1, retake: 'LAST' });
+        const event = await db.auditEvent.findFirst({ where: { entityId: revised.id, action: 'GRADING_POLICY_CREATED' } });
+        expect(event).toMatchObject({ actorId: f.users.DIRECTOR.id, reason: body.reason, before: { id: first.data.id, minimumCount: 1 }, after: { id: revised.id, minimumCount: 4, replacesId: first.data.id } });
+        expect((await f.a.send('/journal/policies?academicYearId=' + f.year.id)).data.items[0].id).toBe(revised.id);
+        expect((await f.a.send('/journal/policies', 'POST', { ...body, replacesId: revised.id, classId: f.classes[1].id })).data.code).toBe('JOURNAL_SOURCE');
+        expect((await f.a.send('/journal/policies', 'POST', { ...body, replacesId: randomUUID() })).status).toBe(404);
+        for (const a of [f.teacherAgent, f.assistant, f.parent, f.accountant]) expect((await a.send('/journal/policies', 'POST', body)).status).toBe(403);
+        for (const extra of [{ replacesId: 'bad-id' }, { minimumCount: 0 }, { reason: '' }, { role: 'DIRECTOR' }, { createdAt: '2099-01-01T00:00:00.000Z' }])
+            expect((await f.a.send('/journal/policies', 'POST', { ...body, ...extra })).status).toBe(400);
+        await expect(db.gradingPolicy.update({ where: { id: first.data.id }, data: { minimumCount: 99 } })).rejects.toBeDefined();
+        await tick(f.d + 'T09:59:59.000Z');
+        const afterClockChange = await f.a.send('/journal/policies', 'POST', { ...body, replacesId: revised.id, minimumCount: 5 });
+        expect(afterClockChange.status, JSON.stringify(afterClockChange.data)).toBe(201);
+        expect(Date.parse(afterClockChange.data.createdAt)).toBeGreaterThan(Date.parse(revised.createdAt));
+        expect((await f.a.send('/journal/policies?academicYearId=' + f.year.id)).data.items[0].id).toBe(afterClockChange.data.id);
+    });
+    it('preserves class overrides and rejects moving a revision onto an existing quarter rule', async () => {
+        const f = fixture, d = await open();
+        const general = await f.a.send('/journal/policies', 'POST', policy());
+        const specific = await f.a.send('/journal/policies', 'POST', policy(f, { classId: f.classes[0].id, minimumCount: 7 }));
+        expect((await f.a.send('/journal/policies', 'POST', policy(f, { replacesId: general.data.id, minimumCount: 4 }))).status).toBe(201);
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).status).toBe(201);
+        const result = (await f.a.send('/journal/results?' + query())).data.students.find((s:any) => s.id === f.students[0].id).terms[0].result;
+        expect(result.policyId).toBe(specific.data.id); expect(result.policy.minimumCount).toBe(7);
+        const start = add(day(f.end), 1), end = add(day(f.end), 15);
+        await fixtures.academicYear.update({ where: { id: f.year.id }, data: { endDate: end } });
+        const next = await fixtures.term.create({ data: { schoolId: 'school', academicYearId: f.year.id, name: 'Synthetic second quarter', order: 2, startDate: start, endDate: end, status: 'PLANNED' } });
+        const future = await f.a.send('/journal/policies', 'POST', policy(f, { effectiveFrom: day(next.startDate), classId: f.classes[0].id }));
+        expect(future.status, JSON.stringify(future.data)).toBe(201);
+        expect((await f.a.send('/journal/policies', 'POST', policy(f, { replacesId: specific.data.id, classId: f.classes[0].id, effectiveFrom: day(next.startDate) }))).data.code).toBe('JOURNAL_POLICY_TARGET');
+        expect(await db.gradingPolicy.count()).toBe(4);
+    });
+    it('rolls back a policy revision when its required audit cannot be written', async () => {
+        const f = fixture, first = await f.a.send('/journal/policies', 'POST', policy());
+        await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_policy_audit CHECK("action"<>'GRADING_POLICY_CREATED') NOT VALID`);
+        try {
+            expect((await f.a.send('/journal/policies', 'POST', policy(f, { replacesId: first.data.id, minimumCount: 4 }))).status).toBe(500);
+            expect(await db.gradingPolicy.count()).toBe(1);
+            expect((await db.gradingPolicy.findUnique({ where: { id: first.data.id } })).minimumCount).toBe(1);
+        } finally { await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_policy_audit'); }
+    });
     it('quick entry opens and snapshots atomically, preserves other fields, and returns confirmed averages', async () => {
         const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 0, version: -1 };
         const created = await f.teacherAgent.send('/journal/marks/quick', 'POST', body);
@@ -95,8 +218,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const full = { ...saveBody(d, f.students[0].id, 80), reason: 'Synthetic corrected grade and comment', attendance: [{ studentId: f.students[0].id, attendance: 'PRESENT', attendanceNote: 'Synthetic attendance' }] };
         expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', full)).status).toBe(201);
         d = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
-        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id })).data.code).toBe('JOURNAL_REASON');
-        const updated = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id, reason: 'Synthetic quick correction' });
+        const updated = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id });
         expect(updated.status, JSON.stringify(updated.data)).toBe(201); expect(updated.data.average).toMatchObject({ average: 90, count: 1 });
         const after = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
         expect(after.lesson.topic).toBe(d.lesson.topic); expect(after.lesson.privateNote).toBe(d.lesson.privateNote); expect(after.marks[0].comment).toBe(d.marks[0].comment); expect(after.students[0].attendance).toBe('PRESENT');
@@ -331,7 +453,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
     });
     it('freezes complete results, protects them against new policies and reopens only journal entries', async () => {
         const f = fixture, d = await open();
-        await f.a.send('/journal/policies', 'POST', policy());
+        const originalPolicy = await f.a.send('/journal/policies', 'POST', policy());
         await f.a.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d));
         let current = (await f.a.send('/journal/lessons/' + d.lesson.id)).data;
         await f.a.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(current, f.students[1].id, 90));
@@ -340,7 +462,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const frozen = await db.journalTermState.findUnique({ where: { termId: f.term.id } });
         expect(frozen.closedAt).toBeTruthy();
         expect((await db.term.findUnique({ where: { id: f.term.id } })).status).toBe('CLOSED');
-        expect((await f.a.send('/journal/policies', 'POST', policy(f, { minimumCount: 10 }))).status).toBe(201);
+        expect((await f.a.send('/journal/policies', 'POST', policy(f, { minimumCount: 10, replacesId: originalPolicy.data.id }))).status).toBe(201);
         expect((await db.journalTermState.findUnique({ where: { termId: f.term.id } })).results).toEqual(frozen.results);
         const values = (await f.a.send('/journal/results?' + query())).data.students;
         expect(values[0].annual).toBe(80);
