@@ -62,6 +62,8 @@ export type JournalColumn = {
     teacherName: string;
     topic: string;
     cancelled: boolean;
+    quickEditable: boolean;
+    reasonRequired: boolean;
 };
 export type JournalAssessment = {
     id: string;
@@ -193,6 +195,9 @@ export type JournalResults = {
     access: JournalAccess;
 };
 export type JournalReview = {
+    missingTopicCount: number;
+    activeGrantCount: number;
+    schoolMissingCount: number;
     missingCount:number;
     missingGrades:{studentId:string;subjectId:string;studentName:string;subjectName:string;classCode:string}[];
     term: JournalTerm;
@@ -219,3 +224,10 @@ export const attendanceNames: Record<string, string> = { UNKNOWN: 'Belgilanmagan
 export const markNames: Record<string, string> = { SCORED: 'Ball', PENDING: 'Baholanmagan', NOT_SUBMITTED: 'Topshirmagan', VOIDED: 'Bekor qilingan' };
 export const resultNames: Record<string, string> = { NO_POLICY: 'Formula sozlanmagan', INSUFFICIENT: 'Ma’lumot yetarli emas', READY: 'Hisoblangan' };
 export const journalName = (p: JournalPerson) => [p.lastName, p.firstName, p.middleName].filter(Boolean).join(' ');
+
+export type QuickMarkResult = {
+    lessonId: string;
+    assessment: JournalAssessment;
+    mark: JournalMark;
+    average: JournalGrid['averages'][number] | null;
+};

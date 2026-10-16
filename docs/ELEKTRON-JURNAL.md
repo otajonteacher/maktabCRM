@@ -6,18 +6,31 @@
 
 1. Fan rejasi va choraklik dars jadvalini tayyorlang. Jurnallar mavjud jadval manbalaridan ochiladi; bo‘sh sahifada sun’iy dars yoki o‘quvchi ko‘rsatilmaydi.
 2. **Elektron jurnal**da yil, chorak, fan, sinf/guruh va oyni tanlang. Kompyuterda sanali jadval, telefonda tanlangan kundagi darslar ko‘rinadi.
-3. Dars sarlavhasi, baho katagi yoki **Baholash** tugmasini bosing. Birinchi ochishda aniq sanali dars va shu sanadagi o‘quvchilar ro‘yxati audit bilan saqlanadi. Bu amaldagi haftalik jadval qoidasidan alohida yozuvdir.
-4. Mavzu, baholar va kerak bo‘lsa davomatni kiriting. Har bir o‘quvchining izohi va uning oilaga ko‘rinishi alohida tanlanadi. O‘qituvchining shaxsiy qaydi oilaga berilmaydi.
-5. **Saqlash**ni bosing. Qoralamalar brauzerning doimiy xotirasiga yozilmaydi; xatoda oynadagi ma’lumot saqlanadi. Server tasdiqlamaguncha muvaffaqiyat ko‘rsatilmaydi.
+3. Mavzu, nazorat ishi, qayta topshirish, izoh va tarix uchun dars sarlavhasi, katak yonidagi **…** yoki **Baholash** tugmasini bosing. Birinchi ochishda aniq sanali dars va shu sanadagi o‘quvchilar ro‘yxati audit bilan saqlanadi. Bu amaldagi haftalik jadval qoidasidan alohida yozuvdir.
+4. Joriy bahoni bevosita katakka kiriting: 700 ms tanaffusdan so‘ng yoki Enter/Tab/fokus chiqishida avtomatik saqlanadi. Enter keyingi o‘quvchiga, Tab keyingi ochiq katakka o‘tadi. Mavzu, boshqa baholash ishlari va davomat tafsilotlar oynasida kiritiladi. Har bir o‘quvchining izohi va uning oilaga ko‘rinishi alohida tanlanadi. O‘qituvchining shaxsiy qaydi oilaga berilmaydi.
+5. Katakdagi joriy baho uchun alohida Saqlash tugmasi yo‘q; tafsilotlar oynasidagi boshqa o‘zgarishlar uchun **Saqlash**ni bosing. Qoralamalar brauzerning doimiy xotirasiga yozilmaydi; xatoda oynadagi ma’lumot saqlanadi. Server tasdiqlamaguncha muvaffaqiyat ko‘rsatilmaydi.
 6. **Chorak va yil**da hisoblangan natijani bosib manba baholar va formula qoidalarini ko‘ring.
 
 **Davomat** menyusi shu sanali darsning ayni davomat yozuvlarini ishlatadi. Ikki mustaqil davomat bazasi yaratilmaydi. Hozirgi qamrov — dars davomati; maktabga kirish qurilmalari, umumiy kunlik kelish va SMS xabarnomalari qo‘shilmagan.
 
 Dars jadvali kartasi va butun sinf fan rejasida jurnalga havola bor. Kelgusi sanaga baho kiritilmaydi. Choraksiz avvalgi jadvalga taxminiy chorak biriktirilmaydi.
 
+## Katakda tez baholash — 2026-10-16
+
+- Asosiy joriy ish katakda; boshqa/nazorat/qayta topshirish natijalari **+N** belgisi va tafsilotlarda ko‘rinadi. Tez kiritish ularni almashtirmaydi.
+- `0` haqiqiy ball; bo‘sh katak saqlangan bahoni o‘chirmaydi. Bekor qilish tafsilotlarda sabab bilan bajariladi.
+- Bir katakka bir vaqtda bitta so‘rov ketadi. Bir o‘quvchining turli darslardagi so‘rovlari ham navbatlanadi: kechikkan eski javob o‘rtachani orqaga qaytarmaydi; boshqa o‘quvchilar uchun navbat alohida. Server javobi 15 soniyada kelmasa katak xato holatiga o‘tadi va qiymat qoladi. So‘rov vaqtida yozilgan yangi qiymat yo‘qolmaydi. Mavjud bahoni tuzatish va direktorning yopiq sanadagi amali sabab talab qiladi.
+- Saqlanmoqda / saqlandi / xato holatlari bor. Xatoda qiymat qoladi; qayta urinish foydalanuvchi tomonidan tanlanadi. Eski versiya avtomatik yangilanib, boshqa o‘qituvchining ishi ustidan yozilmaydi. Javobi yo‘qolgan saqlash qaytarilganda versiya to‘qnashuvi chiqishi mumkin: qoralamani tekshirib, qaytaring va jurnalni yangilang.
+- O‘rtacha server tasdig‘idan olinadi. Saqlanmagan bahoda filtrlar, qidiruv, sahifalash, tafsilotlar va yon menyudan o‘tish to‘xtatiladi. Sahifani yopishda brauzer ogohlantiradi; qo‘llab-quvvatlaydigan brauzerlarda Navigation API Back/Forwardni ham ushlab qoladi. Qoralamalar doimiy brauzer xotirasiga yozilmaydi.
+- Kompyuterda dars ustuni 70 px, oddiy qator 46 px; ism va sana sarlavhalari qotib turadi. Telefonda kunlik ko‘rinish va raqamli klaviatura ishlaydi.
+- **To‘ldirish nazorati** tanlangan fan hamda sinf/guruhni serverda qo‘llaydi: mavzular, vaqtli ruxsatlar va yetishmayotgan natijalar bir qamrovda. Guruh uchun tarixiy a’zolik va saqlangan tarkib hisobga olinadi. Fan/qamrov mos kelmasa so‘rov rad etiladi.
+- **Butun maktab bo‘yicha chorakni yakunlash** alohida karta; filtrga bog‘liq emas va server barcha maktab natijalarini qayta tekshiradi.
+- Tez kiritishda sanali dars/tarkib, baho va audit bir tranzaksiyada yaratiladi. Mavzu, davomat, izohlar, ko‘rinish va oldingi muallif o‘zgarmaydi. Sessiya, maktab, o‘qituvchi biriktiruvi, tarkib, baho versiyasi, chorak, grant va 20:00 cheklovi serverda tekshiriladi; muddat saqlash oxirida yana tekshiriladi.
+- Bu yangilanish uchun yangi paket yoki migratsiya talab qilinmaydi.
+
 ## Baholash siyosati
 
-Yagona tahrir joyi: **Maktab sozlamalari → Baholash siyosati**. Faqat direktor yangi versiyani tasdiqlaydi.
+Yagona tahrir joyi: **Elektron jurnal → Baholash siyosati** (avvalgi sozlamalar havolasi ham ishlaydi). Faqat direktor yangi versiyani tasdiqlaydi.
 
 - Kiritiladigan akademik ball: 0–100 butun son.
 - Chorak formulasi: barcha faol joriy va nazorat natijalari teng og‘irlikda o‘rtachalanadi. Nazoratga yashirin ikki karra og‘irlik berilmaydi.
@@ -58,7 +71,7 @@ Vaqtli ruxsat aniq o‘qituvchi va sanali darsga, shu darsning baho/davomat amal
 
 ## API va himoyalar
 
-`/api/journal` ostida catalog/grid, sanali darsni ochish, detail/save, assessments, history/cancel, policies/results/review, termni yakunlash/qayta ochish, grants/revoke, mine, accounts/permissions va export mavjud.
+`/api/journal` ostida catalog/grid, sanali darsni ochish, detail/save, `POST /api/journal/marks/quick`, assessments, history/cancel, policies/results/review, termni yakunlash/qayta ochish, grants/revoke, mine, accounts/permissions va export mavjud.
 
 Har bir maxfiy oqim sessiya, rol, profil va obyektga ruxsatni serverda tekshiradi. Yozishda akkaunt/sessiya qayta tekshiriladi, maktab o‘zgarishlari bilan bir xil qulf ishlatiladi. O‘qishlar bir-birini maktabning eksklyuziv qulfi bilan to‘xtatmaydi. ID, rol yoki egani mijoz belgilamaydi. SQL parametrli. Ortiqcha maydon rad etiladi; kesh no-store.
 
@@ -107,3 +120,11 @@ Lokal yangilashda mavjud 24 ta jadvalning yozuvlar soni va tarkib xeshi migratsi
 - Noto‘g‘ri production konfiguratsiyasida ilova modullari yuklanmasligi, xavfsiz umumiy xato va sirlarning chiqarilmasligi alohida sinov bilan tekshirildi.
 - O‘zgargan kod/hujjatlar va brauzer build artefaktlarida muhitdagi maxfiy kalit/baza ulanish qiymatlari qidirildi: topilmadi. Brauzer sinovi jurnalni qo‘shish bosqichida bajarilgan; bu unumdorlik tuzatishida yangi interaktiv brauzer sinovi takrorlanmagan.
 - Bu lokal tekshiruv natijalari. GitHub Actions holati alohida tekshiriladi; merge qilishdan oldin uning tekshiruvlari ham yashil bo‘lishi kerak.
+
+## 2026-10-16 — katakda baholash va filtrlar tekshiruvi
+
+- Umumiy `npm test`: **353 ta alohida test, 11 ketma-ket bosqich; bajarilmagan test qolmadi**. 5 000 o‘qituvchi, 5 000 yangi o‘quvchi/200 qabul, 5 000 guruh biriktiruvi va 720 dars nusxasi ham o‘tdi. Lokal tasdiqlash so‘rovlari: o‘quvchi importi 2 383 ms, guruh biriktiruvi 1 840 ms. Mavjud vaqt limitlari o‘zgarmadi.
+- Mijozdagi yakuniy navbat uchun `tests/journal.test.ts` + `tests/quick-grades.test.ts` qayta tekshirildi: **34/34**. Jumladan, bir o‘quvchining ikki darsidagi so‘rovlar ketma-ketligi, haqiqiy 0, bo‘sh/noto‘g‘ri qiymatlar, yo‘qolmagan qoralama, sabab, eski versiya, takroriy so‘rov, muallif, faqat o‘qish huquqi, grant muddati, yopilgan chorak, audit xatosida rollback va 20:00 ni kesib o‘tish qamralgan. Baza bitta maktab cheklovi ham sinovda saqlandi.
+- Yakuniy `npm run build`, `npm run typecheck` o‘tdi. `npm audit --audit-level=high`: **0 zaiflik**. Qo‘shilgan satrlarda xususiy kalit, baza URLsi yoki token andozasi topilmadi; bu to‘liq maxfiylik auditi o‘rnini bosmaydi.
+- Alohida test bazasidagi sun’iy ma’lumot bilan haqiqiy Chromium: **1440 px va 390 px**; avtomatik saqlash, Enter/Tab, sabab bilan tuzatish, uzilgan so‘rovdan keyin qiymat va qayta urinish, saqlanmagan bahoda yon menyudan chiqishni bloklash, filtrli nazorat, alohida maktab choragi kartasi, ichki menyu va ota-ona izolyatsiyasi tekshirildi. O‘lchov: ball inputi 40 px, dars ustuni 70 px, qator 46 px. Skript xatosi kuzatilmadi. Qo‘shimcha yordamchi sinovda kutib qolgan CSRF so‘rovi ham bekor qilinishi va undan keyin baho POSTi yuborilmasligi tekshirildi.
+- Sinov uchun oddiy ilova bazasi tozalanmadi; foydalanuvchining mavjud dizayn fayllari o‘zgartirilmadi. Bu lokal natijalar; GitHub Actions va production holati alohida tekshiriladi.

@@ -50,6 +50,26 @@ export class ReasonBody {
     @MaxLength(300)
     reason!: string;
 }
+export class QuickMark extends OpenJournal {
+    @IsUUID()
+    studentId!: string;
+    @IsInt()
+    @Min(0)
+    @Max(100)
+    score!: number;
+    @IsInt()
+    @Min(-1)
+    version!: number;
+    @IsOptional()
+    @IsUUID()
+    assessmentId?: string;
+    @IsOptional()
+    @Trim()
+    @IsString()
+    @MinLength(5)
+    @MaxLength(300)
+    reason?: string;
+}
 export class JournalVersion {
     @IsInt()
     @Min(0)
