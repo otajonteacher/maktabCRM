@@ -12,7 +12,7 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
     const mark = grid.marks.find(m => m.studentId === pupil.id && m.assessmentId === assessment?.id);
     const extras = grid.marks.filter(m => m.studentId === pupil.id && m.lessonId === column.id && m.assessmentId !== assessment?.id);
     const key = pupil.id + '|' + column.key;
-    const seed: QuickSeed = { sourceId: column.sourceId, date: column.date, studentId: pupil.id, score: mark?.status === 'SCORED' ? mark.score : null, version: mark?.version ?? -1, assessmentId: assessment?.id, reasonRequired: column.reasonRequired };
+    const seed: QuickSeed = { sourceId: column.sourceId, date: column.date, studentId: pupil.id, score: mark?.status === 'SCORED' ? mark.score : null, version: mark?.version ?? -1, assessmentId: assessment?.id, reasonRequired: column.reasonRequired, correctionReasonRequired: column.correctionReasonRequired !== false || mark?.status === 'VOIDED' };
     const draft = controller.get(key, seed);
     const label = journalName(pupil) + ', ' + column.date + ', ' + column.ordinal + '-dars, joriy ball';
     return <div className={'journal-quick-cell ' + draft.phase}>

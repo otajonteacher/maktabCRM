@@ -95,6 +95,7 @@ export const roleNames: Record<string, string> = {
   ANONYMOUS: "Kirish urinishi",
 };
 export const fieldNames: Record<string, string> = {
+  replacesId: 'Oldingi siyosat versiyasi',
   topic: 'Dars mavzusi', privateNote: 'O‘qituvchining shaxsiy qaydi', marks: 'Baho o‘zgarishlari', attendance: 'Davomat o‘zgarishlari', late: 'Kech kiritilgan yozuv', minimumCount: 'Minimal baholar soni', rounding: 'Yaxlitlash', annualPrecision: 'Yillik hisoblash aniqligi', retake: 'Qayta topshirish qoidasi', policyIds: 'Formula versiyalari', results: 'Yakunlangan natijalar soni', scopeId: 'Sinf yoki guruh manbasi', profileId: 'Profil', canRead: 'Jurnalni ko‘rish', canCorrect: 'Jurnalni tuzatish', canReopen: 'Jurnalni qayta ochish',
   termId: "Chorak IDsi",
   sourceTermId: "Manba chorak IDsi",

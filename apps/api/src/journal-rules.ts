@@ -11,6 +11,7 @@ const messages: Record<string, string> = {
     JOURNAL_ROSTER: 'Tanlangan o‘quvchi shu dars ro‘yxatiga kirmaydi.',
     JOURNAL_MARK: 'Ball 0–100 oralig‘idagi butun son bo‘lsin. Baholanmagan holatda ball bo‘lmaydi.',
     JOURNAL_POLICY: 'Formula sozlanmagan yoki hisoblash uchun ma’lumot yetarli emas. Baholash siyosatini tekshiring.',
+    JOURNAL_POLICY_TARGET: 'Bu chorak uchun siyosat mavjud. O‘sha sananing so‘nggi versiyasini tanlab tahrirlang.',
     JOURNAL_POLICY_DATE: 'Formula o‘quv yilidagi chorak boshidan amal qilishi kerak. Yopilgan natijalar o‘zgarmaydi.',
     JOURNAL_RETAKE: 'Qayta topshirish shu fan, guruh va chorakdagi oldingi asosiy ishga bog‘lanishi kerak.',
     JOURNAL_LIMIT: 'Tanlov juda katta. Davr yoki qidiruvni toraytiring.',

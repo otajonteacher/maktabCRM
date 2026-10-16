@@ -64,6 +64,7 @@ export type JournalColumn = {
     cancelled: boolean;
     quickEditable: boolean;
     reasonRequired: boolean;
+    correctionReasonRequired: boolean;
 };
 export type JournalAssessment = {
     id: string;

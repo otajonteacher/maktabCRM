@@ -1,6 +1,6 @@
 import type { QuickMarkResult } from './journal';
 
-export type QuickSeed = { sourceId: string; date: string; studentId: string; score: number | null; version: number; assessmentId?: string; reasonRequired: boolean };
+export type QuickSeed = { sourceId: string; date: string; studentId: string; score: number | null; version: number; assessmentId?: string; reasonRequired: boolean; correctionReasonRequired?: boolean };
 export type QuickDraft = { seed: QuickSeed; value: string; saved: string; phase: 'idle' | 'dirty' | 'saving' | 'saved' | 'reason' | 'error'; error: string; reason: string; timer?: ReturnType<typeof setTimeout> };
 export type QuickPayload = { sourceId: string; date: string; studentId: string; score: number; version: number; assessmentId?: string; reason?: string };
 
@@ -35,7 +35,7 @@ export class QuickGrades {
         if (!/^\d{1,3}$/.test(d.value) || Number(d.value) > 100) {
             d.phase = 'error'; d.error = d.value === '' ? 'Bo‘sh katak saqlangan bahoni o‘chirmaydi. Bekor qilish tafsilotlar orqali bajariladi.' : '0 dan 100 gacha butun ball kiriting.'; this.changed(); return;
         }
-        if ((d.seed.version >= 0 || d.seed.reasonRequired) && d.reason.trim().length < 5) {
+        if ((d.seed.reasonRequired || d.seed.version >= 0 && d.seed.correctionReasonRequired !== false) && d.reason.trim().length < 5) {
             d.phase = 'reason'; this.changed(); return;
         }
         const value = d.value;
@@ -59,6 +59,7 @@ export class QuickGrades {
             if (d.phase === 'dirty') await this.flush(key);
         } catch (e) {
             if (this.disposed) return;
+            if (e instanceof Error && 'code' in e && e.code === 'JOURNAL_REASON') { d.seed.reasonRequired = true; d.phase = 'reason'; d.error = ''; this.changed(); return; }
             d.phase = 'error'; d.error = e instanceof Error && ['TypeError', 'TimeoutError', 'AbortError'].includes(e.name)
                 ? 'Server tasdig‘i olinmadi. Qiymat katakda qoldi; ulanishni tekshirib, qayta urinib ko‘ring.'
                 : e instanceof Error ? e.message : 'Baho saqlanmadi. Qayta urinib ko‘ring.'; this.changed();

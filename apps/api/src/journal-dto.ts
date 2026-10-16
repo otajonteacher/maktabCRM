@@ -152,6 +152,9 @@ export class AssessmentBody extends JournalVersion {
     reason?: string;
 }
 export class PolicyBody extends ReasonBody {
+    @IsOptional()
+    @IsUUID()
+    replacesId?: string;
     @IsUUID()
     academicYearId!: string;
     @IsUUID()
