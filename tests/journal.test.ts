@@ -86,6 +86,86 @@ const query = (f = fixture) => new URLSearchParams({ termId: f.term.id, scopeId:
 function saveBody(d: any, studentId = fixture.students[0].id, score: number | null = 80) { return { version: d.lesson.version, assessmentId: d.assessments[0].id, topic: 'Synthetic equations', privateNote: 'Private teacher note', marks: [{ studentId, score, status: score === null ? 'PENDING' : 'SCORED', comment: 'Synthetic private comment', visibleComment: false, version: d.marks.find((m: any) => m.studentId === studentId && m.assessmentId === d.assessments[0].id)?.version ?? -1 }], attendance: [] }; }
 const policy = (f = fixture, extra = {}) => ({ academicYearId: f.year.id, subjectId: f.subject.id, effectiveFrom: day(f.start), minimumCount: 1, rounding: 'INTEGER', annualPrecision: 'EXACT', retake: 'LAST', reason: 'Synthetic approved grading rule', ...extra });
 describe('electronic journal: real APIs, security and immutable history', () => {
+    it('quick entry opens and snapshots atomically, preserves other fields, and returns confirmed averages', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 0, version: -1 };
+        const created = await f.teacherAgent.send('/journal/marks/quick', 'POST', body);
+        expect(created.status, JSON.stringify(created.data)).toBe(201); expect(created.data.mark.score).toBe(0); expect(created.data.average).toMatchObject({ average: 0, count: 1 });
+        let d = (await f.teacherAgent.send('/journal/lessons/' + created.data.lessonId)).data;
+        expect(d.lesson.topic).toBe(''); expect(d.lesson.privateNote).toBe(''); expect(d.students[0].attendance).toBe('UNKNOWN');
+        const full = { ...saveBody(d, f.students[0].id, 80), reason: 'Synthetic corrected grade and comment', attendance: [{ studentId: f.students[0].id, attendance: 'PRESENT', attendanceNote: 'Synthetic attendance' }] };
+        expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', full)).status).toBe(201);
+        d = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id })).data.code).toBe('JOURNAL_REASON');
+        const updated = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id, reason: 'Synthetic quick correction' });
+        expect(updated.status, JSON.stringify(updated.data)).toBe(201); expect(updated.data.average).toMatchObject({ average: 90, count: 1 });
+        const after = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
+        expect(after.lesson.topic).toBe(d.lesson.topic); expect(after.lesson.privateNote).toBe(d.lesson.privateNote); expect(after.marks[0].comment).toBe(d.marks[0].comment); expect(after.students[0].attendance).toBe('PRESENT');
+        expect(await db.auditEvent.count({ where: { action: 'JOURNAL_SAVED', entityId: d.lesson.id } })).toBe(3);
+        const stale = await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', { ...full, version: d.lesson.version }); expect(stale.data.code).toBe('JOURNAL_STALE');
+    });
+    it('quick entry enforces CSRF, roles, roster, score validation, authors and assessment boundaries', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 80, version: -1 };
+        for (const a of [f.parent, f.student, f.accountant, f.assistant]) expect((await a.send('/journal/marks/quick', 'POST', body)).status).toBe(403);
+        expect((await f.a.send('/journal/marks/quick', 'POST', body, { 'x-csrf-token': '' })).status).toBe(403);
+        for (const score of [null, '', -1, 101, 1.5, '80']) expect((await f.a.send('/journal/marks/quick', 'POST', { ...body, score })).status).toBe(400);
+        expect((await f.a.send('/journal/marks/quick', 'POST', { ...body, authorId: f.users.DIRECTOR.id })).status).toBe(400);
+        // The approved deployment has one school per database; do not weaken that constraint for fixtures.
+        await expect(fixtures.school.create({ data: { id: 'foreign-journal-school' } })).rejects.toBeDefined();
+        expect(await db.school.count()).toBe(1);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, sourceId: randomUUID() })).status).toBe(404);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, studentId: f.students[2].id })).data.code).toBe('JOURNAL_ROSTER'); expect(await db.journalLesson.count()).toBe(0);
+        const d = await open(), control = await f.a.send('/journal/lessons/' + d.lesson.id + '/assessments', 'POST', { version: 0, name: 'Synthetic control', kind: 'CONTROL' }); expect(control.status).toBe(201);
+        expect((await f.a.send('/journal/marks/quick', 'POST', { ...body, assessmentId: control.data.id })).status).toBe(400);
+        const created = await f.a.send('/journal/marks/quick', 'POST', body); expect(created.status).toBe(201);
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, version: created.data.mark.version, score: 90, reason: 'Synthetic forbidden author change' })).data.code).toBe('JOURNAL_AUTHOR');
+        expect(await db.journalMark.count({ where: { assessmentId: control.data.id } })).toBe(0);
+    });
+    it('quick entry respects read-only permission, expiring grants and closed quarters', async () => {
+        const f = fixture, d = await open(), body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 80, version: -1 };
+        await fixtures.journalPermission.create({ data: { schoolId: 'school', userId: f.users.ASSISTANT.id, canRead: true, canCorrect: false, canReopen: false } });
+        expect((await f.assistant.send('/journal/marks/quick', 'POST', body)).status).toBe(403);
+        const readOnly = await f.assistant.send('/journal/grid?' + query()); expect(readOnly.status).toBe(200); expect(readOnly.data.columns.every((c:any) => !c.quickEditable)).toBe(true);
+        await tick(f.d + 'T15:00:00.000Z');
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).data.code).toBe('JOURNAL_CLOSED');
+        const grant = await f.a.send('/journal/lessons/' + d.lesson.id + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic quick entry grant' }); expect(grant.status).toBe(201);
+        const saved = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(saved.status).toBe(201);
+        await tick(f.d + 'T15:01:00.000Z');
+        const correction = { ...body, version: saved.data.mark.version, score: 90, reason: 'Synthetic expired grant correction' };
+        expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', correction)).data.code).toBe('JOURNAL_CLOSED');
+        await fixtures.term.update({ where: { id: f.term.id }, data: { status: 'CLOSED' } });
+        expect((await f.a.send('/journal/marks/quick', 'POST', correction)).data.code).toBe('JOURNAL_TERM_CLOSED');
+        expect((await db.journalMark.findUnique({ where: { id: saved.data.mark.id } })).score).toBe(80);
+    });
+    it('quick entry serializes concurrent duplicate requests without duplicate marks or audit', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 80, version: -1 };
+        const responses = await Promise.all([f.teacherAgent.send('/journal/marks/quick', 'POST', body), f.teacherAgent.send('/journal/marks/quick', 'POST', body)]);
+        expect(responses.map(x => x.status).sort()).toEqual([201, 409]); expect(await db.journalMark.count()).toBe(1); expect(await db.journalLesson.count()).toBe(1); expect(await db.auditEvent.count({ where: { action: 'JOURNAL_SAVED', entityId: responses.find(x => x.status === 201)!.data.lessonId } })).toBe(1);
+        const second = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, studentId: f.students[1].id }); expect(second.status).toBe(201); expect(await db.journalMark.count()).toBe(2);
+    });
+    it('quick entry rolls back the new snapshot and grade on audit failure or a crossed deadline', async () => {
+        const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 80, version: -1 };
+        await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_quick_audit CHECK("action"<>'JOURNAL_SAVED') NOT VALID`);
+        try { expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).status).toBe(500); expect(await db.journalLesson.count()).toBe(0); expect(await db.journalMark.count()).toBe(0); }
+        finally { await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_quick_audit'); }
+        await tick(f.d + 'T14:59:59.000Z'); const service = app.get(JournalService), original = service.record.bind(service);
+        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(f.d + 'T15:00:00.000Z')); });
+        try { expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).data.code).toBe('JOURNAL_CLOSED'); expect(await db.journalLesson.count()).toBe(0); expect(await db.journalMark.count()).toBe(0); }
+        finally { spy.mockRestore(); }
+    });
+    it('review applies subject and course to topics, grants and missing pupils while school closure remains global', async () => {
+        const f = fixture, d = await open(), otherSubject = await fixtures.subject.create({ data: { schoolId: 'school', code: 'J_OTHER', name: 'Synthetic other subject' } });
+        await fixtures.staffSubject.create({ data: { schoolId: 'school', staffId: f.teacher.id, subjectId: otherSubject.id } });
+        const plan = await fixtures.classTeachingPlan.create({ data: { schoolId: 'school', classId: f.classes[1].id, subjectId: otherSubject.id, teacherId: f.teacher.id, mode: 'WHOLE_CLASS', startDate: f.start, endDate: f.until } });
+        const other = await fixtures.scheduleLesson.create({ data: { schoolId: 'school', termId: f.term.id, slotId: f.slots[1].id, planId: plan.id, teacherId: f.teacher.id, roomId: f.room.id, startDate: add(f.d, 0), endDate: f.until, seriesId: randomUUID() } });
+        const otherLesson = await f.a.send('/journal/lessons/open', 'POST', { sourceId: other.id, date: f.d }); expect(otherLesson.status).toBe(201);
+        await f.a.send('/journal/lessons/' + d.lesson.id + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic selected permission' });
+        await f.a.send('/journal/lessons/' + otherLesson.data.id + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic other permission' });
+        const scoped = await f.a.send('/journal/review?' + new URLSearchParams({ termId: f.term.id, scopeId: plan.id, subjectId: otherSubject.id }));
+        expect(scoped.status, JSON.stringify(scoped.data)).toBe(200); expect(scoped.data.missingCount).toBe(1); expect(scoped.data.schoolMissingCount).toBe(3); expect(scoped.data.missingGrades.map((x:any) => x.studentId)).toEqual([f.students[2].id]); expect(scoped.data.missingTopics.map((x:any) => x.id)).toEqual([otherLesson.data.id]); expect(scoped.data.activeGrantCount).toBe(1); expect(scoped.data.grants.map((x:any) => x.lessonId)).toEqual([otherLesson.data.id]);
+        expect((await f.a.send('/journal/review?' + new URLSearchParams({ termId: f.term.id, scopeId: plan.id, subjectId: f.subject.id }))).status).toBe(400);
+        expect((await f.a.send('/journal/review?termId=' + f.term.id + '&scopeId=' + randomUUID())).status).toBe(404);
+        expect((await f.a.send('/journal/terms/' + f.term.id, 'POST', { version: 0, action: 'CLOSE', reason: 'Synthetic cannot close filtered school' })).data.code).toBe('JOURNAL_POLICY');
+    });
     it('denies anonymous, unrelated roles, overposting, invalid identifiers and CSRF', async () => {
         const f = fixture, anon = new Agent();
         await anon.prepare();
@@ -109,7 +189,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const repeat = await f.a.send('/journal/lessons/open', 'POST', { sourceId: f.source.id, date: f.d });
         expect(repeat.data.id).toBe(d.lesson.id);
         expect(await db.journalLesson.count()).toBe(1);
-        expect(await db.auditEvent.count({ where: { action: 'JOURNAL_LESSON_OPENED' } })).toBe(1);
+        expect(await db.auditEvent.count({ where: { action: 'JOURNAL_LESSON_OPENED', entityId: d.lesson.id } })).toBe(1);
         const second = await fixtures.scheduleLesson.create({ data: { ...f.source, id: randomUUID(), slotId: f.slots[1].id, seriesId: randomUUID(), createdAt: undefined } });
         const opened = await f.a.send('/journal/lessons/open', 'POST', { sourceId: second.id, date: f.d });
         expect(opened.status).toBe(201);
@@ -348,6 +428,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const source=await fixtures.scheduleLesson.create({data:{schoolId:'school',termId:f.term.id,slotId:f.slots[1].id,groupId:group.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:add(f.d,0),endDate:f.until,seriesId:randomUUID()}});
         const result=await f.a.send('/journal/lessons/open','POST',{sourceId:source.id,date:f.d});expect(result.status,JSON.stringify(result.data)).toBe(201);
         const detail=(await f.a.send('/journal/lessons/'+result.data.id)).data;expect(detail.lesson.mode).toBe(mode);expect(detail.students.map((p:any)=>p.id).sort()).toEqual(children.map((p:any)=>p.id).sort());expect(new Set(detail.students.map((p:any)=>p.classCode)).size).toBe(mode==='LEVEL_GROUP'?2:1);expect(await db.journalLesson.count({where:{sourceId:source.id}})).toBe(1);
+        const review = await f.a.send('/journal/review?' + new URLSearchParams({ termId: f.term.id, scopeId: group.id, subjectId: subject.id })); expect(review.status, JSON.stringify(review.data)).toBe(200); expect(review.data.missingGrades.map((x:any) => x.studentId).sort()).toEqual(children.map(x => x.id).sort()); expect(review.data.missingCount).toBe(2);
         const grid=await f.teacherAgent.send('/journal/grid?'+new URLSearchParams({termId:f.term.id,scopeId:group.id,from:f.d,to:f.d}));expect(grid.status,JSON.stringify(grid.data)).toBe(200);expect(grid.data.students).toHaveLength(2);
     });
     it('revokes grants immediately and refuses to grant access to another teacher',async()=>{

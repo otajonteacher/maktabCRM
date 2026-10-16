@@ -1,7 +1,7 @@
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.method && !['GET', 'HEAD'].includes(options.method)) {
-    const csrfResponse = await fetch('/api/auth/csrf', {cache: 'no-store', credentials: 'same-origin'});
+    const csrfResponse = await fetch('/api/auth/csrf', {cache: 'no-store', credentials: 'same-origin', signal: options.signal});
     if (!csrfResponse.ok) throw new Error('Ulanish amalga oshmadi.');
     const csrf = await csrfResponse.json();
     headers.set('x-csrf-token', csrf.token); if (!(options.body instanceof FormData)) headers.set('content-type', 'application/json');
