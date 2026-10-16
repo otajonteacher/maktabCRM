@@ -251,7 +251,7 @@ export class JournalService {
                     throw new JournalError('JOURNAL_STALE');
                 if (previous && a.staffId && previous.authorId !== r.actor.id)
                     throw new JournalError('JOURNAL_AUTHOR', 403);
-                if ((m.status === 'VOIDED' || previous && !(a.staffId && dayOpen(stamp(l.date)) && previous.status !== 'VOIDED' && m.status === 'SCORED' && m.comment === previous.comment && m.visibleComment === previous.visibleComment)) && !b.reason)
+                if ((m.status === 'VOIDED' || previous && !(dayOpen(stamp(l.date)) && previous.status !== 'VOIDED' && m.status === 'SCORED' && m.comment === previous.comment && m.visibleComment === previous.visibleComment)) && !b.reason)
                     throw new JournalError('JOURNAL_REASON', 400);
                 const data = { score: m.score, status: m.status, comment: m.comment, visibleComment: m.visibleComment };
                 const next = previous ? await tx.journalMark.update({ where: { id: previous.id, version: m.version }, data: { ...data, version: { increment: 1 }, updatedAt: new Date() } }) : await tx.journalMark.create({ data: { ...data, schoolId: r.actor.schoolId, lessonId: id, assessmentId: assessment.id, studentId: m.studentId, authorId: r.actor.id } });
@@ -289,7 +289,7 @@ export class JournalService {
             const previous = await tx.journalMark.findUnique({ where: { assessmentId_studentId: { assessmentId: assessment.id, studentId: b.studentId } } });
             if ((previous?.version ?? -1) !== b.version) throw new JournalError('JOURNAL_STALE');
             if (previous && a.staffId && previous.authorId !== r.actor.id) throw new JournalError('JOURNAL_AUTHOR', 403);
-            if (previous && !b.reason && !(a.staffId && dayOpen(stamp(l.date)) && previous.status !== 'VOIDED')) throw new JournalError('JOURNAL_REASON', 400);
+            if (previous && !b.reason && !(dayOpen(stamp(l.date)) && previous.status !== 'VOIDED')) throw new JournalError('JOURNAL_REASON', 400);
             const mark = previous ? await tx.journalMark.update({ where: { id: previous.id, version: b.version }, data: { score: b.score, status: 'SCORED', version: { increment: 1 }, updatedAt: new Date() } })
                 : await tx.journalMark.create({ data: { schoolId: r.actor.schoolId, lessonId: l.id, assessmentId: assessment.id, studentId: b.studentId, score: b.score, status: 'SCORED', authorId: r.actor.id } });
             await tx.journalLesson.update({ where: { id: l.id }, data: { version: { increment: 1 } } });
@@ -402,7 +402,7 @@ export class JournalService {
                         catch (e) { if (!(e instanceof ForbiddenException) && !(e instanceof JournalError)) throw e; }
                     } else if (!lesson && source && dayOpen(c.date)) editable = await this.assignment(tx, r, source, dateOnly(c.date), a.staffId);
                 }
-                editing.set(c.key, { quickEditable: editable, reasonRequired: !dayOpen(c.date), correctionReasonRequired: !a.staffId || !dayOpen(c.date) });
+                editing.set(c.key, { quickEditable: editable, reasonRequired: !dayOpen(c.date), correctionReasonRequired: !dayOpen(c.date) });
             }
             return { term: t, columns: [...columns.values()].sort((x, y) => x.date.localeCompare(y.date) || x.ordinal - y.ordinal).map(c => ({ ...c, ...editing.get(c.key) })), students: students.map(p => ({ ...p, eligibleKeys: [...eligibility].filter(([, ids]) => ids.has(p.id)).map(([key]) => key) })), assessments, marks, averages: calculated.map(x => ({ studentId: x.studentId, average: x.average, count: x.count, status: x.status })), attendance: savedParticipants.filter(x => students.some(s => s.id === x.studentId)), total, page: q.page, hasNext: q.page * 50 < total, access: a, serverNow: new Date().toISOString() };
         });

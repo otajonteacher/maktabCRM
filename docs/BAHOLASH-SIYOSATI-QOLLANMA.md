@@ -148,13 +148,13 @@ Yopilgan chorakning tasdiqlangan natijasi yangi siyosat qo‘shilishi bilan o‘
 Katakka 0–100 oralig‘idagi butun ball yozing. Biroz to‘xtaganda yoki katakdan chiqishda avtomatik saqlanadi. “Saqlanmoqda” tugab, tasdiq kelganini kuzating. Enter keyingi o‘quvchiga, Tab keyingi darsga o‘tishga yordam beradi. Tarmoq xatosida qiymat katakda qoladi; xabarni o‘qib, qayta urining.
 
 ### Nega 8 ni 88 ga aylantirganda sabab chiqmaydi?
-Biriktirilgan o‘qituvchi o‘zining shu kungi faol raqamli bahosini Toshkent vaqti bilan 20:00 gacha sababsiz tahrirlashi mumkin. Har bir saqlangan o‘zgarish baribir auditga yoziladi. 8 saqlanib, keyin 88 yozilsa, ikkala qiymat tarixi qoladi.
+Baho tahrirlash huquqi bor direktor yoki yordamchi, shuningdek biriktirilgan o‘qituvchi o‘zining shu kungi faol raqamli bahosini Toshkent vaqti bilan 20:00 gacha sababsiz tahrirlashi mumkin. Har bir saqlangan o‘zgarish baribir auditga yoziladi. 8 saqlanib, keyin 88 yozilsa, ikkala qiymat tarixi qoladi.
 
 ### 20:00 dan keyin-chi?
 Oddiy tahrirlash serverda yopiladi. Vakolatli foydalanuvchi aniq dars, o‘qituvchi va tugash vaqti bilan vaqtinchalik ruxsat berishi mumkin. Mavjud bahoni shunday ruxsat bilan tuzatishda sabab talab qilinadi. Ruxsat tugashi bilan yana yopiladi. Kompyuter soatini almashtirish cheklovni chetlab o‘tmaydi.
 
 ### Qaysi amallarda sabab kerak?
-Baho bekor qilish, bekor qilingan bahoni tiklash, izoh yoki ko‘rinishini o‘zgartirish, oldingi davrga tuzatish va boshqa himoyalangan amallarda sabab kerak bo‘lishi mumkin. Direktorning mavjud bahoga tuzatishi ham sabab bilan qayd etiladi. Davomat va mavzu o‘zgarishlari o‘z qoidalariga ega.
+Baho bekor qilish, bekor qilingan bahoni tiklash, izoh yoki ko‘rinishini o‘zgartirish, oldingi davrga tuzatish va boshqa himoyalangan amallarda sabab kerak bo‘lishi mumkin. Shu kungi faol raqamli ballni 20:00 gacha tuzatishda direktor va tahrirlash huquqi berilgan yordamchidan ham sabab so‘ralmaydi. Ularning har bir tuzatishi auditda saqlanadi. Davomat va mavzu o‘zgarishlari o‘z qoidalariga ega.
 
 ### Kelasi sanalar nega yopiq?
 Rejalashtirilgan kelasi darslar ko‘rinadi, ammo o‘sha sana kelmaguncha baho yozib bo‘lmaydi. Biriktirish tugagan, chorak yopilgan yoki dars bekor qilingan bo‘lsa ham yozish bloklanadi.
