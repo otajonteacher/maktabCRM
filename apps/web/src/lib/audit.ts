@@ -11,6 +11,7 @@ export type Audit = {
 };
 export type AuditPage = { items: Audit[]; nextCursor: string | null };
 export const actionNames: Record<string, string> = {
+  FINANCE_POLICY_CHANGED:'To‘lov siyosati o‘zgardi',FINANCE_PERMISSION_CHANGED:'Moliya vakolatlari o‘zgardi',FINANCE_SERVICE_CHANGED:'Moliyaviy xizmat o‘zgardi',FINANCE_TARIFF_CREATED:'Yangi tarif tasdiqlandi',FINANCE_CONTRACT_CHANGED:'Shartnoma versiyasi saqlandi',FINANCE_DISCOUNT_CHANGED:'Individual chegirma tasdiqlandi',FINANCE_INVOICE_DRAFTED:'Hisob qoralamasi tayyorlandi',FINANCE_INVOICE_ISSUED:'Hisob chiqarildi',FINANCE_INVOICE_CANCELLED:'Hisob bekor qilindi',FINANCE_POSTED:'Moliyaviy operatsiya qayd etildi',FINANCE_PAYMENT_DRAFTED:'To‘lov qoralamasi yaratildi',FINANCE_PAYMENT_DRAFT_CHANGED:'To‘lov qoralamasi tasdiqlandi yoki bekor qilindi',FINANCE_APPROVAL_REQUESTED:'Moliyaviy tasdiq so‘raldi',FINANCE_APPROVAL_DECIDED:'Direktor moliyaviy qaror berdi',FINANCE_APPROVAL_EXECUTED:'Tasdiqlangan moliyaviy amal bajarildi',FINANCE_PERIOD_CHANGED:'Moliyaviy davr holati o‘zgardi',FINANCE_OPENING_RECORDED:'Boshlang‘ich qarz/avans kiritildi',FINANCE_RECEIPT_DOWNLOADED:'Ichki kvitansiya yuklab olindi',FINANCE_EXPORTED:'Moliya sahifasi eksport qilindi',FINANCE_ACCOUNT_CREATED:'Buxgalter akkaunti yaratildi',FINANCE_ACCOUNT_STATE_CHANGED:'Buxgalter kirishi o‘zgardi',
   JOURNAL_LESSON_OPENED: 'Sanali jurnal darsi ochildi',
   JOURNAL_SAVED: 'Baho, davomat yoki dars mavzusi saqlandi',
   JOURNAL_ASSESSMENT_CREATED: 'Baholash ishi yaratildi',
@@ -208,7 +209,10 @@ export function displayValue(value: unknown): string {
   if (typeof value === "boolean") return value ? "Ha" : "Yo‘q";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
+const financeFields:Record<string,string>={kind:'Moliyaviy amal turi',amount:'Summa, UZS',invoiceDelta:'Hisob summasi o‘zgarishi, UZS',cashDelta:'Pul tushumi o‘zgarishi, UZS',debtDelta:'Qarz o‘zgarishi, UZS',advanceDelta:'Avans o‘zgarishi, UZS',canRead:'Moliyani ko‘rish',canWrite:'Moliyaga yozish',canExport:'Moliyaviy eksport',contract:'Shartnoma',version:'Shartnoma shartlari versiyasi',billMonths:'To‘lanadigan oylar',serviceIds:'Xizmatlar',dueDay:'Oxirgi to‘lov kuni',total:'Hisob summasi, UZS',lines:'Hisob tarkibi',paidAt:'Pul amali sanasi',dueDate:'To‘lov muddati',receiptNumber:'Kvitansiya raqami',payerName:'To‘lovchi',reference:'Tasdiqlovchi hujjat',note:'Izoh',decisionReason:'Qaror sababi',approval:'Moliyaviy tasdiq',payload:'Tasdiqlanadigan mazmun',snapshot:'Davr yakunidagi qoldiq nusxasi',closedAt:'Davr yopilgan vaqt',startMonth:'Boshlanish oyi',endMonth:'Oxirgi oydan keyingi chegara',value:'Chegirma miqdori',contractId:'Shartnoma',serviceId:'Xizmat',invoiceId:'Hisob',sourceId:'Pul manbasi',approvalId:'Tasdiq',pricingHash:'Narx nusxasi xeshi'};
+const financeValues:Record<string,string>={PAYMENT:'To‘lov',INVOICE:'Hisob chiqarish',ALLOCATE:'Pulni hisobga taqsimlash',ADJUSTMENT:'Hisobni tuzatish',CANCEL_INVOICE:'Hisobni bekor qilish',REVERSE:'Xato to‘lovni bekor qilish',REFUND:'Pul qaytarish',OPENING:'Boshlang‘ich qoldiq',PENDING:'Tasdiq kutilmoqda',APPROVED:'Tasdiqlangan',REJECTED:'Rad etilgan',EXECUTED:'Bajarilgan',ISSUED:'Chiqarilgan',PERCENT:'Foiz',FIXED:'Aniq summa',ENDED:'Tugatilgan'};
 export function changes(event: Audit) {
+  const finance=event.action.startsWith('FINANCE_');
   function formatted(key: string, value: unknown) {
     if (
       [
@@ -223,7 +227,7 @@ export function changes(event: Audit) {
       ].includes(key) &&
       typeof value === "string"
     )
-      return valueNames[value] ?? value;
+      return (finance?financeValues[value]:undefined) ?? valueNames[value] ?? value;
     if (
       ["startDate", "endDate", "date"].includes(key) &&
       typeof value === "string"
@@ -242,13 +246,13 @@ export function changes(event: Audit) {
   return [...keys]
     .filter(
       (key) =>
-        !["id", "version"].includes(key) &&
+        key!=="id" && (key!=="version"||finance&&typeof event.after?.version==='object') &&
         JSON.stringify(event.before?.[key]) !==
           JSON.stringify(event.after?.[key]),
     )
     .map((key) => ({
       key,
-      label: fieldNames[key] ?? key,
+      label: (finance?financeFields[key]:undefined) ?? fieldNames[key] ?? key,
       before: formatted(key, event.before?.[key]),
       after: formatted(key, event.after?.[key]),
     }));

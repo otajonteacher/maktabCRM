@@ -792,3 +792,217 @@ model ScheduleImport {
   // deployed name explicitly to avoid future schema-diff index churn.
   @@index([schoolId, actorId, sessionId, classId, termId, createdAt], map: "ScheduleImport_schoolId_actorId_sessionId_classId_termId_create")
 }
+
+// Finance records use compound, school-scoped foreign keys and deferred
+// reconciliation/audit guards in the additive SQL migration.
+model FinancePolicy {
+  schoolId String @id
+  dueDay Int @default(5)
+  version Int @default(0)
+}
+model FinancePermission {
+  userId String @id @db.Uuid
+  schoolId String
+  canRead Boolean @default(false)
+  canWrite Boolean @default(false)
+  canExport Boolean @default(false)
+  version Int @default(0)
+}
+model FinanceCounter {
+  schoolId String
+  kind String
+  nextValue BigInt @default(1)
+  @@id([schoolId, kind])
+}
+model FinanceService {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  code String
+  name String
+  active Boolean @default(true)
+  version Int @default(0)
+  @@unique([schoolId, code])
+  @@unique([id, schoolId])
+}
+model FinanceTariff {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  serviceId String @db.Uuid
+  amount Decimal @db.Decimal(14, 2)
+  startMonth DateTime @db.Date
+  createdById String @db.Uuid
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  revision Int @default(1)
+  @@unique([schoolId, serviceId, startMonth, revision])
+  @@unique([id, schoolId])
+}
+model FinanceContract {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  number String
+  studentId String @db.Uuid
+  academicYearId String @db.Uuid
+  status String @default("ACTIVE")
+  version Int @default(0)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, number])
+  @@unique([id, schoolId])
+  @@index([schoolId, studentId, academicYearId])
+}
+model FinanceContractVersion {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  contractId String @db.Uuid
+  revision Int
+  payerId String @db.Uuid
+  billMonths String[]
+  serviceIds String[] @db.Uuid
+  dueDay Int?
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([contractId, revision])
+  @@index([schoolId, contractId])
+}
+model FinanceDiscount {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  contractId String @db.Uuid
+  serviceId String @db.Uuid
+  kind String
+  value Decimal @db.Decimal(14, 2)
+  startMonth DateTime @db.Date
+  endMonth DateTime @db.Date
+  active Boolean @default(true)
+  version Int @default(0)
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, schoolId])
+  @@index([schoolId, contractId, serviceId])
+}
+model FinanceInvoice {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  studentId String @db.Uuid
+  contractId String? @db.Uuid
+  period DateTime @db.Date
+  kind String @default("MONTHLY")
+  number String
+  status String @default("DRAFT")
+  dueDate DateTime @db.Date
+  total Decimal @db.Decimal(14, 2)
+  lines Json
+  pricingHash String
+  version Int @default(0)
+  issuedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, number])
+  @@unique([id, schoolId])
+  @@unique([id, studentId, schoolId])
+  @@index([schoolId, period, status])
+  @@index([schoolId, studentId, dueDate])
+}
+model FinanceApproval {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  kind String
+  targetId String? @db.Uuid
+  studentId String? @db.Uuid
+  payload Json
+  status String @default("PENDING")
+  version Int @default(0)
+  reason String
+  decisionReason String @default("")
+  createdById String @db.Uuid
+  decidedById String? @db.Uuid
+  decidedAt DateTime? @db.Timestamptz(3)
+  executedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, schoolId])
+  @@index([schoolId, status, createdAt])
+}
+model FinanceOperation {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  studentId String @db.Uuid
+  kind String
+  amount Decimal @db.Decimal(14, 2)
+  invoiceDelta Decimal @db.Decimal(14, 2)
+  cashDelta Decimal @db.Decimal(14, 2)
+  debtDelta Decimal @db.Decimal(14, 2)
+  advanceDelta Decimal @db.Decimal(14, 2)
+  invoiceId String? @db.Uuid
+  sourceId String? @db.Uuid
+  approvalId String? @unique @db.Uuid
+  receiptNumber String?
+  payerName String @default("")
+  paidAt DateTime @db.Date
+  method String?
+  reference String @default("")
+  note String @default("")
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, receiptNumber])
+  @@unique([id, schoolId])
+  @@unique([id, studentId, schoolId])
+  @@index([schoolId, studentId, paidAt])
+  @@index([schoolId, kind, paidAt])
+  @@index([sourceId])
+  @@index([invoiceId])
+}
+model FinanceAllocation {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  studentId String @db.Uuid
+  invoiceId String @db.Uuid
+  fundingId String @db.Uuid
+  operationId String @db.Uuid
+  reversalOfId String? @db.Uuid
+  amount Decimal @db.Decimal(14, 2)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, studentId, schoolId])
+  @@index([invoiceId])
+  @@index([fundingId])
+  @@index([operationId])
+  @@index([reversalOfId])
+}
+model FinancePeriod {
+  snapshot Json @default("{}")
+  schoolId String
+  month DateTime @db.Date
+  closedAt DateTime? @db.Timestamptz(3)
+  closedById String? @db.Uuid
+  version Int @default(0)
+  reason String
+  @@id([schoolId, month])
+}
+model FinanceRequest {
+  schoolId String
+  actorId String @db.Uuid
+  key String @db.Uuid
+  requestHash String
+  result Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([schoolId, actorId, key])
+}
+model FinancePaymentDraft {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  studentId String @db.Uuid
+  payerName String
+  amount Decimal @db.Decimal(14, 2)
+  paidAt DateTime @db.Date
+  method String
+  reference String
+  note String
+  status String @default("DRAFT")
+  version Int @default(0)
+  createdById String @db.Uuid
+  operationId String? @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, schoolId])
+  @@index([schoolId, studentId, status])
+}
