@@ -21,6 +21,7 @@ export const actionNames: Record<string, string> = {
   JOURNAL_TERM_REOPENED: 'Chorak jurnali qayta ochildi',
   JOURNAL_GRANT_CREATED: 'Jurnalga vaqtli ruxsat berildi',
   JOURNAL_GRANT_REVOKED: 'Jurnalga vaqtli ruxsat bekor qilindi',
+  REPORT_EXPORTED:'Hisobot eksport qilindi',
   JOURNAL_EXPORTED: 'Elektron jurnal Excelga eksport qilindi',
   ACADEMIC_ACCOUNT_STATE_CHANGED: 'Akademik akkauntning kirish huquqi o‘zgardi',
   ACADEMIC_ACCOUNT_CREATED: 'Jurnal uchun shaxsiy akkaunt yaratildi',

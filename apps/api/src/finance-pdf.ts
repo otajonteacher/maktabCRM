@@ -5,9 +5,9 @@ import { deflateSync } from 'node:zlib';
 // JavaScript, attachment or caller-supplied PDF instruction is accepted.
 let fontPromise: Promise<Buffer> | undefined;
 const font = () => fontPromise ??= readFile(join(__dirname, '../resources/fonts/DejaVuSans.ttf'));
-export async function receiptPdf(lines: string[]): Promise<Buffer> {
+export async function receiptPdf(lines: string[], options?: {footer:string;maxLines:number;maxWrapped:number}): Promise<Buffer> {
     const bytes = await font();
-    if (bytes.length > 2 * 1024 * 1024 || lines.length > 100)
+    if (bytes.length > 2 * 1024 * 1024 || lines.length > Math.min(options?.maxLines??100,1200))
         throw new RangeError('Receipt limit');
     const tables = new Map<string, number>();
     for (let i = 0; i < bytes.readUInt16BE(4); i++) {
@@ -69,12 +69,12 @@ export async function receiptPdf(lines: string[]): Promise<Buffer> {
         }
         wrapped.push(line);
     }
-    if (wrapped.length > 160)
+    if (wrapped.length > Math.min(options?.maxWrapped??160,12000))
         throw new RangeError('Receipt limit');
     const chunks: Array<string[]> = [];
     for (let i = 0; i < wrapped.length; i += 43)
         chunks.push(wrapped.slice(i, i + 43));
-    const pageStreams = chunks.map((chunk, index) => 'BT /F1 11 Tf 44 790 Td 16 TL ' + chunk.map((line, i) => (i ? 'T* ' : '') + '<' + encode(line) + '> Tj').join('\n') + '\nET\nBT /F1 9 Tf 44 30 Td <' + encode('Ichki kvitansiya · ' + (index + 1) + ' / ' + chunks.length) + '> Tj ET');
+    const pageStreams = chunks.map((chunk, index) => 'BT /F1 11 Tf 44 790 Td 16 TL ' + chunk.map((line, i) => (i ? 'T* ' : '') + '<' + encode(line) + '> Tj').join('\n') + '\nET\nBT /F1 9 Tf 44 30 Td <' + encode((options?.footer??'Ichki kvitansiya')+' · ' + (index + 1) + ' / ' + chunks.length) + '> Tj ET');
     const hex = (text: string) => { const b = Buffer.from(text, 'utf16le'); b.swap16(); return b.toString('hex'); };
     const mappings = [...used].map(([g, c]) => '<' + g.toString(16).padStart(4, '0') + '> <' + hex(c) + '>');
     let unicode = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /ReceiptUnicode def /CMapType 2 def 1 begincodespacerange <0000> <ffff> endcodespacerange\n';
