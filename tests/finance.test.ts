@@ -1,0 +1,386 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { Client } from 'pg';
+// Validate BOTH endpoints before importing application code or creating clients.
+function localTestTarget(value: string | undefined, role: string) { try {
+    const u = new URL(value || '');
+    return ['postgres:', 'postgresql:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && /^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(u.pathname) && u.username === role ? u : null;
+}
+catch {
+    return null;
+} }
+const runtimeTarget = localTestTarget(process.env.DATABASE_URL, 'maktabcrm_app'), migrationTarget = localTestTarget(process.env.MIGRATION_DATABASE_URL, 'maktabcrm_migrator');
+if (process.env.MAKTABCRM_TEST_DB !== '1' || !runtimeTarget || !migrationTarget || runtimeTarget.pathname !== migrationTarget.pathname || (runtimeTarget.port || '5432') !== (migrationTarget.port || '5432'))
+    throw Error('Separate LOCAL test database required');
+const require = createRequire(import.meta.url);
+require('reflect-metadata');
+const { PrismaClient } = require('@prisma/client'), { PrismaPg } = require('@prisma/adapter-pg');
+const { createApp } = require('../apps/api/dist/app'), { digest, token } = require('../apps/api/dist/crypto');
+const { FinanceService } = require('../apps/api/dist/finance');
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), errorFormat: 'minimal' }), fixtures = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.MIGRATION_DATABASE_URL }), errorFormat: 'minimal' }), migration = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+let app: any, base = '', fixture: any;
+const syntheticPassword = 'Synthetic-finance-test-only-2026!';
+class Agent {
+    cookies = new Map<string, string>();
+    csrf = '';
+    async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
+    async send(path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
+        const response = await fetch(base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        for (const cookie of response.headers.getSetCookie()) {
+            const pair = cookie.split(';')[0], at = pair.indexOf('=');
+            this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
+        }
+        const type = response.headers.get('content-type') || '';
+        return { status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };
+    }
+}
+async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
+beforeAll(async () => {
+    await migration.connect();
+    await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app;');
+    for (const e of readdirSync('apps/api/prisma/migrations', { withFileTypes: true }).filter(e => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name)))
+        await migration.query(readFileSync('apps/api/prisma/migrations/' + e.name + '/migration.sql', 'utf8'));
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
+    base = await app.getUrl();
+    for (const [module, name] of [['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
+        app.get(require('../apps/api/dist/' + module)[name]).onModuleDestroy();
+});
+const stamp = (d: Date) => d.toISOString().slice(0, 10);
+const command = (data: Record<string, unknown> = {}) => ({ key: randomUUID(), reason: 'Synthetic finance verified action', ...data });
+async function ok(a: any, path: string, body?: unknown) { const r = await a.send('/finance' + path, body === undefined ? 'GET' : 'POST', body); expect(r.status, JSON.stringify(r.data)).toBe(body === undefined ? 200 : 201); return r.data; }
+beforeEach(async () => {
+    await migration.query('TRUNCATE "School" CASCADE');
+    await fixtures.school.create({ data: { id: 'school' } });
+    const today = new Date(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) + 'T00:00:00Z'), month = stamp(today).slice(0, 7), start = new Date(Date.UTC(today.getUTCFullYear(), 0, 1)), end = new Date(Date.UTC(today.getUTCFullYear() + 1, 11, 31));
+    const hash = await require('argon2').hash(syntheticPassword, { type: require('argon2').argon2id, memoryCost: 65536, timeCost: 3 }), users: any = {}, agents: any = {};
+    for (const role of ['DIRECTOR', 'ACCOUNTANT', 'ASSISTANT', 'PARENT', 'TEACHER', 'STUDENT']) {
+        users[role] = await fixtures.user.create({ data: { login: 'finance_' + role.toLowerCase(), name: 'Synthetic ' + role, role, passwordHash: hash } });
+        agents[role] = await agent(users[role].id);
+    }
+    const year = await fixtures.academicYear.create({ data: { schoolId: 'school', name: 'Synthetic finance year', startDate: start, endDate: end, status: 'ACTIVE' } }), room = await fixtures.room.create({ data: { schoolId: 'school', code: 'F1', name: 'Synthetic finance room', capacity: 30, type: 'GENERAL' } }), schoolClass = await fixtures.schoolClass.create({ data: { schoolId: 'school', academicYearId: year.id, code: '8A', grade: 8, label: 'A', capacity: 30, shift: 'MORNING', mainRoomId: room.id } }), students = [];
+    for (let n = 0; n < 2; n++) {
+        const s = await fixtures.student.create({ data: { schoolId: 'school', lastName: 'Synthetic', firstName: 'Finance pupil ' + n, status: 'ACTIVE', birthDate: new Date('2012-01-01') } });
+        await fixtures.classEnrollment.create({ data: { schoolId: 'school', studentId: s.id, classId: schoolClass.id, startDate: start, endDate: new Date(end.getTime() + 86400000) } });
+        students.push(s);
+    }
+    const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Financial guardian' } });
+    const link = await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
+    fixture = { today, month, year, students, schoolClass, guardian, link, users, ...agents, a: agents.DIRECTOR, b: agents.ACCOUNTANT };
+});
+afterAll(async () => {
+    if (app)
+        await app.close();
+    await db.$disconnect();
+    await fixtures.$disconnect();
+    await migration.end();
+});
+async function billing(amount = '2000000.00') { const f = fixture, service = await ok(f.a, '/services', command({ code: 'TUITION', name: 'Synthetic tuition' })); await ok(f.a, '/tariffs', command({ serviceId: service.id, amount, startMonth: f.month })); const c = await ok(f.a, '/contracts', command({ studentId: f.students[0].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] })); return { f, service, contract: c.contract }; }
+async function issued(discount = true, amount = '2000000.00') {
+    const { f, service, contract } = await billing(amount);
+    if (discount)
+        await ok(f.a, '/discounts', command({ contractId: contract.id, serviceId: service.id, kind: 'PERCENT', value: '10', fromMonth: f.month, toMonth: f.month }));
+    const generated = await ok(f.b, '/invoices/generate', command({ contractIds: [contract.id], month: f.month }));
+    await ok(f.b, '/invoices/issue', command({ invoices: generated.items.map((i: any) => ({ id: i.id, version: i.version })) }));
+    return { f, service, contract, invoice: generated.items[0] };
+}
+function payment(studentId: string, amount: string, invoiceId?: string, allocated?: string) { return command({ studentId, payerName: 'Synthetic payer', amount, date: stamp(fixture.today), method: 'CASH', reference: '', note: '', confirmed: true, allocations: invoiceId ? [{ invoiceId, amount: allocated || amount }] : [] }); }
+describe('finance: real API, immutable money and authorization', () => {
+    it('issues the exact 10 percent example, separates partial debt and advance, and reverses only the selected payment', async () => {
+        const { f, invoice } = await issued();
+        expect(invoice.total).toBe('1800000.00');
+        const p1 = await ok(f.b, '/payments', payment(f.students[0].id, '1000000.00', invoice.id));
+        let detail = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(detail.balance).toEqual({ debt: '800000.00', advance: '0.00' });
+        const p2 = await ok(f.b, '/payments', payment(f.students[0].id, '1000000.00', invoice.id, '800000.00'));
+        detail = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(detail.balance).toEqual({ debt: '0.00', advance: '200000.00' });
+        await ok(f.a, '/requests', command({ kind: 'REVERSE', approveNow: true, data: { sourceId: p2.id } }));
+        detail = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(detail.balance).toEqual({ debt: '800000.00', advance: '0.00' });
+        expect(await db.financeOperation.count({ where: { id: p1.id } })).toBe(1);
+        expect(await db.financeOperation.count({ where: { kind: 'REVERSE', sourceId: p2.id } })).toBe(1);
+    });
+    it('denies anonymous, unrelated roles, unauthorized writes and overposting', async () => {
+        const f = fixture, anonymous = new Agent();
+        await anonymous.prepare();
+        expect((await anonymous.send('/finance/catalog')).status).toBe(401);
+        for (const a of [f.TEACHER, f.STUDENT, f.ASSISTANT])
+            expect((await a.send('/finance/catalog')).status).toBe(403);
+        expect((await f.b.send('/finance/services', 'POST', command({ code: 'BAD', name: 'Forbidden' }))).status).toBe(403);
+        expect((await f.a.send('/finance/services', 'POST', command({ code: 'BAD', name: 'Hidden actor', actorId: f.users.PARENT.id }))).status).toBe(400);
+    });
+    it('keeps parents within current financial guardianship and removes access immediately', async () => {
+        const { f } = await issued();
+        const own = await ok(f.PARENT, '/accounts');
+        expect((await ok(f.PARENT, '/accounts?state=DEBT')).total).toBe(1);
+        expect(own.items.map((p: any) => p.id)).toEqual([f.students[0].id]);
+        expect((await f.PARENT.send('/finance/accounts/' + f.students[1].id)).status).toBe(404);
+        expect((await f.PARENT.send('/finance/catalog')).status).toBe(403);
+        await fixtures.studentGuardian.update({ where: { id: f.link.id }, data: { validTo: new Date() } });
+        expect((await f.PARENT.send('/finance/accounts/' + f.students[0].id)).status).toBe(404);
+    });
+    it('replays concurrent identical requests once and rejects a reused key with changed money', async () => {
+        const { f, invoice } = await issued(false), body = payment(f.students[0].id, '500000', invoice.id);
+        const results = await Promise.all([f.a.send('/finance/payments', 'POST', body), f.b.send('/finance/payments', 'POST', { ...body, key: randomUUID() })]);
+        expect(results.map(r => r.status)).toEqual([201, 201]);
+        const replay = await ok(f.a, '/payments', body);
+        expect(replay.id).toBe(results[0].data.id);
+        expect(await db.financeOperation.count({ where: { kind: 'PAYMENT' } })).toBe(2);
+        expect((await f.a.send('/finance/payments', 'POST', { ...body, amount: '1' })).status).toBe(409);
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance).toEqual({ debt: '1000000.00', advance: '0.00' });
+    });
+    it('rolls the entire payment and its audit back when allocations exceed debt or cross pupils', async () => {
+        const { f, invoice } = await issued(false), before = await db.auditEvent.count();
+        const r = await f.b.send('/finance/payments', 'POST', payment(f.students[1].id, '100', invoice.id));
+        expect(r.status).toBe(400);
+        expect(await db.financeOperation.count({ where: { kind: 'PAYMENT' } })).toBe(0);
+        expect(await db.financeRequest.count({ where: { actorId: f.users.ACCOUNTANT.id } })).toBe(2);
+        expect(await db.auditEvent.count()).toBe(before);
+        expect((await f.b.send('/finance/payments', 'POST', payment(f.students[0].id, '3000000', invoice.id))).status).toBe(400);
+        expect(await db.financeOperation.count({ where: { kind: 'PAYMENT' } })).toBe(0);
+    });
+    it('requires director approval before a refund, executes once and reopens exactly the paid debt', async () => {
+        const { f, invoice } = await issued(false), p = await ok(f.b, '/payments', payment(f.students[0].id, '2000000', invoice.id));
+        const requested = await ok(f.b, '/requests', command({ kind: 'REFUND', data: { sourceId: p.id, amount: '400000' } })), a = requested.approval;
+        expect((await f.b.send('/finance/approvals/' + a.id + '/decision', 'POST', command({ version: 0, action: 'APPROVE' }))).status).toBe(403);
+        expect((await f.b.send('/finance/approvals/' + a.id + '/execute', 'POST', command({ version: 0, method: 'CASH', reference: 'Synthetic return proof' }))).status).toBe(409);
+        const approved = await ok(f.a, '/approvals/' + a.id + '/decision', command({ version: 0, action: 'APPROVE' }));
+        expect(approved.approval.status).toBe('APPROVED');
+        expect(await db.financeOperation.count({ where: { kind: 'REFUND' } })).toBe(0);
+        const body = command({ version: 1, method: 'CASH', reference: 'Synthetic return proof' }), done = await ok(f.b, '/approvals/' + a.id + '/execute', body);
+        expect(done.reopenedDebt).toBe('400000.00');
+        expect((await ok(f.b, '/approvals/' + a.id + '/execute', body)).id).toBe(done.id);
+        expect((await f.b.send('/finance/approvals/' + a.id + '/execute', 'POST', { ...body, key: randomUUID() })).status).toBe(409);
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance).toEqual({ debt: '400000.00', advance: '0.00' });
+        expect((await f.a.send('/finance/requests', 'POST', command({ kind: 'REVERSE', approveNow: true, data: { sourceId: p.id } }))).status).toBe(400);
+    });
+    it('keeps invoice snapshots immutable while an approved reduction returns excess paid money to advance', async () => {
+        const { f, invoice } = await issued(false);
+        await ok(f.b, '/payments', payment(f.students[0].id, '2000000', invoice.id));
+        expect((await f.b.send('/finance/requests', 'POST', command({ kind: 'ADJUSTMENT', approveNow: true, data: { invoiceId: invoice.id, direction: 'REDUCE', amount: '200000' } }))).status).toBe(403);
+        await ok(f.a, '/requests', command({ kind: 'ADJUSTMENT', approveNow: true, data: { invoiceId: invoice.id, direction: 'REDUCE', amount: '200000' } }));
+        const d = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(d.balance).toEqual({ debt: '0.00', advance: '200000.00' });
+        expect(d.invoices[0]).toMatchObject({ total: '2000000.00', net: '1800000.00', paid: '1800000.00' });
+        await ok(f.a, '/requests', command({ kind: 'CANCEL_INVOICE', approveNow: true, data: { invoiceId: invoice.id } }));
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance).toEqual({ debt: '0.00', advance: '2000000.00' });
+    });
+    it('creates opening balances once without treating them as new cash, and supports allocating opening advance', async () => {
+        const f = fixture;
+        await ok(f.a, '/requests', command({ kind: 'OPENING', approveNow: true, data: { studentId: f.students[0].id, debt: '500', advance: '200', date: stamp(f.today) } }));
+        const d = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(d.balance).toEqual({ debt: '500.00', advance: '200.00' });
+        const source = d.funding[0];
+        await ok(f.b, '/allocations', command({ fundingId: source.id, allocations: [{ invoiceId: d.invoices[0].id, amount: '200' }] }));
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance).toEqual({ debt: '300.00', advance: '0.00' });
+        expect((await ok(f.a, '/overview?month=' + f.month)).netCash).toBe('0.00');
+        expect((await f.a.send('/finance/requests', 'POST', command({ kind: 'OPENING', approveNow: true, data: { studentId: f.students[0].id, debt: '1', advance: '0', date: stamp(f.today) } }))).status).toBe(400);
+        expect((await f.a.send('/finance/receipts/' + source.id)).status).toBe(404);
+    });
+    it('blocks duplicate discounts and contracts, unselected billing months, and stale pricing', async () => {
+        const { f, service, contract } = await billing();
+        const discount = command({ contractId: contract.id, serviceId: service.id, kind: 'PERCENT', value: '10', fromMonth: f.month, toMonth: f.month });
+        await ok(f.a, '/discounts', discount);
+        expect((await f.a.send('/finance/discounts', 'POST', { ...discount, key: randomUUID() })).status).toBe(409);
+        expect((await f.b.send('/finance/contracts', 'POST', command({ studentId: f.students[0].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] }))).status).toBe(400);
+        expect((await f.b.send('/finance/invoices/generate', 'POST', command({ contractIds: [contract.id], month: f.month.slice(0, 4) + '-12' }))).status).toBe(400);
+        const drafts = await ok(f.b, '/invoices/generate', command({ contractIds: [contract.id], month: f.month }));
+        await ok(f.a, '/policy', command({ dueDay: 9, version: 0 }));
+        expect((await f.b.send('/finance/invoices/issue', 'POST', command({ invoices: drafts.items.map((i: any) => ({ id: i.id, version: i.version })) }))).status).toBe(409);
+        expect(await db.financeOperation.count()).toBe(0);
+    });
+    it('does not book drafts until confirmation, and enforces unique external payment references', async () => {
+        const f = fixture, body = { ...payment(f.students[0].id, '100'), confirmed: false, method: 'BANK', reference: 'synthetic-bank-001' }, draft = await ok(f.b, '/payments', body);
+        expect(await db.financeOperation.count()).toBe(0);
+        const p = await ok(f.b, '/payment-drafts/' + draft.id, command({ version: 0, action: 'CONFIRM', allocations: [] }));
+        expect(p.amount).toBe('100.00');
+        expect((await f.b.send('/finance/payments', 'POST', { ...body, key: randomUUID(), confirmed: true })).status).toBe(409);
+        expect(await db.financeOperation.count({ where: { kind: 'PAYMENT' } })).toBe(1);
+    });
+    it('closes and reopens months with version checks and blocks money writes in a closed posting month', async () => {
+        const f = fixture;
+        await ok(f.a, '/periods', command({ month: f.month, version: 0, action: 'CLOSE' }));
+        expect((await f.b.send('/finance/payments', 'POST', payment(f.students[0].id, '100'))).status).toBe(409);
+        expect((await f.b.send('/finance/periods', 'POST', command({ month: f.month, version: 1, action: 'REOPEN' }))).status).toBe(403);
+        await ok(f.a, '/periods', command({ month: f.month, version: 1, action: 'REOPEN' }));
+        await ok(f.b, '/payments', payment(f.students[0].id, '100'));
+    });
+    it('applies assistant grants and revocation immediately, including idempotent replay and export', async () => {
+        const f = fixture;
+        await ok(f.a, '/permissions/' + f.users.ASSISTANT.id, command({ version: 0, canRead: true, canWrite: true, canExport: false }));
+        const body = payment(f.students[0].id, '100');
+        await ok(f.ASSISTANT, '/payments', body);
+        expect((await f.ASSISTANT.send('/finance/export', 'POST', { reason: 'Synthetic authorized export', page: 1 })).status).toBe(403);
+        await ok(f.a, '/permissions/' + f.users.ASSISTANT.id, command({ version: 1, canRead: true, canWrite: false, canExport: false }));
+        expect((await f.ASSISTANT.send('/finance/payments', 'POST', body)).status).toBe(403);
+        expect((await ok(f.ASSISTANT, '/accounts')).total).toBe(2);
+    });
+    it('protects private receipts and exports, and keeps parent projections minimal', async () => {
+        const { f, invoice } = await issued(false), p = await ok(f.b, '/payments', payment(f.students[0].id, '100', invoice.id));
+        const receipt = await f.PARENT.send('/finance/receipts/' + p.id);
+        expect(receipt.status).toBe(200);
+        expect(receipt.data.subarray(0, 5).toString()).toBe('%PDF-');
+        expect(receipt.headers.get('cache-control')).toBe('no-store');
+        const other = await ok(f.b, '/payments', payment(f.students[1].id, '50'));
+        expect((await f.PARENT.send('/finance/receipts/' + other.id)).status).toBe(404);
+        expect((await f.TEACHER.send('/finance/receipts/' + p.id)).status).toBe(403);
+        const d = await ok(f.PARENT, '/accounts/' + f.students[0].id);
+        expect(d.payers).toBeUndefined();
+        expect(d.discounts).toBeUndefined();
+        for (const o of d.operations) {
+            expect(o.reference).toBeUndefined();
+            expect(o.note).toBeUndefined();
+            expect(o.actorId).toBeUndefined();
+        }
+        expect((await f.PARENT.send('/finance/export', 'POST', { reason: 'Synthetic forbidden export', page: 1 })).status).toBe(403);
+        const exp = await f.b.send('/finance/export', 'POST', { reason: 'Synthetic bounded finance export', page: 1 });
+        expect(exp.status).toBe(201);
+        expect(exp.data.subarray(0, 2).toString()).toBe('PK');
+    });
+    it('rolls money back if the required audit cannot be written and denies direct ledger mutation', async () => {
+        const f = fixture, service = app.get(FinanceService), spy = vi.spyOn(service, 'record').mockRejectedValueOnce(new Error('Synthetic audit failure'));
+        try {
+            expect((await f.b.send('/finance/payments', 'POST', payment(f.students[0].id, '100'))).status).toBe(500);
+        }
+        finally {
+            spy.mockRestore();
+        }
+        expect(await db.financeOperation.count()).toBe(0);
+        expect(await db.financeRequest.count()).toBe(0);
+        const p = await ok(f.b, '/payments', payment(f.students[0].id, '100'));
+        await expect(db.financeOperation.update({ where: { id: p.id }, data: { amount: '999' } })).rejects.toThrow();
+        await expect(db.financeOperation.delete({ where: { id: p.id } })).rejects.toThrow();
+        await expect(db.financePolicy.create({ data: { schoolId: 'school', dueDay: 1 } })).rejects.toThrow();
+    });
+    it('creates only an accountant, stores no plaintext secret, and revokes sessions on blocking', async () => {
+        const f = fixture, body = command({ login: 'Synthetic_New_Accountant', name: 'Synthetic new accountant', password: syntheticPassword });
+        const u = await ok(f.a, '/users', body);
+        expect(u.role).toBe('ACCOUNTANT');
+        expect(u.login).toBe('synthetic_new_accountant');
+        const row = await fixtures.user.findUnique({ where: { id: u.id } });
+        expect(row.passwordHash).toMatch(/^\$argon2id\$/);
+        expect(JSON.stringify(await db.auditEvent.findMany({ select: { before: true, after: true, reason: true } }))).not.toContain(syntheticPassword);
+        expect(JSON.stringify(await db.financeRequest.findMany())).not.toContain(syntheticPassword);
+        const a = await agent(u.id);
+        await ok(f.a, '/users/' + u.id + '/state', command({ active: false, version: 0 }));
+        expect((await a.send('/finance/catalog')).status).toBe(401);
+        expect(await db.session.count({ where: { userId: u.id } })).toBe(0);
+        expect((await f.b.send('/finance/users', 'POST', { ...body, key: randomUUID(), login: 'forbidden_account' })).status).toBe(403);
+    });
+    it('serializes identical submissions and competing full-debt allocations without duplicates or negative balances', async () => {
+        const { f, invoice } = await issued(false), body = payment(f.students[0].id, '2000000', invoice.id);
+        const same = await Promise.all([f.b.send('/finance/payments', 'POST', body), f.b.send('/finance/payments', 'POST', body)]);
+        expect(same.map(r => r.status)).toEqual([201, 201]);
+        expect(same[0].data.id).toBe(same[1].data.id);
+        const competing = await f.a.send('/finance/payments', 'POST', payment(f.students[0].id, '2000000', invoice.id));
+        expect(competing.status).toBe(400);
+        expect(await db.financeOperation.count({ where: { kind: 'PAYMENT' } })).toBe(1);
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance).toEqual({ debt: '0.00', advance: '0.00' });
+    });
+    it('rechecks the refundable source when multiple approved refunds compete', async () => {
+        const f = fixture, p = await ok(f.b, '/payments', payment(f.students[0].id, '100'));
+        const a = await ok(f.a, '/requests', command({ kind: 'REFUND', approveNow: true, data: { sourceId: p.id, amount: '80' } })), b = await ok(f.a, '/requests', command({ kind: 'REFUND', approveNow: true, data: { sourceId: p.id, amount: '80' } }));
+        const results = await Promise.all([f.a.send('/finance/approvals/' + a.approval.id + '/execute', 'POST', command({ version: 1, method: 'CASH', reference: 'synthetic-return-one' })), f.b.send('/finance/approvals/' + b.approval.id + '/execute', 'POST', command({ version: 1, method: 'CASH', reference: 'synthetic-return-two' }))]);
+        expect(results.map(r => r.status).sort()).toEqual([201, 400]);
+        expect(await db.financeOperation.count({ where: { kind: 'REFUND' } })).toBe(1);
+        expect((await ok(f.a, '/accounts/' + f.students[0].id)).balance.advance).toBe('20.00');
+    });
+    it('blocks earlier postings that would alter a later closed snapshot', async () => {
+        const f = fixture, previous = new Date(f.today);
+        previous.setUTCMonth(previous.getUTCMonth() - 1);
+        const prev = stamp(previous).slice(0, 7);
+        await ok(f.a, '/periods', command({ month: f.month, version: 0, action: 'CLOSE' }));
+        const r = await f.b.send('/finance/payments', 'POST', { ...payment(f.students[0].id, '100'), date: prev + '-01' });
+        expect(r.status).toBe(409);
+        expect(await db.financeOperation.count()).toBe(0);
+    });
+    it('cannot reactivate an old contract over a replacement contract for the same service and month', async () => {
+        const { f, service, contract } = await billing();
+        await ok(f.a, '/contracts/' + contract.id + '/state', command({ status: 'ENDED', version: 0 }));
+        await ok(f.b, '/contracts', command({ studentId: f.students[0].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] }));
+        expect((await f.a.send('/finance/contracts/' + contract.id + '/state', 'POST', command({ status: 'ACTIVE', version: 1 }))).status).toBe(400);
+        expect((await db.financeContract.findUnique({ where: { id: contract.id } })).status).toBe('ENDED');
+    });
+    it('lets SQL require financial audit even when application audit callbacks are missing', async () => {
+        const f = fixture, service = app.get(FinanceService), spy = vi.spyOn(service, 'record').mockResolvedValue(undefined);
+        try {
+            expect((await f.b.send('/finance/payments', 'POST', payment(f.students[0].id, '100'))).status).not.toBe(201);
+        }
+        finally {
+            spy.mockRestore();
+        }
+        expect(await db.financeOperation.count()).toBe(0);
+        expect(await db.financeRequest.count()).toBe(0);
+    });
+    it('requires MFA for finance accounts and permits finance-only assistants to reach the same protected login flow', async () => {
+        const f = fixture, a = new Agent();
+        await a.prepare();
+        const login = await a.send('/auth/login', 'POST', { login: f.users.ACCOUNTANT.login, password: syntheticPassword });
+        expect(login.status).toBe(201);
+        expect(login.data.next).toBe('enroll');
+        expect((await a.send('/finance/catalog')).status).toBe(401);
+        await ok(f.a, '/permissions/' + f.users.ASSISTANT.id, command({ version: 0, canRead: true, canWrite: false, canExport: false }));
+        const assistant = new Agent();
+        await assistant.prepare();
+        const r = await assistant.send('/auth/login', 'POST', { login: f.users.ASSISTANT.login, password: syntheticPassword });
+        expect(r.status).toBe(201);
+        expect(r.data.next).toBe('enroll');
+        expect((await assistant.send('/finance/accounts')).status).toBe(401);
+    });
+    it('rejects CSRF, parent writes, cross-school identifiers and unsafe amount payloads', async () => {
+        const f = fixture;
+        expect((await f.b.send('/finance/payments', 'POST', payment(f.students[0].id, '100'), { 'x-csrf-token': '' })).status).toBe(403);
+        expect((await f.PARENT.send('/finance/payments', 'POST', payment(f.students[0].id, '100'))).status).toBe(403);
+        await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+        try {
+            await fixtures.school.create({ data: { id: 'synthetic-other-school' } });
+            const other = await fixtures.student.create({ data: { schoolId: 'synthetic-other-school', lastName: 'Synthetic other', firstName: 'Private finance pupil', status: 'ACTIVE', birthDate: new Date('2012-01-01') } });
+            expect((await f.a.send('/finance/accounts/' + other.id)).status).toBe(404);
+            expect((await f.b.send('/finance/payments', 'POST', payment(other.id, '100'))).status).toBe(404);
+            expect((await ok(f.a, '/accounts?q=Private')).items).toHaveLength(0);
+        }
+        finally {
+            await migration.query('DELETE FROM "Student" WHERE "schoolId"=$1', ['synthetic-other-school']);
+            await migration.query('DELETE FROM "StudentCreationReceipt" WHERE "schoolId"=$1', ['synthetic-other-school']);
+            await migration.query('DELETE FROM "StudentNumberCounter" WHERE "schoolId"=$1', ['synthetic-other-school']);
+            await migration.query('DELETE FROM "School" WHERE "id"=$1', ['synthetic-other-school']);
+            await migration.query("ALTER TABLE \"School\" ADD CONSTRAINT \"School_singleton\" CHECK (\"id\"='school')");
+        }
+        for (const amount of ['1.001', '-1', '1e3', 100])
+            expect((await f.b.send('/finance/payments', 'POST', { ...payment(f.students[0].id, '100'), amount })).status).toBe(400);
+        expect(await db.financeOperation.count()).toBe(0);
+    });
+    it('rounds the final invoice line, keeping base minus discount equal to its exact saved total', async () => {
+        const { f, invoice } = await issued(true, '0.05');
+        expect(invoice.total).toBe('0.05');
+        const d = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(d.invoices[0].lines[0]).toMatchObject({ base: '0.05', discount: '0.00', total: '0.05' });
+        expect(d.balance.debt).toBe('0.05');
+    });
+    it('issues a fully discounted zero invoice without inventing debt or overdue reminders', async () => {
+        const { f, service, contract } = await billing();
+        await ok(f.a, '/discounts', command({ contractId: contract.id, serviceId: service.id, kind: 'PERCENT', value: '100', fromMonth: f.month, toMonth: f.month }));
+        const generated = await ok(f.b, '/invoices/generate', command({ contractIds: [contract.id], month: f.month }));
+        expect(generated.items[0].total).toBe('0.00');
+        await ok(f.b, '/invoices/issue', command({ invoices: generated.items.map((i: any) => ({ id: i.id, version: i.version })) }));
+        const d = await ok(f.a, '/accounts/' + f.students[0].id);
+        expect(d.balance).toEqual({ debt: '0.00', advance: '0.00' });
+        expect(d.invoices[0].overdue).toBe(false);
+        expect((await ok(f.a, '/overview?month=' + f.month)).overdueStudents).toBe(0);
+    });
+    it('corrects a tariff through a new same-month revision, preserving issued invoices and invalidating old drafts', async () => {
+        const { f, service, invoice } = await issued(false);
+        await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: f.students[1].id, guardianId: f.guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: f.users.DIRECTOR.id } });
+        const c = await ok(f.b, '/contracts', command({ studentId: f.students[1].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] })), before = await ok(f.b, '/invoices/generate', command({ contractIds: [c.contract.id], month: f.month }));
+        const tariff = await ok(f.a, '/tariffs', command({ serviceId: service.id, amount: '3000000', startMonth: f.month }));
+        expect(tariff.revision).toBe(2);
+        expect((await f.b.send('/finance/invoices/issue', 'POST', command({ invoices: before.items.map((i: any) => ({ id: i.id, version: i.version })) }))).status).toBe(409);
+        const after = await ok(f.b, '/invoices/generate', command({ contractIds: [c.contract.id], month: f.month }));
+        expect(after.items[0].total).toBe('3000000.00');
+        expect((await db.financeInvoice.findUnique({ where: { id: invoice.id } })).total.toFixed(2)).toBe('2000000.00');
+        expect(await db.financeTariff.count()).toBe(2);
+    });
+});

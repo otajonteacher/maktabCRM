@@ -1,0 +1,32 @@
+'use client';
+import { CSSProperties, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { BookOpen, GraduationCap, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
+import { api } from '@/lib/api';
+import { FinanceInfo, FinanceView } from '@/lib/finance';
+import { FinanceManager, FinanceMenu, financeViews } from './finance-manager';
+import { Button } from './button';
+export function FinanceWorkspace({ name, role, view = 'overview' }: {
+    name: string;
+    role: string;
+    view?: FinanceView;
+}) {
+    const router = useRouter(), [info, setInfo] = useState<FinanceInfo | null>(null), [error, setError] = useState(''), [open, setOpen] = useState(false);
+    useEffect(() => { const c = new AbortController(); api<FinanceInfo>('/finance/access', { signal: c.signal }).then(r => { if (!c.signal.aborted)
+        setInfo(r); }).catch(e => { if (!c.signal.aborted) {
+        setInfo(null);
+        setError(e instanceof Error ? e.message : 'Moliya ochilmadi.');
+    } }); return () => c.abort(); }, []);
+    async function logout() { try {
+        await api('/auth/logout', { method: 'POST' });
+        window.location.assign('/login');
+    }
+    catch {
+        setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');
+    } }
+    if (!info)
+        return <main className="loading">{error || 'Himoyalangan moliya kabineti ochilmoqda…'}<Button secondary onClick={logout}>Tizimdan chiqish</Button></main>;
+    const parent = role === 'PARENT';
+    return <div style={{ '--brand': info.school.color } as CSSProperties}><aside className={'sidebar ' + (open ? 'open' : '')} id="finance-workspace-nav"><button className="sidebar-close" aria-label="Yon menyuni yopish" onClick={() => setOpen(false)}><X size={20}/></button><div className="school-brand"><span className="brand-icon"><GraduationCap size={26}/></span><div><strong>{info.school.shortName || info.school.name}</strong><small>Moliya kabineti</small></div></div><span className="nav-label">{parent ? 'OTA-ONA' : role === 'ACCOUNTANT' ? 'BUXGALTER' : 'YORDAMCHI'} KABINETI</span><nav>{parent ? <p className="finance-note">Farzandlarimning moliyasi</p> : <FinanceMenu view={view} navigate={v => { setOpen(false); router.push('/dashboard/finance' + (v === 'overview' ? '' : '/' + v)); }}/>}{info.journalAllowed && <button className="nav-item" onClick={() => router.push('/dashboard/journal')}><BookOpen size={18}/>Elektron jurnal</button>}</nav><div className="profile"><span className="avatar">{name[0]}</span><div><strong>{name}</strong><small>{parent ? 'Ota-ona' : role === 'ACCOUNTANT' ? 'Buxgalter' : 'Yordamchi'}</small></div><button onClick={logout} aria-label="Tizimdan chiqish"><LogOut size={18}/></button></div></aside>{open && <button className="backdrop" aria-label="Menyuni yopish" onClick={() => setOpen(false)}/>}
+ <div className="workspace"><header className="topbar"><button className="menu-button" aria-label="Menyuni ochish" aria-expanded={open} aria-controls="finance-workspace-nav" onClick={() => setOpen(v => !v)}><Menu /></button><span className="muted">{info.school.name}</span><span className="secure-label"><ShieldCheck size={16}/>Himoyalangan sessiya</span></header><main className="content"><div className="page-heading"><div><span className="eyebrow">MOLIYA KABINETI</span><h1>{parent ? 'Farzandlarimning moliyasi' : financeViews.find(v => v.id === view)?.title || 'Moliya hisobotlari'}</h1><p className="muted">{parent ? 'Hisoblar, to‘lovlar va kvitansiyalar' : financeViews.find(v => v.id === view)?.description}</p></div></div>{error && <p role="alert" className="alert error">{error}</p>}{info.allowed ? <FinanceManager view={parent ? 'accounts' : view} personal={parent}/> : <section className="card"><h2>Moliyaviy kirish berilmagan</h2><p>Farzandga moliyaviy ruxsatli bog‘lanishni maktab ma’muriyati tekshiradi.</p></section>}</main></div></div>;
+}

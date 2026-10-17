@@ -68,9 +68,9 @@ beforeAll(async()=>{
 });
 beforeEach(async()=>{
   // Authentication-only cases leave every business table empty. Avoid rewriting
-  // 35 empty relations on every case, but check actual rows (not planner stats).
+  // empty business relations on every case, but check actual rows (not planner stats).
   // Any remaining fixture still triggers the exact full reset, including counters.
-  const fixtureTables=['JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
+  const fixtureTables=['FinanceAllocation','FinanceOperation','FinanceApproval','FinanceInvoice','FinanceDiscount','FinanceContractVersion','FinanceContract','FinanceTariff','FinanceService','FinancePolicy','FinancePermission','FinancePeriod','FinanceRequest','FinancePaymentDraft','FinanceCounter','JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
   const anyRows=fixtureTables.map(table=>'SELECT 1 FROM "'+table+'"').join(' UNION ALL ');
   await migration.query('DO $reset$ BEGIN IF EXISTS ('+anyRows+') THEN TRUNCATE '+fixtureTables.map(table=>'"'+table+'"').join(',')+'; END IF; END $reset$');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
