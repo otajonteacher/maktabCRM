@@ -55,6 +55,27 @@ Sahifada gorizontal toshish yoki JavaScript runtime xatosi aniqlanmadi. Huquqlar
 
 ## Chiqarish va qoladigan chegaralar
 
+### Akkaunt yaratishda 500 xatosini aniqlash
+
+Foydalanuvchining lokal muhitida `POST /api/users` uchun 500 va umumiy “Amal bajarilmadi” javobi qayd etilgan. Migratsiya bajarilgan; `create_managed_account` va `create_academic_account` mavjud va runtime uchun EXECUTE ruxsati true. Shu dalillar ichki SQL amali, audit, commit yoki hash xatosining aynan qaysi biri ekanini tasdiqlamaydi. Linuxdagi muvaffaqiyatli development/HTTP sinovi ham foydalanuvchining Windows muhitidagi sababni isbotlamaydi.
+
+Shu sabab kutilmagan akkaunt yaratish xatosiga direktor uchun cheklangan diagnostika qo‘shildi. UI xato matnida va API javobidagi `diagnostic` maydonida, masalan, `UCR-SAVE-P2010-42501` kodi ko‘rinadi. Server logiga faqat `USER_CREATE_FAILED` va ayni kod yoziladi. Kiritilgan login, profil, sabab, parol/xesh, token, SQL, constraint, baza manzili, stack yoki xatoning asl matni nusxalanmaydi. Prisma va SQLSTATE qiymatlari faqat sobit ruxsatli ro‘yxatlardan olinadi; notanish qiymat nusxalanmaydi. P0001 holatida aynan mos kelgan sobit DB himoya matni USER_AUDIT kabi oldindan belgilangan kodga aylantiriladi; asl matn qaytarilmaydi. 400/401/403/409/429 kabi mavjud xatolarning ma’nosi va javobi saqlangan. Boshqa rollar diagnostika olish uchun akkaunt yaratish endpointiga kira olmaydi.
+
+| Bosqich | Tekshiriladigan qism |
+|---|---|
+| SESSION | Dastlabki jonli sessiya va kirish tekshiruvi |
+| HASH | Argon2id hisoblash |
+| VALIDATE | Login/profil va tranzaksiya tekshiruvlari |
+| CONTEXT | Tranzaksiya ichidagi zarur kontekst |
+| SAVE | Akkaunt yaratish SQL funksiyasi |
+| AUDIT | Majburiy audit yozuvi |
+| READ | Yaratilgan akkauntning ruxsatli proyeksiyasi |
+| COMMIT | Tranzaksiyani, shu jumladan deferred audit triggerini yakunlash |
+
+Bu o‘zgarish umumiy 500 xabari sababni yashirishini tuzatadi; foydalanuvchining dastlabki 500 xatosi sababi yangi kod olinmaguncha aniqlangan deb hisoblanmaydi. Auth/CSRF, SQL grantlari, audit talabi, Argon2 parametrlari yoki tranzaksiya byudjeti yumshatilmagan. Muvaffaqiyatsiz yozuvlar oldingidek rollback qilinadi. Yangi migratsiya va paket kerak emas.
+
+Maqsadli `tests/users.test.ts` va `tests/user-creation-errors.test.ts` to‘plami: **23/23** test. Yangi sinovlar haqiqiy SQL ruxsat xatosida mavjud/executable funksiya bo‘lsa ham SAVE kodini olishni, deferred audit ishlamasa COMMIT kodini va to‘liq rollbackni, hash xatosi sirlarni chiqarmasligi va keyingi urinish ishlashini tekshiradi. Maxfiy matn xato xabari/stack/metadata/code maydonlariga sun’iy kiritilganda ham javob/logga chiqmasligi tekshirildi. Bu sinovlar faqat ajratilgan lokal test bazasida bajarilgan. API build va API TypeScript tekshiruvi o‘tdi. Bu kichik diagnostika o‘zgarishi uchun butun regressiya to‘plami lokal qayta bajarilmadi; yuqoridagi 441 test avvalgi bo‘lim chiqarilishining natijasidir.
+
 `202610180001_user_administration` yangi migratsiya kerak; `.env`, ma’lumotlar bazasi va direktor qayta yaratilmaydi. Dependency/lockfile o‘zgarmagan. Foydalanish va CMD buyruqlari: [FOYDALANUVCHILAR.md](FOYDALANUVCHILAR.md).
 
 Production TLS, backup shifrlanishi/tiklash, monitoring, server administratorining vakolati va Windows muhitidagi ishga tushirish bu mahalliy tekshiruvlar bilan tasdiqlanmaydi. Ochiq direktor recovery oqimi, rol almashtirish, account deletion yoki ixtiyoriy yangi rollar qo‘shilmagan. Maxfiy credentiallarni tashqi xizmatga yuborish talab qilinmaydi. Mutlaq xavfsizlik kafolati berilmaydi.
