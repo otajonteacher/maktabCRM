@@ -725,7 +725,10 @@ export class JournalService {
             if (!linked || linked.userId || await tx.user.count({ where: { login: b.login } }))
                 throw new JournalError('JOURNAL_ACCOUNT', 400);
             const id = randomUUID();
-            await tx.$queryRaw `SELECT create_academic_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.login},${hash},${b.role},${b.profileId}::uuid)`;
+            if(b.role==='TEACHER'){
+                await tx.$queryRaw`SELECT create_managed_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,'TEACHER',${b.profileId}::uuid,${b.login},'',${hash})`;
+                await this.record(tx,r,'USER_CREATED',id,{role:b.role,profileId:b.profileId,login:b.login,mustChangePassword:true});
+            }else await tx.$queryRaw `SELECT create_academic_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.login},${hash},${b.role},${b.profileId}::uuid)`;
             await this.record(tx, r, 'ACADEMIC_ACCOUNT_CREATED', id, { role: b.role, profileId: b.profileId, login: b.login });
             return { id, login: b.login, role: b.role };
         });

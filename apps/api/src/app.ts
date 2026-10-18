@@ -29,6 +29,7 @@ import {FinanceError} from './finance-rules';
 import {ReportError, ReportsController, ReportsService} from './reports';
 import {UserError} from './user-rules';
 import {UsersController,UsersService,PasswordController} from './users';
+import {StaffAccessController,StaffAccessService} from './staff-access';
 @Controller('health')
 class HealthController { @Get() @Public() get() {return {status: 'ok'};} }
 @Catch()
@@ -40,7 +41,7 @@ class SafeErrors implements ExceptionFilter {
     host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
   }
 }
-@Module({controllers: [UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+@Module({controllers: [StaffAccessController,UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [StaffAccessService,UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
 export class AppModule {}
 export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});

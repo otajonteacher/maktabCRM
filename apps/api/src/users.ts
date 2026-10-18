@@ -12,6 +12,7 @@ import {revokeUserSessions} from './user-revocation';
 import {UserError} from './user-rules';
 import {UserCreationError,UserCreationStage} from './user-creation-errors';
 import * as D from './users-dto';
+import {staffCardsPdf} from './staff-credentials';
 type Tx=Prisma.TransactionClient;
 const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const person={id:true,lastName:true,firstName:true,middleName:true} as const;
@@ -43,7 +44,7 @@ export class UsersService {
   return {items:rows.slice(0,50).map(p=>({id:p.id,name:fullname(p)})),page:q.page,hasNext:rows.length>50};
  },undefined,true)}
  async hashWork<T>(r:AuthRequest,work:()=>Promise<T>){if(this.hashes.has(r.actor.id)||this.hashes.size>=2)throw new UserError('USER_BUSY',429);this.hashes.add(r.actor.id);try{return await work()}catch(e){if(e instanceof UserError&&(e.getResponse() as {code?:string}).code==='USER_STEP_UP')await this.db.$transaction(tx=>this.record(tx,r,'USER_SECURITY_DENIED',r.actor.id,{operation:'CREDENTIAL_PROOF'}));throw e}finally{this.hashes.delete(r.actor.id)}}
- async create(r:AuthRequest,b:D.CreateUser){this.admin(r);let stage:UserCreationStage='SESSION';try{return await this.hashWork(r,async()=>{
+ async create(r:AuthRequest,b:D.CreateUser){this.admin(r);if(b.includeCard&&!['TEACHER','ASSISTANT','ACCOUNTANT'].includes(b.role))throw new UserError('USER_PROFILE');let stage:UserCreationStage='SESSION';try{return await this.hashWork(r,async()=>{
   // Check the live session before expensive password work as well as at commit.
   await this.transaction(r,async()=>true,undefined,true);
   stage='HASH';
@@ -64,7 +65,8 @@ export class UsersService {
    await this.record(tx,r,'USER_CREATED',id,after,undefined,b.reason);
    if(b.role==='ACCOUNTANT')await this.record(tx,r,'FINANCE_ACCOUNT_CREATED',id,after,undefined,b.reason);
    stage='READ';const {securityVersion,...u}=await this.target(tx,r,id);
-   stage='COMMIT';return {...u,version:securityVersion};
+   const issued=b.includeCard?{cards:[{id:u.id,name:u.name,login:u.login,role:u.role,version:securityVersion,password:b.password}],pdf:(await staffCardsPdf([{id:u.id,name:u.name,login:u.login,role:u.role,version:securityVersion,password:b.password}])).toString('base64')}:undefined;
+   stage='COMMIT';return {...u,version:securityVersion,...(issued?{issued}:{})};
   });
  })}catch(error){if(error instanceof HttpException&&error.getStatus()<500)throw error;const failure=new UserCreationError(stage,error);console.error('USER_CREATE_FAILED',failure.diagnostic);throw failure}}
  async detail(r:AuthRequest,id:string){return this.transaction(r,tx=>this.permissionInfo(tx,r,id),undefined,true)}
@@ -143,7 +145,7 @@ export class UsersService {
  async ownPassword(r:AuthRequest,b:D.OwnPassword){return this.hashWork(r,async()=>{
   const proof=await this.proof(r,b.currentPassword);if(b.password===b.currentPassword)throw new UserError('USER_PASSWORD');
   const hash=await argon2.hash(b.password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
-  return this.journal.transaction(r,async tx=>{await this.otp(tx,r,proof,b.code,!proof.mustChangePassword);const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_own_password(${r.actor.id}::uuid,${r.sessionId}::uuid,${r.actor.securityVersion},${proof.passwordHash},${hash}) AS version`;
+  return this.journal.transaction(r,async tx=>{await this.otp(tx,r,proof,b.code,r.actor.role!=='TEACHER'&&!proof.mustChangePassword);const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_own_password(${r.actor.id}::uuid,${r.sessionId}::uuid,${r.actor.securityVersion},${proof.passwordHash},${hash}) AS version`;
    await this.record(tx,r,'USER_PASSWORD_CHANGED',r.actor.id,{version:result.version,mustChangePassword:false},undefined,'Foydalanuvchi o‘z parolini almashtirdi');return {ok:true};
   });
  })}

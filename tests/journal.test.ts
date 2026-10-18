@@ -525,7 +525,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         await expect(fixtures.journalParticipant.update({ where: { lessonId_studentId: { lessonId: d.lesson.id, studentId: f.students[0].id } }, data: { classCode: 'Forged' } })).rejects.toBeDefined();
         await expect(db.journalLesson.delete({ where: { id: d.lesson.id } })).rejects.toBeDefined();
     });
-    it('creates only explicitly linked academic accounts with MFA and no general role-write privilege', async () => {
+    it('creates linked teacher accounts with mandatory password change and no general role-write privilege', async () => {
         const f = fixture, profile = await fixtures.staffProfile.create({ data: { schoolId: 'school', employeeNo: 'JT2', lastName: 'Synthetic', firstName: 'New Teacher', kind: 'TEACHER', position: 'Teacher', startDate: f.start } });
         const body = { role: 'TEACHER', profileId: profile.id, login: 'new_journal_teacher', password: syntheticPassword };
         const r = await f.a.send('/journal/accounts', 'POST', body);
@@ -535,9 +535,13 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const a = new Agent();
         await a.prepare();
         expect((await a.send('/auth/login', 'POST', { login: body.login, password: body.password })).status).toBe(201);
+        // This suite advances the school clock beyond PostgreSQL's real clock.
+        await fixtures.session.updateMany({where:{userId:r.data.id},data:{lastSeenAt:new Date()}});
+        expect((await a.send('/auth/me')).data.mustChangePassword).toBe(true);
+        expect((await a.send('/auth/setup')).status).toBe(401);
+        expect((await a.send('/journal/catalog')).data.code).toBe('PASSWORD_CHANGE_REQUIRED');
+        expect((await a.send('/auth/password','POST',{currentPassword:body.password,password:'Synthetic-teacher-personal-2026!'})).status).toBe(201);
         expect((await a.send('/auth/me')).status).toBe(401);
-        const setup = await a.send('/auth/setup');
-        expect((await a.send('/auth/mfa', 'POST', { code: totp(setup.data.secret).generate() })).status).toBe(201);
         const ev = await db.auditEvent.findFirst({ where: { action: 'ACADEMIC_ACCOUNT_CREATED', entityId: r.data.id } });
         const auditText = JSON.stringify(ev, (_k, v) => typeof v === 'bigint' ? String(v) : v);
         expect(auditText).not.toContain(syntheticPassword);

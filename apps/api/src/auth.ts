@@ -43,10 +43,26 @@ export class AuthService {
       ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
       : user.role === Role.PARENT ? await this.db.guardian.count({where:{schoolId:user.schoolId,userId:user.id,active:true}})
       : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id}})
-      : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}))
+      : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}))
       : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
     if (!valid || !user?.active || !linked) {
       await this.denied(user?.id || null, user?.name, user?.role); throw new UnauthorizedException();
+    }
+    if(user.role===Role.TEACHER){
+      const raw=token();
+      let next:'password-change'|'dashboard';
+      try{next=await this.db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${user.id}::uuid FOR UPDATE`;
+        const current=await tx.user.findUnique({where:{id:user.id}});
+        if(!current?.active||current.role!==Role.TEACHER||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash||!await tx.staffProfile.count({where:{userId:user.id,schoolId:user.schoolId,active:true,kind:'TEACHER'}}))throw new UnauthorizedException();
+        await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+12*60*60_000)}});
+        await tx.challenge.deleteMany({where:{userId:user.id}});
+        await tx.rateLimit.deleteMany({where:{key:digest('limit:account:'+user.login)}});
+        await audit(tx,{actorId:user.id,actorName:current.name,actorRole:current.role,action:'LOGIN',entityId:user.id,after:{method:'PASSWORD'}});
+        return current.mustChangePassword?'password-change' as const:'dashboard' as const;
+      });}catch(error){if(error instanceof UnauthorizedException)await this.denied(user.id,user.name,user.role);throw error}
+      cookie(res,'session',raw,12*60*60_000);cookie(res,'challenge','',0);
+      return {next};
     }
     const raw = token();
     const secret = user.totpEncrypted ? null : encrypt(new OTPAuth.Secret({size: 20}).base32);
@@ -59,7 +75,7 @@ export class AuthService {
     const raw = req.cookies?.[cookieName('challenge')];
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw new UnauthorizedException();
     const value = await this.db.challenge.findUnique({where: {tokenHash: digest(raw)}, include: {user: true}});
-    if (!value || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
+    if (!value || value.user.role===Role.TEACHER || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
     return value;
   }
   async setup(req: Request) {
