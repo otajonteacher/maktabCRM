@@ -185,6 +185,35 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
   }finally{spy.mockRestore()}
   expect((await db.user.findUnique({where:{id}})).securityVersion).toBe(0);
  });
+ it('reports only a safe SQL code when account functions exist and execute is allowed but an inner SQL write fails',async()=>{
+  const f=fixture,p=await freeProfile('PARENT'),log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  await migration.query("CREATE FUNCTION synthetic_user_creation_denied() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='Synthetic private database message must never leave the server'; END $$; CREATE TRIGGER synthetic_user_creation_denied BEFORE INSERT ON \"User\" FOR EACH ROW EXECUTE FUNCTION synthetic_user_creation_denied()");
+  try{
+   const [privilege]=await db.$queryRaw`SELECT has_function_privilege(current_user,'public.create_managed_account(uuid,uuid,uuid,text,uuid,text,text,text)','EXECUTE') AS allowed`;expect(privilege.allowed).toBe(true);
+   const r=await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'sql_failure',password:initialPassword,reason});
+   expect(r.status).toBe(500);expect(r.data).toEqual({code:'USER_CREATE_FAILED',message:'Akkaunt yaratilmadi. Texnik kod: UCR-SAVE-P2010-42501.',diagnostic:'UCR-SAVE-P2010-42501'});
+   expect(log.mock.calls).toEqual([['USER_CREATE_FAILED','UCR-SAVE-P2010-42501']]);expect(JSON.stringify(r.data)).not.toMatch(/Synthetic private|password|postgresql|stack|constraint|sql_failure/);
+   expect(await db.user.count({where:{login:'sql_failure'}})).toBe(0);expect((await db.guardian.findUnique({where:{id:p.id}})).userId).toBeNull();
+  }finally{await migration.query('DROP TRIGGER synthetic_user_creation_denied ON "User"; DROP FUNCTION synthetic_user_creation_denied()');log.mockRestore()}
+ });
+ it('identifies deferred audit failures at commit while rolling back the account and profile link',async()=>{
+  const f=fixture,p=await freeProfile('PARENT'),service=app.get(UsersService),record=vi.spyOn(service,'record').mockResolvedValue(undefined),log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  try{
+   const r=await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'deferred_audit_failure',password:initialPassword,reason});
+   expect(r.status).toBe(500);expect(r.data.diagnostic).toMatch(/^UCR-COMMIT-(P[0-9]{4}|INTERNAL|DRIVER)-P0001-USER_AUDIT$/);expect(log.mock.calls).toEqual([['USER_CREATE_FAILED',r.data.diagnostic]]);
+   expect(JSON.stringify(r.data)).not.toMatch(/Required user audit|deferred_audit_failure|password|postgresql|stack/);
+   expect(await db.user.count({where:{login:'deferred_audit_failure'}})).toBe(0);expect((await db.guardian.findUnique({where:{id:p.id}})).userId).toBeNull();
+  }finally{record.mockRestore();log.mockRestore()}
+ });
+ it('identifies hash failures without leaking the password and releases the hash slot for a successful retry',async()=>{
+  const f=fixture,p=await freeProfile('PARENT'),body={role:'PARENT',profileId:p.id,login:'hash_retry',password:initialPassword,reason},hash=vi.spyOn(require('argon2'),'hash').mockRejectedValueOnce(new Error('Synthetic private password '+initialPassword)),log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  try{
+   const r=await f.a.send('/users','POST',body);expect(r.status).toBe(500);expect(r.data.diagnostic).toBe('UCR-HASH-INTERNAL');expect(JSON.stringify(r.data)).not.toContain(initialPassword);expect(log.mock.calls).toEqual([['USER_CREATE_FAILED','UCR-HASH-INTERNAL']]);expect(await db.user.count({where:{login:body.login}})).toBe(0);
+  }finally{hash.mockRestore();log.mockRestore()}
+  expect((await f.a.send('/users','POST',body)).status).toBe(201);
+  const denied=await f.PARENT.send('/users','POST',body);expect(denied.status).toBe(403);expect(denied.data.diagnostic).toBeUndefined();
+  const duplicate=await f.a.send('/users','POST',body);expect(duplicate.status).toBe(409);expect(duplicate.data.code).toBe('USER_DUPLICATE');expect(duplicate.data.diagnostic).toBeUndefined();
+ });
  it('keeps another school out of lists, profile selection, permission details and session mutations',async()=>{
   const f=fixture;await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
   try{

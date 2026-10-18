@@ -1,4 +1,4 @@
-import {Body,Controller,ForbiddenException,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req} from '@nestjs/common';
+import {Body,Controller,ForbiddenException,Get,HttpException,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import * as argon2 from 'argon2';
 import {randomUUID} from 'node:crypto';
@@ -10,6 +10,7 @@ import {decrypt} from './crypto';
 import {audit} from './audit';
 import {revokeUserSessions} from './user-revocation';
 import {UserError} from './user-rules';
+import {UserCreationError,UserCreationStage} from './user-creation-errors';
 import * as D from './users-dto';
 type Tx=Prisma.TransactionClient;
 const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
@@ -42,10 +43,12 @@ export class UsersService {
   return {items:rows.slice(0,50).map(p=>({id:p.id,name:fullname(p)})),page:q.page,hasNext:rows.length>50};
  },undefined,true)}
  async hashWork<T>(r:AuthRequest,work:()=>Promise<T>){if(this.hashes.has(r.actor.id)||this.hashes.size>=2)throw new UserError('USER_BUSY',429);this.hashes.add(r.actor.id);try{return await work()}catch(e){if(e instanceof UserError&&(e.getResponse() as {code?:string}).code==='USER_STEP_UP')await this.db.$transaction(tx=>this.record(tx,r,'USER_SECURITY_DENIED',r.actor.id,{operation:'CREDENTIAL_PROOF'}));throw e}finally{this.hashes.delete(r.actor.id)}}
- async create(r:AuthRequest,b:D.CreateUser){this.admin(r);return this.hashWork(r,async()=>{
+ async create(r:AuthRequest,b:D.CreateUser){this.admin(r);let stage:UserCreationStage='SESSION';try{return await this.hashWork(r,async()=>{
   // Check the live session before expensive password work as well as at commit.
   await this.transaction(r,async()=>true,undefined,true);
+  stage='HASH';
   const hash=await argon2.hash(b.password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
+  stage='VALIDATE';
   return this.transaction(r,async tx=>{
    if(await tx.user.count({where:{login:b.login}}))throw new UserError('USER_DUPLICATE',409);
    if(b.role==='ACCOUNTANT'&&b.profileId)throw new UserError('USER_PROFILE');
@@ -53,14 +56,17 @@ export class UsersService {
     const p=b.role==='TEACHER'||b.role==='ASSISTANT'?await tx.staffProfile.findFirst({where:{id:b.profileId,schoolId:r.actor.schoolId,active:true,kind:b.role==='TEACHER'?'TEACHER':'STAFF'},select:{userId:true}}):b.role==='PARENT'?await tx.guardian.findFirst({where:{id:b.profileId,schoolId:r.actor.schoolId,active:true},select:{userId:true}}):await tx.student.findFirst({where:{id:b.profileId,schoolId:r.actor.schoolId},select:{userId:true}});
     if(!p||p.userId)throw new UserError('USER_PROFILE');
    }
-   const id=randomUUID();await tx.$queryRaw`SELECT set_config('app.finance_actor',${r.actor.id},true),set_config('app.finance_session',${r.sessionId},true)`;
+   const id=randomUUID();stage='CONTEXT';await tx.$queryRaw`SELECT set_config('app.finance_actor',${r.actor.id},true),set_config('app.finance_session',${r.sessionId},true)`;
+   stage='SAVE';
    await tx.$queryRaw`SELECT create_managed_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.role},${b.profileId||null}::uuid,${b.login},${b.name||''},${hash})`;
    const after={id,login:b.login,role:b.role,profileId:b.profileId||null,mustChangePassword:true};
+   stage='AUDIT';
    await this.record(tx,r,'USER_CREATED',id,after,undefined,b.reason);
    if(b.role==='ACCOUNTANT')await this.record(tx,r,'FINANCE_ACCOUNT_CREATED',id,after,undefined,b.reason);
-   return this.target(tx,r,id).then(({securityVersion,...u})=>({...u,version:securityVersion}));
+   stage='READ';const {securityVersion,...u}=await this.target(tx,r,id);
+   stage='COMMIT';return {...u,version:securityVersion};
   });
- })}
+ })}catch(error){if(error instanceof HttpException&&error.getStatus()<500)throw error;const failure=new UserCreationError(stage,error);console.error('USER_CREATE_FAILED',failure.diagnostic);throw failure}}
  async detail(r:AuthRequest,id:string){return this.transaction(r,tx=>this.permissionInfo(tx,r,id),undefined,true)}
  async permissionInfo(tx:Tx,r:AuthRequest,id:string){const u=await this.target(tx,r,id),[j,f]=await Promise.all([tx.journalPermission.findFirst({where:{schoolId:r.actor.schoolId,userId:id}}),tx.financePermission.findFirst({where:{schoolId:r.actor.schoolId,userId:id}})]);
   const assistant=u.role==='ASSISTANT',director=u.role==='DIRECTOR',teacher=u.role==='TEACHER',accountant=u.role==='ACCOUNTANT',academic=director||teacher||assistant&&!!j?.canRead,finance=director||accountant||assistant&&!!f?.canRead;
