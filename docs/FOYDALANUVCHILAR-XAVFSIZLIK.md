@@ -76,6 +76,26 @@ Bu o‘zgarish umumiy 500 xabari sababni yashirishini tuzatadi; foydalanuvchinin
 
 Maqsadli `tests/users.test.ts` va `tests/user-creation-errors.test.ts` to‘plami: **23/23** test. Yangi sinovlar haqiqiy SQL ruxsat xatosida mavjud/executable funksiya bo‘lsa ham SAVE kodini olishni, deferred audit ishlamasa COMMIT kodini va to‘liq rollbackni, hash xatosi sirlarni chiqarmasligi va keyingi urinish ishlashini tekshiradi. Maxfiy matn xato xabari/stack/metadata/code maydonlariga sun’iy kiritilganda ham javob/logga chiqmasligi tekshirildi. Bu sinovlar faqat ajratilgan lokal test bazasida bajarilgan. API build va API TypeScript tekshiruvi o‘tdi. Bu kichik diagnostika o‘zgarishi uchun butun regressiya to‘plami lokal qayta bajarilmadi; yuqoridagi 441 test avvalgi bo‘lim chiqarilishining natijasidir.
 
-`202610180001_user_administration` yangi migratsiya kerak; `.env`, ma’lumotlar bazasi va direktor qayta yaratilmaydi. Dependency/lockfile o‘zgarmagan. Foydalanish va CMD buyruqlari: [FOYDALANUVCHILAR.md](FOYDALANUVCHILAR.md).
+### ADMIN_CHECK: PostgreSQL vaqt zonasiga bog‘liq sessiya xatosi
+
+Keyinchalik foydalanuvchidan `UCR-SAVE-P2010-P0001-ADMIN_CHECK` kodi olindi. Xuddi shu xato ajratilgan lokal bazada `TimeZone=Asia/Tashkent` bilan mavjud akkaunt yaratish HTTP sinovida takrorlandi. Foydalanuvchining bazasidagi vaqt zonasi va serverlar soati bu dalilning o‘zi bilan tasdiqlanmaydi.
+
+O‘rnatilgan Prisma PostgreSQL adapteri UTC sanani zonasiz matn sifatida yuboradi va `TIMESTAMPTZ` javobidagi offsetni almashtirib o‘qiydi. UTC bo‘lmagan ulanishda API o‘qigan sessiya vaqti bilan SQLning haqiqiy vaqtga tekshiruvi farq qiladi: haqiqiy yangi kirish APIga yaroqli, `users_admin_school`ga esa eskirgan ko‘rinishi mumkin. Himoya tekshiruvi olib tashlanmadi.
+
+`202610180002_auth_utc` faqat qisqa muddatli autentifikatsiya holatini o‘zgartiradi:
+
+- `Session.createdAt`, `lastSeenAt`, `expiresAt` va `Challenge.expiresAt` UTC ma’nosidagi `timestamp(3) without time zone`da saqlanadi; sessiya defaultlari ham aniq UTC.
+- Mavjud sakkizta SQL funksiya/triggerdagi sessiya tekshiruvlari `clock_timestamp() AT TIME ZONE 'UTC'` bilan ayni turdagi vaqtni solishtiradi. Import ishining alohida muddati va boshqa biznes vaqtlari o‘zgarmagan.
+- Rollar, faollik, maktab, `securityVersion`, parolni majburiy almashtirish, bloklash, qulflash, audit va SQL grantlari saqlangan. `CREATE OR REPLACE` mavjud funksiya ACLlarini saqlaydi; yangi keng vakolat berilmagan.
+- Migratsiya noaniq eski vaqtni taxmin qilib uzaytirish o‘rniga barcha eski sessiya va tugallanmagan challengelarni bekor qiladi. Parol, MFA, recovery kodlari, profil va biznes/audit yozuvlarini qayta yozmaydi. API to‘xtatilgan holda migratsiya bajarilib, keyin qayta login qilinadi.
+- Sessiya ro‘yxati JSONiga chiqarishda UTC ma’nosi aniq timezone qiymatiga aylantiriladi. Brauzer zonasiz sanani o‘z mahalliy vaqti deb talqin qilmaydi.
+
+Global baza/ulanish vaqt zonasini o‘zgartirish eski biznes/audit sanalarining dekodlanishiga va audit HMAC tekshiruviga ta’sir qilishi mumkin. Shu sabab global vaqt zonasi va mavjud biznes/audit timestamp ustunlari o‘zgartirilmagan. Bu ish barcha biznes sanalarini yangi formatga ko‘chirish yoki serverlar orasidagi soat farqini bartaraf etish degani emas. Jurnalning `Asia/Tashkent` bo‘yicha 20:00 qoidasi saqlanadi.
+
+`tests/auth-timezone.test.ts` to‘rtta sinovni qo‘shadi: mavjud migratsiyalar ustiga yangisini qo‘llab user/MFA/recovery/profil/audit qiymatlari aynan saqlanishi, so‘ng UTC, Asia/Tashkent va America/New_York ulanishlarida haqiqiy login → MFA → akkaunt yaratish → bloklash → o‘z parolini almashtirish. Login challenge 5 daqiqa, sessiya 12 soat va oxirgi faollik vaqti tekshiriladi; muddati tugagan yoki 30 daqiqadan ortiq faol bo‘lmagan sessiya API va to‘g‘ridan-to‘g‘ri SQLda rad etilishi tekshiriladi. Sessiya ro‘yxatidagi vaqtlar saqlangan qiymat bilan millisekundigacha solishtiriladi. Birlamchi maqsadli to‘plam **27/27** testdan o‘tdi; testlar faqat alohida lokal test bazasida sun’iy ma’lumotlar bilan bajarildi.
+
+Ushbu tuzatish bilan `npm run typecheck` (API va web), API build va umumiy `npm test` o‘tdi: **453 ta alohida test, 11 bosqich, yakunda bajarilmagan test yo‘q**. 5 000 qatorli uchta import/taqsimlash va 720 dars nusxalash sinovlari ham o‘tdi; vaqt limitlari oshirilmadi. Sakkizta funksiya tanasi avvalgi amaldagi ta’rifi bilan dasturiy solishtirildi: faqat sessiya soati ifodalari o‘zgargan. `git diff --check` o‘tdi. Frontend dizayni o‘zgarmagani uchun brauzer ko‘rinishi qayta sinovdan o‘tkazilmadi; yuqoridagi brauzer sinovlari oldingi bo‘lim natijasidir.
+
+`202610180001_user_administration` va `202610180002_auth_utc` migratsiyalari kerak; `.env`, ma’lumotlar bazasi va direktor qayta yaratilmaydi. Dependency/lockfile o‘zgarmagan. Foydalanish va CMD buyruqlari: [FOYDALANUVCHILAR.md](FOYDALANUVCHILAR.md).
 
 Production TLS, backup shifrlanishi/tiklash, monitoring, server administratorining vakolati va Windows muhitidagi ishga tushirish bu mahalliy tekshiruvlar bilan tasdiqlanmaydi. Ochiq direktor recovery oqimi, rol almashtirish, account deletion yoki ixtiyoriy yangi rollar qo‘shilmagan. Maxfiy credentiallarni tashqi xizmatga yuborish talab qilinmaydi. Mutlaq xavfsizlik kafolati berilmaydi.
