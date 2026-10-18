@@ -23,7 +23,7 @@ export class UsersService {
  private readonly hashes=new Set<string>();
  constructor(private readonly db:Database,private readonly journal:JournalService,private readonly auth:AuthService){}
  admin(r:AuthRequest){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException()}
- async transaction<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>,target?:string,read=false){
+ async transaction<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>,target?:string|string[],read=false){
   this.admin(r);
   try{return await this.journal.transaction(r,async tx=>{const actor=await tx.user.findUnique({where:{id:r.actor.id},select:{mustChangePassword:true}});if(actor?.mustChangePassword)throw new UserError('PASSWORD_CHANGE_REQUIRED',403);return work(tx)},read,target)}
   catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2025','P2034'].includes(e.code))throw new UserError(e.code==='P2002'?'USER_DUPLICATE':'USER_STALE',409);throw e}
@@ -143,7 +143,17 @@ export class UsersService {
   },id);
  })}
  async ownPassword(r:AuthRequest,b:D.OwnPassword){return this.hashWork(r,async()=>{
-  const proof=await this.proof(r,b.currentPassword);if(b.password===b.currentPassword)throw new UserError('USER_PASSWORD');
+  // Only an authenticated teacher's mandatory setup may omit the password
+  // just verified by login. The snapshot is checked again under the User lock.
+  let proof:Awaited<ReturnType<UsersService['proof']>>;
+  if(b.currentPassword!==undefined&&b.currentPassword!==null)proof=await this.proof(r,b.currentPassword);
+  else{
+   await this.auth.limit('user-security:'+r.actor.id,5);
+   const u=await this.db.user.findFirst({where:{id:r.actor.id,schoolId:r.actor.schoolId,role:'TEACHER',active:true,securityVersion:r.actor.securityVersion,mustChangePassword:true},select:{passwordHash:true,totpEncrypted:true,totpCounter:true,mustChangePassword:true}});
+   if(r.actor.role!=='TEACHER'||!u)throw new UserError('USER_STEP_UP',403);
+   proof=u;
+  }
+  if(await argon2.verify(proof.passwordHash,b.password))throw new UserError('USER_PASSWORD');
   const hash=await argon2.hash(b.password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
   return this.journal.transaction(r,async tx=>{await this.otp(tx,r,proof,b.code,r.actor.role!=='TEACHER'&&!proof.mustChangePassword);const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_own_password(${r.actor.id}::uuid,${r.sessionId}::uuid,${r.actor.securityVersion},${proof.passwordHash},${hash}) AS version`;
    await this.record(tx,r,'USER_PASSWORD_CHANGED',r.actor.id,{version:result.version,mustChangePassword:false},undefined,'Foydalanuvchi o‘z parolini almashtirdi');return {ok:true};

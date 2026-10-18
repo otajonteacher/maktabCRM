@@ -44,7 +44,7 @@ Mavjud yordamchining akademik eksporti migratsiyada oldingi ko‘rish huquqiga m
 - **Bloklash:** kirishni to‘xtatadi, profil va tarixni saqlaydi. Eski sessiyalar bekor qilinadi. Tiklash uchun tegishli xodim/vasiy profili ham faol bo‘lishi kerak.
 - **Parol:** direktor o‘z joriy paroli va yangi, ishlatilmagan autentifikator kodi bilan yangi boshlang‘ich parol belgilaydi. Foydalanuvchi yana parolini almashtiradi; uning mavjud autentifikatori saqlanadi.
 - **Autentifikator:** shaxsni tekshirgandan keyin, direktor paroli va yangi kodi bilan bajariladi. Eski autentifikator, zaxira kodlari va sessiyalar bekor qilinadi; foydalanuvchi keyingi kirishda yangisini ulaydi.
-- **Mening parolim:** o‘qituvchi joriy paroli bilan, boshqa rollar joriy paroli va yangi autentifikator kodi bilan parolini almashtiradi. Barcha eski sessiyalar yakunlanadi. Birinchi majburiy almashtirish boshlang‘ich parol bilan ochilgan cheklangan sessiyada bajariladi; boshqa rollar oldin MFA ham tasdiqlaydi.
+- **Mening parolim:** o‘qituvchi joriy paroli bilan, boshqa rollar joriy paroli va yangi autentifikator kodi bilan parolini almashtiradi. Barcha eski sessiyalar yakunlanadi. O‘qituvchining birinchi majburiy almashtirishida faqat yangi parol va takrori kiritiladi; joriy parol qayta so‘ralmaydi. Bu amal boshlang‘ich parol bilan ochilgan cheklangan sessiyada bajariladi; boshqa rollar oldin MFA ham tasdiqlaydi.
 
 Direktorni shu interfeysdan bloklash, parolini yoki autentifikatorini tiklash mumkin emas. O‘zining parolini “Mening parolim” orqali almashtiradi. Direktor kirishni yo‘qotsa, ishonchli tizim administratori orqali alohida tiklash tartibi kerak; bu o‘zgarish yangi ochiq tiklash yo‘lini qo‘shmaydi.
 

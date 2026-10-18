@@ -47,13 +47,58 @@ describe('staff account cards and teacher password authentication',()=>{
   const p=await profile(),issued=await ok(f.a,'/staff-access/teachers',{profileIds:[p.id],reason}),c=issued.cards[0],a=new Agent();await a.prepare();
   expect((await a.send('/auth/login','POST',{login:c.login,password:c.password})).data.next).toBe('password-change');expect((await a.send('/auth/me')).data.mustChangePassword).toBe(true);expect((await a.send('/auth/setup')).status).toBe(401);expect(await db.challenge.count({where:{userId:c.id}})).toBe(0);
   expect((await a.send('/journal/catalog')).data.code).toBe('PASSWORD_CHANGE_REQUIRED');expect((await a.send('/staff-access')).data.code).toBe('PASSWORD_CHANGE_REQUIRED');
-  expect((await a.send('/auth/password','POST',{currentPassword:c.password,password:c.password})).status).toBe(400);
-  await ok(a,'/auth/password',{currentPassword:c.password,password:'Synthetic-personal-teacher-2026!'});expect((await a.send('/auth/me')).status).toBe(401);
+  expect((await a.send('/auth/password','POST',{password:c.password})).status).toBe(400);
+  await ok(a,'/auth/password',{password:'Synthetic-personal-teacher-2026!'});expect((await a.send('/auth/me')).status).toBe(401);
   expect((await a.send('/auth/login','POST',{login:c.login,password:c.password})).status).toBe(401);
   expect((await a.send('/auth/login','POST',{login:c.login,password:'Synthetic-personal-teacher-2026!'})).data.next).toBe('dashboard');expect((await a.send('/journal/catalog')).status).toBe(200);
+  expect((await a.send('/auth/password','POST',{password:'Synthetic-new-teacher-2026!'})).status).toBe(403);
   expect((await a.send('/auth/password','POST',{currentPassword:'wrong',password:'Synthetic-new-teacher-2026!'})).status).toBe(403);
   await ok(a,'/auth/password',{currentPassword:'Synthetic-personal-teacher-2026!',password:'Synthetic-new-teacher-2026!'});
   expect((await f.a.send('/staff-access/issued/export','POST',{cards:[{id:c.id,version:c.version}]})).status).toBe(409);
+ });
+ it('limits passwordless-current setup to authenticated mandatory teachers and rolls back on audit failure or stale proof',async()=>{
+  const body={password:'Synthetic-first-setup-new-2026!'},anonymous=new Agent();await anonymous.prepare();
+  expect((await anonymous.send('/auth/password','POST',body)).status).toBe(401);
+  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','TEACHER','PARENT','STUDENT'])expect((await f[role].send('/auth/password','POST',body)).status).toBe(403);
+  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:true}});expect((await f[role].send('/auth/password','POST',body)).status).toBe(403);await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:false}})}
+  await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{mustChangePassword:true}});
+  expect((await f.TEACHER.send('/auth/password','POST',body,{'x-csrf-token':'invalid'})).status).toBe(403);
+  const service=app.get(UsersService);vi.spyOn(service,'record').mockRejectedValueOnce(Error('Synthetic audit unavailable'));
+  expect((await f.TEACHER.send('/auth/password','POST',body)).status).toBe(500);expect((await db.user.findUnique({where:{id:f.users.TEACHER.id}})).passwordHash).toBe(hash);expect((await f.TEACHER.send('/auth/me')).status).toBe(200);vi.restoreAllMocks();
+  const original=argon2.hash;vi.spyOn(argon2,'hash').mockImplementationOnce(async(...args:any[])=>{const h=await original(...args);await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{mustChangePassword:false}});return h});
+  expect((await f.TEACHER.send('/auth/password','POST',body)).status).toBe(409);expect((await db.user.findUnique({where:{id:f.users.TEACHER.id}})).passwordHash).toBe(hash);
+ });
+ it('reissues only unchanged active teacher passwords, skips changed teachers and never returns another staff password',async()=>{
+  const p1=await profile('PendingOne'),p2=await profile('PendingTwo'),old=await ok(f.a,'/staff-access/teachers',{profileIds:[p1.id,p2.id],reason}),cards=old.cards.map((c:any)=>({id:c.id,version:c.version}));
+  const changed=old.cards[1],a=new Agent();await a.prepare();await ok(a,'/auth/login',{login:changed.login,password:changed.password});await ok(a,'/auth/password',{password:'Synthetic-teacher-personal-safe-2026!'});
+  await fixtures.user.update({where:{id:f.users.ACCOUNTANT.id},data:{mustChangePassword:true}});
+  const list=await ok(f.a,'/staff-access/teachers/pending');expect(list.items.map((u:any)=>u.id)).toEqual([old.cards[0].id]);expect(JSON.stringify(list)).not.toContain('passwordHash');expect(JSON.stringify(list)).not.toContain(old.cards[0].password);
+  const teacher=await agent(await db.user.findUnique({where:{id:old.cards[0].id}})),before=await db.user.findUnique({where:{id:changed.id}}),accountant=await db.user.findUnique({where:{id:f.users.ACCOUNTANT.id}}),body={cards,reason,currentPassword:password,code:totp(secret).generate()};
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',{...body,currentPassword:'wrong'})).status).toBe(403);
+  const issued=await ok(f.a,'/staff-access/teachers/reissue',body);expect(issued.cards).toHaveLength(1);expect(issued.skipped).toBe(1);const c=issued.cards[0];expect(c.id).toBe(old.cards[0].id);expect(c.password).toHaveLength(14);expect(c.password).not.toBe(old.cards[0].password);expect(c.version).toBe(1);expect(await argon2.verify((await db.user.findUnique({where:{id:c.id}})).passwordHash,c.password)).toBe(true);expect((await teacher.send('/auth/me')).status).toBe(401);
+  expect(await db.user.findUnique({where:{id:changed.id}})).toEqual(before);expect(await db.user.findUnique({where:{id:f.users.ACCOUNTANT.id}})).toEqual(accountant);
+  expect((await f.a.send('/staff-access/issued/export','POST',{cards:issued.cards.map((c:any)=>({id:c.id,version:c.version}))})).status).toBe(201);
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',body)).status).toBe(409);
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',{...body,cards:[{id:c.id,version:c.version}]})).status).toBe(403);
+  const audits=JSON.stringify(await db.auditEvent.findMany(),(_k,v)=>typeof v==='bigint'?String(v):v);expect(audits).not.toContain(c.password);expect(audits).not.toContain(old.cards[0].password);
+ });
+ it('denies unauthorized, non-teacher, inactive, oversized and forged teacher reissue requests',async()=>{
+  await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{mustChangePassword:true}});const body={cards:[{id:f.users.TEACHER.id,version:0}],reason,currentPassword:password,code:totp(secret).generate()},a=new Agent();await a.prepare();
+  expect((await a.send('/staff-access/teachers/pending')).status).toBe(401);expect((await a.send('/staff-access/teachers/reissue','POST',body)).status).toBe(401);
+  for(const role of ['ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){expect((await f[role].send('/staff-access/teachers/pending')).status).toBe(403);expect((await f[role].send('/staff-access/teachers/reissue','POST',body)).status).toBe(403)}
+  expect((await f.TEACHER.send('/staff-access/teachers/reissue','POST',body)).status).toBe(403);
+  for(const extra of [{cards:[]},{cards:Array.from({length:26},()=>({id:randomUUID(),version:0}))},{role:'DIRECTOR'},{cards:[{id:f.users.TEACHER.id,version:0,password:'forged'}]}])expect((await f.a.send('/staff-access/teachers/reissue','POST',{...body,...extra})).status).toBe(400);
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',{...body,cards:[...body.cards,...body.cards]})).status).toBe(409);
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',body,{'x-csrf-token':'invalid'})).status).toBe(403);
+  for(const id of [f.users.ACCOUNTANT.id,randomUUID()])expect((await f.a.send('/staff-access/teachers/reissue','POST',{...body,cards:[{id,version:0}]})).status).toBe(404);
+  await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{active:false,endDate:new Date('2026-10-18')}});expect((await ok(f.a,'/staff-access/teachers/pending')).items).toEqual([]);expect((await f.a.send('/staff-access/teachers/reissue','POST',body)).status).toBe(404);
+ });
+ it('revalidates teacher changes after hashing and atomically rolls back all reset hashes, sessions and TOTP on PDF failure',async()=>{
+  const p1=await profile('ReissueOne'),p2=await profile('ReissueTwo'),old=await ok(f.a,'/staff-access/teachers',{profileIds:[p1.id,p2.id],reason}),cards=old.cards.map((c:any)=>({id:c.id,version:c.version})),body={cards,reason,currentPassword:password,code:totp(secret).generate()},before=await db.user.findMany({where:{id:{in:cards.map((c:any)=>c.id)}}});
+  const pdf=require('../apps/api/dist/staff-credentials');vi.spyOn(pdf,'staffCardsPdf').mockRejectedValueOnce(Error('Synthetic PDF unavailable'));
+  expect((await f.a.send('/staff-access/teachers/reissue','POST',body)).status).toBe(500);expect(await db.user.findMany({where:{id:{in:cards.map((c:any)=>c.id)}}})).toEqual(before);expect((await db.user.findUnique({where:{id:f.users.DIRECTOR.id}})).totpCounter).toBeNull();vi.restoreAllMocks();
+  const original=argon2.hash;let n=0;vi.spyOn(argon2,'hash').mockImplementation(async(...args:any[])=>{const h=await original(...args);if(++n===1)await fixtures.user.update({where:{id:cards[0].id},data:{mustChangePassword:false,securityVersion:{increment:1}}});return h});
+  const issued=await ok(f.a,'/staff-access/teachers/reissue',body);expect(issued.cards.map((c:any)=>c.id)).toEqual([cards[1].id]);expect(issued.skipped).toBe(1);expect((await db.user.findUnique({where:{id:cards[0].id}})).passwordHash).toBe(before.find((u:any)=>u.id===cards[0].id).passwordHash);
  });
  it('keeps MFA for directors/accountants/assistants and denies blocked, archived, unlinked and incorrect teacher logins',async()=>{
   for(const role of ['DIRECTOR','ACCOUNTANT','ASSISTANT']){if(role==='ASSISTANT')await fixtures.staffAccessPermission.create({data:{userId:f.users[role].id,schoolId:'school',canRead:true}});const a=new Agent();await a.prepare();const r=await ok(a,'/auth/login',{login:f.users[role].login,password});expect(['enroll','verify']).toContain(r.next);expect((await a.send('/auth/me')).status).toBe(401)}
@@ -86,6 +131,7 @@ describe('staff account cards and teacher password authentication',()=>{
   const id=f.users.ASSISTANT.id;expect((await f.ASSISTANT.send('/staff-access')).status).toBe(403);
   await ok(f.a,'/staff-access/permissions/'+id,{version:0,permissionVersion:0,canRead:true,canExport:false,reason});expect((await f.ASSISTANT.send('/staff-access')).status).toBe(200);expect((await f.ASSISTANT.send('/staff-access/export','POST',{ids:[f.users.TEACHER.id]})).status).toBe(403);
   await ok(f.a,'/staff-access/permissions/'+id,{version:0,permissionVersion:1,canRead:true,canExport:true,reason});const exported=await f.ASSISTANT.send('/staff-access/export','POST',{ids:[f.users.TEACHER.id]});expect(exported.status).toBe(201);expect(exported.data.subarray(0,8).toString()).toBe('%PDF-1.7');expect(exported.headers.get('cache-control')).toBe('no-store');
+  expect((await f.ASSISTANT.send('/staff-access/teachers/pending')).status).toBe(403);expect((await f.ASSISTANT.send('/staff-access/teachers/reissue','POST',{cards:[{id:f.users.TEACHER.id,version:0}],reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(403);
   expect((await f.ASSISTANT.send('/staff-access/issued/export','POST',{cards:[{id:f.users.TEACHER.id,version:0}]})).status).toBe(403);
   expect((await f.a.send('/staff-access/export','POST',{ids:[f.users.DIRECTOR.id]})).status).toBe(404);expect((await f.a.send('/staff-access/export','POST',{ids:[randomUUID()]})).status).toBe(404);
   await ok(f.a,'/staff-access/permissions/'+id,{version:0,permissionVersion:2,canRead:true,canExport:false,reason});expect((await f.ASSISTANT.send('/staff-access')).status).toBe(401);
@@ -116,6 +162,10 @@ describe('staff account cards and teacher password authentication',()=>{
    expect((await f.a.send('/staff-access/'+u.id+'/temporary-password','POST',{version:0,reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(404);
    expect((await f.a.send('/staff-access/export','POST',{ids:[u.id]})).status).toBe(404);
    expect((await f.a.send('/staff-access/issued/export','POST',{cards:[{id:u.id,version:0}]})).status).toBe(409);
+   expect((await f.a.send('/staff-access/teachers/reissue','POST',{cards:[{id:u.id,version:0}],reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(404);
+   const foreignTeacher=await fixtures.user.create({data:{schoolId,login:'foreign_pending_teacher',name:'Foreign pending teacher',role:'TEACHER',passwordHash:hash,mustChangePassword:true}});await fixtures.staffProfile.update({where:{id:p.id},data:{userId:foreignTeacher.id}});
+   expect((await f.a.send('/staff-access/teachers/reissue','POST',{cards:[{id:foreignTeacher.id,version:0}],reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(404);expect((await db.user.findUnique({where:{id:foreignTeacher.id}})).securityVersion).toBe(0);
+   expect((await ok(f.a,'/staff-access/teachers/pending?q=Foreign')).items).toEqual([]);
    expect(await db.staffAccessPermission.count({where:{userId:u.id}})).toBe(0);
   }finally{
    await migration.query('DELETE FROM "StaffProfile" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "School" WHERE "id"=$1',[schoolId]);await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
@@ -123,6 +173,7 @@ describe('staff account cards and teacher password authentication',()=>{
  });
  it('handles the documented 25-teacher boundary without hashing inside the strict transaction budget',async()=>{
   const profiles=[];for(let n=0;n<25;n++)profiles.push(await profile('Boundary'+n));const issued=await ok(f.a,'/staff-access/teachers',{profileIds:profiles.map(p=>p.id),reason});expect(issued.cards).toHaveLength(25);expect(new Set(issued.cards.map((c:any)=>c.password)).size).toBe(25);expect(await db.user.count({where:{mustChangePassword:true}})).toBe(25);expect(Buffer.from(issued.pdf,'base64').length).toBeGreaterThan(1000);
+  const replacement=await ok(f.a,'/staff-access/teachers/reissue',{cards:issued.cards.map((c:any)=>({id:c.id,version:c.version})),reason,currentPassword:password,code:totp(secret).generate()});expect(replacement.cards).toHaveLength(25);expect(replacement.cards.every((c:any)=>c.version===1&&c.password.length===14)).toBe(true);
  });
  it('rejects a teacher whose state changed after password verification and rolls back a failed login audit',async()=>{
   const original=argon2.verify;vi.spyOn(argon2,'verify').mockImplementationOnce(async(...args:any[])=>{const valid=await original(...args);await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{active:false}});return valid});const a=new Agent();await a.prepare();expect((await a.send('/auth/login','POST',{login:f.users.TEACHER.login,password})).status).toBe(401);vi.restoreAllMocks();await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{active:true}});

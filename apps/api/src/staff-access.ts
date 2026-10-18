@@ -1,5 +1,5 @@
 import {Body,Controller,ForbiddenException,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req,Res} from '@nestjs/common';
-import {ArrayMaxSize,ArrayMinSize,ArrayUnique,IsArray,IsBoolean,IsInt,IsOptional,IsString,IsUUID,Max,MaxLength,Min,ValidateNested} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,ArrayUnique,IsArray,IsBoolean,IsInt,IsOptional,IsString,IsUUID,Matches,Max,MaxLength,Min,MinLength,ValidateNested} from 'class-validator';
 import {Type} from 'class-transformer';
 import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
@@ -34,6 +34,11 @@ class CardIds {
 class CardVersion { @IsUUID() id!:string; @IsInt() @Min(0) version!:number; }
 class IssuedExport {
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(25) @ValidateNested({each:true}) @Type(()=>CardVersion) cards!:CardVersion[];
+}
+class TeacherReissue extends IssuedExport {
+ @IsString() @MinLength(1) @MaxLength(128) currentPassword!:string;
+ @Matches(/^\d{6}$/) code!:string;
+ @IsString() @MinLength(5) @MaxLength(300) reason!:string;
 }
 @Injectable()
 export class StaffAccessService {
@@ -77,6 +82,36 @@ export class StaffAccessService {
    await this.users.record(tx,r,'STAFF_CARDS_ISSUED',r.actor.schoolId,{count:cards.length},undefined,b.reason);
    return {cards,pdf};
   });
+ })}
+ pendingTeachers(r:AuthRequest,q:RosterQuery){return this.users.transaction(r,async tx=>{
+  const where:Prisma.UserWhereInput={schoolId:r.actor.schoolId,role:'TEACHER',active:true,mustChangePassword:true,staff:{is:{schoolId:r.actor.schoolId,kind:'TEACHER',active:true}},...(q.q?{OR:[{name:{contains:q.q,mode:'insensitive'}},{login:{contains:q.q,mode:'insensitive'}}]}:{})};
+  const [total,rows]=await Promise.all([tx.user.count({where}),tx.user.findMany({where,select,orderBy:[{name:'asc'},{id:'asc'}],take:25,skip:(q.page-1)*25})]);
+  return {items:rows.map(({securityVersion,...u})=>({...u,version:securityVersion})),total,page:q.page,hasNext:q.page*25<total};
+ },undefined,true)}
+ async reissueTeachers(r:AuthRequest,b:TeacherReissue){this.users.admin(r);return this.users.hashWork(r,async()=>{
+  const ids=b.cards.map(c=>c.id).sort();if(new Set(ids).size!==ids.length)throw new UserError('USER_STALE',409);
+  const validate=async(tx:Tx)=>{
+   const rows=await tx.user.findMany({where:{id:{in:ids},schoolId:r.actor.schoolId,role:'TEACHER',active:true,staff:{is:{schoolId:r.actor.schoolId,kind:'TEACHER',active:true}}},select,orderBy:{id:'asc'}});
+   if(rows.length!==ids.length)throw new NotFoundException();
+   // A teacher who finished setup while the dialog was open is excluded.
+   const pending=rows.filter(u=>u.mustChangePassword);
+   if(!pending.length||pending.some(u=>b.cards.find(c=>c.id===u.id)?.version!==u.securityVersion))throw new UserError('USER_STALE',409);
+   return pending;
+  };
+  const rows=await this.users.transaction(r,validate,undefined,true),proof=await this.users.proof(r,b.currentPassword),prepared=new Map<string,{password:string;hash:string}>();
+  for(const u of rows){const password=temporaryPassword();prepared.set(u.id,{password,hash:await argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3})})}
+  return this.users.transaction(r,async tx=>{
+   const current=await validate(tx),cards:IssuedCard[]=[];await this.users.otp(tx,r,proof,b.code);
+   for(const u of current){
+    const secret=prepared.get(u.id);if(!secret)throw new UserError('USER_STALE',409);
+    const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${u.id}::uuid,${u.securityVersion},'RESET_PASSWORD',${secret.hash}) AS version`;
+    await this.users.record(tx,r,'USER_SECURITY_CHANGED',u.id,{operation:'RESET_PASSWORD',version:result.version,mustChangePassword:true},undefined,b.reason);
+    cards.push({id:u.id,name:u.name,login:u.login,role:'TEACHER',version:result.version,password:secret.password});
+   }
+   const pdf=(await staffCardsPdf(cards)).toString('base64');
+   await this.users.record(tx,r,'STAFF_CARDS_ISSUED',r.actor.schoolId,{count:cards.length,scope:'PENDING_TEACHERS'},undefined,b.reason);
+   return {cards,pdf,skipped:ids.length-cards.length};
+  },ids);
  })}
  permissionInfo(r:AuthRequest,id:string){return this.users.transaction(r,async tx=>{
   const u=await this.users.target(tx,r,id);if(u.role!=='ASSISTANT')throw new UserError('USER_PROTECTED',403);
@@ -122,6 +157,8 @@ export class StaffAccessController {
  @Get('access') access(@Req()r:AuthRequest){return this.service.info(r)}
  @Get() list(@Req()r:AuthRequest,@Query()q:UsersQuery){return this.service.list(r,q)}
  @Get('teachers') @Director() roster(@Req()r:AuthRequest,@Query()q:RosterQuery){return this.service.roster(r,q)}
+ @Get('teachers/pending') @Director() pendingTeachers(@Req()r:AuthRequest,@Query()q:RosterQuery){return this.service.pendingTeachers(r,q)}
+ @Post('teachers/reissue') @Director() reissueTeachers(@Req()r:AuthRequest,@Body()b:TeacherReissue){return this.service.reissueTeachers(r,b)}
  @Post('teachers') @Director() batch(@Req()r:AuthRequest,@Body()b:TeacherBatch){return this.service.batch(r,b)}
  @Get('permissions/:id') @Director() permissionInfo(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string){return this.service.permissionInfo(r,id)}
  @Post('permissions/:id') @Director() permission(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:StaffPermission){return this.service.permission(r,id,b)}
