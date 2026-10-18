@@ -7,7 +7,9 @@ Bu bo‘lim faqat direktor uchun. Yon menyuda uchta ichki sahifa bor: **Foydalan
 1. Tegishli profilni oldin yarating: o‘qituvchi va yordamchi uchun Xodimlar, o‘quvchi va vasiy uchun O‘quvchilar bo‘limi.
 2. Foydalanuvchilar → Foydalanuvchi qo‘shish orqali rolni tanlang. Ro‘yxatda akkauntga ulanmagan tegishli profillar chiqadi. Yordamchi uchun faol oddiy xodim profili, o‘qituvchi uchun faol o‘qituvchi profili kerak. Buxgalter uchun ko‘rinadigan ism kiritiladi.
 3. Login, kamida 14 belgili boshlang‘ich parol va yaratish sababini kiriting. Login kichik harfga o‘tkaziladi. Bir login yoki bir profil uchun ikkinchi akkaunt ochilmaydi.
-4. Boshlang‘ich parolni foydalanuvchiga ishonchli kanal orqali yetkazing. Tizim uni qayta ko‘rsatmaydi. Birinchi kirishda foydalanuvchi autentifikator ulaydi, so‘ng o‘z paroliga almashtiradi. Shu tugamaguncha ish bo‘limlari yopiq.
+4. Boshlang‘ich parolni foydalanuvchiga ishonchli kanal orqali yetkazing. O‘qituvchi login-parol bilan kiradi va boshlang‘ich parolni almashtiradi; boshqa rollarda oldin MFA ham talab qilinadi. Shu tugamaguncha ish bo‘limlari yopiq. Parol ko‘zcha bilan ko‘rsatiladi/yashiriladi.
+
+O‘qituvchilarni tanlab avtomatik login va 14 belgili tasodifiy parol yaratish, PDF hamda yordamchining alohida vakolati: [Xodimlarning kirish kartalari](XODIM-KIRISH-KARTALARI.md). Shaxsiy parollar qayta o‘qib bo‘lmaydigan xesh sifatida saqlanadi; tarqatish nusxasi faqat yaratilgan oynada beriladi.
 
 Yordamchiga zarur huquqlar alohida beriladi. Ota-ona akkaunti farzandga avtomatik kirish bermaydi: tasdiqlangan amaldagi vasiy bog‘lanishi kerak. Moliya uchun shu bog‘lanishning moliyaviy kirish belgisi ham talab qilinadi. O‘quvchi akkaunti faqat o‘z profiliga ulanadi.
 
@@ -42,7 +44,7 @@ Mavjud yordamchining akademik eksporti migratsiyada oldingi ko‘rish huquqiga m
 - **Bloklash:** kirishni to‘xtatadi, profil va tarixni saqlaydi. Eski sessiyalar bekor qilinadi. Tiklash uchun tegishli xodim/vasiy profili ham faol bo‘lishi kerak.
 - **Parol:** direktor o‘z joriy paroli va yangi, ishlatilmagan autentifikator kodi bilan yangi boshlang‘ich parol belgilaydi. Foydalanuvchi yana parolini almashtiradi; uning mavjud autentifikatori saqlanadi.
 - **Autentifikator:** shaxsni tekshirgandan keyin, direktor paroli va yangi kodi bilan bajariladi. Eski autentifikator, zaxira kodlari va sessiyalar bekor qilinadi; foydalanuvchi keyingi kirishda yangisini ulaydi.
-- **Mening parolim:** foydalanuvchi o‘z paroli va yangi autentifikator kodi bilan parolini almashtiradi. Barcha eski sessiyalar yakunlanadi, autentifikator saqlanadi. Birinchi majburiy parol almashinuvi allaqachon MFA bilan ochilgan sessiyada bajariladi.
+- **Mening parolim:** o‘qituvchi joriy paroli bilan, boshqa rollar joriy paroli va yangi autentifikator kodi bilan parolini almashtiradi. Barcha eski sessiyalar yakunlanadi. Birinchi majburiy almashtirish boshlang‘ich parol bilan ochilgan cheklangan sessiyada bajariladi; boshqa rollar oldin MFA ham tasdiqlaydi.
 
 Direktorni shu interfeysdan bloklash, parolini yoki autentifikatorini tiklash mumkin emas. O‘zining parolini “Mening parolim” orqali almashtiradi. Direktor kirishni yo‘qotsa, ishonchli tizim administratori orqali alohida tiklash tartibi kerak; bu o‘zgarish yangi ochiq tiklash yo‘lini qo‘shmaydi.
 

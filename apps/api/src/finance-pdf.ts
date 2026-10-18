@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 // JavaScript, attachment or caller-supplied PDF instruction is accepted.
 let fontPromise: Promise<Buffer> | undefined;
 const font = () => fontPromise ??= readFile(join(__dirname, '../resources/fonts/DejaVuSans.ttf'));
-export async function receiptPdf(lines: string[], options?: {footer:string;maxLines:number;maxWrapped:number}): Promise<Buffer> {
+export async function receiptPdf(lines: string[], options?: {footer:string;maxLines:number;maxWrapped:number;cardGroups?:string[][]}): Promise<Buffer> {
     const bytes = await font();
     if (bytes.length > 2 * 1024 * 1024 || lines.length > Math.min(options?.maxLines??100,1200))
         throw new RangeError('Receipt limit');
@@ -74,7 +74,30 @@ export async function receiptPdf(lines: string[], options?: {footer:string;maxLi
     const chunks: Array<string[]> = [];
     for (let i = 0; i < wrapped.length; i += 43)
         chunks.push(wrapped.slice(i, i + 43));
-    const pageStreams = chunks.map((chunk, index) => 'BT /F1 11 Tf 44 790 Td 16 TL ' + chunk.map((line, i) => (i ? 'T* ' : '') + '<' + encode(line) + '> Tj').join('\n') + '\nET\nBT /F1 9 Tf 44 30 Td <' + encode((options?.footer??'Ichki kvitansiya')+' · ' + (index + 1) + ' / ' + chunks.length) + '> Tj ET');
+    let pageStreams = chunks.map((chunk, index) => 'BT /F1 11 Tf 44 790 Td 16 TL ' + chunk.map((line, i) => (i ? 'T* ' : '') + '<' + encode(line) + '> Tj').join('\n') + '\nET\nBT /F1 9 Tf 44 30 Td <' + encode((options?.footer??'Ichki kvitansiya')+' · ' + (index + 1) + ' / ' + chunks.length) + '> Tj ET');
+    if(options?.cardGroups){
+        if(!options.cardGroups.length||options.cardGroups.length>50)throw new RangeError('Card limit');
+        const cards=options.cardGroups.map(group=>{
+            if(group.length>10||group.some(s=>s.length>500))throw new RangeError('Card limit');
+            const result:string[]=[];
+            for(const raw of group){let line='',size=0;for(const c of raw.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ')){const w=width(glyph(c.codePointAt(0)!))*9/1000;if(size+w>228){result.push(line);line='';size=0}line+=c;size+=w}result.push(line)}
+            if(result.length>21)throw new RangeError('Card limit');
+            return result;
+        });
+        pageStreams=[];
+        const compact=cards.every(card=>card.length<=11),perPage=compact?10:6,height=compact?139:239,step=compact?151:251;
+        for(let start=0;start<cards.length;start+=perPage){
+            let content='';
+            cards.slice(start,start+perPage).forEach((card,index)=>{
+                const x=30+(index%2)*273,y=797-height-Math.floor(index/2)*step;
+                content+='q 0.99 0.98 1 rg '+x+' '+y+' 259 '+height+' re f Q\n';
+                content+='q 0.76 0.72 0.86 RG 0.6 w [3 3] 0 d '+x+' '+y+' 259 '+height+' re S Q\n';
+                content+='BT /F1 '+(compact?9:8)+' Tf '+(x+14)+' '+(y+height-19)+' Td '+(compact?11:10)+' TL '+card.map((line,i)=>(i?'T* ':'')+'<'+encode(line)+'> Tj').join('\n')+' ET\n';
+            });
+            content+='BT /F1 7 Tf 30 30 Td <'+encode(options.footer+' · '+(start/perPage+1)+' / '+Math.ceil(cards.length/perPage))+'> Tj ET';
+            pageStreams.push(content);
+        }
+    }
     const hex = (text: string) => { const b = Buffer.from(text, 'utf16le'); b.swap16(); return b.toString('hex'); };
     const mappings = [...used].map(([g, c]) => '<' + g.toString(16).padStart(4, '0') + '> <' + hex(c) + '>');
     let unicode = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /ReceiptUnicode def /CMapType 2 def 1 begincodespacerange <0000> <ffff> endcodespacerange\n';

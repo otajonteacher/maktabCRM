@@ -770,6 +770,14 @@ model JournalPermission {
   version Int @default(0)
 }
 
+model StaffAccessPermission {
+  userId String @id @db.Uuid
+  schoolId String
+  canRead Boolean @default(false)
+  canExport Boolean @default(false)
+  version Int @default(0)
+}
+
 model ScheduleImport {
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")

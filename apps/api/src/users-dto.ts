@@ -19,6 +19,7 @@ export class UserReason {
  @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!:string;
 }
 export class CreateUser extends UserReason {
+ @IsOptional() @IsBoolean() includeCard?:boolean;
  @IsIn(createRoles) role!:typeof createRoles[number];
  @ValidateIf(o=>o.role!=='ACCOUNTANT'||o.profileId!==undefined) @IsUUID() profileId?:string;
  @ValidateIf(o=>o.role==='ACCOUNTANT'||o.name!==undefined) @Trim() @IsString() @MinLength(1) @MaxLength(200) name?:string;
