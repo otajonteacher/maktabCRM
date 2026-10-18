@@ -180,7 +180,8 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect((await f.a.send('/journal/permissions/' + f.users.ASSISTANT.id, 'POST', { ...permissions, version: 0 })).status).toBe(201);
         expect((await f.assistant.send(path)).status).toBe(200);
         expect((await f.a.send('/journal/permissions/' + f.users.ASSISTANT.id, 'POST', { ...permissions, canRead: false, version: 1 })).status).toBe(201);
-        expect((await f.assistant.send(path)).status).toBe(403);
+        expect((await f.assistant.send(path)).status).toBe(401);
+        expect((await (await agent(f.users.ASSISTANT.id)).send(path)).status).toBe(403);
     });
     it('creates immutable policy revisions, audits before/after and rejects concurrent stale edits', async () => {
         const f = fixture, first = await f.a.send('/journal/policies', 'POST', policy()); expect(first.status).toBe(201);
@@ -463,7 +464,8 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect((await f.assistant.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).status).toBe(403);
         expect((await f.assistant.send('/journal/policies', 'POST', policy())).status).toBe(403);
         expect((await f.a.send('/journal/permissions/' + f.users.ASSISTANT.id, 'POST', { version: 1, canRead: false, canCorrect: false, canReopen: false, reason: 'Synthetic revoked permission' })).status).toBe(201);
-        expect((await f.assistant.send('/journal/catalog')).status).toBe(403);
+        expect((await f.assistant.send('/journal/catalog')).status).toBe(401);
+        expect((await (await agent(f.users.ASSISTANT.id)).send('/journal/catalog')).status).toBe(403);
     });
     it('does not finalize without a policy or when any expected pupil lacks enough scores', async () => {
         const f = fixture, d = await open();

@@ -43,6 +43,7 @@ model User {
   role Role
   active Boolean @default(true)
   passwordHash String
+  mustChangePassword Boolean @default(false)
   totpEncrypted String?
   totpCounter BigInt?
   securityVersion Int @default(0)
@@ -759,6 +760,7 @@ model JournalTermState {
   results Json
 }
 model JournalPermission {
+  canExport Boolean @default(false)
   userId String @id @db.Uuid
   schoolId String
   canRead Boolean @default(false)

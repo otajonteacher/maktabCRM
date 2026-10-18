@@ -107,7 +107,7 @@ describe('director authentication, privacy and audit',()=>{
     const session=await db.session.findFirst({where:{userId:directorId}});expect(session.tokenHash).not.toBe(a.cookies.get('maktab_session'));
     expect((await a.send('/auth/setup')).status).toBe(401);expect((await a.send('/school')).status).toBe(200);
     expect(confirmed.headers.getSetCookie().find(x=>x.startsWith('maktab_session='))).toMatch(/HttpOnly/i);
-    const me=await a.send('/auth/me');expect(Object.keys(me.data).sort()).toEqual(['id','login','name','role']);
+    const me=await a.send('/auth/me');expect(Object.keys(me.data).sort()).toEqual(['id','login','mustChangePassword','name','role']);expect(me.data.mustChangePassword).toBe(false);
   });
   it('invalidates a challenge after five wrong MFA codes',async()=>{
     const a=new Agent();await a.prepare();await a.send('/auth/login','POST',{login:'director_test',password});

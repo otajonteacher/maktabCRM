@@ -1,0 +1,4 @@
+import {HttpException} from '@nestjs/common';
+export class UserError extends HttpException {
+ constructor(code:string,status=400){super({code,message:({USER_STALE:'Ma’lumot yangilangan. Qayta oching.',USER_PROFILE:'Faol, akkauntga ulanmagan profilni tanlang.',USER_DUPLICATE:'Bu login yoki profil uchun akkaunt mavjud.',USER_PROTECTED:'Direktor akkaunti himoyalangan. Bu amal bajarilmaydi.',USER_PERMISSION:'Huquqlar bir-biriga mos emas. Avval ko‘rish huquqini yoqing.',USER_STEP_UP:'Parol yoki yangi autentifikator kodini tekshiring.',USER_PASSWORD:'Yangi parol boshqacha va kamida 14 belgi bo‘lsin.',USER_BUSY:'Amal bajarilmoqda. Biroz kuting.',PASSWORD_CHANGE_REQUIRED:'Davom etishdan oldin boshlang‘ich parolingizni almashtiring.'} as Record<string,string>)[code]||'Foydalanuvchi amali bajarilmadi.'},status)}
+}

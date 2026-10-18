@@ -11,6 +11,7 @@ import type { Response } from 'express';
 import { Database } from './database';
 import { Authenticated, AuthRequest } from './security';
 import { audit } from './audit';
+import {revokeUserSessions} from './user-revocation';
 import { schoolToday, dateOnly } from './student-rules';
 import { FinanceError, money, sum, zero, textMoney, monthDate, monthOf, dateStamp, afterMonth, dueDate, discounted, fingerprint } from './finance-rules';
 import * as D from './finance-dto';
@@ -169,6 +170,7 @@ export class FinanceService {
             const data = { canRead: b.canRead, canWrite: b.canWrite, canExport: b.canExport };
             const next = await tx.financePermission.upsert({ where: { userId: id }, create: { schoolId: r.actor.schoolId, userId: id, ...data, version: 1 }, update: { ...data, version: { increment: 1 } } });
             await this.record(tx, r, 'FINANCE_PERMISSION_CHANGED', id, next, old, b.reason);
+            if(old&&Object.entries(data).some(([k,v])=>!!old[k as keyof typeof data]&&!v))await revokeUserSessions(tx,r,id,b.reason);
             return permissionView(next);
         }, id);
     }

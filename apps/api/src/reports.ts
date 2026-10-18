@@ -18,6 +18,7 @@ export class ReportError extends HttpException {
 type Tx = Prisma.TransactionClient;
 type Access = {
     academic: boolean;
+    academicExport:boolean;
     finance: boolean;
     financeExport: boolean;
     staffId: string | null;
@@ -47,18 +48,18 @@ export class ReportsService {
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
         if (r.actor.role === 'DIRECTOR')
-            return { academic: true, finance: true, financeExport: true, staffId: null };
+            return { academic: true, academicExport:true, finance: true, financeExport: true, staffId: null };
         if (r.actor.role === 'ACCOUNTANT')
-            return { academic: false, finance: true, financeExport: true, staffId: null };
+            return { academic: false, academicExport:false, finance: true, financeExport: true, staffId: null };
         if (r.actor.role === 'ASSISTANT') {
-            const [j, f] = await Promise.all([tx.journalPermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true } }), tx.financePermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true, canExport: true } })]);
+            const [j, f] = await Promise.all([tx.journalPermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true,canExport:true } }), tx.financePermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true, canExport: true } })]);
             if (j?.canRead || f?.canRead)
-                return { academic: !!j?.canRead, finance: !!f?.canRead, financeExport: !!f?.canRead && !!f.canExport, staffId: null };
+                return { academic: !!j?.canRead, academicExport:!!j?.canRead&&!!j?.canExport, finance: !!f?.canRead, financeExport: !!f?.canRead && !!f.canExport, staffId: null };
         }
         if (r.actor.role === 'TEACHER') {
             const p = await tx.staffProfile.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, active: true, kind: 'TEACHER' }, select: { id: true } });
             if (p)
-                return { academic: true, finance: false, financeExport: false, staffId: p.id };
+                return { academic: true, academicExport:true, finance: false, financeExport: false, staffId: p.id };
         }
         throw new ForbiddenException();
     }
@@ -439,7 +440,7 @@ export class ReportsService {
     }
     async build(tx: Tx, r: AuthRequest, q: ReportQuery, a: Access, all = false): Promise<ReportData> {
         const c = await this.context(tx, r, a, q);
-        const base = { section: q.section, title: reportTitles[q.section], page: q.page, generatedAt: new Date().toISOString(), from: c.from, to: c.to, asOf: c.asOf, filterLabels: c.filterLabels, canExport: q.section === 'finance' ? a.financeExport : q.section === 'overview' ? (a.academic || a.finance) && (!a.finance || a.financeExport) : a.academic };
+        const base = { section: q.section, title: reportTitles[q.section], page: q.page, generatedAt: new Date().toISOString(), from: c.from, to: c.to, asOf: c.asOf, filterLabels: c.filterLabels, canExport: q.section === 'finance' ? a.financeExport : q.section === 'overview' ? (!a.academic||a.academicExport)&&(!a.finance||a.financeExport) : a.academicExport };
         if (q.section === 'overview') {
             const metrics: ReportMetric[] = [], notes = ['Kartani bosib tegishli batafsil hisobotni oching. Natijalar faqat sizga ruxsat berilgan qamrovga tegishli.'];
             let chart: ReportData['chart'];
@@ -470,7 +471,7 @@ export class ReportsService {
         this.jobs.add(r.actor.id);
         try {
             return await this.read(r, async (tx, a) => {
-                if ((q.section === 'finance' || q.section === 'overview' && a.finance) && !a.financeExport)
+                if ((q.section === 'finance' || q.section === 'overview' && a.finance) && !a.financeExport || q.section!=='finance'&&a.academic&&!a.academicExport)
                     throw new ForbiddenException();
                 const report = await this.build(tx, r, { ...q, page: 1 }, a, true);
                 if (!report.canExport)
