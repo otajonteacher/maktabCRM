@@ -215,8 +215,10 @@ describe('finance: real API, immutable money and authorization', () => {
         await ok(f.ASSISTANT, '/payments', body);
         expect((await f.ASSISTANT.send('/finance/export', 'POST', { reason: 'Synthetic authorized export', page: 1 })).status).toBe(403);
         await ok(f.a, '/permissions/' + f.users.ASSISTANT.id, command({ version: 1, canRead: true, canWrite: false, canExport: false }));
-        expect((await f.ASSISTANT.send('/finance/payments', 'POST', body)).status).toBe(403);
-        expect((await ok(f.ASSISTANT, '/accounts')).total).toBe(2);
+        expect((await f.ASSISTANT.send('/finance/payments', 'POST', body)).status).toBe(401);
+        const fresh = await agent(f.users.ASSISTANT.id);
+        expect((await fresh.send('/finance/payments', 'POST', body)).status).toBe(403);
+        expect((await ok(fresh, '/accounts')).total).toBe(2);
     });
     it('protects private receipts and exports, and keeps parent projections minimal', async () => {
         const { f, invoice } = await issued(false), p = await ok(f.b, '/payments', payment(f.students[0].id, '100', invoice.id));

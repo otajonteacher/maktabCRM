@@ -14,6 +14,8 @@ API/web build va TypeScript tekshiruvi o‘tdi. 2026-10-16 dagi umumiy `npm test
 
 ## Lokal ishga tushirish
 
+2026-10-18: **Foydalanuvchilar va huquqlar** bo‘limi Foydalanuvchilar / Huquqlar / Sessiyalar ichki menyulariga ajratildi. Direktor profillarga akkaunt ochadi, yordamchining jurnal/moliya vakolatlarini mustaqil sozlaydi, kirishni bloklaydi/tiklaydi va sessiyalarni yakunlaydi. Yangi akkauntga birinchi kirishda MFA va boshlang‘ich parolni almashtirish talab qilinadi. Parol/MFA reseti direktor paroli va yangi TOTP bilan; huquq pasaysa eski sessiyalar darhol bekor qilinadi. Yangi `202610180001_user_administration` migratsiyasi kerak. [Foydalanish](docs/FOYDALANUVCHILAR.md) · [Xavfsizlik va sinovlar](docs/FOYDALANUVCHILAR-XAVFSIZLIK.md).
+
 Windows CMD bo‘yicha [bosqichma-bosqich yo‘riqnoma](docs/LOKAL-CMD.md).
 
 ```text

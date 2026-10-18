@@ -8,6 +8,7 @@ import * as argon2 from 'argon2';
 import { Database } from './database';
 import { Authenticated, AuthRequest, Director } from './security';
 import { audit } from './audit';
+import {revokeUserSessions} from './user-revocation';
 import { dateOnly, nextDate, schoolToday } from './student-rules';
 import { JournalError, calculate, dayOpen, rounded, ResultSource, stamp } from './journal-rules';
 import { AccountBody,AccountStateBody, AssessmentBody, CancelJournal, GrantBody, JournalQuery, OpenJournal, QuickMark, PermissionBody, PolicyBody, ReasonBody, SaveJournal, TermJournalBody } from './journal-dto';
@@ -31,6 +32,7 @@ type Source = Prisma.ScheduleLessonGetPayload<{
 }>;
 type Access = {
     read: boolean;
+    export: boolean;
     correct: boolean;
     reopen: boolean;
     manage: boolean;
@@ -69,17 +71,17 @@ export class JournalService {
     async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){return this.transaction(r,work,true)}
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
         if (r.actor.role === 'DIRECTOR')
-            return { read: true, correct: true, reopen: true, manage: true, staffId: null };
+            return { read: true, export:true, correct: true, reopen: true, manage: true, staffId: null };
         if (r.actor.role === 'ASSISTANT') {
             const p = await tx.journalPermission.findFirst({ where: { userId: r.actor.id, schoolId: r.actor.schoolId } });
             if (!p?.canRead)
                 throw new ForbiddenException();
-            return { read: true, correct: p.canCorrect, reopen: p.canReopen, manage: false, staffId: null };
+            return { read: true, export:p.canExport, correct: p.canCorrect, reopen: p.canReopen, manage: false, staffId: null };
         }
         if (r.actor.role === 'TEACHER') {
             const p = await tx.staffProfile.findFirst({ where: { userId: r.actor.id, schoolId: r.actor.schoolId, active: true, kind: 'TEACHER' }, select: { id: true } });
             if (p)
-                return { read: true, correct: false, reopen: false, manage: false, staffId: p.id };
+                return { read: true, export:true, correct: false, reopen: false, manage: false, staffId: p.id };
         }
         throw new ForbiddenException();
     }
@@ -737,11 +739,13 @@ export class JournalService {
             const old = await tx.journalPermission.findUnique({ where: { userId: id } });
             if ((old?.version ?? 0) !== b.version)
                 throw new JournalError('JOURNAL_STALE');
-            const data = { canRead: b.canRead, canCorrect: b.canCorrect, canReopen: b.canReopen };
+            if(b.canExport&&!b.canRead)throw new ForbiddenException();
+            const data = { canRead: b.canRead, canCorrect: b.canCorrect, canReopen: b.canReopen,canExport:b.canRead&&(b.canExport??old?.canExport??false) };
             const row = await tx.journalPermission.upsert({ where: { userId: id }, create: { userId: id, schoolId: r.actor.schoolId, ...data, version: 1 }, update: { ...data, version: { increment: 1 } } });
             await this.record(tx, r, 'JOURNAL_PERMISSION_CHANGED', id, row, old, b.reason);
+            if(old&&Object.entries(data).some(([k,v])=>!!old[k as keyof typeof data]&&!v))await revokeUserSessions(tx,r,id,b.reason);
             return row;
-        });
+        },false,id);
     }
     async accountState(r:AuthRequest,id:string,b:AccountStateBody){return this.transaction(r,async tx=>{
         if(!(await this.access(tx,r)).manage)throw new ForbiddenException();
@@ -757,10 +761,11 @@ export class JournalService {
         this.exports.add(r.actor.id);
         try{
         // Export the explicitly selected page, using exactly the same authorized projection as the UI.
+        await this.read(r,async tx=>{if(!(await this.access(tx,r)).export)throw new ForbiddenException()});
         const result = await this.grid(r, q);
         const rows = [['oquvchi_raqami', 'familyasi', 'ismi', 'otasining_ismi', ...result.columns.map(x => x.date + ' · ' + x.ordinal + '-dars')], ...result.students.map(p => [p.studentNo, p.lastName, p.firstName, p.middleName, ...result.columns.map(c => result.marks.filter(m => m.lessonId === c.id && m.studentId === p.id && m.status === 'SCORED').map(m => String(m.score)).join(' / '))])];
         const bytes = await zipParts(workbookParts([{ name: 'Jurnal', xml: worksheet(rows, [24, 25, 24, 28, ...result.columns.map(() => 20)], 4 * 1024 * 1024) }]));
-        await this.transaction(r, async (tx) => { const a = await this.access(tx, r); await this.canScope(tx, r, a, q.scopeId!, q.termId!); await this.record(tx, r, 'JOURNAL_EXPORTED', q.scopeId!, { termId: q.termId, page: q.page, students: result.students.length, columns: result.columns.length }); });
+        await this.transaction(r, async (tx) => { const a = await this.access(tx, r);if(!a.export)throw new ForbiddenException(); await this.canScope(tx, r, a, q.scopeId!, q.termId!); await this.record(tx, r, 'JOURNAL_EXPORTED', q.scopeId!, { termId: q.termId, page: q.page, students: result.students.length, columns: result.columns.length }); });
         return bytes;
         }catch(error){if(error instanceof RangeError)throw new JournalError('JOURNAL_LIMIT',400);throw error}finally{this.exports.delete(r.actor.id)}
     }

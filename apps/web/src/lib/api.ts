@@ -9,6 +9,6 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   const response = await fetch('/api' + path, {...options, headers, credentials: 'same-origin', cache: 'no-store'});
   if (response.status === 401 && !path.startsWith('/auth/')) {window.location.assign('/login'); throw new Error('Qayta kiring.');}
-  if (!response.ok) {const data = await response.json().catch(() => ({})); throw new ApiError(typeof data.message === 'string' ? data.message : 'Amal bajarilmadi.', typeof data.code === 'string' ? data.code : undefined,response.status);}
+  if (!response.ok) {const data = await response.json().catch(() => ({})); if(data.code==='PASSWORD_CHANGE_REQUIRED'){window.location.assign('/account/password');} throw new ApiError(typeof data.message === 'string' ? data.message : 'Amal bajarilmadi.', typeof data.code === 'string' ? data.code : undefined,response.status);}
   return response.json() as Promise<T>;
 }

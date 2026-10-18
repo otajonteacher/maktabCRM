@@ -209,6 +209,7 @@ export class AccountBody {
     password!: string;
 }
 export class PermissionBody extends JournalVersion {
+    @IsOptional() @IsBoolean() canExport?:boolean;
     @IsBoolean()
     canRead!: boolean;
     @IsBoolean()

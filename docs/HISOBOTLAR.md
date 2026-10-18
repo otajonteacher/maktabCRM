@@ -84,7 +84,7 @@ Eksport ekrandagi **qo‘llangan** filtrlar bilan barcha qatorlarni oladi, faqat
 | --- | --- |
 | Direktor | Maktabning barcha olti hisoboti |
 | Buxgalter | Moliyaviy umumiy holat va moliya hisoboti |
-| Yordamchi | Mavjud jurnal `canRead` huquqi bilan akademik hisobotlar; moliya `canRead` bilan moliya; moliya eksporti uchun `canExport` ham kerak |
+| Yordamchi | Jurnal `canRead` bilan akademik hisobotlar, jurnal `canExport` bilan akademik eksport; moliya `canRead` bilan moliya va moliya `canExport` bilan uning eksporti |
 | O‘qituvchi | Faqat o‘ziga biriktirilgan fan/sinf/guruh va tarixiy o‘z darslari; moliya berilmaydi |
 | Ota-ona / o‘quvchi | Umumiy Hisobotlar kabinetiga kirish yo‘q; shaxsiy ma’lumot mavjud shaxsiy kabinetlarda qoladi |
 
