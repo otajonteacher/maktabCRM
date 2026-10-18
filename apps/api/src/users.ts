@@ -107,7 +107,7 @@ export class UsersService {
   if(q.userId)await this.target(tx,r,q.userId);
   const now=new Date();
   const [result]=await tx.$queryRaw<{total:number;items:{id:string;userId:string;createdAt:string;lastSeenAt:string;expiresAt:string;name:string;login:string;role:string;version:number;current:boolean}[]}[]>(Prisma.sql`
-   WITH valid AS(SELECT s."id",s."userId",s."createdAt",s."lastSeenAt",s."expiresAt",u."name",u."login",u."role",u."securityVersion" AS version,(s."id"=${r.sessionId}::uuid) AS current
+   WITH valid AS(SELECT s."id",s."userId",s."createdAt" AT TIME ZONE 'UTC' AS "createdAt",s."lastSeenAt" AT TIME ZONE 'UTC' AS "lastSeenAt",s."expiresAt" AT TIME ZONE 'UTC' AS "expiresAt",u."name",u."login",u."role",u."securityVersion" AS version,(s."id"=${r.sessionId}::uuid) AS current
     FROM "Session" s JOIN "User" u ON u."id"=s."userId" AND u."schoolId"=${r.actor.schoolId}
     WHERE u."active" AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">${new Date(now.getTime()-1800000)}
     ${q.userId?Prisma.sql`AND u."id"=${q.userId}::uuid`:Prisma.empty}

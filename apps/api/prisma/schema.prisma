@@ -67,9 +67,10 @@ model Session {
   userId String @db.Uuid
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   securityVersion Int
-  expiresAt DateTime @db.Timestamptz(3)
-  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  // Authentication timestamps are UTC wall-clock values; SQL guards use UTC too.
+  expiresAt DateTime @db.Timestamp(3)
+  lastSeenAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+  createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
   @@index([userId])
 }
 model Challenge {
@@ -79,7 +80,7 @@ model Challenge {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   pendingEncrypted String?
   securityVersion Int
-  expiresAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamp(3)
   attempts Int @default(0)
 }
 model RecoveryCode {

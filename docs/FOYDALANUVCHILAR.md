@@ -64,4 +64,6 @@ npm run db:migrate
 npm run dev
 ```
 
-Bu yangilanish `202610180001_user_administration` migratsiyasini talab qiladi. Muhim bazaning odatdagi zaxirasini oldin oling. Baza yoki `.env`ni qayta yaratish kerak emas; paket/lockfile o‘zgarmagan. Migratsiya xato bersa, dastur ishga tushishidan oldin xatoni hal qiling.
+Bu yangilanish `202610180001_user_administration` va `202610180002_auth_utc` migratsiyalarini talab qiladi; avval bajarilgan migratsiyalar qayta bajarilmaydi. Muhim bazaning odatdagi zaxirasini oldin oling. Baza yoki `.env`ni qayta yaratish kerak emas; paket/lockfile o‘zgarmagan. Migratsiya xato bersa, dastur ishga tushishidan oldin xatoni hal qiling.
+
+`auth_utc` sessiya va login urinishlari vaqtini PostgreSQL vaqt zonasidan mustaqil saqlaydi. `UCR-SAVE-P2010-P0001-ADMIN_CHECK` kodi bilan takrorlangan akkaunt yaratish xatosini bartaraf etadi. Eskidan saqlangan vaqtlar noaniq bo‘lishi mumkinligi sababli barcha mavjud sessiyalar va tugallanmagan login urinishlari bekor qilinadi. Yangilashdan keyin mavjud parol va autentifikator bilan qayta kiring. Akkauntlar, profillar, autentifikator sozlamalari, zaxira kodlari va oldingi audit yozuvlari o‘zgartirilmaydi.
