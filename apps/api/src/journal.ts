@@ -45,10 +45,10 @@ const yearOf = (s: Source) => s.group?.scheme.academicYearId || s.plan!.schoolCl
 export class JournalService {
     private readonly exports=new Set<string>();
     constructor(private readonly db: Database) { }
-    async transaction<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, readOnly=false,otherUserId?:string) {
+    async transaction<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, readOnly=false,otherUserId?:string|string[]) {
         try {
             return await this.db.$transaction(async (tx) => {
-                if(otherUserId)await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" IN (${r.actor.id}::uuid,${otherUserId}::uuid) ORDER BY "id" FOR UPDATE`);
+                if(otherUserId)await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" IN (${Prisma.join([r.actor.id,...(Array.isArray(otherUserId)?otherUserId:[otherUserId])].map(id=>Prisma.sql`${id}::uuid`))}) ORDER BY "id" FOR UPDATE`);
                 else await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id"=${r.actor.id}::uuid FOR UPDATE`;
                 await tx.$queryRaw `SELECT "id" FROM "Session" WHERE "id"=${r.sessionId}::uuid FOR UPDATE`;
                 const [u, s] = await Promise.all([tx.user.findUnique({ where: { id: r.actor.id },select:{id:true,active:true,role:true,schoolId:true,securityVersion:true} }), tx.session.findUnique({ where: { id: r.sessionId } })]);

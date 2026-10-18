@@ -45,7 +45,7 @@ export class AdminProof extends UserVersion {
 }
 export class ResetUserPassword extends AdminProof { @IsString() @MinLength(14) @MaxLength(128) password!:string; }
 export class OwnPassword {
- @IsString() @MinLength(1) @MaxLength(128) currentPassword!:string;
+ @IsOptional() @IsString() @MinLength(1) @MaxLength(128) currentPassword?:string;
  @IsString() @MinLength(14) @MaxLength(128) password!:string;
  @IsOptional() @Matches(/^\d{6}$/) code?:string;
 }

@@ -18,6 +18,14 @@ Parolning qayta ochiladigan nusxasi bazada saqlanmaydi. Oyna yopilganda, sahifad
 
 Oyna yo‘qolsa yoki parol unutilsa, direktor kartadagi **Yangi vaqtinchalik parol**ni bosadi. O‘z joriy paroli, yangi bir martalik autentifikator kodi va sabab bilan tasdiqlaydi. Yangi tasodifiy parol beriladi, xodimning eski sessiyalari bekor qilinadi. Yangi karta yana birinchi ko‘rsatish oynasida beriladi.
 
+## Sahifa yopilgandan keyin o‘qituvchilar PDFsi
+
+**Foydalanuvchilar** va **Xodimlarning kirish ma’lumotlari** sahifalarida doimiy **O‘qituvchilar kartalari PDF** tugmasi bor. Faqat faol profilga bog‘langan, faol va boshlang‘ich parolini hali almashtirmagan o‘qituvchilar ko‘rsatiladi. Yordamchi, buxgalter va shaxsiy parolini allaqachon almashtirgan o‘qituvchilar bu eksportga kirmaydi.
+
+Bir amalda 25 tagacha o‘qituvchini tanlang; qidiruv va sahifalash mavjud. Direktor joriy paroli, hali ishlatilmagan autentifikator kodi va sabab bilan tasdiqlaydi. Tizim eski parolni qayta o‘qimaydi: **yangi tasodifiy 14 belgili vaqtinchalik parollar yaratadi**, tanlanganlarning eski vaqtinchalik parollari va sessiyalarini bekor qiladi. Tayyor oynada **Kartalarni PDF yuklash**ni bosing. Oldingi tarqatilmagan kartalar endi yaroqsiz; xodimlarga yangi nusxani bering.
+
+Tanlashdan keyin parolini almashtirgan o‘qituvchi saqlash paytida ham eksportdan chiqariladi. Boshqa direktor parolni yangilagan bo‘lsa, eski tanlov rad etiladi: ro‘yxatni qayta oching. Parol o‘zgarishlari, audit va PDF tayyorlash bitta tranzaksiyada; xatoda hech kimning paroli qisman yangilanmaydi. Tayyor oynada keyinchalik parol o‘zgarsa eski PDF yuklanishi bloklanadi. Kartalar nusxasi yana faqat shu qisqa tarqatish oynasida mavjud bo‘ladi.
+
 ## Yordamchi vakolati va oddiy kartalar
 
 Kartalarni tanlab **Login kartalari PDF** orqali parolsiz ro‘yxat yuklanadi. Unda shaxsiy yoki avval berilgan vaqtinchalik parol bo‘lmaydi.
@@ -26,7 +34,7 @@ Direktor Foydalanuvchilar → Huquqlar → yordamchini tanlash orqali **Xodimlar
 
 ## O‘qituvchining kirishi
 
-O‘qituvchi login-parol bilan kiradi; Google Authenticator talab qilinmaydi. Boshlang‘ich parolni birinchi kirishda almashtirish majburiy: almashtirmaguncha jurnal va ish bo‘limlari ochilmaydi. Parol yangilangach qayta kiradi. Keyingi parol almashtirishda ham o‘qituvchidan TOTP so‘ralmaydi, joriy paroli tekshiriladi. Boshqa rollarning amaldagi MFA talabi saqlangan.
+O‘qituvchi login-parol bilan kiradi; Google Authenticator talab qilinmaydi. Boshlang‘ich parolni birinchi kirishda almashtirish majburiy: almashtirmaguncha jurnal va ish bo‘limlari ochilmaydi. Birinchi majburiy almashtirishda hozirgina login bilan tasdiqlangan joriy parol qayta so‘ralmaydi: faqat yangi parol va uning takrori kiritiladi. Server bu yengillikni aynan majburiy almashtirish holatidagi o‘qituvchi sessiyasiga beradi; boshqa rollarda yoki oddiy keyingi almashtirishda berilmaydi. Parol yangilangach qayta kiradi. Keyingi parol almashtirishda ham o‘qituvchidan TOTP so‘ralmaydi, joriy paroli tekshiriladi. Boshqa rollarning amaldagi MFA talabi saqlangan.
 
 ## Yangilash — CMD
 
