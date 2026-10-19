@@ -377,6 +377,7 @@ describe('reports: isolation, audit and volume boundaries', () => {
         expect(metric(d, 'Davrda qatnashgan o‘quvchilar')).toBe(5003);
         expect(d.tables[0].total).toBe(5003);
         expect(d.tables[0].rows).toHaveLength(3);
+        const overview=await f.a.send('/dashboard/summary');expect(overview.status).toBe(200);expect(JSON.stringify(overview.data).length).toBeLessThan(30000);expect(JSON.stringify(overview.data)).not.toContain('ReportBulk_');
         expect(performance.now() - started).toBeLessThan(10000);
         const before = await db.auditEvent.count({ where: { action: 'REPORT_EXPORTED' } });
         for (const format of ['xlsx', 'pdf']) {
@@ -386,4 +387,60 @@ describe('reports: isolation, audit and volume boundaries', () => {
         }
         expect(await db.auditEvent.count({ where: { action: 'REPORT_EXPORTED' } })).toBe(before);
     }, 60000);
+});
+
+describe('director home: live aggregates and final workflow checks',()=>{
+ async function home(extra='',who=fixture.a){const r=await who.send('/dashboard/summary'+extra);expect(r.status,JSON.stringify(r.data)).toBe(200);return r.data}
+ it('returns real empty states without inventing attendance or requiring an active academic year for finance',async()=>{
+  const f=fixture;let h=await home();expect(h.lessons.total).toBe(1);expect(h.journal).toMatchObject({unopened:1,missingTopic:0,total:1});const onlyMissing=await report('lessons',{from:f.d,to:f.d,lessonState:'INCOMPLETE'});expect(onlyMissing.tables[0].total).toBe(h.journal.unopened+h.journal.missingTopic);expect(h.attendance.chart).toHaveLength(7);expect(h.attendance.today.rate).toBeNull();expect(h.finance.overdue).toBe('0.00');expect(h.setup.missingBell).toEqual([]);
+  await migration.query('TRUNCATE "School" CASCADE');await fixtures.school.create({data:{id:'school'}});const emptyDirector=await fixtures.user.create({data:{schoolId:'school',login:'empty_director',name:'Synthetic empty director',role:'DIRECTOR',passwordHash:f.users.DIRECTOR.passwordHash}});h=await home('',await agent(emptyDirector.id));expect(h.setup.year).toBeNull();expect(h.journal).toBeNull();expect(h.lessons).toEqual({total:0,items:[]});expect(h.attendance.chart.every((x:any)=>x.rate===null)).toBe(true);expect(h.finance.overdue).toBe('0.00');
+ });
+ it('uses school time, excludes unfinished/future lessons from missing journals and crosses midnight correctly',async()=>{
+  const f=fixture;await tick(f.d+'T03:00:00Z');let h=await home();expect(h.time).toBe('08:00');expect(h.journal.total).toBe(0);expect(h.lessons.total).toBe(1);expect((await report('lessons',{from:f.d,to:f.d,lessonState:'INCOMPLETE'})).tables[0].total).toBe(0);
+  await tick(f.d+'T04:16:00Z');h=await home();expect(h.journal.unopened).toBe(1);
+  await tick(f.d+'T19:01:00Z');h=await home();expect(h.date).toBe(day(add(f.d,1)));expect(h.time).toBe('00:01');expect(h.attendance.chart[6].date).toBe(h.date);expect(h.journal.unopened).toBe(1);
+ });
+ it('matches report attendance, filters the chart without changing the school KPI and keeps private notes out',async()=>{
+  const f=fixture;await seedJournal();const before=await db.journalLesson.count(),h=await home();expect(h.attendance.today).toMatchObject({present:1,known:1,unknown:1,rate:100});expect(h.journal).toMatchObject({recorded:1,missingTopic:0,unopened:0});expect(h.lessons.total).toBe(1);expect(h.attendance.today.rate).toBe(metric(await report('attendance'),'Davomat'));
+  const filtered=await home('?classId='+f.classes[1].id);expect(filtered.attendance.today).toEqual(h.attendance.today);expect(filtered.attendance.chart.every((x:any)=>x.rate===null)).toBe(true);
+  for(const value of ['Private teacher note','Synthetic private attendance note','Synthetic private comment','passwordHash','totpEncrypted','birthDate'])expect(JSON.stringify(h)).not.toContain(value);expect(await db.journalLesson.count()).toBe(before);
+ });
+ it('counts a multi-class level group once and preserves saved snapshots after timetable revisions and cancellation',async()=>{
+  const f=fixture;await levelGroup();let h=await home();expect(h.lessons.total).toBe(2);expect(h.journal.unopened).toBe(2);expect(h.lessons.items.some((x:any)=>x.mode==='LEVEL_GROUP')).toBe(true);
+  const l=await open();await fixtures.scheduleLesson.update({where:{id:f.source.id},data:{endDate:add(f.d,1),version:{increment:1}}});h=await home();expect(h.lessons.total).toBe(2);expect(h.journal).toMatchObject({unopened:1,missingTopic:1});
+  await fixtures.journalLesson.update({where:{id:l.lesson.id},data:{cancelled:true}});h=await home();expect(h.lessons.total).toBe(1);expect(h.journal.total).toBe(1);expect(h.attendance.today.known).toBe(0);
+ });
+ it('reuses overdue invoice balances and provides the exact filtered account list without granting parent access',async()=>{
+  const f=fixture;const C=(data:any)=>({key:randomUUID(),reason:'Synthetic home finance verification',...data});
+  const fin=async(path:string,data:any)=>{const r=await f.a.send('/finance'+path,'POST',C(data));expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data};
+  await fin('/requests',{kind:'OPENING',approveNow:true,data:{studentId:f.students[0].id,debt:'100.01',advance:'20.00',date:f.d}});
+  await fin('/requests',{kind:'OPENING',approveNow:true,data:{studentId:f.students[1].id,debt:'0.00',advance:'50.00',date:f.d}});
+  await tick(day(add(f.d,1))+'T10:00:00Z');const h=await home(),overview=await f.a.send('/finance/overview');expect(h.finance.overdue).toBe('100.01');expect(h.finance.students).toBe(1);expect(h.finance.netCash).toBe('0.00');expect(overview.data.overdue).toBe(h.finance.overdue);
+  const accounts=await f.a.send('/finance/accounts?state=OVERDUE');expect(accounts.status).toBe(200);expect(accounts.data.items.map((x:any)=>x.id)).toEqual([f.students[0].id]);expect((await f.parent.send('/finance/accounts?state=OVERDUE')).data.items.map((x:any)=>x.id)).toEqual([f.students[0].id]);expect((await f.parent.send('/finance/accounts?state=OVERDUE&studentId='+f.students[1].id)).data.items).toEqual([]);
+ });
+ it('validates mandatory role, school, query fields, session expiry and revocation for summary and setup',async()=>{
+  const f=fixture,n=new Agent();await n.prepare();for(const path of ['/dashboard/summary','/dashboard/readiness']){expect((await n.send(path)).status).toBe(401);for(const who of [f.teacherAgent,f.assistant,f.parent,f.student,f.accountant])expect((await who.send(path)).status).toBe(403)}
+  for(const q of ['?classId=invalid','?schoolId=foreign','?actorId='+f.users.DIRECTOR.id,'?date=2026-01-01'])expect((await f.a.send('/dashboard/summary'+q)).status).toBe(400);
+  expect((await f.a.send('/dashboard/summary?classId='+randomUUID())).status).toBe(404);expect((await f.a.send('/dashboard/readiness?schoolId=foreign')).status).toBe(400);expect((await f.a.send('/reports/data?'+new URLSearchParams(rq('attendance',{lessonState:'INCOMPLETE'}) as any))).status).toBe(400);
+  await fixtures.session.updateMany({where:{userId:f.users.DIRECTOR.id},data:{expiresAt:new Date(Date.now()-1)}});expect((await f.a.send('/dashboard/summary')).status).toBe(401);
+  const fresh=await agent(f.users.DIRECTOR.id);await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});expect((await fresh.send('/dashboard/readiness')).status).toBe(401);
+ });
+ it('keeps another school out of aggregate money, lessons, readiness and class selection beyond the singleton guard',async()=>{
+  const f=fixture;await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{await fixtures.school.create({data:{id:'foreign'}});const y=await fixtures.academicYear.create({data:{schoolId:'foreign',name:'Private foreign year',startDate:f.start,endDate:f.end,status:'ACTIVE'}}),c=await fixtures.schoolClass.create({data:{schoolId:'foreign',academicYearId:y.id,code:'PRIVATE',grade:8,label:'Z',capacity:20,shift:'MORNING'}});const foreignUser=await fixtures.user.create({data:{schoolId:'foreign',login:'foreign_home_accountant',name:'Synthetic foreign accountant',role:'ACCOUNTANT',passwordHash:f.users.DIRECTOR.passwordHash}}),foreignStudent=await fixtures.student.create({data:{schoolId:'foreign',firstName:'Secret foreign pupil',lastName:'Synthetic',birthDate:new Date('2012-01-01')}});await fixtures.$transaction(async(tx:any)=>{const invoice=await tx.financeInvoice.create({data:{schoolId:'foreign',studentId:foreignStudent.id,period:new Date(f.d.slice(0,7)+'-01'),kind:'OPENING',number:'FOREIGN-1',status:'ISSUED',issuedAt:new Date(),dueDate:add(f.d,0),total:'99999.99',lines:[],pricingHash:'synthetic'}});await tx.financeOperation.create({data:{schoolId:'foreign',studentId:foreignStudent.id,kind:'OPENING',amount:'99999.99',invoiceDelta:'0.00',cashDelta:'0.00',debtDelta:'99999.99',advanceDelta:'0.00',invoiceId:invoice.id,paidAt:add(f.d,0),actorId:foreignUser.id}})});await tick(day(add(f.d,1))+'T10:00:00Z');const h=await home();expect(h.finance.overdue).toBe('0.00');expect(JSON.stringify(h)).not.toContain('Secret foreign pupil');expect(JSON.stringify(h)).not.toContain('Private foreign');expect(JSON.stringify(h)).not.toContain('PRIVATE');expect((await f.a.send('/dashboard/summary?classId='+c.id)).status).toBe(404)}finally{await migration.query('TRUNCATE "School" CASCADE;ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK(id=\'school\')')}
+ });
+ it('checks class-specific profiles, shifts, 5/6-day weeks and saved per-day times without changing settings on read',async()=>{
+  const f=fixture;await fixtures.schoolClass.update({where:{id:f.classes[1].id},data:{shift:'AFTERNOON'}});let ready=await f.a.send('/dashboard/readiness');expect(ready.status).toBe(200);expect(ready.data.missingBell.map((x:any)=>x.id)).toEqual([f.classes[1].id]);
+  const b=await fixtures.bellSchedule.create({data:{schoolId:'school',academicYearId:f.year.id,name:'Synthetic second shift',shift:'AFTERNOON',weekDays:5,startDate:f.start,endDate:f.until,allClasses:false}});await fixtures.bellScheduleClass.create({data:{schoolId:'school',scheduleId:b.id,classId:f.classes[1].id}});await fixtures.bellSlot.createMany({data:[{schoolId:'school',scheduleId:b.id,weekday:1,ordinal:1,startMinute:800,endMinute:845},{schoolId:'school',scheduleId:b.id,weekday:1,ordinal:2,startMinute:885,endMinute:930}]});ready=await f.a.send('/dashboard/readiness');expect(ready.data.missingBell).toEqual([]);const before=await db.bellSlot.findMany({where:{scheduleId:b.id}});await home();expect(await db.bellSlot.findMany({where:{scheduleId:b.id}})).toEqual(before);
+ });
+ it('completes real admission, roster, attendance, grading, contract, invoice, partial payment and matching dashboard/report flow',async()=>{
+  const f=fixture,reason='Synthetic director final end-to-end acceptance';const post=async(path:string,body:any)=>{const r=await f.a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data};
+  const pupil=await post('/students',{lastName:'Synthetic',firstName:'Final acceptance',birthDate:'2012-01-01',gender:'MALE',guardian:{lastName:'Synthetic',firstName:'Guardian',phone:'+998900000001',relationship:'FATHER'},enrollment:{classId:f.classes[0].id,startDate:day(f.start)}});
+  expect(pupil.status).toBe('ACTIVE');const link=(await f.a.send('/students/'+pupil.id+'/guardians')).data.items[0];let version=(await f.a.send('/students/'+pupil.id)).data.version;
+  await post('/students/'+pupil.id+'/guardians/'+link.id+'/revoke',{version,reason});version=(await f.a.send('/students/'+pupil.id)).data.version;await post('/students/'+pupil.id+'/guardians',{version,guardianId:link.guardian.id,relationship:'FATHER',primaryContact:true,financialAccess:true,notifications:false,reason});
+  const l=await open();expect(l.students.some((p:any)=>p.id===pupil.id)).toBe(true);await post('/journal/lessons/'+l.lesson.id+'/save',{...saveBody(l,pupil.id),attendance:[{studentId:pupil.id,attendance:'PRESENT',attendanceNote:''}]});await post('/journal/policies',policy(f));
+  const fin=async(path:string,b:any)=>post('/finance'+path,{key:randomUUID(),reason,...b});const service=await fin('/services',{code:'FINAL',name:'Synthetic final tuition'});await fin('/tariffs',{serviceId:service.id,amount:'100.01',startMonth:f.d.slice(0,7)});const contract=await fin('/contracts',{studentId:pupil.id,academicYearId:f.year.id,payerId:link.guardian.id,billMonths:[f.d.slice(0,7)],serviceIds:[service.id],dueDay:1});const invoice=(await fin('/invoices/generate',{contractIds:[contract.contract.id],month:f.d.slice(0,7)})).items[0];await fin('/invoices/issue',{invoices:[{id:invoice.id,version:invoice.version}]});await fin('/payments',{studentId:pupil.id,payerName:'Synthetic guardian',amount:'25.00',date:f.d,method:'CASH',reference:'',note:'',confirmed:true,allocations:[{invoiceId:invoice.id,amount:'25.00'}]});
+  await tick(day(add(f.d,1))+'T10:00:00Z');const h=await home();expect(h.finance.overdue).toBe('75.01');expect(h.finance.netCash).toBe('25.00');expect(h.attendance.chart.find((x:any)=>x.date===f.d)).toMatchObject({present:1,known:1,rate:100});expect(metric(await report('finance',{to:day(add(f.d,1))}),'Qarz')).toBe('75.01');expect((await report('grades')).tables[0].rows.some((r:any)=>r.name.includes('Final acceptance'))).toBe(true);
+  const actions=(await db.auditEvent.findMany({select:{action:true}})).map((a:any)=>a.action);for(const action of ['STUDENT_CREATED','STUDENT_ENROLLED','JOURNAL_SAVED','FINANCE_POSTED'])expect(actions).toContain(action);await fin('/requests',{kind:'CANCEL_INVOICE',approveNow:true,data:{invoiceId:invoice.id}});const cancelled=await home();expect(cancelled.finance.overdue).toBe('0.00');expect(cancelled.finance.netCash).toBe('25.00');
+ });
 });

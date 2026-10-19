@@ -44,6 +44,7 @@ export function StudentManager() {
     [notice, setNotice] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null),
     [creating, setCreating] = useState(false);
+  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('status');if(value&&['READY','ACTIVE','PAUSED','WITHDRAWN','GRADUATED'].includes(value)){setStatus(value);setQuery(q=>({...q,status:value}))}},[]);
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);

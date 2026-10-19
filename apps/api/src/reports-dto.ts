@@ -31,6 +31,9 @@ export class ReportQuery {
     @Matches(/^20\d{2}-\d{2}-\d{2}$/)
     @IsDateString({ strict: true })
     to?: string;
+    @IsOptional()
+    @IsIn(['INCOMPLETE'])
+    lessonState?: 'INCOMPLETE';
     @Type(() => Number)
     @IsInt()
     @Min(1)
