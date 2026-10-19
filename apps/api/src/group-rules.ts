@@ -210,10 +210,21 @@ export function rosterRelation(
   date: Date,
   q: { q: string; state?: string; groupId?: string },
 ) {
+  // After a bulk insert, membership statistics can still describe an empty
+  // table. Keep this lookup correlated to one pupil (OFFSET 0 prevents subquery
+  // flattening), so the existing school/scheme/student index is usable instead
+  // of rescanning a materialized scheme roster for every pupil. Do not LIMIT:
+  // preserve all matching rows and the same date/school scope for export too.
   return Prisma.sql`FROM "Student" s JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=${date}::date AND e."endDate">${date}::date
     JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=${schoolId}
     JOIN "ClassTeachingPlan" p ON p."classId"=c."id" AND p."schoolId"=${schoolId} AND p."schemeId"=${schemeId}::uuid AND p."startDate"<=${date}::date AND p."endDate">${date}::date
-    LEFT JOIN "GroupMember" m ON m."studentId"=s."id" AND m."schemeId"=${schemeId}::uuid AND m."schoolId"=${schoolId} AND m."startDate"<=${date}::date AND m."endDate">${date}::date
+    LEFT JOIN LATERAL (
+      SELECT member."id",member."groupId",member."startDate",member."endDate"
+      FROM "GroupMember" member
+      WHERE member."studentId"=s."id" AND member."schemeId"=${schemeId}::uuid AND member."schoolId"=${schoolId}
+        AND member."startDate"<=${date}::date AND member."endDate">${date}::date
+      OFFSET 0
+    ) m ON TRUE
     LEFT JOIN "TeachingGroup" g ON g."id"=m."groupId" AND g."schoolId"=${schoolId}
     WHERE s."schoolId"=${schoolId} AND (s."studentNo" ILIKE ${"%" + q.q + "%"} OR s."lastName" ILIKE ${"%" + q.q + "%"} OR s."firstName" ILIKE ${"%" + q.q + "%"})
     ${q.state === "UNASSIGNED" ? Prisma.sql`AND m."id" IS NULL` : q.state === "ASSIGNED" ? Prisma.sql`AND m."id" IS NOT NULL` : Prisma.empty}

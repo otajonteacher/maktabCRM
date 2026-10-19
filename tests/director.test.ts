@@ -1343,10 +1343,35 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   await migration.query(`INSERT INTO "Student" ("id","schoolId","studentNo","lastName","firstName","birthDate","status") SELECT gen_random_uuid(),'school','MAKTAB'||n,'Suniy','GroupBulk_'||n,DATE '2013-01-15','ACTIVE'::"StudentStatus" FROM generate_series(2,5000) n`);
   await migration.query(`INSERT INTO "ClassEnrollment" ("id","schoolId","studentId","classId","startDate","endDate") SELECT gen_random_uuid(),'school',s."id",($1::uuid[])[((substring(s."studentNo" from 7)::int-1)/500)+1],DATE '2026-09-01',DATE '2027-06-01' FROM "Student" s WHERE s."studentNo"<>'MAKTAB1'`,[classIds]);
   const rows=Array.from({length:5000},(_,i)=>i===0?groupRow(student,codes[0]):['MAKTAB'+(i+1),'Suniy','GroupBulk_'+(i+1),'',codes[Math.floor(i/500)]]);
+  // Reproduce the post-import planner state: pupil/enrollment statistics are
+  // fresh while membership statistics still describe the empty table. This used
+  // to turn the roster join into 25 million comparisons and expire its transaction.
+  await migration.query('ALTER TABLE "GroupMember" SET (autovacuum_enabled=false); ANALYZE "GroupMember"');
+  try {
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
   const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);console.info('5000-group confirmation request: '+Math.round(performance.now()-started)+' ms');
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
-  const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
+  await migration.query('ANALYZE "Student"; ANALYZE "ClassEnrollment"');
+  const relation=require('../apps/api/dist/group-rules').rosterRelation('school',scheme.id,new Date(groupToday()),{q:''});
+  const explained=(await migration.query('EXPLAIN (ANALYZE, FORMAT JSON) SELECT s."id",g."code" '+relation.text,relation.values)).rows[0]['QUERY PLAN'][0].Plan;
+  const rejectedPairs=(plan:any):number=>(plan['Rows Removed by Join Filter']||0)*(plan['Actual Loops']||0)+(plan.Plans||[]).reduce((sum:number,child:any)=>sum+rejectedPairs(child),0);
+  // Bound actual join work, independent of CI CPU speed or elapsed-time noise.
+  expect(rejectedPairs(explained),'Roster must not compare all pupils with all memberships').toBeLessThan(500_000);
+  // Keep the public 500 response private while exposing only a non-sensitive
+  // database error code in this synthetic regression's assertion diagnostics.
+  const service=app.get(require('../apps/api/dist/groups').GroupService),roster=service.roster.bind(service);
+  let failureCode:string|undefined;
+  vi.spyOn(service,'roster').mockImplementationOnce(async(...args:unknown[])=>{
+   try{return await roster(...args);}catch(error){
+    const e=error as {code?:unknown;meta?:{code?:unknown};message?:unknown};
+    failureCode=[e.code,e.meta?.code].filter(code=>typeof code==='string'&&/^(?:P\d{4}|[0-9A-Z]{5})$/.test(code)).join('/')||'UNKNOWN';
+    if(typeof e.message==='string'&&/transaction.*(?:closed|expired)|timed out/i.test(e.message))failureCode+=':TRANSACTION_EXPIRED';
+    throw error;
+   }
+  });
+  const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,JSON.stringify({message:response.data.message,failureCode})).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
+  expect(last.items.map((row:any)=>row.studentNo)).toEqual(Array.from({length:25},(_,i)=>'MAKTAB'+(4976+i)));
+  } finally {await migration.query('ALTER TABLE "GroupMember" RESET (autovacuum_enabled)');}
  },60_000);
  it('denies foreign-school IDs/cursors and writes without exposing their pupils or groups',async()=>{
   const {a,year,scheme,group,student,subject,schoolClass}=await groupFixture();const schoolId='group-foreign-'+randomUUID();// This isolated test temporarily permits a second synthetic school to prove service scoping beyond the production singleton guard.
