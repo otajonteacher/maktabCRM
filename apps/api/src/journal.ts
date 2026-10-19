@@ -210,6 +210,7 @@ export class JournalService {
             const all = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id }, orderBy: { studentId: 'asc' } });
             const ids = all.map(x => x.studentId), pupils = await tx.student.findMany({ where: { schoolId: r.actor.schoolId, id: { in: ids }, ...(q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { studentNo: { contains: q.q, mode: 'insensitive' } }] } : {}) }, select: studentSelect, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 });
             const assessments = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+            const examLinks=await tx.examScope.findMany({where:{schoolId:r.actor.schoolId,journalLessonId:id,assessmentId:{not:null}},select:{assessmentId:true,examId:true}});
             const marks = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, studentId: { in: pupils.map(x => x.id) } } });
             const grants = await tx.journalGrant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, revokedAt: null, expiresAt: { gt: new Date() }, ...(a.staffId ? { userId: r.actor.id } : {}) }, select: { id: true, userId: true, expiresAt: true }, take: 100 });
             let editable = true, lockMessage = '';
@@ -225,7 +226,7 @@ export class JournalService {
             const teacher = await tx.staffProfile.findFirst({ where: { id: l.teacherId, schoolId: r.actor.schoolId }, select: { userId: true } });
             const courseLessons = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, termId: l.termId, scopeId: l.scopeId, date: { lte: l.date } }, select: { id: true } });
             const retakeRoots = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: courseLessons.map(x => x.id) }, rootId: null, id: { notIn: assessments.map(x => x.id) } }, select: { id: true, name: true, kind: true, lessonId: true }, take: 500 });
-            return { lesson: { ...l, privateNote: a.staffId && a.staffId !== l.teacherId ? '' : l.privateNote }, assessments, retakeRoots, students: pupils.map(p => ({ ...p, ...all.find(x => x.studentId === p.id) })), marks, total: all.length, page: q.page, hasNext: q.page * 50 < all.length, editable, lockMessage, grants, teacherUserId: teacher?.userId || null, access: a, serverNow: new Date().toISOString() };
+            return { lesson: { ...l, privateNote: a.staffId && a.staffId !== l.teacherId ? '' : l.privateNote }, assessments:assessments.map(assessment=>({...assessment,examId:examLinks.find(link=>link.assessmentId===assessment.id)?.examId||null})), retakeRoots, students: pupils.map(p => ({ ...p, ...all.find(x => x.studentId === p.id) })), marks, total: all.length, page: q.page, hasNext: q.page * 50 < all.length, editable, lockMessage, grants, teacherUserId: teacher?.userId || null, access: a, serverNow: new Date().toISOString() };
         });
     }
     async save(r: AuthRequest, id: string, b: SaveJournal) {
@@ -235,6 +236,7 @@ export class JournalService {
             if (l.version !== b.version)
                 throw new JournalError('JOURNAL_STALE');
             const assessment = await tx.journalAssessment.findFirst({ where: { id: b.assessmentId, schoolId: r.actor.schoolId, lessonId: id } });
+            if(b.marks.length&&await tx.examScope.count({where:{schoolId:r.actor.schoolId,assessmentId:b.assessmentId}}))throw new JournalError('JOURNAL_EXAM_LOCKED',403);
             if (!assessment)
                 throw new NotFoundException();
             const ids = [...b.marks.map(m => m.studentId), ...b.attendance.map(x => x.studentId)];
@@ -309,6 +311,7 @@ export class JournalService {
     }
     async assessment(r: AuthRequest, id: string, b: AssessmentBody) {
         return this.transaction(r, async (tx) => {
+            if(b.rootId&&await tx.examScope.count({where:{schoolId:r.actor.schoolId,assessmentId:b.rootId}}))throw new JournalError('JOURNAL_EXAM_LOCKED',403);
             const a = await this.access(tx, r), l = await this.lesson(tx, r, id, a);
             await this.window(tx, r, l, a, b.reason);
             if (l.version !== b.version)

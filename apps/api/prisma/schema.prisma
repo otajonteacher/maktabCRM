@@ -1145,3 +1145,139 @@ model FinancePaymentDraft {
   @@unique([id, schoolId])
   @@index([schoolId, studentId, status])
 }
+
+model ExamQuestion {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  subjectId String @db.Uuid
+  grade Int
+  topic String
+  difficulty String
+  kind String
+  text String
+  options Json
+  answer Int?
+  maxPoints Int
+  active Boolean @default(true)
+  version Int @default(0)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([id, schoolId])
+  @@index([schoolId, subjectId, grade, active])
+}
+model Exam {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  requestKey String @db.Uuid
+  name String
+  kind String
+  mode String
+  academicYearId String @db.Uuid
+  termId String @db.Uuid
+  subjectId String @db.Uuid
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  duration Int
+  roomId String? @db.Uuid
+  invigilatorId String? @db.Uuid
+  status String @default("DRAFT")
+  passingPercent Int @default(60)
+  maximumAttempts Int @default(2)
+  retakeRule String @default("BEST")
+  countInJournal Boolean @default(false)
+  assessmentKind String @default("CONTROL")
+  conflictReason String @default("")
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  version Int @default(0)
+  scopes ExamScope[]
+  variants ExamVariant[]
+  participants ExamParticipant[]
+  attempts ExamAttempt[]
+  decisions ExamDecision[]
+  @@unique([id, schoolId])
+  @@unique([schoolId, requestKey])
+  @@index([schoolId, academicYearId, termId, startsAt])
+}
+model ExamScope {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  examId String @db.Uuid
+  exam Exam @relation(fields:[examId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  sourceId String @db.Uuid
+  mode String
+  name String
+  teacherId String @db.Uuid
+  journalLessonId String? @db.Uuid
+  assessmentId String? @unique @db.Uuid
+  participants ExamParticipant[]
+  @@unique([id, schoolId])
+  @@unique([id, examId, schoolId])
+  @@unique([examId, sourceId])
+  @@index([schoolId, teacherId, examId])
+}
+model ExamVariant {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  examId String @db.Uuid
+  exam Exam @relation(fields:[examId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  name String
+  questions Json
+  maxPoints Int
+  @@unique([id, examId, schoolId])
+  @@unique([examId, name])
+}
+model ExamParticipant {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  examId String @db.Uuid
+  exam Exam @relation(fields:[examId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  scopeId String @db.Uuid
+  scope ExamScope @relation(fields:[scopeId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  studentId String @db.Uuid
+  classId String @db.Uuid
+  classCode String
+  studentName String
+  studentNo String
+  variantId String @db.Uuid
+  @@unique([examId, studentId, schoolId])
+  @@index([schoolId, studentId, examId])
+}
+model ExamAttempt {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  examId String @db.Uuid
+  exam Exam @relation(fields:[examId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  studentId String @db.Uuid
+  variantId String @db.Uuid
+  number Int
+  availableFrom DateTime @db.Timestamptz(3)
+  availableUntil DateTime @db.Timestamptz(3)
+  state String @default("CREATED")
+  startedAt DateTime? @db.Timestamptz(3)
+  deadline DateTime? @db.Timestamptz(3)
+  submittedAt DateTime? @db.Timestamptz(3)
+  answers Json
+  grading Json
+  rawScore Int?
+  percent Int?
+  note String @default("")
+  version Int @default(0)
+  @@unique([id, schoolId])
+  @@unique([examId, studentId, number])
+  @@index([schoolId, examId, studentId])
+}
+model ExamDecision {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  examId String @db.Uuid
+  exam Exam @relation(fields:[examId, schoolId], references:[id, schoolId], onDelete:Restrict)
+  kind String
+  revision Int
+  snapshot Json
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([examId, revision])
+  @@index([schoolId, examId, createdAt])
+}
