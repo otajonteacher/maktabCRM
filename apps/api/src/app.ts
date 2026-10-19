@@ -1,4 +1,10 @@
 import {DirectorHomeController,DirectorHomeService} from './director-home';
+import {CommunityCore,CommunityError} from './community-core';
+import {CommunicationsController,CommunicationsService} from './communications';
+import {StudentPointsController,StudentPointsService} from './student-points';
+import {KpiController,KpiService} from './kpi';
+import {SmsDispatcher} from './sms-dispatcher';
+import {SmsProvider} from './sms-provider';
 import { ArgumentsHost, Catch, Controller, ExceptionFilter, Get, HttpException, Module, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
@@ -36,13 +42,14 @@ class HealthController { @Get() @Public() get() {return {status: 'ok'};} }
 @Catch()
 class SafeErrors implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
+    if(error instanceof CommunityError){host.switchToHttp().getResponse<Response>().status(error.getStatus()).json(error.getResponse());return;}
     if (error instanceof UserError || error instanceof ReportError || error instanceof FinanceError || error instanceof JournalError || error instanceof ScheduleImportError || error instanceof ScheduleError || error instanceof AcademicError || error instanceof StaffError || error instanceof ImportError || error instanceof StudentError || error instanceof StudentImportError || error instanceof StudentExportError || error instanceof GroupError || error instanceof GroupImportError) {host.switchToHttp().getResponse<Response>().status(error.getStatus()).json(error.getResponse()); return;}
     const status = error instanceof HttpException ? error.getStatus() : 500;
     const messages: Record<number, string> = {400: 'Noto‘g‘ri so‘rov.', 401: 'Kirish ma’lumotlarini tekshiring yoki qayta kiring.', 403: 'Bu amal uchun ruxsat yo‘q.', 404: 'Topilmadi.', 409: 'Ma’lumot yangilangan. Qayta oching.', 413: 'Fayl hajmi 5 MiBdan oshmasin.', 410: 'Ma’lumot muddati tugagan.', 503: 'Xizmat vaqtincha mavjud emas.', 429: 'Biroz kutib qayta urinib ko‘ring.'};
     host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
   }
 }
-@Module({controllers: [DirectorHomeController,StaffAccessController,UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [DirectorHomeService,StaffAccessService,UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+@Module({controllers: [CommunicationsController,StudentPointsController,KpiController,DirectorHomeController,StaffAccessController,UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [SmsDispatcher,CommunityCore,CommunicationsService,StudentPointsService,KpiService,SmsProvider,DirectorHomeService,StaffAccessService,UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
 export class AppModule {}
 export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});

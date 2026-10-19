@@ -1,4 +1,5 @@
 'use client';
+import {InboxLink} from './community-workspace';
 import {FormEvent,useEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Check,Download,GraduationCap,KeyRound,LogOut,Plus,Search,ShieldCheck,Users} from 'lucide-react';
@@ -58,5 +59,5 @@ export function StaffAccessLink({nav=false}:{nav?:boolean}){
 export function StaffAccessWorkspace({name,role}:{name:string;role:string}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  async function logout(){setBusy(true);setError('');try{await api('/auth/logout',{method:'POST'});window.location.assign('/login')}catch{setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.')}finally{setBusy(false)}}
- return <div className="journal-personal"><header className="topbar"><span className="journal-personal-brand"><GraduationCap size={24}/>MaktabCRM</span><span className="muted">{name}</span><Button secondary disabled={busy} onClick={logout} aria-label="Tizimdan chiqish"><LogOut size={17}/></Button></header><main><div className="page-heading"><div><span className="eyebrow">{roleNames[role]} kabineti</span><h1>Xodimlarning kirish ma’lumotlari</h1></div><ShieldCheck size={23}/></div>{error&&<p className="alert error" role="alert">{error}</p>}<div className="user-inline"><Button secondary asChild><a href="/dashboard">Kabinetga qaytish</a></Button><Button secondary asChild><a href="/account/password">Mening parolim</a></Button></div><StaffAccessManager/></main></div>;
+ return <div className="journal-personal"><header className="topbar"><span className="journal-personal-brand"><GraduationCap size={24}/>MaktabCRM</span><span className="muted">{name}</span><InboxLink/><Button secondary disabled={busy} onClick={logout} aria-label="Tizimdan chiqish"><LogOut size={17}/></Button></header><main><div className="page-heading"><div><span className="eyebrow">{roleNames[role]} kabineti</span><h1>Xodimlarning kirish ma’lumotlari</h1></div><ShieldCheck size={23}/></div>{error&&<p className="alert error" role="alert">{error}</p>}<div className="user-inline"><Button secondary asChild><a href="/dashboard">Kabinetga qaytish</a></Button><Button secondary asChild><a href="/account/password">Mening parolim</a></Button></div><StaffAccessManager/></main></div>;
 }

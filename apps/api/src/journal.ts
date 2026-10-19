@@ -270,6 +270,10 @@ export class JournalService {
             if ((l.topic && l.topic !== b.topic || l.privateNote && l.privateNote !== b.privateNote) && !b.reason)
                 throw new JournalError('JOURNAL_REASON', 400);
             await tx.journalLesson.update({ where: { id, version: b.version }, data: { topic: b.topic, privateNote: b.privateNote, version: { increment: 1 } } });
+            if(a.staffId && l.teacherId===a.staffId && b.topic.trim() && await tx.journalParticipant.count({where:{schoolId:r.actor.schoolId,lessonId:id}})>0 && !await tx.journalParticipant.count({where:{schoolId:r.actor.schoolId,lessonId:id,attendance:'UNKNOWN'}})) {
+                const completed=await tx.journalCompletion.findUnique({where:{lessonId:id}});
+                if(!completed)await tx.journalCompletion.create({data:{lessonId:id,schoolId:r.actor.schoolId,teacherId:l.teacherId,completedById:r.actor.id,completedAt:new Date()}});
+            }
             await this.record(tx, r, 'JOURNAL_SAVED', id, { topic: b.topic, privateNote: b.privateNote, marks: changes, attendance: attendanceChanges, late: !dayOpen(stamp(l.date)) }, { topic: l.topic, privateNote: l.privateNote }, b.reason);
             // Time is rechecked at the end, including requests crossing 20:00 or a grant's expiry while saving.
             await this.window(tx, r, l, a, b.reason);

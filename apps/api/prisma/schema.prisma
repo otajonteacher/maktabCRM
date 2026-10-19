@@ -2,6 +2,134 @@ generator client {
   provider = "prisma-client-js"
   engineType = "client"
 }
+
+// School-scoped foreign keys, append-only history and audit guards are in SQL.
+model CommunityPermission {
+  userId String @id @db.Uuid
+  schoolId String
+  canMessage Boolean @default(false)
+  canKpiRead Boolean @default(false)
+  canKpiWrite Boolean @default(false)
+  version Int @default(0)
+}
+model Communication {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  requestKey String @db.Uuid
+  kind String
+  channel String
+  title String
+  body String
+  audience Json
+  status String @default("DRAFT")
+  publishAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime? @db.Timestamptz(3)
+  pinned Boolean @default(false)
+  createdById String @db.Uuid
+  smsStartedById String? @db.Uuid
+  smsStartedAt DateTime? @db.Timestamptz(3)
+  smsSecurityVersion Int?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  version Int @default(0)
+  @@unique([schoolId, requestKey])
+  @@unique([id, schoolId])
+  @@index([schoolId, kind, status, publishAt])
+}
+model CommunicationRecipient {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  communicationId String @db.Uuid
+  recipientKey String
+  profileKind String
+  profileId String @db.Uuid
+  userId String? @db.Uuid
+  studentIds String[] @db.Uuid
+  readAt DateTime? @db.Timestamptz(3)
+  phoneEncrypted String?
+  phoneHash String?
+  smsState String @default("NONE")
+  providerId String?
+  attemptedAt DateTime? @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  @@unique([communicationId, recipientKey])
+  @@index([schoolId, userId, communicationId])
+  @@index([schoolId, communicationId, smsState])
+}
+model SmsBudget {
+  schoolId String
+  month String
+  limit Int @default(0)
+  reserved Int @default(0)
+  version Int @default(0)
+  @@id([schoolId, month])
+}
+model StudentPointCriterion {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  kind String
+  name String
+  points Int
+  active Boolean @default(true)
+  version Int @default(0)
+  @@unique([id, schoolId])
+  @@index([schoolId, kind, active])
+}
+model StudentPoint {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  requestKey String @db.Uuid
+  lessonId String @db.Uuid
+  studentId String @db.Uuid
+  criterionId String @db.Uuid
+  kind String
+  criterionName String
+  points Int
+  note String @default("")
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  voidedAt DateTime? @db.Timestamptz(3)
+  voidReason String?
+  version Int @default(0)
+  @@unique([schoolId, requestKey])
+  @@unique([id, schoolId])
+  @@index([schoolId, studentId, createdAt])
+  @@index([schoolId, lessonId])
+  @@index([schoolId, createdById, createdAt])
+}
+model JournalCompletion {
+  lessonId String @id @db.Uuid
+  schoolId String
+  teacherId String @db.Uuid
+  completedById String @db.Uuid
+  completedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model KpiPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  effectiveMonth String
+  criteria Json
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, effectiveMonth])
+  @@unique([id, schoolId])
+}
+model KpiResult {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  staffId String @db.Uuid
+  month String
+  policyId String @db.Uuid
+  snapshot Json
+  status String @default("DRAFT")
+  version Int @default(0)
+  revision Int @default(1)
+  createdById String @db.Uuid
+  approvedById String? @db.Uuid
+  approvedAt DateTime? @db.Timestamptz(3)
+  reason String
+  @@unique([schoolId, staffId, month, revision])
+  @@unique([id, schoolId])
+}
 datasource db {
   provider = "postgresql"
 }
