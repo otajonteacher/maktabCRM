@@ -166,7 +166,7 @@ export class ExamsService {
     }
     async detail(r: AuthRequest, id: string, q: ExamQuery) {
         return this.core.journal.read(r, async (tx) => {
-            const access = await this.core.access(tx, r), e = await this.core.exam(tx, r, id, access), scopes = await tx.examScope.findMany({ where: { schoolId: r.actor.schoolId, examId: id, ...(access.manage ? {} : access.staffId ? { teacherId: access.staffId } : { participants: { some: { studentId: { in: access.studentIds } } } }) } }), canGrade = access.manage || !!access.staffId && access.subjects.includes(e.subjectId) && scopes.length > 0;
+            const access = await this.core.access(tx, r), e = await this.core.exam(tx, r, id, access), scopes = await tx.examScope.findMany({ select:{id:true,sourceId:true,mode:true,name:true,teacherId:true,journalLessonId:true}, where: { schoolId: r.actor.schoolId, examId: id, ...(access.manage ? {} : access.staffId ? { teacherId: access.staffId } : { participants: { some: { studentId: { in: access.studentIds } } } }) } }), canGrade = access.manage || !!access.staffId && access.subjects.includes(e.subjectId) && scopes.length > 0;
             if (!access.manage && !access.staffId) {
                 const publication = await tx.examDecision.findFirst({ where: { schoolId: r.actor.schoolId, examId: id, kind: 'PUBLISHED' }, orderBy: { revision: 'desc' } });
                 const results = ((publication?.snapshot || []) as unknown as ExamResultRow[]).filter(row => access.studentIds.includes(row.studentId));

@@ -17,6 +17,7 @@ export type ExamAccess = {
     studentIds: string[];
     subjects: string[];
 };
+const bankSelect = {id:true,subjectId:true,grade:true,topic:true,difficulty:true,kind:true,text:true,options:true,answer:true,maxPoints:true,active:true,version:true} as const;
 export const examSummary = { id: true, name: true, kind: true, mode: true, academicYearId: true, termId: true, subjectId: true, startsAt: true, endsAt: true, duration: true, status: true, passingPercent: true, maximumAttempts: true, retakeRule: true, countInJournal: true, assessmentKind: true, roomId: true, invigilatorId: true, version: true } as const;
 @Injectable()
 export class ExamCore {
@@ -124,7 +125,7 @@ export class ExamCore {
     }
     async lessonOptions(r: AuthRequest, sourceId: string, termId: string) { this.admin(r); return this.journal.read(r, async (tx) => { const rows = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, scopeId: sourceId, termId, cancelled: false }, select: { id: true, scopeId: true, subjectId: true, termId: true, date: true, scopeName: true }, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: 1001 }); if (rows.length > 1000)
         examFail('Darslar soni chegaradan oshdi.', 400); return { items: rows }; }); }
-    async questions(r: AuthRequest, q: QuestionQuery) { this.admin(r); return this.journal.read(r, async (tx) => { const where: Prisma.ExamQuestionWhereInput = { schoolId: r.actor.schoolId, ...(q.subjectId ? { subjectId: q.subjectId } : {}), ...(q.grade ? { grade: q.grade } : {}), ...(q.difficulty ? { difficulty: q.difficulty } : {}), ...(q.topic ? { topic: { contains: q.topic, mode: 'insensitive' } } : {}), ...(q.q ? { text: { contains: q.q, mode: 'insensitive' } } : {}) }; const [items, total] = await Promise.all([tx.examQuestion.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 25, take: 25 }), tx.examQuestion.count({ where })]); return { items, total, page: q.page, hasNext: q.page * 25 < total }; }); }
+    async questions(r: AuthRequest, q: QuestionQuery) { this.admin(r); return this.journal.read(r, async (tx) => { const where: Prisma.ExamQuestionWhereInput = { schoolId: r.actor.schoolId, ...(q.subjectId ? { subjectId: q.subjectId } : {}), ...(q.grade ? { grade: q.grade } : {}), ...(q.difficulty ? { difficulty: q.difficulty } : {}), ...(q.topic ? { topic: { contains: q.topic, mode: 'insensitive' } } : {}), ...(q.q ? { text: { contains: q.q, mode: 'insensitive' } } : {}) }; const [items, total] = await Promise.all([tx.examQuestion.findMany({ where, select:bankSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 25, take: 25 }), tx.examQuestion.count({ where })]); return { items, total, page: q.page, hasNext: q.page * 25 < total }; }); }
     async saveQuestion(r: AuthRequest, b: QuestionBody, id?: string) {
         this.admin(r);
         return this.journal.transaction(r, async (tx) => {
@@ -138,7 +139,7 @@ export class ExamCore {
             if (old)
                 this.version(old, b.version ?? -1);
             const data = { subjectId: b.subjectId, grade: b.grade, topic: b.topic, difficulty: b.difficulty, kind: b.kind, text: b.text, options: b.options, answer: b.kind === 'CHOICE' ? b.answer! : null, maxPoints: b.maxPoints, active: b.active };
-            const question = old ? await tx.examQuestion.update({ where: { id: old.id }, data: { ...data, version: { increment: 1 } } }) : await tx.examQuestion.create({ data: { ...data, schoolId: r.actor.schoolId, createdById: r.actor.id } });
+            const question = old ? await tx.examQuestion.update({ where: { id: old.id }, select:bankSelect, data: { ...data, version: { increment: 1 } } }) : await tx.examQuestion.create({ select:bankSelect, data: { ...data, schoolId: r.actor.schoolId, createdById: r.actor.id } });
             // Question text/keys are private assessment material, never copied into audit.
             await this.record(tx, r, 'EXAM_QUESTION_SAVED', question.id, { subjectId: b.subjectId, version: question.version, active: b.active }, old ? { version: old.version } : undefined, b.reason);
             return question;
