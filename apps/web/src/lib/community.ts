@@ -1,0 +1,23 @@
+export type CommunityAccess={canMessage:boolean;canKpiRead:boolean;canKpiWrite:boolean;manage:boolean};
+export type Paged<T>={items:T[];page:number;hasNext:boolean;total:number};
+export type Communication={id:string;kind:string;channel:string;title:string;body:string;audience:{type:string;ids:string[];profileKind?:string};status:string;publishAt:string;expiresAt:string|null;pinned:boolean;smsStartedAt:string|null;version:number;read:number;delivery:{state:string;count:number}[]};
+export type Audience={type:string;ids:string[];profileKind?:string};
+export type CommunicationDraft={requestKey:string;kind:string;channel:string;title:string;body:string;audience:Audience;publishAt:string;expiresAt?:string;pinned:boolean};
+export type Preview={previewToken:string;recipients:number;platform:number;smsPhones:number;estimatedSegments:number;withoutAccount:number;withoutPhone:number;names:string[]};
+export type Contact={id:string;name:string};
+export type MessageCatalog={staff:Contact[];guardians:Contact[];students:Contact[];classes:{id:string;code:string}[];groups:Contact[];smsReady:boolean;budget:{month:string;limit:number;reserved:number;version:number}|null;page:number};
+export type PointCriterion={id:string;name:string;kind:string;points:number;active:boolean;version:number};
+export type Point={id:string;lessonId:string;studentId:string;studentName:string;kind:string;criterionName:string;points:number;note:string;createdAt:string;voidedAt:string|null;voidReason:string|null;version:number;lesson:{date:string;subjectName:string;scopeName:string;teacherName:string}};
+export type PointPage=Paged<Point>&{summary:{reward:number;penalty:number;net:number}};
+export type PointLesson={id:string;date:string;subjectName:string;scopeName:string;ordinal:number};
+export type PointLessons={items:PointLesson[];students:(Contact&{studentNo:string})[];canGive:boolean;serverDate:string};
+export type KpiCriterion={key:string;name:string;staffKind:string;position:string;source:string;weight:number;maximum:number};
+export type KpiSnapshot={score:number|null;complete:boolean;measures:{key:string;name:string;source:string;weight:number;value:number|null;detail:string;evidence?:string}[];staffName:string;position:string;trackedFrom:string;calculatedAt:string};
+export type KpiResult={id:string;staffId:string;month:string;policyId:string;snapshot:KpiSnapshot;status:string;version:number;revision:number;approvedAt:string|null;reason:string};
+export type KpiCatalog={page:number;hasNext:boolean;staffTotal:number;staff:(Contact&{kind:string;position:string})[];policies:{id:string;effectiveMonth:string;criteria:KpiCriterion[];createdAt:string}[]};
+export const pointViews=[{id:'penalty-criteria',title:'Jarima ball mezonlari'},{id:'penalties',title:'Jarima ball'},{id:'reward-criteria',title:'Rag‘bat ball mezonlari'},{id:'rewards',title:'Rag‘bat ball'}];
+export const kpiViews=[{id:'criteria',title:'KPI mezonlari'},{id:'evaluation',title:'Baholash'},{id:'results',title:'Natijalar'}];
+export const smsStates:Record<string,string>={NONE:'Tanlangan profil',QUEUED:'Navbatda',SENDING:'Yuborish boshlandi — holati noaniq',ACCEPTED:'Provayder qabul qildi',DELIVERED:'Yetkazildi',FAILED:'Yetkazilmadi',UNKNOWN:'Natijasi noaniq',SKIPPED:'Yuborilmadi'};
+export const statusNames:Record<string,string>={DRAFT:'Qoralama',PUBLISHED:'E’lon qilingan',WITHDRAWN:'Yakunlangan',APPROVED:'Tasdiqlangan',VOIDED:'Bekor qilingan'};
+
+export const channelNames:Record<string,string>={PLATFORM:'Platforma',SMS:'SMS',BOTH:'Platforma va SMS'};
