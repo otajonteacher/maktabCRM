@@ -1,3 +1,4 @@
+import {schoolClock} from './school-clock';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, NotFoundException, Post, Query, Req, Res } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
@@ -112,6 +113,7 @@ export class ReportsService {
         if (!this.available(a).includes(q.section))
             throw new ForbiddenException();
         const c = await this.choices(tx, r, a, q);
+        if(q.lessonState&&q.section!=='lessons')throw bad();
         if (!c.year)
             throw new ReportError('Avval o‘quv yilini yarating.', 400);
         const term = q.termId ? c.terms.find(t => t.id === q.termId) : undefined;
@@ -200,7 +202,7 @@ export class ReportsService {
     }
     // A single occurrence per series/date, even when multiple classes participate.
     // Saved snapshots survive edits to a series; unsaved future dates remain plans.
-    lessonCte(r: AuthRequest, q: ReportQuery, a: Access, c: Context) {
+    lessonCte(r: AuthRequest, q: ReportQuery, a: Access, c: {year:{id:string};from:string;to:string}) {
         const sid = r.actor.schoolId;
         const f = (alias: string) => {
             const l = Prisma.raw(alias);
@@ -211,7 +213,7 @@ export class ReportsService {
       ${a.staffId || q.teacherId ? Prisma.sql `AND ${l}."teacherId"=${a.staffId || q.teacherId}::uuid` : Prisma.empty}`;
         };
         return Prisma.sql `WITH sources AS (
-      SELECT s."id",s."seriesId",s."termId",s."teacherId",s."groupId",s."startDate",s."endDate",b."weekday",b."ordinal",b."startMinute",p."classId",p."subjectId",p."startDate" AS "planStart",p."endDate" AS "planEnd",bs."academicYearId",COALESCE(g."name",sc."code") AS "scopeName",su."name" AS "subjectName",concat_ws(' ',t."lastName",t."firstName",NULLIF(t."middleName",'')) AS "teacherName"
+      SELECT s."id",s."seriesId",s."termId",s."teacherId",s."groupId",GREATEST(s."startDate",bs."startDate",COALESCE(term."startDate",s."startDate")) AS "startDate",LEAST(s."endDate",bs."endDate",COALESCE(term."endDate"+1,s."endDate"),COALESCE(g."endDate",s."endDate")) AS "endDate",b."weekday",b."ordinal",b."startMinute",b."endMinute",rm."name" AS "roomName",p."mode"::text AS "mode",p."classId",p."subjectId",p."startDate" AS "planStart",p."endDate" AS "planEnd",bs."academicYearId",COALESCE(g."name",sc."code") AS "scopeName",su."name" AS "subjectName",concat_ws(' ',t."lastName",t."firstName",NULLIF(t."middleName",'')) AS "teacherName"
       FROM "ScheduleLesson" s JOIN "BellSlot" b ON b."id"=s."slotId" AND b."schoolId"=s."schoolId"
       JOIN "BellSchedule" bs ON bs."id"=b."scheduleId" AND bs."schoolId"=b."schoolId"
       LEFT JOIN "TeachingGroup" g ON g."id"=s."groupId" AND g."schoolId"=s."schoolId"
@@ -219,16 +221,18 @@ export class ReportsService {
       JOIN "SchoolClass" sc ON sc."id"=p."classId" AND sc."schoolId"=p."schoolId"
       JOIN "Subject" su ON su."id"=p."subjectId" AND su."schoolId"=p."schoolId"
       JOIN "StaffProfile" t ON t."id"=s."teacherId" AND t."schoolId"=s."schoolId"
+      JOIN "Room" rm ON rm."id"=s."roomId" AND rm."schoolId"=s."schoolId"
+      LEFT JOIN "Term" term ON term."id"=s."termId" AND term."schoolId"=s."schoolId"
       WHERE s."schoolId"=${sid} AND bs."academicYearId"=${c.year.id}::uuid AND s."startDate"<s."endDate"
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
     ), planned AS (
-      SELECT DISTINCT ON(s."seriesId",d.date) NULL::uuid AS id,s."seriesId",s."termId",s."teacherId",s."groupId",s."subjectId",d.date::date AS date,s."ordinal",s."startMinute",s."scopeName",s."subjectName",s."teacherName",false AS cancelled,NULL::text AS topic
+      SELECT DISTINCT ON(s."seriesId",d.date) NULL::uuid AS id,s."seriesId",s."termId",s."teacherId",s."groupId",s."subjectId",d.date::date AS date,s."ordinal",s."startMinute",s."endMinute",s."roomName",s."mode",s."scopeName",s."subjectName",s."teacherName",false AS cancelled,NULL::text AS topic
       FROM sources s CROSS JOIN LATERAL generate_series(GREATEST(s."startDate",s."planStart",${c.from}::date)::timestamp,LEAST(s."endDate"-1,s."planEnd"-1,${c.to}::date)::timestamp,interval '1 day') d(date)
       WHERE EXTRACT(ISODOW FROM d.date)=s."weekday" ${f('s')}
       AND NOT EXISTS(SELECT 1 FROM "JournalLesson" j WHERE j."schoolId"=${sid} AND j."seriesId"=s."seriesId" AND j."date"=d.date::date)
       ORDER BY s."seriesId",d.date,s."startDate" DESC,s."id"
     ), saved AS (
-      SELECT l."id",l."seriesId",l."termId",l."teacherId",l."groupId",l."subjectId",l."date",l."ordinal",l."startMinute",l."scopeName",l."subjectName",l."teacherName",l."cancelled",l."topic"
+      SELECT l."id",l."seriesId",l."termId",l."teacherId",l."groupId",l."subjectId",l."date",l."ordinal",l."startMinute",l."endMinute",l."roomName",l."mode",l."scopeName",l."subjectName",l."teacherName",l."cancelled",l."topic"
       FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."academicYearId"=${c.year.id}::uuid AND l."date" BETWEEN ${c.from}::date AND ${c.to}::date ${f('l')}
       ${q.classId ? Prisma.sql `AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l."id" AND p."classId"=${q.classId}::uuid)` : Prisma.empty}
     ), lessons AS(SELECT * FROM planned UNION ALL SELECT * FROM saved)`;
@@ -294,6 +298,8 @@ export class ReportsService {
         return { metrics, tables: [this.table('attendance', 'O‘quvchilar davomati', [{ key: 'studentNo', label: 'Ichki raqam' }, { key: 'name', label: 'O‘quvchi' }, { key: 'present', label: 'Keldi' }, { key: 'late', label: 'Kechikdi' }, { key: 'absent', label: 'Sababsiz' }, { key: 'excused', label: 'Sababli' }, { key: 'unknown', label: 'Belgilanmagan' }, { key: 'rate', label: 'Davomat', kind: 'percent' }], rows, q.page, all)], notes: ['Davomat ochilgan jurnal darslaridagi ro‘yxat asosida hisoblanadi. Ochilmagan darslar “Darslar va jurnal”da ko‘rsatiladi.', 'Kelajakdagi va bekor qilingan darslar hisoblanmaydi. Sababli qoldirish foiz maxrajida qoladi; belgilanmagan yozuvlar qolmaydi.'], chart: { title: 'Davomat yozuvlari', items: [{ name: 'Keldi', value: totals.present }, { name: 'Kechikdi', value: totals.late }, { name: 'Sababsiz', value: totals.absent }, { name: 'Sababli', value: totals.excused }, { name: 'Belgilanmagan', value: totals.unknown }] } };
     }
     async lessons(tx: Tx, r: AuthRequest, q: ReportQuery, a: Access, c: Context, all: boolean) {
+        const clock=schoolClock();
+        const incomplete=q.lessonState?Prisma.sql`WHERE NOT cancelled AND (date<${clock.date}::date OR date=${clock.date}::date AND "endMinute"<=${clock.minute}) AND (id IS NULL OR btrim(COALESCE(topic,''))='')`:Prisma.empty;
         const [summary] = await tx.$queryRaw<{
             total: number;
             recorded: number;
@@ -304,14 +310,14 @@ export class ReportsService {
       count(*) FILTER(WHERE NOT cancelled AND date<=${schoolToday()}::date AND id IS NOT NULL AND trim(topic)<>'')::int AS recorded,
       count(*) FILTER(WHERE cancelled)::int AS cancelled,
       count(*) FILTER(WHERE NOT cancelled AND date<=${schoolToday()}::date AND id IS NULL)::int AS unopened,
-      count(*) FILTER(WHERE NOT cancelled AND date<=${schoolToday()}::date AND id IS NOT NULL AND trim(topic)='')::int AS missing FROM lessons`);
+      count(*) FILTER(WHERE NOT cancelled AND date<=${schoolToday()}::date AND id IS NOT NULL AND trim(topic)='')::int AS missing FROM lessons ${incomplete}`);
         const rows = await tx.$queryRaw<ReportRow[]>(Prisma.sql `${this.lessonCte(r, q, a, c)} SELECT l.id,l.date::text AS date,l.ordinal,l."scopeName" AS scope,l."subjectName" AS subject,l."teacherName" AS teacher,
       CASE WHEN l.cancelled THEN 'Bekor qilingan' WHEN l.date>${schoolToday()}::date THEN 'Kelajakdagi dars' WHEN l.id IS NULL THEN 'Jurnal ochilmagan' WHEN trim(l.topic)='' THEN 'Mavzu kiritilmagan' ELSE 'O‘tilgani qayd etilgan' END AS state,
       (SELECT count(*)::int FROM "JournalParticipant" p WHERE p."schoolId"=${r.actor.schoolId} AND p."lessonId"=l.id AND p."attendance"='UNKNOWN' ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}) AS unknown
-      FROM lessons l ORDER BY l.date DESC,l.ordinal,l."seriesId" LIMIT ${all ? 10001 : PAGE} OFFSET ${all ? 0 : (q.page - 1) * PAGE}`);
+      FROM lessons l ${incomplete} ORDER BY l.date DESC,l.ordinal,l."seriesId" LIMIT ${all ? 10001 : PAGE} OFFSET ${all ? 0 : (q.page - 1) * PAGE}`);
         limit(rows);
         const metrics: ReportMetric[] = [{ label: 'Jadvaldagi darslar', value: summary.total, note: 'Har bir seriya/sana bir marta', section: 'lessons' }, { label: 'O‘tilgani qayd etilgan', value: summary.recorded, note: 'Jurnal ochilgan va mavzu kiritilgan' }, { label: 'Bekor qilingan', value: summary.cancelled, note: 'Tarixdagi bekor qilingan darslar' }, { label: 'Jurnal ochilmagan', value: summary.unopened, note: 'Bugungacha rejalashtirilgan darslar' }, { label: 'Mavzu kiritilmagan', value: summary.missing, note: 'Bugungacha ochilgan darslar' }];
-        return { metrics, tables: [{ ...this.table('lessons', 'Darslar ro‘yxati', [{ key: 'date', label: 'Sana' }, { key: 'ordinal', label: 'Dars' }, { key: 'scope', label: 'Sinf / guruh' }, { key: 'subject', label: 'Fan' }, { key: 'teacher', label: 'O‘qituvchi' }, { key: 'state', label: 'Holati' }, { key: 'unknown', label: 'Davomati belgilanmagan' }], rows, 1, true), total: summary.total }], notes: ['“O‘tilgani qayd etilgan” belgisi jurnal va mavzu mavjudligini bildiradi; darsning amalda o‘tilganini mustaqil tasdiqlamaydi.', 'Daraja guruhi darsi bir nechta sinfga tegishli bo‘lsa ham umumiy hisobda bir marta sanaladi. Jadvaldan olib tashlangan, jurnali ochilmagan eski darslar bu ro‘yxatda tiklanmaydi.'] };
+        return { metrics, tables: [{ ...this.table('lessons', 'Darslar ro‘yxati', [{ key: 'date', label: 'Sana' }, { key: 'ordinal', label: 'Dars' }, { key: 'scope', label: 'Sinf / guruh' }, { key: 'subject', label: 'Fan' }, { key: 'teacher', label: 'O‘qituvchi' }, { key: 'state', label: 'Holati' }, { key: 'unknown', label: 'Davomati belgilanmagan' }], rows, 1, true), total: summary.total }], notes: ['“O‘tilgani qayd etilgan” belgisi jurnal va mavzu mavjudligini bildiradi; darsning amalda o‘tilganini mustaqil tasdiqlamaydi.', 'To‘ldirilmagan holati tanlansa, faqat vaqti tugagan, ochilmagan yoki mavzusi bo‘sh darslar ko‘rinadi. Daraja guruhi darsi bir nechta sinfga tegishli bo‘lsa ham umumiy hisobda bir marta sanaladi. Jadvaldan olib tashlangan, jurnali ochilmagan eski darslar bu ro‘yxatda tiklanmaydi.'] };
     }
     async grades(tx: Tx, r: AuthRequest, q: ReportQuery, a: Access, c: Context, all: boolean) {
         const sid = r.actor.schoolId;

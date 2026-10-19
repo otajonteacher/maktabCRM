@@ -1,3 +1,4 @@
+import {overdueBalances} from './finance-overdue';
 import { contractView, approvalView, discountView, serviceView, policyView, permissionView, periodView } from './finance-views';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma, FinanceOperation, FinanceInvoice } from '@prisma/client';
@@ -721,7 +722,7 @@ export class FinanceService {
             const condition = q.state === 'DEBT' ? Prisma.sql `sum("debtDelta")>0` : q.state === 'ADVANCE' ? Prisma.sql `sum("advanceDelta")>0` : Prisma.sql `sum("debtDelta")=0`;
             const found = await tx.$queryRaw<{
                 studentId: string;
-            }[]>(Prisma.sql `SELECT "studentId" FROM "FinanceOperation" WHERE "schoolId"=${r.actor.schoolId} ${privateScope} GROUP BY "studentId" HAVING ${condition} LIMIT 10001`);
+            }[]>(q.state==='OVERDUE'?Prisma.sql`SELECT DISTINCT "studentId" FROM (${overdueBalances(r.actor.schoolId,schoolToday())}) due WHERE balance>0 ${privateScope} LIMIT 10001`:Prisma.sql `SELECT "studentId" FROM "FinanceOperation" WHERE "schoolId"=${r.actor.schoolId} ${privateScope} GROUP BY "studentId" HAVING ${condition} LIMIT 10001`);
             cap(found, 10000);
             const wanted = new Set(found.map(x => x.studentId));
             ids = ids ? ids.filter(id => wanted.has(id)) : [...wanted];
@@ -842,7 +843,7 @@ export class FinanceService {
             const [overdue] = await tx.$queryRaw<{
                 amount: Prisma.Decimal;
                 students: bigint;
-            }[]> `SELECT COALESCE(sum(balance),0)::numeric amount,count(DISTINCT "studentId") FILTER(WHERE balance>0) students FROM (SELECT i."studentId",i."total"+COALESCE((SELECT sum(o."invoiceDelta") FROM "FinanceOperation" o WHERE o."invoiceId"=i."id" AND o."kind"='ADJUSTMENT'),0)-COALESCE((SELECT sum(a."amount") FROM "FinanceAllocation" a WHERE a."invoiceId"=i."id"),0) balance FROM "FinanceInvoice" i WHERE i."schoolId"=${sid} AND i."status"='ISSUED' AND i."dueDate"<${todayDate()}::date) x`;
+            }[]>(Prisma.sql`SELECT COALESCE(sum(balance),0)::numeric amount,count(DISTINCT "studentId") FILTER(WHERE balance>0) students FROM (${overdueBalances(sid,schoolToday())}) x`);
             return { month, asOf: schoolToday(), issued: textMoney(issued.amount), netCash: textMoney(cash._sum.cashDelta ?? 0), debt: textMoney(balances._sum.debtDelta ?? 0), advance: textMoney(balances._sum.advanceDelta ?? 0), overdue: textMoney(overdue.amount), overdueStudents: Number(overdue.students), pending, period: period ? { month, closedAt: period.closedAt, version: period.version, snapshot: period.snapshot } : null, access: a };
         });
     }

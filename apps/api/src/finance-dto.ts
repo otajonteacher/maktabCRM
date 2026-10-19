@@ -21,7 +21,7 @@ export class FinanceQuery {
     @MaxLength(80)
     q?: string;
     @IsOptional()
-    @IsIn(['ALL', 'DEBT', 'ADVANCE', 'FREE'])
+    @IsIn(['ALL', 'DEBT', 'ADVANCE', 'FREE', 'OVERDUE'])
     state?: string;
     @Type(() => Number)
     @IsInt()

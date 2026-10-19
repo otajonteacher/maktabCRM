@@ -1,3 +1,4 @@
+import {DirectorHomeController,DirectorHomeService} from './director-home';
 import { ArgumentsHost, Catch, Controller, ExceptionFilter, Get, HttpException, Module, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
@@ -41,7 +42,7 @@ class SafeErrors implements ExceptionFilter {
     host.switchToHttp().getResponse<Response>().status(status).json({message: messages[status] || 'Amal bajarilmadi.'});
   }
 }
-@Module({controllers: [StaffAccessController,UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [StaffAccessService,UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
+@Module({controllers: [DirectorHomeController,StaffAccessController,UsersController, PasswordController, ReportsController, FinanceController, JournalController, ScheduleImportController, ScheduleController, HealthController, AuthController, SchoolController, AuditController, AcademicController, StaffController, TeacherImportController, StudentController, GuardianController,StudentImportController,GroupController,GroupImportController,GroupExportController], providers: [DirectorHomeService,StaffAccessService,UsersService, ReportsService, FinanceService, JournalService, ScheduleImportService, ScheduleService, Database, AuthService, AcademicService, StaffService, TeacherImportService, StudentService, ImportUploadSlots,StudentImportService, StudentExportService,GroupService,GroupImportService,GroupExportService, {provide: APP_GUARD, useClass: SecurityGuard}]})
 export class AppModule {}
 export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});
