@@ -1346,7 +1346,19 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts(rows,'groups')),scheme.id);expect(uploaded.status).toBe(201);expect(uploaded.data.status).toBe('READY');
   const started=performance.now(),saved=await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(performance.now()-started).toBeLessThan(10000);console.info('5000-group confirmation request: '+Math.round(performance.now()-started)+' ms');
   expect(await db.groupMember.count()).toBe(5000);expect(await db.student.count()).toBe(5000);expect(await db.classEnrollment.count()).toBe(5000);expect((await db.groupMember.groupBy({by:['groupId'],_count:true})).every(r=>r._count===500)).toBe(true);
-  const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,response.data.message).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
+  // Keep the public 500 response private while exposing only a non-sensitive
+  // database error code in this synthetic regression's assertion diagnostics.
+  const service=app.get(require('../apps/api/dist/groups').GroupService),roster=service.roster.bind(service);
+  let failureCode:string|undefined;
+  vi.spyOn(service,'roster').mockImplementationOnce(async(...args:unknown[])=>{
+   try{return await roster(...args);}catch(error){
+    const e=error as {code?:unknown;meta?:{code?:unknown};message?:unknown};
+    failureCode=[e.code,e.meta?.code].filter(code=>typeof code==='string'&&/^(?:P\d{4}|[0-9A-Z]{5})$/.test(code)).join('/')||'UNKNOWN';
+    if(typeof e.message==='string'&&/transaction.*(?:closed|expired)|timed out/i.test(e.message))failureCode+=':TRANSACTION_EXPIRED';
+    throw error;
+   }
+  });
+  const response=await a.send('/groups/schemes/'+scheme.id+'/roster?page=200');expect(response.status,JSON.stringify({message:response.data.message,failureCode})).toBe(200);const last=response.data;expect(last.total).toBe(5000);expect(last.items).toHaveLength(25);expect(last.hasNext).toBe(false);
  },60_000);
  it('denies foreign-school IDs/cursors and writes without exposing their pupils or groups',async()=>{
   const {a,year,scheme,group,student,subject,schoolClass}=await groupFixture();const schoolId='group-foreign-'+randomUUID();// This isolated test temporarily permits a second synthetic school to prove service scoping beyond the production singleton guard.
