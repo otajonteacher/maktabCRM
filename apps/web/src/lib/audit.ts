@@ -119,7 +119,7 @@ export const roleNames: Record<string, string> = {
   ANONYMOUS: "Kirish urinishi",
 };
 export const fieldNames: Record<string, string> = {
-  examId:'Imtihon',variantId:'Imtihon varianti',questionCount:'Savollar soni',scopeCount:'Sinf/guruhlar soni',variantCount:'Variantlar soni',rawScore:'Yig‘ilgan ball',percent:'Natija, foiz',answered:'Javob berilgan savollar',number:'Urinish raqami',deadline:'Topshirish muddati',results:'Natijalar soni',
+  examId:'Imtihon',variantId:'Imtihon varianti',questionCount:'Savollar soni',scopeCount:'Sinf/guruhlar soni',variantCount:'Variantlar soni',rawScore:'Yig‘ilgan ball',percent:'Natija, foiz',answered:'Javob berilgan savollar',number:'Urinish raqami',deadline:'Topshirish muddati',
 
   replacesId: 'Oldingi siyosat versiyasi',
   topic: 'Dars mavzusi', privateNote: 'O‘qituvchining shaxsiy qaydi', marks: 'Baho o‘zgarishlari', attendance: 'Davomat o‘zgarishlari', late: 'Kech kiritilgan yozuv', minimumCount: 'Minimal baholar soni', rounding: 'Yaxlitlash', annualPrecision: 'Yillik hisoblash aniqligi', retake: 'Qayta topshirish qoidasi', policyIds: 'Formula versiyalari', results: 'Yakunlangan natijalar soni', scopeId: 'Sinf yoki guruh manbasi', profileId: 'Profil', canRead: 'Jurnalni ko‘rish', canCorrect: 'Jurnalni tuzatish', canReopen: 'Jurnalni qayta ochish',

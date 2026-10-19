@@ -69,7 +69,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   function go(value: string) {setOpen(false); router.push(value === 'home' ? '/dashboard' : `/dashboard/${value}`);}
   async function save(e: FormEvent) {e.preventDefault(); if (!draft) return; setBusy(true); setError(''); setNotice(''); try {const saved = await api<School>('/school',{method:'PATCH',body:JSON.stringify(draft)}); setSchool(saved); setDraft(saved); await refresh(); setNotice('Maktab sozlamalari saqlandi. O‘zgarish auditga yozildi.');} catch(e) {setError(e instanceof Error ? e.message : 'Saqlanmadi.');} finally {setBusy(false);}}
   async function logout() {try {await api('/auth/logout',{method:'POST'}); window.location.assign('/login');} catch {setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');}}
-  if(user&&page==='exams'&&user.role!=='DIRECTOR')return <ExamWorkspace name={user.name} role={user.role} view={examView}/>;
+  if(user&&page==='exams'&&user.role!=='DIRECTOR')return ['TEACHER','PARENT','STUDENT'].includes(user.role)?<ExamWorkspace name={user.name} role={user.role} view={examView}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&['messages','announcements','points','kpi','inbox'].includes(page)&&user.role!=='DIRECTOR')return <CommunityWorkspace name={user.name} role={user.role} page={page as CommunityPage} view={communityView}/>;
   if(user&&page==='staff-access'&&user.role!=='DIRECTOR')return user.role==='ASSISTANT'?<StaffAccessWorkspace name={user.name} role={user.role}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='users'&&user.role!=='DIRECTOR')return <UnavailableWorkspace name={user.name} role={user.role}/>;
