@@ -7,6 +7,10 @@ Tanlangan sahifa ichki menyuda belgilanadi. Telefonda havola tanlanganda yon men
 Yon menyuning skroll chizig‘i yashirilgan; sichqoncha, klaviatura va telefon orqali
 surish saqlangan. Qabulxona (Lidlar) bandi buyurtmachi qaroriga ko‘ra menyudan olib tashlangan.
 
+Direktor yon menyusi to‘q ko‘k (`#14213D`), tanlangan band sariq (`#FCA311`).
+Yozuv, ikonlar, qulfchalar va fokus belgisi shu fonga moslashtirilgan. Bu ranglar
+faqat direktor yon menyusiga tegishli; sahifalardagi maktab brendi saqlanadi.
+
 ## Hozircha qulfli bandlar
 
 | Band | Holati |
