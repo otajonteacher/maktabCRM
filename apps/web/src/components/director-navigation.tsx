@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   Award, BookOpen, Briefcase, CalendarDays, ChartColumn, CheckCircle2,
   ChevronDown, ChevronRight, ClipboardList, GraduationCap, Layers,
-  LockKeyhole, MessagesSquare, Settings, ShieldCheck, Target, TrendingUp,
+  LockKeyhole, MessagesSquare, Settings, ShieldCheck, TrendingUp,
   Wallet, type LucideIcon,
 } from 'lucide-react';
 import type { AcademicKind } from '@/lib/academic';
@@ -45,7 +45,6 @@ function entries(p: Props): Section[] {
   return [
     { id: 'main', label: 'ASOSIY', entries: [
       link('home', 'Bosh sahifa', '', p.page === 'home', ChartColumn),
-      { id: 'leads', label: 'Qabulxona (Lidlar)', icon: Target, unavailable: 'Qabulxona va lidlar bo‘limi keyin qo‘shiladi.' },
     ] },
     { id: 'education', label: 'O‘QUV JARAYONI', entries: [
       { id: 'students', label: 'O‘quvchilar', icon: GraduationCap, children: [

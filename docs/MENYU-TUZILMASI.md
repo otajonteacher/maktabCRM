@@ -4,12 +4,13 @@ Mavjud direktor sahifalari beshta bo‘limga guruhlandi: **Asosiy**, **O‘quv j
 **Kadrlar va nazorat (HR)**, **Moliya va hisobot**, **Tizim va aloqa**.
 Ichki menyular dastlab ochiq; sarlavhasidan yopish va qayta ochish mumkin.
 Tanlangan sahifa ichki menyuda belgilanadi. Telefonda havola tanlanganda yon menyu yopiladi.
+Yon menyuning skroll chizig‘i yashirilgan; sichqoncha, klaviatura va telefon orqali
+surish saqlangan. Qabulxona (Lidlar) bandi buyurtmachi qaroriga ko‘ra menyudan olib tashlangan.
 
 ## Hozircha qulfli bandlar
 
 | Band | Holati |
 | --- | --- |
-| Qabulxona (Lidlar) | Alohida lidlar sahifasi hali yo‘q. |
 | Ota-onalar | Alohida umumiy ro‘yxat sahifasi hali yo‘q. Mavjud ota-ona/vasiy amallari o‘quvchi kartasida ishlaydi. |
 | Xarajatlar va Ish haqi | Alohida xarajat va ish haqi sahifalari hali yo‘q. |
 | SMS shlyuz | Shlyuzni sozlash interfeysi hali yo‘q. Mavjud SMS yuborish, limit va yetkazish holatlari Xabarlar sahifasida qoladi. |
