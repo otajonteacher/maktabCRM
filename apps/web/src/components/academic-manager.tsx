@@ -19,8 +19,8 @@ async function allOptions(path:string,signal?:AbortSignal):Promise<AcademicRecor
   do {const params=new URLSearchParams({limit:'100'});if(cursor)params.set('cursor',cursor);const result:AcademicPage=await api(`${path}?${params}`,{signal});items.push(...result.items);cursor=result.nextCursor;if(cursor&&items.length>=1000)throw new Error('Tanlov ro‘yxati juda katta. Ma’lumotni filtrlash kerak.');}while(cursor);
   return items;
 }
-export function AcademicManager({classes=false,onStructure}:{classes?:boolean;onStructure:()=>void}) {
-  const [kind,setKind]=useState<AcademicKind>(classes?'classes':'years');
+export function AcademicManager({classes=false,initialKind='years',onSectionChange,onStructure}:{classes?:boolean;initialKind?:AcademicKind;onSectionChange?:(kind:AcademicKind)=>void;onStructure:()=>void}) {
+  const [kind,setKind]=useState<AcademicKind>(classes?'classes':initialKind);
   const [years,setYears]=useState<AcademicRecord[]>([]);const [rooms,setRooms]=useState<AcademicRecord[]>([]);const [yearId,setYearId]=useState('');const [optionsReady,setOptionsReady]=useState(false);
   const [rows,setRows]=useState<AcademicRecord[]>([]);const [total,setTotal]=useState(0);const [next,setNext]=useState<string|null>(null);const [cursors,setCursors]=useState<(string|null)[]>([null]);
   const [query,setQuery]=useState('');const [queryDraft,setQueryDraft]=useState('');const [filter,setFilter]=useState('');const [revision,setRevision]=useState(0);
@@ -28,6 +28,7 @@ export function AcademicManager({classes=false,onStructure}:{classes?:boolean;on
   const [busy,setBusy]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');
   const [deleting,setDeleting]=useState<DeleteTarget|null>(null);
   const [editing,setEditing]=useState<AcademicRecord|null>(null);const [formOpen,setFormOpen]=useState(false);const [dirty,setDirty]=useState(false);const [formError,setFormError]=useState('');const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(!classes){setKind(initialKind);setQuery('');setQueryDraft('');setFilter('');setCursors([null]);setBusy(true);setNotice('');}},[classes,initialKind]);
   const selectedYear=years.find(row=>row.id===yearId);const lockedYear=['CLOSED','ARCHIVED'].includes(selectedYear?.status??'');
   useEffect(()=>{
     const controller=new AbortController();setOptionsReady(false);setOptionsError('');
@@ -46,7 +47,7 @@ export function AcademicManager({classes=false,onStructure}:{classes?:boolean;on
   useEffect(()=>{if(formOpen)dialog.current?.showModal();else dialog.current?.close();},[formOpen]);
   useEffect(()=>{if(!formOpen||!dirty)return;const handle=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',handle);return()=>window.removeEventListener('beforeunload',handle);},[formOpen,dirty]);
   function close(){if(saving)return;if(dirty&&!window.confirm('Saqlanmagan o‘zgarishlar bor. Oynani yopasizmi?'))return;setFormOpen(false);setDirty(false);}
-  function changeKind(value:AcademicKind){setKind(value);setQuery('');setQueryDraft('');setFilter('');setCursors([null]);setBusy(true);setNotice('');}
+  function changeKind(value:AcademicKind){setKind(value);setQuery('');setQueryDraft('');setFilter('');setCursors([null]);setBusy(true);setNotice('');if(!classes)onSectionChange?.(value);}
   function open(row:AcademicRecord|null){setEditing(row);setFormError('');setDirty(false);setFormOpen(true);}
   function refresh(){setBusy(true);setCursors([null]);setRevision(value=>value+1);}
   async function save(e:FormEvent<HTMLFormElement>){
