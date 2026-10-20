@@ -1,0 +1,148 @@
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, Exam, ExamScope } from '@prisma/client';
+import { JournalService } from './journal';
+import { AuthRequest } from './security';
+import { ExamError, examFail, examStamp } from './exam-rules';
+import { ExamQuery, QuestionQuery, QuestionBody } from './exam-dto';
+export type ExamTx = Prisma.TransactionClient;
+export const examJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
+export const examName = (p: {
+    lastName: string;
+    firstName: string;
+    middleName: string;
+}) => [p.lastName, p.firstName, p.middleName].filter(Boolean).join(' ');
+export type ExamAccess = {
+    manage: boolean;
+    staffId: string | null;
+    studentIds: string[];
+    subjects: string[];
+};
+const bankSelect = {id:true,subjectId:true,grade:true,topic:true,difficulty:true,kind:true,text:true,options:true,answer:true,maxPoints:true,active:true,version:true} as const;
+export const examSummary = { id: true, name: true, kind: true, mode: true, academicYearId: true, termId: true, subjectId: true, startsAt: true, endsAt: true, duration: true, status: true, passingPercent: true, maximumAttempts: true, retakeRule: true, countInJournal: true, assessmentKind: true, roomId: true, invigilatorId: true, version: true } as const;
+@Injectable()
+export class ExamCore {
+    constructor(readonly journal: JournalService) { }
+    admin(r: AuthRequest) { if (r.actor.role !== 'DIRECTOR')
+        throw new ForbiddenException(); }
+    record(tx: ExamTx, r: AuthRequest, action: string, id: string, after: unknown, before?: unknown, reason?: string) { return this.journal.record(tx, r, action, id, after, before, reason); }
+    async access(tx: ExamTx, r: AuthRequest): Promise<ExamAccess> {
+        if (r.actor.role === 'DIRECTOR')
+            return { manage: true, staffId: null, studentIds: [], subjects: [] };
+        if (r.actor.role === 'TEACHER') {
+            const staff = await tx.staffProfile.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, active: true, kind: 'TEACHER' }, select: { id: true, subjects: { where: { active: true }, select: { subjectId: true } } } });
+            if (staff)
+                return { manage: false, staffId: staff.id, studentIds: [], subjects: staff.subjects.map(s => s.subjectId) };
+        }
+        if (r.actor.role === 'STUDENT') {
+            const student = await tx.student.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { id: true } });
+            if (student)
+                return { manage: false, staffId: null, studentIds: [student.id], subjects: [] };
+        }
+        if (r.actor.role === 'PARENT') {
+            const now = new Date(), links = await tx.studentGuardian.findMany({ where: { schoolId: r.actor.schoolId, guardian: { schoolId: r.actor.schoolId, userId: r.actor.id }, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, select: { studentId: true }, take: 101 });
+            if (links.length > 100)
+                examFail('Bog‘langan o‘quvchilar soni chegaradan oshgan.', 400);
+            return { manage: false, staffId: null, studentIds: links.map(l => l.studentId), subjects: [] };
+        }
+        throw new ForbiddenException();
+    }
+    where(r: AuthRequest, a: ExamAccess): Prisma.ExamWhereInput { return { schoolId: r.actor.schoolId, ...(a.manage ? {} : a.staffId ? { OR: [{ AND: [{ subjectId: { in: a.subjects } }, { scopes: { some: { schoolId: r.actor.schoolId, teacherId: a.staffId } } }] }, { invigilatorId: a.staffId }] } : { status: { notIn: ['DRAFT', 'CANCELLED'] }, participants: { some: { schoolId: r.actor.schoolId, studentId: { in: a.studentIds } } } }) }; }
+    async exam(tx: ExamTx, r: AuthRequest, id: string, a: ExamAccess) { const e = await tx.exam.findFirst({ where: { id, ...this.where(r, a) } }); if (!e)
+        throw new NotFoundException(); return e; }
+    version(e: {
+        version: number;
+    }, version: number) { if (e.version !== version)
+        examFail('Ma’lumot yangilangan. Qayta oching.'); }
+    async scope(tx: ExamTx, r: AuthRequest, id: string, e: Pick<Exam, 'subjectId' | 'academicYearId' | 'startsAt'>) {
+        const sid = r.actor.schoolId, date = new Date(examStamp(e.startsAt));
+        const plan = await tx.classTeachingPlan.findFirst({ where: { id, schoolId: sid, mode: 'WHOLE_CLASS', subjectId: e.subjectId, startDate: { lte: date }, endDate: { gt: date }, schoolClass: { schoolId: sid, academicYearId: e.academicYearId, active: true } }, include: { schoolClass: { select: { code: true } } } });
+        if (plan?.teacherId)
+            return { sourceId: id, mode: 'WHOLE_CLASS', name: plan.schoolClass.code, teacherId: plan.teacherId, classId: plan.classId };
+        const group = await tx.teachingGroup.findFirst({ where: { id, schoolId: sid, active: true, deletedAt: null, startDate: { lte: date }, endDate: { gt: date }, scheme: { schoolId: sid, subjectId: e.subjectId, academicYearId: e.academicYearId, active: true, deletedAt: null, startDate: { lte: date }, endDate: { gt: date } } }, include: { scheme: { select: { mode: true } } } });
+        if (!group)
+            examFail('Sinf yoki guruhning fan rejasi shu sanada amal qilmaydi.', 400);
+        const teachers = await tx.groupTeacherAssignment.findMany({ where: { schoolId: sid, groupId: id, startDate: { lte: date }, endDate: { gt: date } }, select: { teacherId: true }, take: 2 });
+        if (teachers.length !== 1)
+            examFail('Guruhga shu sana uchun bitta o‘qituvchi biriktirilishi kerak.', 400);
+        return { sourceId: id, mode: group.scheme.mode, name: group.name, teacherId: teachers[0].teacherId, classId: null };
+    }
+    async openPeriod(tx: ExamTx, e: Exam) { if (!await tx.term.count({ where: { id: e.termId, schoolId: e.schoolId, academicYearId: e.academicYearId, status: { not: 'CLOSED' }, academicYear: { status: { notIn: ['CLOSED', 'ARCHIVED'] } } } }))
+        examFail('Chorak yoki o‘quv yili yopilgan. Avval vakolat bilan qayta oching.'); }
+    async teacher(tx: ExamTx, r: AuthRequest, id: string, subjectId: string, date: Date) {
+        if (!await tx.staffProfile.count({ where: { id, schoolId: r.actor.schoolId, active: true, kind: 'TEACHER', startDate: { lte: date }, OR: [{ endDate: null }, { endDate: { gte: date } }], subjects: { some: { schoolId: r.actor.schoolId, subjectId, active: true } } } }))
+            examFail('Fan bo‘yicha faol, malakali o‘qituvchi kerak.', 400);
+    }
+    async roster(tx: ExamTx, r: AuthRequest, e: Exam, scopes: ExamScope[]) {
+        const date = new Date(examStamp(e.startsAt)), result: {
+            scopeId: string;
+            studentId: string;
+            classId: string;
+            classCode: string;
+            studentName: string;
+            studentNo: string;
+        }[] = [], seen = new Set<string>();
+        for (const scope of scopes) {
+            const source = await this.scope(tx, r, scope.sourceId, e);
+            if (source.teacherId !== scope.teacherId)
+                examFail('O‘qituvchi biriktiruvi o‘zgargan. Qoralamani yangilang.');
+            await this.teacher(tx, r, scope.teacherId, e.subjectId, date);
+            const students = await tx.classEnrollment.findMany({ where: { schoolId: r.actor.schoolId, startDate: { lte: date }, endDate: { gt: date }, student: { schoolId: r.actor.schoolId, status: 'ACTIVE' }, ...(source.classId ? { classId: source.classId } : { groupMemberships: { some: { schoolId: r.actor.schoolId, groupId: scope.sourceId, startDate: { lte: date }, endDate: { gt: date } } } }) }, select: { studentId: true, classId: true, schoolClass: { select: { code: true } }, student: { select: { studentNo: true, lastName: true, firstName: true, middleName: true } } }, take: 5001 });
+            if (!students.length)
+                examFail(scope.name + ' uchun o‘quvchilar topilmadi.', 400);
+            for (const s of students) {
+                if (seen.has(s.studentId))
+                    examFail('O‘quvchi ikki tanlangan guruhga kiradi. Qamrovni aniqlashtiring.', 400);
+                seen.add(s.studentId);
+                result.push({ scopeId: scope.id, studentId: s.studentId, classId: s.classId, classCode: s.schoolClass.code, studentName: examName(s.student), studentNo: s.student.studentNo });
+            }
+            if (result.length > 5000)
+                examFail('Bitta imtihonda eng ko‘pi 5 000 o‘quvchi bo‘lishi mumkin.', 400);
+        }
+        return result;
+    }
+    async retakeConflict(tx: ExamTx, r: AuthRequest, from: Date, until: Date, studentIds: string[], teacherIds: string[], roomId: string | null, exclude: string) {
+        return !!await tx.examAttempt.count({ where: { schoolId: r.actor.schoolId, examId: { not: exclude }, availableFrom: { lt: until }, availableUntil: { gt: from }, state: { in: ['CREATED', 'ACTIVE'] }, exam: { status: { notIn: ['DRAFT', 'CANCELLED'] } }, OR: [{ studentId: { in: studentIds } }, { exam: { OR: [...(roomId ? [{ roomId }] : []), { invigilatorId: { in: teacherIds } }, { scopes: { some: { teacherId: { in: teacherIds } } } }] } }] } });
+    }
+    async catalog(r: AuthRequest) {
+        return this.journal.read(r, async (tx) => {
+            const a = await this.access(tx, r);
+            if (!a.manage)
+                return { manage: false, role: r.actor.role, serverNow: new Date(), years: [], terms: [], subjects: [], courses: [], rooms: [], teachers: [], lessons: [] };
+            const sid = r.actor.schoolId, years = await tx.academicYear.findMany({ where: { schoolId: sid, status: { notIn: ['CLOSED', 'ARCHIVED'] } }, select: { id: true, name: true, startDate: true, endDate: true }, take: 30, orderBy: { startDate: 'desc' } });
+            const terms = await tx.term.findMany({ where: { schoolId: sid, academicYearId: { in: years.map(y => y.id) } }, select: { id: true, name: true, academicYearId: true, startDate: true, endDate: true, status: true }, orderBy: { order: 'asc' }, take: 150 });
+            const subjects = await tx.subject.findMany({ where: { schoolId: sid, active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 501 });
+            if (subjects.length > 500)
+                examFail('Fanlar tanlovini toraytiring.', 400);
+            const plans = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, mode: 'WHOLE_CLASS', schoolClass: { academicYearId: { in: years.map(y => y.id) } } }, select: { id: true, subjectId: true, schoolClass: { select: { code: true, academicYearId: true } }, teacherId: true }, take: 5001 });
+            const groups = await tx.teachingGroup.findMany({ where: { schoolId: sid, active: true, deletedAt: null, scheme: { academicYearId: { in: years.map(y => y.id) }, active: true, deletedAt: null } }, select: { id: true, name: true, scheme: { select: { subjectId: true, academicYearId: true, mode: true } } }, take: 5001 });
+            if (plans.length > 5000 || groups.length > 5000)
+                examFail('Fan rejalari tanlovi chegaradan oshdi.', 400);
+            const rooms = await tx.room.findMany({ where: { schoolId: sid, active: true }, select: { id: true, name: true }, take: 500 });
+            const teachers = await tx.staffProfile.findMany({ where: { schoolId: sid, active: true, kind: 'TEACHER' }, select: { id: true, lastName: true, firstName: true, middleName: true }, take: 1000 });
+            const lessons: unknown[] = [];
+            return { manage: true, role: r.actor.role, serverNow: new Date(), years, terms, subjects, rooms, teachers: teachers.map(t => ({ id: t.id, name: examName(t) })), lessons, courses: [...plans.map(p => ({ id: p.id, name: p.schoolClass.code, subjectId: p.subjectId, academicYearId: p.schoolClass.academicYearId, mode: 'WHOLE_CLASS' })), ...groups.map(g => ({ id: g.id, name: g.name, ...g.scheme }))] };
+        });
+    }
+    async lessonOptions(r: AuthRequest, sourceId: string, termId: string) { this.admin(r); return this.journal.read(r, async (tx) => { const rows = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, scopeId: sourceId, termId, cancelled: false }, select: { id: true, scopeId: true, subjectId: true, termId: true, date: true, scopeName: true }, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: 1001 }); if (rows.length > 1000)
+        examFail('Darslar soni chegaradan oshdi.', 400); return { items: rows }; }); }
+    async questions(r: AuthRequest, q: QuestionQuery) { this.admin(r); return this.journal.read(r, async (tx) => { const where: Prisma.ExamQuestionWhereInput = { schoolId: r.actor.schoolId, ...(q.subjectId ? { subjectId: q.subjectId } : {}), ...(q.grade ? { grade: q.grade } : {}), ...(q.difficulty ? { difficulty: q.difficulty } : {}), ...(q.topic ? { topic: { contains: q.topic, mode: 'insensitive' } } : {}), ...(q.q ? { text: { contains: q.q, mode: 'insensitive' } } : {}) }; const [items, total] = await Promise.all([tx.examQuestion.findMany({ where, select:bankSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 25, take: 25 }), tx.examQuestion.count({ where })]); return { items, total, page: q.page, hasNext: q.page * 25 < total }; }); }
+    async saveQuestion(r: AuthRequest, b: QuestionBody, id?: string) {
+        this.admin(r);
+        return this.journal.transaction(r, async (tx) => {
+            if (!await tx.subject.count({ where: { id: b.subjectId, schoolId: r.actor.schoolId, active: true } }))
+                throw new NotFoundException();
+            if (b.kind === 'CHOICE' && (b.options.length < 2 || b.answer === undefined || b.answer >= b.options.length || b.options.some(v => !v.trim()) || new Set(b.options.map(v => v.trim())).size !== b.options.length) || b.kind === 'WRITTEN' && (b.options.length || b.answer !== undefined))
+                examFail('Savol turi, variantlar va to‘g‘ri javob mos emas.', 400);
+            const old = id ? await tx.examQuestion.findFirst({ where: { id, schoolId: r.actor.schoolId } }) : null;
+            if (id && !old)
+                throw new NotFoundException();
+            if (old)
+                this.version(old, b.version ?? -1);
+            const data = { subjectId: b.subjectId, grade: b.grade, topic: b.topic, difficulty: b.difficulty, kind: b.kind, text: b.text, options: b.options, answer: b.kind === 'CHOICE' ? b.answer! : null, maxPoints: b.maxPoints, active: b.active };
+            const question = old ? await tx.examQuestion.update({ where: { id: old.id }, select:bankSelect, data: { ...data, version: { increment: 1 } } }) : await tx.examQuestion.create({ select:bankSelect, data: { ...data, schoolId: r.actor.schoolId, createdById: r.actor.id } });
+            // Question text/keys are private assessment material, never copied into audit.
+            await this.record(tx, r, 'EXAM_QUESTION_SAVED', question.id, { subjectId: b.subjectId, version: question.version, active: b.active }, old ? { version: old.version } : undefined, b.reason);
+            return question;
+        });
+    }
+}

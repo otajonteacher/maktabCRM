@@ -3,6 +3,7 @@ export class JournalError extends HttpException {
     constructor(code: string, status = 409) { super({ code, message: messages[code] || 'Jurnal amali bajarilmadi.' }, status); }
 }
 const messages: Record<string, string> = {
+    JOURNAL_EXAM_LOCKED: 'Imtihon bahosi Imtihonlar bo‘limida direktor tasdig‘i orqali o‘zgartiriladi.',
     JOURNAL_CLOSED: 'Jurnal yopiq. Shu dars uchun vaqtli ruxsat talab qilinadi.',
     JOURNAL_TERM_CLOSED: 'Chorak yopilgan. Avval chorakni vakolat bilan qayta oching.',
     JOURNAL_FUTURE: 'Kelgusi darsga baho yoki davomat kiritib bo‘lmaydi.',

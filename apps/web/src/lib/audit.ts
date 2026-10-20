@@ -11,6 +11,25 @@ export type Audit = {
 };
 export type AuditPage = { items: Audit[]; nextCursor: string | null };
 export const actionNames: Record<string, string> = {
+  EXAM_QUESTION_SAVED:'Imtihon savoli saqlandi',
+  EXAM_CREATED:'Imtihon qoralamasi yaratildi',
+  EXAM_UPDATED:'Imtihon qoralamasi o‘zgardi',
+  EXAM_VARIANT_SAVED:'Imtihon varianti yaratildi',
+  EXAM_VARIANT_DELETED:'Imtihon varianti olib tashlandi',
+  EXAM_PLANNED:'Imtihon rejalashtirildi',
+  EXAM_GRADING_OPENED:'Imtihon baholashi ochildi',
+  EXAM_APPROVED:'Imtihon natijalari tasdiqlandi',
+  EXAM_PUBLISHED:'Imtihon natijalari e’lon qilindi',
+  EXAM_REOPENED:'Imtihon tuzatish uchun qayta ochildi',
+  EXAM_CANCELLED:'Imtihon bekor qilindi',
+  EXAM_ATTEMPT_CREATED:'Imtihon urinishi yaratildi',
+  EXAM_ATTEMPT_STARTED:'O‘quvchi imtihonni boshladi',
+  EXAM_ATTEMPT_ANSWERS_SAVED:'Imtihon javoblari saqlandi',
+  EXAM_ATTEMPT_SUBMITTED:'Imtihon urinishi yakunlandi',
+  EXAM_ATTEMPT_GRADED:'Imtihon urinishi baholandi',
+  EXAM_ATTEMPT_RETAKE_CREATED:'Qayta topshirishga ruxsat berildi',
+  EXAM_EXPORT_PREPARED:'Imtihon fayli eksport qilindi',
+
   COMMUNITY_PERMISSION_CHANGED:'Xabarlar va KPI vakolatlari o‘zgardi',COMMUNICATION_CREATED:'Xabar yoki e’lon qoralamasi yaratildi',COMMUNICATION_PUBLISHED:'Xabar yoki e’lon tasdiqlandi',COMMUNICATION_WITHDRAWN:'Xabar yoki e’lon yakunlandi',COMMUNICATION_SMS_STARTED:'SMS navbati tasdiqlanib ishga tushirildi',COMMUNICATION_SMS_ATTEMPT:'SMS yuborish boshlandi',COMMUNICATION_SMS_RESULT:'SMS holati qayd etildi',SMS_BUDGET_CHANGED:'SMS oylik limiti yoki band qilingan segmentlar o‘zgardi',POINT_CRITERION_SAVED:'O‘quvchi ball mezoni saqlandi',STUDENT_POINT_GIVEN:'O‘quvchiga ball berildi',STUDENT_POINT_VOIDED:'O‘quvchi balli bekor qilindi',KPI_POLICY_CREATED:'KPI siyosati yaratildi',KPI_RESULT_SAVED:'KPI qoralamasi hisoblandi',KPI_RESULT_APPROVED:'KPI natijasi tasdiqlandi',KPI_RESULT_VOIDED:'KPI tasdig‘i bekor qilindi',
   FINANCE_POLICY_CHANGED:'To‘lov siyosati o‘zgardi',FINANCE_PERMISSION_CHANGED:'Moliya vakolatlari o‘zgardi',FINANCE_SERVICE_CHANGED:'Moliyaviy xizmat o‘zgardi',FINANCE_TARIFF_CREATED:'Yangi tarif tasdiqlandi',FINANCE_CONTRACT_CHANGED:'Shartnoma versiyasi saqlandi',FINANCE_DISCOUNT_CHANGED:'Individual chegirma tasdiqlandi',FINANCE_INVOICE_DRAFTED:'Hisob qoralamasi tayyorlandi',FINANCE_INVOICE_ISSUED:'Hisob chiqarildi',FINANCE_INVOICE_CANCELLED:'Hisob bekor qilindi',FINANCE_POSTED:'Moliyaviy operatsiya qayd etildi',FINANCE_PAYMENT_DRAFTED:'To‘lov qoralamasi yaratildi',FINANCE_PAYMENT_DRAFT_CHANGED:'To‘lov qoralamasi tasdiqlandi yoki bekor qilindi',FINANCE_APPROVAL_REQUESTED:'Moliyaviy tasdiq so‘raldi',FINANCE_APPROVAL_DECIDED:'Direktor moliyaviy qaror berdi',FINANCE_APPROVAL_EXECUTED:'Tasdiqlangan moliyaviy amal bajarildi',FINANCE_PERIOD_CHANGED:'Moliyaviy davr holati o‘zgardi',FINANCE_OPENING_RECORDED:'Boshlang‘ich qarz/avans kiritildi',FINANCE_RECEIPT_DOWNLOADED:'Ichki kvitansiya yuklab olindi',FINANCE_EXPORTED:'Moliya sahifasi eksport qilindi',FINANCE_ACCOUNT_CREATED:'Buxgalter akkaunti yaratildi',FINANCE_ACCOUNT_STATE_CHANGED:'Buxgalter kirishi o‘zgardi',
   JOURNAL_LESSON_OPENED: 'Sanali jurnal darsi ochildi',
@@ -100,6 +119,8 @@ export const roleNames: Record<string, string> = {
   ANONYMOUS: "Kirish urinishi",
 };
 export const fieldNames: Record<string, string> = {
+  examId:'Imtihon',variantId:'Imtihon varianti',questionCount:'Savollar soni',scopeCount:'Sinf/guruhlar soni',variantCount:'Variantlar soni',rawScore:'Yig‘ilgan ball',percent:'Natija, foiz',answered:'Javob berilgan savollar',number:'Urinish raqami',deadline:'Topshirish muddati',
+
   replacesId: 'Oldingi siyosat versiyasi',
   topic: 'Dars mavzusi', privateNote: 'O‘qituvchining shaxsiy qaydi', marks: 'Baho o‘zgarishlari', attendance: 'Davomat o‘zgarishlari', late: 'Kech kiritilgan yozuv', minimumCount: 'Minimal baholar soni', rounding: 'Yaxlitlash', annualPrecision: 'Yillik hisoblash aniqligi', retake: 'Qayta topshirish qoidasi', policyIds: 'Formula versiyalari', results: 'Yakunlangan natijalar soni', scopeId: 'Sinf yoki guruh manbasi', profileId: 'Profil', canRead: 'Jurnalni ko‘rish', canCorrect: 'Jurnalni tuzatish', canReopen: 'Jurnalni qayta ochish',
   termId: "Chorak IDsi",

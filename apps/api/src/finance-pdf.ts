@@ -5,9 +5,13 @@ import { deflateSync } from 'node:zlib';
 // JavaScript, attachment or caller-supplied PDF instruction is accepted.
 let fontPromise: Promise<Buffer> | undefined;
 const font = () => fontPromise ??= readFile(join(__dirname, '../resources/fonts/DejaVuSans.ttf'));
-export async function receiptPdf(lines: string[], options?: {footer:string;maxLines:number;maxWrapped:number;cardGroups?:string[][]}): Promise<Buffer> {
+type PdfOptions={footer:string;maxLines:number;maxWrapped:number;cardGroups?:string[][]};
+export function receiptPdf(lines:string[],options?:PdfOptions){return textPdf(lines,options,1200,12000)}
+// Exam exports have a separate bounded document budget; receipt limits stay intact.
+export function examPdf(lines:string[]){return textPdf(lines,{footer:'Maktab · Imtihonlar',maxLines:12000,maxWrapped:30000},12000,30000)}
+async function textPdf(lines: string[], options:PdfOptions|undefined,lineLimit:number,wrappedLimit:number): Promise<Buffer> {
     const bytes = await font();
-    if (bytes.length > 2 * 1024 * 1024 || lines.length > Math.min(options?.maxLines??100,1200))
+    if (bytes.length > 2 * 1024 * 1024 || lines.length > Math.min(options?.maxLines??100,lineLimit))
         throw new RangeError('Receipt limit');
     const tables = new Map<string, number>();
     for (let i = 0; i < bytes.readUInt16BE(4); i++) {
@@ -69,7 +73,7 @@ export async function receiptPdf(lines: string[], options?: {footer:string;maxLi
         }
         wrapped.push(line);
     }
-    if (wrapped.length > Math.min(options?.maxWrapped??160,12000))
+    if (wrapped.length > Math.min(options?.maxWrapped??160,wrappedLimit))
         throw new RangeError('Receipt limit');
     const chunks: Array<string[]> = [];
     for (let i = 0; i < wrapped.length; i += 43)

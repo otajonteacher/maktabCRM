@@ -67,6 +67,7 @@ export type JournalColumn = {
     correctionReasonRequired: boolean;
 };
 export type JournalAssessment = {
+    examId?:string|null;
     id: string;
     lessonId: string;
     kind: string;
