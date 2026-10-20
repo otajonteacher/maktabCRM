@@ -2,6 +2,7 @@ import {beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi} fr
 import {createRequire} from 'node:module';
 import {readFileSync, readdirSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import {Client} from 'pg';
 import {withFilterMetadata,withOfficeMetadata} from './fixtures/office-xlsx';
 import {readXlsx,sheetCells} from './fixtures/read-xlsx';
@@ -41,7 +42,9 @@ async function enrolled() {
 }
 beforeAll(async()=>{
   await migration.connect();
-  await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app;');
+  // Migration history must restore runtime schema access after a reset. Do not
+  // mask a missing grant by supplying it from the fixture bootstrap.
+  await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC;');
   for(const entry of readdirSync('apps/api/prisma/migrations',{withFileTypes:true}).filter(entry=>entry.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name))) {
     let before:string|undefined;
     if(entry.name==='202610100003_student_numbers') {
@@ -178,6 +181,22 @@ describe('director authentication, privacy and audit',()=>{
     const {a}=await enrolled();expect((await a.send('/auth/logout','POST')).status).toBe(201);expect((await a.send('/school')).status).toBe(401);
     const rows=await db.auditEvent.findMany({orderBy:{sequence:'asc'}});let previous='GENESIS';
     for(const {sequence,hash,createdAt,...row} of rows) {expect(row.previousHash).toBe(previous);expect(auditHash({...row,createdAt:createdAt.toISOString()})).toBe(hash);previous=hash;}
+  });
+  it('restores runtime schema usage after reset without changing audit rows or granting DDL',async()=>{
+    await enrolled();
+    const grant=readFileSync('apps/api/prisma/migrations/202610200002_runtime_schema_usage/migration.sql','utf8');
+    const before=await fixtures.auditEvent.findMany({orderBy:{sequence:'asc'}});
+    const run=()=>spawnSync(process.execPath,['scripts/verify-audit.cjs'],{encoding:'utf8',timeout:10000,env:process.env});
+    try {
+      await migration.query('REVOKE USAGE ON SCHEMA public FROM maktabcrm_app');
+      const denied=run();expect(denied.status).toBe(1);expect(denied.stderr).toContain('AUDIT_SCHEMA_USAGE');
+      expect(denied.stderr).not.toMatch(/postgres(?:ql)?:\/\/|passwordHash|actorName/);
+      await migration.query(grant);
+      const access=(await db.$queryRaw`SELECT has_schema_privilege(current_user,'public','USAGE') AS usage, has_schema_privilege(current_user,'public','CREATE') AS create_allowed, has_table_privilege(current_user,'public."AuditEvent"','SELECT') AS audit_read, has_table_privilege(current_user,'public."AuditEvent"','UPDATE') AS audit_update, has_table_privilege(current_user,'public."AuditEvent"','DELETE') AS audit_delete, has_table_privilege(current_user,'public."AuditEvent"','TRUNCATE') AS audit_truncate`)[0];
+      expect(access).toEqual({usage:true,create_allowed:false,audit_read:true,audit_update:false,audit_delete:false,audit_truncate:false});
+      const verified=run();expect(verified.status).toBe(0);expect(verified.stdout).toContain(`Audit zanjiri tekshirildi: ${before.length} yozuv.`);
+      expect(await fixtures.auditEvent.findMany({orderBy:{sequence:'asc'}})).toEqual(before);
+    } finally {await migration.query(grant);}
   });
 });
 
