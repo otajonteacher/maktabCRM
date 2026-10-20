@@ -21,17 +21,18 @@ import {
   SchoolYear,
   Student,
   StudentSummary,
+  StudentStatus,
   genderNames,
   statusNames,
   studentName,
 } from "@/lib/students";
-export function StudentManager() {
+export function StudentManager({initialStatus=''}:{initialStatus?:StudentStatus|''}) {
   const [rows, setRows] = useState<Student[]>([]),
     [total, setTotal] = useState(0),
     [summary, setSummary] = useState<StudentSummary | null>(null),
-    [query, setQuery] = useState({ q: "", status: "", classId: "" }),
+    [query, setQuery] = useState<{q:string;status:string;classId:string}>({ q: "", status: initialStatus, classId: "" }),
     [q, setQ] = useState(""),
-    [status, setStatus] = useState(""),
+    [status, setStatus] = useState<string>(initialStatus),
     [classId, setClassId] = useState("");
   const [cursor, setCursor] = useState<string | null>(null),
     [back, setBack] = useState<(string | null)[]>([]),
@@ -44,7 +45,7 @@ export function StudentManager() {
     [notice, setNotice] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null),
     [creating, setCreating] = useState(false);
-  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('status');if(value&&['READY','ACTIVE','PAUSED','WITHDRAWN','GRADUATED'].includes(value)){setStatus(value);setQuery(q=>({...q,status:value}))}},[]);
+
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -217,6 +218,7 @@ export function StudentManager() {
             ))}
           </select>
         </label>
+        {['WITHDRAWN','GRADUATED'].includes(initialStatus)&&<p className="academic-note">Arxiv va bitiruvchilar: holat filtridan «Bitirgan» yoki «Chiqarilgan»ni tanlab, qidirishni bosing.</p>}
         <form
           className="staff-filters student-filters"
           onSubmit={(e) => {
