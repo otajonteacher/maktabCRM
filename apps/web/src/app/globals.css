@@ -342,23 +342,33 @@ footer {font-size:11px;margin:24px 0;color:var(--muted)}
 .director-navigation .director-nav-locked{color:#918b9f;background:#faf9fc;cursor:not-allowed}
 .director-nav-lock{margin-left:auto;flex-shrink:0;color:#9d96ad}
 .director-nav-help{display:flex;gap:7px;align-items:center;margin:22px 12px 0;color:#918b9f;font-size:10px;line-height:1.6}
-/* Director sidebar palette stays independent of the school's main content brand. */
-.director-sidebar{--sidebar-bg:#14213d;--sidebar-active:#fca311;--sidebar-text:#e6ecf6;--sidebar-muted:#a8b7ce;--sidebar-line:#304261;--sidebar-surface:#1d2f50;background:var(--sidebar-bg);color:var(--sidebar-text);border-right-color:var(--sidebar-line)}
+/* Director navigation colors stay independent of the school's main content brand. */
+.director-sidebar,.director-topbar{--sidebar-bg:#14213d;--sidebar-active:#fca311;--sidebar-text:#e6ecf6;--sidebar-muted:#a8b7ce;--sidebar-line:#304261;--sidebar-surface:#1d2f50}
+.director-sidebar{background:var(--sidebar-bg);color:var(--sidebar-text);border-right-color:var(--sidebar-line)}
 .director-sidebar .school-brand strong,.director-sidebar .profile strong{color:var(--sidebar-text)}
 .director-sidebar .school-brand small,.director-sidebar .profile small{color:var(--sidebar-muted)}
 .director-sidebar .brand-icon{background:var(--sidebar-active);color:var(--sidebar-bg)}
 .director-sidebar .director-nav-section+.director-nav-section,.director-sidebar .director-nav-submenu,.director-sidebar .profile{border-color:var(--sidebar-line)}
 .director-sidebar .director-nav-section-title,.director-sidebar .director-nav-help,.director-sidebar .director-nav-lock{color:var(--sidebar-muted)}
 .director-sidebar .nav-item{color:var(--sidebar-text)}
-.director-sidebar .director-nav-parent[aria-expanded=true],.director-sidebar .director-nav-parent.is-current-group{background:var(--sidebar-surface);color:var(--sidebar-text)}
+.director-sidebar .director-nav-parent[aria-expanded=true],.director-sidebar .director-nav-parent.is-current-group{background:transparent;color:var(--sidebar-text)}
 .director-sidebar .nav-item:not(:disabled):hover{background:#263b5e}
+.director-sidebar .director-nav-parent:not(:disabled):hover{background:transparent;color:var(--sidebar-active)}
 .director-sidebar .nav-item.active,.director-sidebar .nav-item.active:hover{background:var(--sidebar-active);color:var(--sidebar-bg);box-shadow:none}
-.director-sidebar .director-nav-locked{background:#192a49;color:var(--sidebar-muted)}
+.director-sidebar .director-nav-locked{background:transparent;color:var(--sidebar-muted)}
 .director-sidebar .nav-item:focus-visible,.director-sidebar .profile button:focus-visible,.director-sidebar .sidebar-close:focus-visible{outline:2px solid var(--sidebar-active);outline-offset:2px}
 .director-sidebar .avatar{background:var(--sidebar-line);color:var(--sidebar-text)}
 .director-sidebar .profile button{color:var(--sidebar-muted)}
 .director-sidebar .sidebar-close{background:var(--sidebar-surface);border-color:var(--sidebar-line);color:var(--sidebar-text)}
 .director-sidebar .profile button:hover,.director-sidebar .sidebar-close:hover{background:#263b5e;color:var(--sidebar-active)}
+.director-topbar{background:var(--sidebar-bg);color:var(--sidebar-text);border-bottom-color:var(--sidebar-line)}
+.director-topbar>.muted{color:var(--sidebar-text);font-weight:550}
+.director-topbar .secure-label{color:#b7e7d1;border:1px solid var(--sidebar-line);border-radius:20px;padding:8px 10px}
+.director-topbar .community-inbox-link{background:var(--sidebar-surface);color:var(--sidebar-active);border-color:var(--sidebar-line)}
+.director-topbar .community-inbox-link span,.director-topbar .avatar{background:var(--sidebar-active);color:var(--sidebar-bg)}
+.director-topbar .menu-button{color:var(--sidebar-text);border:1px solid var(--sidebar-line)}
+.director-topbar .community-inbox-link:hover,.director-topbar .menu-button:hover{background:#263b5e;color:var(--sidebar-active)}
+.director-topbar .community-inbox-link:focus-visible,.director-topbar .menu-button:focus-visible{outline:2px solid var(--sidebar-active);outline-offset:3px}
 @media(max-width:760px){.director-navigation .nav-item{min-height:42px}.director-nav-submenu .nav-item{min-height:39px}}
 .group-compact-table td{padding:10px 12px;line-height:1.5;height:46px}
 .group-compact-table{min-width:760px}
