@@ -53,6 +53,26 @@ npm run db:migrate
 
 Migratsiya `maktabcrm_migrator` orqali ishlaydi. Kundalik API esa `maktabcrm_app`dan foydalanadi. Prisma `migrate deploy` tayyor migratsiyani qo‘llaydi; bu bosqichda shadow database yoki rolga `Create databases` vakolati kerak emas.
 
+### Sinov bazasi resetidan keyingi sxema ruxsati
+
+Reset sxema ruxsatlarini ham qayta yaratadi. Migratsiyalar runtime akkauntiga
+`public` sxemasida faqat `USAGE` beradi; jadval yaratish, auditni tahrirlash/o‘chirish
+vakolatini bermaydi. Oldin reset qilingan bazada kirish ruxsati yo‘qolgan bo‘lsa,
+yangilanishni olgach `npm run db:migrate`, so‘ng `npm run audit:verify` bajaring.
+Bu tuzatish mavjud ma’lumotlar va audit yozuvlarini o‘zgartirmaydi.
+
+Audit tekshiruvi xatolarni ajratadi:
+
+- `AUDIT_SCHEMA_USAGE`: sxemaga kirish ruxsati yo‘q; migratsiyalarni qo‘llang.
+- `AUDIT_CHAIN_MISMATCH`: yozuvlarning oldingi imzoga bog‘lanishi mos kelmadi.
+- `AUDIT_HASH_MISMATCH`: audit imzosi mos kelmadi; kalit yoki yozuv yaxlitligini tekshirish kerak.
+- `AUDIT_VERIFY_FAILED`: ulanish, boshqa baza ruxsatlari yoki konfiguratsiya tekshiriladi.
+
+Texnik kodlar parol, kalit, baza URLi yoki audit mazmunini chiqarmaydi.
+Xatoni yo‘qotish uchun auditni qayta imzolash, `.env` kalitlarini almashtirish yoki
+bazani yana reset qilish kerak emas. To‘liq reset faqat alohida tasdiqlangan sinov
+ma’lumotlari uchun ishlatiladi; u foydalanuvchilar va tarixni ham o‘chiradi.
+
 ## 5. Birinchi direktor
 
 ```cmd
