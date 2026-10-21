@@ -775,3 +775,30 @@ a.metric small{padding-right:18px}
 @media(max-width:1050px){.dh-top-grid{grid-template-columns:minmax(0,1fr)}.dh-top-grid .dh-metric{min-height:120px}.dh-top-grid .dh-attendance-chart{gap:14px}.dh-education-leading{grid-template-columns:minmax(0,1fr)}.dh-point-rows{gap:21px}.dh-class-points{min-height:320px}.dh-leaders .dh-card-heading{flex-wrap:nowrap}.dh-leaders .dh-card-meta{max-width:40%;text-align:right}}
 @media(max-width:600px){.dh-top-grid,.dh-education-leading{gap:14px;margin-bottom:14px}.dh-top-grid .dh-metrics{gap:10px}.dh-top-grid .dh-metric{min-height:127px;padding:16px 13px}.dh-top-grid .dh-attendance-chart{gap:3px}.dh-top-grid .dh-chart-bar{width:28px;max-width:70%}.dh-leaders .dh-card-heading{flex-wrap:wrap}.dh-leaders .dh-card-meta{max-width:100%;text-align:left}.dh-podium{gap:7px;min-height:222px}.dh-podium-avatar{width:47px;height:47px;font-size:13px}.dh-podium-person.rank-1 .dh-podium-avatar{width:62px;height:62px;font-size:18px}.dh-podium-person>strong,.dh-podium-person.rank-1>strong{font-size:11px}.dh-podium-step{font-size:13px}.dh-leader-list li{grid-template-columns:25px minmax(0,1fr) 48px 34px;gap:6px;font-size:11px}.dh-rank-number{width:25px;height:25px;font-size:10px}.dh-leader-filters select{font-size:11px}.dh-point-row{gap:10px}.dh-point-rows{gap:23px}.dh-ranking-empty{padding:15px;min-height:170px}}
 .dh-lesson-scope{flex:0 0 38px;font-size:12px;color:var(--dh-muted);overflow-wrap:anywhere}
+
+/* Read-only home audit preview: ten server-filtered events, without a nested vertical scroller. */
+.dh-recent-audit{margin-top:17px}
+.dh-recent-audit .dh-card-heading{margin-bottom:12px;align-items:center}
+.dh-recent-audit .dh-card-heading>.dh-badge{font-size:10px}
+.dh-audit-toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:16px;min-width:0}
+.dh-audit-toolbar label{margin:0;max-width:100%;min-width:0}
+.dh-audit-toolbar select,.dh-audit-toolbar input{font:inherit!important;font-size:11px!important;font-weight:400!important;min-height:32px!important;margin:0!important;padding:5px 9px!important;border:1px solid #cdd9ed!important;border-radius:8px!important;background:#fff!important;color:var(--dh-ink)!important;width:100%!important;max-width:200px}
+.dh-audit-toolbar select{max-width:185px}
+.dh-audit-toolbar .dh-refresh{height:32px;width:32px;flex-shrink:0}
+.dh-audit-help{margin-left:auto;font-size:10px;color:var(--dh-muted)}
+.dh-audit-clear{border:0;background:transparent;color:var(--dh-blue);font:inherit;font-size:11px;padding:5px;cursor:pointer}
+.dh-audit-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}
+.dh-audit-table th{font-size:10px;font-weight:550;text-transform:uppercase;letter-spacing:.35px;color:var(--dh-muted);text-align:left;border-bottom:1px solid var(--dh-border);padding:0 8px 9px;overflow-wrap:anywhere}
+.dh-audit-table th:first-child{width:9%}.dh-audit-table th:nth-child(2){width:18%}.dh-audit-table th:nth-child(3){width:25%}.dh-audit-table th:nth-child(4){width:17%}.dh-audit-table th:nth-child(5){width:21%}.dh-audit-table th:last-child{width:10%}
+.dh-audit-table td{padding:10px 8px;border-bottom:1px solid #edf1f7;vertical-align:middle;line-height:1.65;overflow-wrap:anywhere}
+.dh-audit-table td:first-child{color:var(--dh-muted);font-size:11px}
+.dh-audit-table td strong{font-weight:550}
+.dh-audit-table td small{display:block;margin:3px 0 0;color:var(--dh-muted);font-size:10px;line-height:1.5}
+.dh-audit-table .dh-badge{font-size:10px;max-width:100%;white-space:normal;text-align:center;padding:3px 7px}
+.dh-audit-object{color:var(--dh-muted)}
+.dh-audit-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:12px}
+.dh-audit-bottom p{margin:0;color:var(--dh-muted);font-size:10px;line-height:1.7}
+.dh-audit-bottom .dh-more{margin:0;font-size:11px}
+@media(max-width:1050px){.dh-audit-help{width:100%;margin:4px 0 0}.dh-audit-table{font-size:11px}.dh-audit-table td,.dh-audit-table th{padding-left:5px;padding-right:5px}}
+@media(max-width:650px){.dh-recent-audit .dh-card-heading{align-items:flex-start;flex-wrap:wrap}.dh-audit-toolbar label{flex:1 1 125px}.dh-audit-toolbar select,.dh-audit-toolbar input{max-width:none}.dh-audit-toolbar .dh-audit-search{flex-basis:calc(100% - 45px)}.dh-audit-table,.dh-audit-table tbody{display:block;width:100%}.dh-audit-table thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.dh-audit-table tr{display:block;border-bottom:1px solid var(--dh-border);padding:10px 0}.dh-audit-table td{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;align-items:start;border:0;padding:4px 0;font-size:12px}.dh-audit-table td::before{content:attr(data-label);font-size:10px;color:var(--dh-muted)}.dh-audit-table td small{grid-column:2}.dh-audit-table .dh-badge{justify-self:start}.dh-audit-bottom{gap:8px}}
+.dh-audit-table thead{background:transparent}

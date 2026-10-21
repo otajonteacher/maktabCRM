@@ -7,14 +7,14 @@ import {auditDate} from '@/lib/dates';
 import {DirectorSummary,Readiness} from '@/lib/director-home';
 import {StudentSummary} from '@/lib/students';
 import {StaffSummary} from '@/lib/staff';
-import {Audit} from '@/lib/audit';
+import {DashboardAudit} from './dashboard-audit';
 import {compactMoney,remainingDays,dashboardDay} from '@/lib/dashboard-format';
 import {useHomeData} from '@/lib/use-dashboard-data';
 import {DashboardTab,DashboardWidgets} from '@/lib/dashboard-widgets';
 import {DashboardEducation,DashboardHr,DashboardFinance,DashboardSystem} from './dashboard-panels';
 import {Button} from './button';
 const tabs:{id:DashboardTab;label:string}[]=[{id:'education',label:'O‘quv jarayoni'},{id:'hr',label:'Kadrlar'},{id:'finance',label:'Moliya'},{id:'system',label:'Tizim va xavfsizlik'}];
-export function DirectorOverview({students,staff,events}:{students:StudentSummary|null;staff:StaffSummary|null;events:Audit[]}){
+export function DirectorOverview({students,staff}:{students:StudentSummary|null;staff:StaffSummary|null}){
  const [tab,setTab]=useState<DashboardTab>('education'),[classId,setClassId]=useState(''),[months,setMonths]=useState(6),[revision,setRevision]=useState(0);
  const {data,error}=useHomeData<DirectorSummary>('/dashboard/summary'+(classId?'?classId='+encodeURIComponent(classId):''),revision);
  const widget=useHomeData<DashboardWidgets[DashboardTab]>('/dashboard/widgets?'+new URLSearchParams({section:tab,...(tab==='finance'?{months:String(months)}:{})}),revision);
@@ -37,8 +37,9 @@ export function DirectorOverview({students,staff,events}:{students:StudentSummar
   </section></div>}
   <div className="dh-tabs" role="tablist" aria-label="Bosh sahifa bo‘limlari">{tabs.map((t,i)=><button type="button" role="tab" key={t.id} id={'home-tab-'+t.id} aria-controls={'home-panel-'+t.id} aria-selected={tab===t.id} tabIndex={tab===t.id?0:-1} ref={n=>{tabRefs.current[i]=n}} onClick={()=>setTab(t.id)} onKeyDown={e=>{let next=i;if(e.key==='ArrowRight')next=(i+1)%tabs.length;else if(e.key==='ArrowLeft')next=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=tabs.length-1;else return;e.preventDefault();setTab(tabs[next].id);tabRefs.current[next]?.focus()}}>{t.label}</button>)}</div>
   {tabs.map(t=><div key={t.id} id={'home-panel-'+t.id} role="tabpanel" aria-labelledby={'home-tab-'+t.id} hidden={tab!==t.id} tabIndex={0}>
-   {tab===t.id&&<>{widget.error?<div className="dh-card dh-load-error" role="alert"><p>{widget.error}</p><button onClick={()=>setRevision(v=>v+1)}>Qayta urinish</button></div>:!widget.data?<section className="dh-card dh-empty" role="status">{t.label} ma’lumotlari yuklanmoqda…</section>:t.id==='education'?<DashboardEducation data={widget.data as DashboardWidgets['education']} summary={data} students={students} journalLink={journalLink} revision={revision}/>:t.id==='hr'?<DashboardHr data={widget.data as DashboardWidgets['hr']}/>:t.id==='finance'?<DashboardFinance data={widget.data as DashboardWidgets['finance']} months={months} setMonths={setMonths}/>:<DashboardSystem data={widget.data as DashboardWidgets['system']} summary={data} events={events}/>}</>}
+   {tab===t.id&&<>{widget.error?<div className="dh-card dh-load-error" role="alert"><p>{widget.error}</p><button onClick={()=>setRevision(v=>v+1)}>Qayta urinish</button></div>:!widget.data?<section className="dh-card dh-empty" role="status">{t.label} ma’lumotlari yuklanmoqda…</section>:t.id==='education'?<DashboardEducation data={widget.data as DashboardWidgets['education']} summary={data} students={students} journalLink={journalLink} revision={revision}/>:t.id==='hr'?<DashboardHr data={widget.data as DashboardWidgets['hr']}/>:t.id==='finance'?<DashboardFinance data={widget.data as DashboardWidgets['finance']} months={months} setMonths={setMonths}/>:<DashboardSystem data={widget.data as DashboardWidgets['system']} summary={data} revision={revision}/>}</>}
   </div>)}
+  {tab==='education'&&<DashboardAudit today={today} revision={revision}/>}
   <div className="dh-footer"><span><Clock size={13}/>{data?'Yangilangan: '+auditDate(data.generatedAt):'Ma’lumotlar yuklanmoqda…'}</span><Link href="/dashboard/reports" prefetch={false}>Batafsil hisobotlar <ArrowUpRight size={14}/></Link></div>
   {data&&!year&&<p className="dh-setup-note">Jadval va o‘quv ko‘rsatkichlari uchun <Link href="/dashboard/academic?section=years">faol o‘quv yilini belgilang</Link>.</p>}
   {!!data?.setup.missingBell.length&&<p className="dh-setup-note">{data.setup.missingBell.length} ta sinfga <Link href="/dashboard/schedule">dars vaqti tartibi</Link> yetishmaydi.</p>}
