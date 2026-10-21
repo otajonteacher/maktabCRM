@@ -1,3 +1,4 @@
+import {effectiveTerm,termLocked,SettingsError} from './settings-rules';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException,HttpException } from '@nestjs/common';
 import { Prisma, JournalLesson } from '@prisma/client';
 import { Response } from 'express';
@@ -88,7 +89,7 @@ export class JournalService {
     async record(tx: Tx, r: AuthRequest, action: string, entityId: string, after: unknown, before?: unknown, reason?: string) { await audit(tx, { actorId: r.actor.id, actorName: r.actor.name, actorRole: r.actor.role, action, entityId, after: json(after), ...(before !== undefined ? { before: json(before) } : {}), ...(reason ? { reason } : {}) }); }
     async term(tx: Tx, r: AuthRequest, id?: string) { if (!id)
         throw new JournalError('JOURNAL_SOURCE', 400); const t = await tx.term.findFirst({ where: { id, schoolId: r.actor.schoolId }, include: { academicYear: { select: { status: true } } } }); if (!t)
-        throw new NotFoundException(); return t; }
+        throw new NotFoundException(); return effectiveTerm(t,schoolToday()); }
     async canScope(tx: Tx, r: AuthRequest, a: Access, scopeId: string, termId: string) {
         if (!a.staffId)
             return;
@@ -102,7 +103,7 @@ export class JournalService {
         throw new NotFoundException(); await this.canScope(tx, r, a, l.scopeId, l.termId); return l; }
     async window(tx: Tx, r: AuthRequest, l: JournalLesson, a: Access, reason?: string) {
         const t = await this.term(tx, r, l.termId), state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
-        if ((t.status === 'CLOSED' && !state) || state?.closedAt || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
+        if (termLocked(t,state,schoolToday()) || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
             throw new JournalError('JOURNAL_TERM_CLOSED');
         if (stamp(l.date) > schoolToday())
             throw new JournalError('JOURNAL_FUTURE');
@@ -135,7 +136,8 @@ export class JournalService {
             const a = await this.access(tx, r), sid = r.actor.schoolId;
             const years = await tx.academicYear.findMany({ where: { schoolId: sid }, select: { id: true, name: true, status: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 100 });
             const yearId = q.academicYearId || years.find(y => y.status === 'ACTIVE')?.id || years[0]?.id;
-            const terms = yearId ? await tx.term.findMany({ where: { schoolId: sid, academicYearId: yearId }, select: { id: true, name: true, startDate: true, endDate: true, status: true, version: true }, orderBy: { order: 'asc' } }) : [];
+            const rawTerms = yearId ? await tx.term.findMany({ where: { schoolId: sid, academicYearId: yearId }, select: { id: true, name: true, startDate: true, endDate: true, status: true, autoCalendar:true, version: true }, orderBy: { order: 'asc' } }) : [];
+            const terms=rawTerms.map(t=>effectiveTerm(t,schoolToday()));
             const scopeTerm=!q.termId&&q.scopeId&&yearId?await tx.scheduleLesson.findFirst({where:{schoolId:sid,OR:[{planId:q.scopeId},{groupId:q.scopeId}],slot:{schedule:{academicYearId:yearId}},...(a.staffId?{teacherId:a.staffId}:{})},select:{termId:true},orderBy:{startDate:'desc'}}):null;
             const termId = q.termId || scopeTerm?.termId || terms.find(t => t.status === 'OPEN')?.id || terms[0]?.id;
             if (q.termId && !terms.some(t => t.id === q.termId))
@@ -190,7 +192,7 @@ export class JournalService {
             if (s.startDate > date || s.endDate <= date || t.startDate > date || t.endDate < date || (date.getUTCDay() || 7) !== s.slot.weekday || !await this.assignment(tx, r, s, date, s.teacherId))
                 throw new JournalError('JOURNAL_SOURCE');
             const state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
-            if ((t.status === 'CLOSED' && !state) || state?.closedAt || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
+            if (termLocked(t,state,schoolToday()) || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
                 throw new JournalError('JOURNAL_TERM_CLOSED');
             if (a.staffId && (a.staffId !== s.teacherId || !dayOpen(b.date)))
                 throw new JournalError('JOURNAL_CLOSED');
@@ -399,7 +401,7 @@ export class JournalService {
             const subjectId = sources[0] ? subjectOf(sources[0]) : saved[0].subjectId, state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
             const calculated = state?.closedAt ? (state.results as unknown as Awaited<ReturnType<JournalService['resultRows']>>).filter(x => x.subjectId === subjectId && students.some(p => p.id === x.studentId)) : await this.resultRows(tx, r, t.id, students.map(x => x.id), subjectId);
             const editing = new Map<string, { quickEditable: boolean; reasonRequired: boolean; correctionReasonRequired: boolean }>();
-            const termOpen = !((t.status === 'CLOSED' && !state) || state?.closedAt || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status));
+            const termOpen = !(termLocked(t,state,schoolToday()) || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status));
             const granted = a.staffId ? new Set((await tx.journalGrant.findMany({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, lessonId: { in: saved.map(l => l.id) }, revokedAt: null, expiresAt: { gt: new Date() } }, select: { lessonId: true } })).map(g => g.lessonId)) : new Set<string>();
             for (const c of columns.values()) {
                 let editable = false;
@@ -590,11 +592,14 @@ export class JournalService {
             if ((old?.version ?? 0) !== b.version)
                 throw new JournalError('JOURNAL_STALE');
             if (b.action === 'REOPEN') {
+                if(t.autoCalendar&&(r.actor.role!=='DIRECTOR'||t.academicYear.status!=='ACTIVE'))throw new ForbiddenException();
+                const expiresAt=b.expiresAt?new Date(b.expiresAt):null;
+                if(t.autoCalendar&&(!expiresAt||expiresAt<=new Date()||expiresAt.getTime()>Date.now()+24*3600000))throw new SettingsError('Qayta ochish muddati kelajakda, ko‘pi bilan 24 soat bo‘lsin.');
                 if (!old?.closedAt && t.status !== 'CLOSED')
                     throw new JournalError('JOURNAL_STALE');
-                await tx.journalTermState.upsert({ where: { termId: id }, create: { termId: id, schoolId: r.actor.schoolId, results: [], version: 1 }, update: { closedAt: null, version: { increment: 1 } } });
+                await tx.journalTermState.upsert({ where: { termId: id }, create: { termId: id, schoolId: r.actor.schoolId, results: [], reopenedUntil:expiresAt, version: 1 }, update: { closedAt: null, reopenedUntil:expiresAt, version: { increment: 1 } } });
                 // Reopen academic entry only. The immutable timetable term remains closed so historic schedules cannot change.
-                await this.record(tx, r, 'JOURNAL_TERM_REOPENED', id, { closed: false }, old, b.reason);
+                await this.record(tx, r, 'JOURNAL_TERM_REOPENED', id, { closed: false, expiresAt:expiresAt?.toISOString()??null }, old, b.reason);
                 return { ok: true };
             }
             if (old?.closedAt)
@@ -603,8 +608,7 @@ export class JournalService {
             if (missing.length || results.some(x => x.status !== 'READY') || !results.length)
                 throw new JournalError('JOURNAL_POLICY');
             const next = await tx.journalTermState.upsert({ where: { termId: id }, create: { termId: id, schoolId: r.actor.schoolId, closedAt: new Date(), results: json(results), version: 1 }, update: { closedAt: new Date(), results: json(results), version: { increment: 1 } } });
-            if (t.status !== 'CLOSED')
-                await tx.term.update({ where: { id }, data: { status: 'CLOSED', version: { increment: 1 } } });
+            await tx.term.updateMany({ where: { id,schoolId:r.actor.schoolId,status:{not:'CLOSED'} }, data: { status: 'CLOSED', version: { increment: 1 } } });
             await this.record(tx, r, 'JOURNAL_TERM_CLOSED', id, { version: next.version, results: results.length, policyIds: [...new Set(results.map(x => x.policyId))] }, old, b.reason);
             return { ok: true };
         });
@@ -645,7 +649,7 @@ export class JournalService {
             const allMissing = state?.closedAt ? [] : await this.closureMissing(tx,r,t,await this.closureResults(tx,r,t.id));
             const missing = allMissing.filter(x => (!subjectId || x.subjectId === subjectId) && (!people || people.has(x.studentId))), preview = missing.slice(0,50);
             const pupils=await tx.student.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.studentId)}},select:studentSelect}),subjects=await tx.subject.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.subjectId)}},select:{id:true,name:true}}),classes=await tx.schoolClass.findMany({where:{schoolId:r.actor.schoolId,id:{in:preview.map(x=>x.classId)}},select:{id:true,code:true}});
-            return { term: { ...t, status: state && !state.closedAt ? 'OPEN' : t.status }, state: state ? { version: state.version, closedAt: state.closedAt } : null, missingTopics: lessons, missingTopicCount, activeGrantCount: grants[0]?.total || 0, schoolMissingCount: allMissing.length, missingCount:missing.length,missingGrades:preview.map(x=>({...x,studentName:fullname(pupils.find(p=>p.id===x.studentId)!),subjectName:subjects.find(s=>s.id===x.subjectId)?.name||'',classCode:classes.find(c=>c.id===x.classId)?.code||''})),grants, access: a };
+            return { term: { ...t, status: state && !termLocked(t,state,schoolToday()) ? 'OPEN' : t.status }, state: state ? { version: state.version, closedAt: state.closedAt } : null, missingTopics: lessons, missingTopicCount, activeGrantCount: grants[0]?.total || 0, schoolMissingCount: allMissing.length, missingCount:missing.length,missingGrades:preview.map(x=>({...x,studentName:fullname(pupils.find(p=>p.id===x.studentId)!),subjectName:subjects.find(s=>s.id===x.subjectId)?.name||'',classCode:classes.find(c=>c.id===x.classId)?.code||''})),grants, access: a };
         });
     }
     async grant(r: AuthRequest, id: string, b: GrantBody) {
@@ -659,7 +663,7 @@ export class JournalService {
             if (!teacher || !u || expiresAt <= now || expiresAt.getTime() - now.getTime() > 86400000)
                 throw new JournalError('JOURNAL_GRANT', 400);
             const t = await this.term(tx, r, l.termId), state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
-            if (t.status === 'CLOSED' && (!state || state.closedAt))
+            if (termLocked(t,state,schoolToday()))
                 throw new JournalError('JOURNAL_TERM_CLOSED');
             const g = await tx.journalGrant.create({ data: { schoolId: r.actor.schoolId, lessonId: id, userId: b.userId, expiresAt, reason: b.reason, createdById: r.actor.id } });
             await this.record(tx, r, 'JOURNAL_GRANT_CREATED', g.id, g, undefined, b.reason);

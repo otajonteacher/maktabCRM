@@ -31,7 +31,7 @@ export class DirectorHomeService{
   const [subjects,rooms,classes,term]=await Promise.all([
    tx.subject.count({where:{schoolId:sid,active:true}}),tx.room.count({where:{schoolId:sid,active:true}}),
    year?tx.schoolClass.findMany({where:{schoolId:sid,academicYearId:year.id,active:true},select:{id:true,code:true,shift:true},orderBy:[{grade:'asc'},{code:'asc'}],take:1001}):[],
-   year?tx.term.findFirst({where:{schoolId:sid,academicYearId:year.id,status:'OPEN',startDate:{lte:day},endDate:{gte:day}},select:{id:true,name:true,startDate:true,endDate:true}}):null,
+   year?tx.term.findFirst({where:{schoolId:sid,academicYearId:year.id,OR:[{status:'OPEN'},{autoCalendar:true,status:{not:'CLOSED'}}],startDate:{lte:day},endDate:{gte:day}},select:{id:true,name:true,startDate:true,endDate:true}}):null,
   ]);
   if(classes.length>1000)throw new ReportError('Sinflar soni qo‘llab-quvvatlangan chegaradan oshdi.',413);
   const missingBell=year?await tx.$queryRaw<{id:string;code:string}[]>`SELECT c."id",c."code" FROM "SchoolClass" c

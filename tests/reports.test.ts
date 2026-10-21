@@ -549,3 +549,90 @@ describe('home audit: ten entries, safe projection and school boundaries',()=>{
   const f=fixture,d=await seedJournal(),r=await f.a.send('/audit/recent?action=JOURNAL_SAVED');expect(r.status).toBe(200);expect(r.data.items[0]).toMatchObject({object:'8A · '+f.subject.name,summary:'— → 80 · 1 ta davomat yozuvi · Dars mavzusi yangilandi',category:'Baho'});for(const secret of ['Private teacher note','Synthetic private attendance note','Synthetic private comment','studentId','passwordHash'])expect(JSON.stringify(r.data)).not.toContain(secret);
  });
 });
+
+describe('school settings: protected catalog, calendar and brand',()=>{
+ it('denies every settings entry point to anonymous and other roles and rejects overposting and missing CSRF',async()=>{
+  const f=fixture,n=new Agent();await n.prepare();for(const path of ['/school/brand','/settings/subjects','/settings/rooms','/settings/years/'+f.year.id+'/terms']){expect((await n.send(path)).status).toBe(401);for(const who of [f.teacherAgent,f.assistant,f.parent,f.student,f.accountant])expect((await who.send(path)).status).toBe(403)}
+  for(const body of [{name:'Ona tili',state:'ACTIVE',code:'forged'},{name:'Ona tili',state:'ACTIVE',schoolId:'foreign'}])expect((await f.a.send('/settings/subjects','POST',body)).status).toBe(400);
+  expect((await f.a.send('/settings/subjects','POST',{name:'Ona tili',state:'ACTIVE'},{'x-csrf-token':''})).status).toBe(403);
+  expect((await f.a.send('/settings/subjects?limit=1001')).status).toBe(400);expect((await f.a.send('/settings/subjects?cursor='+randomUUID())).status).toBe(404);
+ });
+ it('assigns collision-safe immutable subject codes, preserves legacy identities and rejects stale writes',async()=>{
+  const f=fixture;const [a,b]=await Promise.all([f.a.send('/settings/subjects','POST',{name:'Ona tili',state:'ACTIVE'}),f.a.send('/settings/subjects','POST',{name:'Ona tilidan',state:'PLANNED'})]);expect(a.status,JSON.stringify(a.data)).toBe(201);expect(b.status,JSON.stringify(b.data)).toBe(201);expect(new Set([a.data.code,b.data.code])).toEqual(new Set(['ona_til','ona_til2']));expect(b.data.active).toBe(false);expect((await f.a.send('/settings/code-preview','POST',{name:'Ona tilini',kind:'subjects'})).data.code).toBe('ona_til3');
+  const changed=await f.a.send('/settings/subjects/'+a.data.id,'PATCH',{name:'Yangi nom',state:'ACTIVE',version:0});expect(changed.status).toBe(200);expect(changed.data.code).toBe(a.data.code);
+  expect((await f.a.send('/settings/subjects/'+a.data.id,'PATCH',{name:'Stale',state:'ACTIVE',version:0})).status).toBe(409);
+  expect((await f.a.send('/academic/subjects/'+a.data.id,'PATCH',{name:'Attack',code:'OTHER',active:true,version:1})).status).toBe(409);
+  await expect(db.subject.update({where:{id:a.data.id},data:{code:'changed'}})).rejects.toThrow();expect((await db.subject.findUnique({where:{id:f.subject.id}})).code).toBe('J_MATH');
+  expect((await f.a.send('/settings/subjects?state=PLANNED&q=tilidan')).data.items.map((x:any)=>x.id)).toEqual([b.data.id]);
+ });
+ it('rolls catalog creation back when its audit fails and rechecks revoked sessions',async()=>{
+  const f=fixture;await migration.query('CREATE FUNCTION settings_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION \'synthetic audit failure\'; END $$; CREATE TRIGGER settings_fail BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION settings_fail_audit()');
+  try{expect((await f.a.send('/settings/subjects','POST',{name:'Synthetic rollback',state:'ACTIVE'})).status).toBe(500);expect(await db.subject.count({where:{name:'Synthetic rollback'}})).toBe(0)}finally{await migration.query('DROP TRIGGER settings_fail ON "AuditEvent"; DROP FUNCTION settings_fail_audit()')}
+  const r=await agent(f.users.DIRECTOR.id);await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});expect((await r.send('/settings/rooms','POST',{name:'101-xona',capacity:24,type:'GENERAL',state:'ACTIVE'})).status).toBe(401);
+ });
+ it('creates typed rooms with generated codes and atomically binds current-year classes without changing history',async()=>{
+  const f=fixture;const result=await f.a.send('/settings/rooms','POST',{name:'7-D sinf xonasi',capacity:30,type:'COMPUTER',state:'ACTIVE',classId:f.classes[1].id,classVersion:0});expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.code).toBe('room7d');expect((await db.schoolClass.findUnique({where:{id:f.classes[1].id}})).mainRoomId).toBe(result.data.id);
+  const list=await f.a.send('/settings/rooms?type=COMPUTER');expect(list.data.items[0].classes).toEqual([{id:f.classes[1].id,code:'8B',version:1,mainRoomId:result.data.id}]);
+  expect((await f.a.send('/settings/rooms/'+result.data.id,'PATCH',{name:result.data.name,capacity:29,type:'COMPUTER',state:'ACTIVE',version:0})).status).toBe(409);
+  const repaired=await f.a.send('/settings/rooms/'+result.data.id,'PATCH',{name:result.data.name,capacity:30,type:'COMPUTER',state:'REPAIR',classId:null,version:0});expect(repaired.status,JSON.stringify(repaired.data)).toBe(200);expect(repaired.data.active).toBe(false);expect((await db.schoolClass.findUnique({where:{id:f.classes[1].id}})).mainRoomId).toBeNull();
+  expect((await f.a.send('/academic/classes','POST',{academicYearId:f.year.id,code:'9C',label:'C',grade:9,capacity:20,shift:'MORNING',mainRoomId:result.data.id})).status).toBe(400);
+ });
+ it('rejects invalid, foreign and stale class assignments without leaving a partially created room',async()=>{
+  const f=fixture;for(const [id,version]of [[randomUUID(),0],[f.classes[0].id,99]]){const r=await f.a.send('/settings/rooms','POST',{name:'Synthetic atomic room',capacity:30,type:'GENERAL',state:'ACTIVE',classId:id,classVersion:version});expect([404,409]).toContain(r.status);expect(await db.room.count({where:{name:'Synthetic atomic room'}})).toBe(0)}
+  const r=await f.a.send('/settings/rooms','POST',{name:'Small room',capacity:5,type:'GENERAL',state:'ACTIVE',classId:f.classes[0].id,classVersion:0});expect(r.status).toBe(409);expect(await db.room.count({where:{name:'Small room'}})).toBe(0);
+ });
+ it('enforces year ranges and one active year without silently archiving existing live data',async()=>{
+  const f=fixture,b={name:'Future year',startDate:day(add(f.d,60)),endDate:day(add(f.d,360)),status:'DRAFT'};expect((await f.a.send('/settings/years','POST',{...b,startDate:f.d})).status).toBe(409);expect((await f.a.send('/settings/years','POST',{...b,endDate:b.startDate})).status).toBe(400);expect((await f.a.send('/settings/years','POST',{...b,status:'ACTIVE'})).status).toBe(409);expect((await db.academicYear.findUnique({where:{id:f.year.id}})).status).toBe('ACTIVE');expect((await f.a.send('/settings/years','POST',b)).status).toBe(201);
+ });
+ it('calculates current calendar terms while retaining journal cutoff, closure and expired reopening controls',async()=>{
+  const f=fixture;await fixtures.term.update({where:{id:f.term.id},data:{autoCalendar:true,status:'PLANNED'}});
+  const terms=await f.a.send('/settings/years/'+f.year.id+'/terms');expect(terms.data.items[0]).toMatchObject({autoCalendar:true,phase:'CURRENT',status:'PLANNED'});
+  expect((await f.a.send('/dashboard/readiness')).data.term.id).toBe(f.term.id);expect((await f.teacherAgent.send('/journal/catalog')).data.terms[0].status).toBe('OPEN');
+  const d=await open();await tick(f.d+'T15:00:00Z');expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d))).status).toBe(409);
+  await tick(day(add(f.d,30))+'T10:00:00Z');let review=await f.a.send('/journal/review?termId='+f.term.id);expect(review.data.term.status).toBe('CLOSED');
+  expect((await f.assistant.send('/settings/terms/'+f.term.id+'/reopen','POST',{action:'REOPEN',version:0,reason:'Synthetic reopen',expiresAt:new Date(Date.now()+3600000).toISOString()})).status).toBe(403);
+  expect((await f.a.send('/settings/terms/'+f.term.id+'/reopen','POST',{action:'REOPEN',version:0,reason:'Synthetic reopen'})).status).toBe(400);
+  const reopened=await f.a.send('/settings/terms/'+f.term.id+'/reopen','POST',{action:'REOPEN',version:0,reason:'Synthetic reopen',expiresAt:new Date(Date.now()+3600000).toISOString()});expect(reopened.status,JSON.stringify(reopened.data)).toBe(201);
+  review=await f.a.send('/journal/review?termId='+f.term.id);expect(review.data.term.status).toBe('OPEN');await tick(day(add(f.d,30))+'T12:00:00Z');review=await f.a.send('/journal/review?termId='+f.term.id);expect(review.data.term.status).toBe('CLOSED');
+  expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',{...saveBody(d),reason:'Synthetic correction'})).status).toBe(409);
+ });
+ it('creates planned calendar terms, rejects overlaps and preserves existing journal dates',async()=>{
+  const f=fixture,y=await f.a.send('/settings/years','POST',{name:'Next year',startDate:day(add(f.d,50)),endDate:day(add(f.d,350)),status:'DRAFT'}),body={name:'1-chorak',order:1,startDate:day(add(f.d,50)),endDate:day(add(f.d,110))};expect(y.status).toBe(201);
+  const t=await f.a.send('/settings/years/'+y.data.id+'/terms','POST',body);expect(t.status,JSON.stringify(t.data)).toBe(201);expect(t.data.autoCalendar).toBe(true);expect((await f.a.send('/settings/terms/'+f.term.id+'/finalize-empty','POST',{version:0,reason:'Synthetic empty close'})).status).toBe(409);const emptyClose=await f.a.send('/settings/terms/'+t.data.id+'/finalize-empty','POST',{version:0,reason:'Synthetic empty close'});expect(emptyClose.status,JSON.stringify(emptyClose.data)).toBe(201);expect((await db.journalTermState.findUnique({where:{termId:t.data.id}})).closedAt).not.toBeNull();expect((await f.a.send('/settings/years/'+y.data.id+'/terms')).data.items[0].phase).toBe('PLANNED');expect((await f.a.send('/settings/years/'+y.data.id+'/terms','POST',{...body,order:2})).status).toBe(409);
+  await open();expect((await f.a.send('/settings/terms/'+f.term.id,'PATCH',{name:f.term.name,order:1,startDate:f.d,endDate:day(f.end),version:0})).status).toBe(409);
+ });
+ async function multipart(who:Agent,path:string,method:string,fields:Record<string,string>,file?:{name:string;bytes:Buffer;type:string}){
+  const data=new FormData();for(const [k,v]of Object.entries(fields))data.set(k,v);if(file)data.set(file.name,new Blob([new Uint8Array(file.bytes)],{type:file.type}),'synthetic-logo');
+  const response=await fetch(base+'/api'+path,{method,headers:{cookie:[...who.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':who.csrf},body:data});return {status:response.status,data:await response.json()};
+ }
+ it('normalizes PNG logos, derives favicon and exposes only intentional public brand fields',async()=>{
+  const f=fixture,sharp=require('sharp'),bytes=await sharp({create:{width:64,height:64,channels:4,background:'#0f766e'}}).png().toBuffer(),fields={name:'Synthetic brand',shortName:'Synthetic',slogan:'Synthetic slogan',color:'#0f766e',menuTheme:'DARK',version:'0'};
+  const preview=await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes,type:'image/png'});expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.dataUrl).toMatch(/^data:image\/png;base64,/);
+  const save=await multipart(f.a,'/school/brand','PATCH',fields,{name:'square',bytes,type:'image/png'});expect(save.status,JSON.stringify(save.data)).toBe(200);expect(save.data).toMatchObject({hasSquare:true,version:1,brandingConfigured:true,menuTheme:'DARK'});expect((await f.a.send('/school/logo/color')).status).toBe(200);expect((await f.teacherAgent.send('/school/logo/color')).status).toBe(403);
+  const anon=new Agent(),publicBrand=await anon.send('/branding');expect(Object.keys(publicBrand.data).sort()).toEqual(['name','shortName','slogan','color','menuTheme','brandingConfigured','version','hasSquare','hasWide'].sort());expect((await anon.send('/branding?schoolId=foreign')).status).toBe(400);
+  const logo=await anon.send('/branding/logo?kind=favicon');expect(logo.status).toBe(200);expect((await sharp(logo.data).metadata()).width).toBe(64);expect(logo.headers.get('cache-control')).toBe('no-store');
+  const events=await db.auditEvent.findMany({where:{action:'SCHOOL_UPDATED',actorId:f.users.DIRECTOR.id}});expect(JSON.stringify(events.map((e:any)=>({before:e.before,after:e.after})))).not.toContain(bytes.toString('base64'));expect(events).toHaveLength(1);
+  expect((await multipart(f.a,'/school/brand','PATCH',fields)).status).toBe(409);expect((await multipart(f.teacherAgent,'/school/brand','PATCH',fields)).status).toBe(403);
+ });
+ it('rejects spoofed, oversized and external/active SVG files and accepts drawing-only SVG',async()=>{
+  const f=fixture;for(const svg of ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>','<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.invalid/private"/></svg>','<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg>&x;</svg>','<svg xmlns="http://www.w3.org/2000/svg"><path fill="url(https://example.invalid/paint)" d="M0 0"/></svg>','not an image'])expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.from(svg),type:'image/png'})).status).toBe(400);
+  const simple='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#0f766e"/></svg>';
+  expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.from(simple),type:'image/svg+xml'})).status).toBe(201);
+  expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.alloc(1048577),type:'image/png'})).status).toBe(413);expect((await db.school.findUnique({where:{id:'school'}})).version).toBe(0);
+ });
+ it('imports lowercase generated subject codes through the existing strict teacher XLSX workflow',async()=>{
+  const f=fixture,subject=await f.a.send('/settings/subjects','POST',{name:'Ona tili',state:'ACTIVE'});expect(subject.status).toBe(201);
+  const xlsx=require('../apps/api/dist/teacher-xlsx'),bytes=await xlsx.zipParts(xlsx.templateParts([['AUTO001','Synthetic','Imported','','+998901234567',day(f.start),subject.data.code]]));
+  const data=new FormData();data.set('file',new Blob([new Uint8Array(bytes)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'teachers.xlsx');
+  const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...f.a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':f.a.csrf},body:data}),uploaded=await response.json();expect(response.status,JSON.stringify(uploaded)).toBe(201);expect(uploaded.status).toBe('READY');
+  const confirmed=await f.a.send('/imports/teachers/'+uploaded.id+'/confirm','POST',{version:1});expect(confirmed.status,JSON.stringify(confirmed.data)).toBe(201);expect(await db.staffSubject.count({where:{subjectId:subject.data.id,staff:{employeeNo:'AUTO001'}}})).toBe(1);
+ });
+ it('uses only normalized brand images in bounded receipt PDF headers',async()=>{
+  const {receiptPdf}=require('../apps/api/dist/finance-pdf'),sharp=require('sharp'),logo=await sharp({create:{width:120,height:40,channels:4,background:'#0f766e'}}).png().toBuffer(),pdf=await receiptPdf(['Synthetic school','Synthetic receipt','Synthetic slogan'],undefined,{logo,color:'#0f766e'});
+  expect(pdf.subarray(0,8).toString()).toBe('%PDF-1.7');expect(pdf.toString('ascii')).toContain('/Subtype /Image');expect(pdf.toString('ascii')).toContain('/BrandLogo');await expect(receiptPdf(['Synthetic'],undefined,{logo:Buffer.alloc(1048577),color:'#0f766e'})).rejects.toThrow();
+ });
+ it('rolls branding and logos back if audit insertion fails',async()=>{
+  const f=fixture;await migration.query('CREATE FUNCTION settings_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION \'synthetic audit failure\'; END $$; CREATE TRIGGER settings_fail BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION settings_fail_audit()');
+  try{const r=await multipart(f.a,'/school/brand','PATCH',{name:'Synthetic rollback',shortName:'',slogan:'',color:'#14213d',menuTheme:'LIGHT',version:'0'});expect(r.status).toBe(500);expect((await db.school.findUnique({where:{id:'school'}})).name).toBe('MaktabCRM')}finally{await migration.query('DROP TRIGGER settings_fail ON "AuditEvent"; DROP FUNCTION settings_fail_audit()')}
+ });
+});

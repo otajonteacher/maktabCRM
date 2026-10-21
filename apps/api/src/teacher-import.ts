@@ -160,7 +160,7 @@ export class TeacherImportService implements OnModuleDestroy {
         where: { schoolId, active: true },
         select: { id: true, code: true },
       }),
-      byCode = new Map(subjects.map((s) => [s.code, s.id])),
+      byCode = new Map(subjects.map((s) => [s.code.toUpperCase(), s.id])),
       seen = new Set<string>();
     const existing = await tx.staffProfile.findMany({
       where: {

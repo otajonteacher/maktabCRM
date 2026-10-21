@@ -183,6 +183,7 @@ export class GrantBody extends ReasonBody {
     expiresAt!: string;
 }
 export class TermJournalBody extends ReasonBody {
+    @IsOptional() @IsDateString({strict:true}) expiresAt?:string;
     @IsInt()
     @Min(0)
     version!: number;
