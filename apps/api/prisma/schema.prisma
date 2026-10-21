@@ -148,6 +148,8 @@ model School {
   slogan String @default("")
   color String @default("#7049df")
   menuTheme String @default("DARK")
+  menuBackground String @default("#14213d")
+  menuActiveColor String @default("#fca311")
   brandingConfigured Boolean @default(false)
   logoSquare Bytes?
   logoWide Bytes?

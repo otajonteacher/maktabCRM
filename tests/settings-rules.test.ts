@@ -18,4 +18,12 @@ describe('school settings rules',()=>{
  it('chooses readable text for brand colors and derives safe dark/light menus',()=>{
   for(const color of ['#ffffff','#000000','#fca311','#0f766e','#324e91','#b91c1c']){const p=brandPalette(color,'DARK'),l=luminance(color),ink=luminance(p.ink),contrast=(Math.max(l,ink)+.05)/(Math.min(l,ink)+.05);expect(contrast).toBeGreaterThanOrEqual(4.5);expect(luminance(p.menu)).toBeLessThan(.1);expect(brandPalette(color,'LIGHT').menu).toBe('#ffffff')}
  });
+ it('keeps brand, menu background and active colors independent with readable text for each',()=>{
+  for(const bg of ['#14213d','#ffffff','#fca311','#324e91','#b91c1c'])for(const active of ['#fca311','#0f766e','#ffffff','#000000']){
+   const a=brandPalette('#324e91','DARK',bg,active),b=brandPalette('#0f766e','DARK',bg,active);expect([a.menu,a.active]).toEqual([bg,active]);expect([b.menu,b.active]).toEqual([bg,active]);
+   for(const [color,ink]of [[a.menu,a.menuInk],[a.active,a.activeInk]]){const l=luminance(color),il=luminance(ink);expect((Math.max(l,il)+.05)/(Math.min(l,il)+.05)).toBeGreaterThanOrEqual(4.5)}
+  }
+  expect(brandPalette('#324e91','LIGHT','#14213d','#fca311').menu).toBe('#14213d');
+ });
+
 });
