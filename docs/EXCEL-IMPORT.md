@@ -172,3 +172,7 @@ fayldan keyin yopiladi; turli importlar o‘rtasida worker holati qayta ishlatil
 2026-10-15: 018–019 migratsiyalar bilan [katta import/guruh taqsimlash](GURUH-IMPORT-UNUMDORLIGI.md)
 optimallashtirildi. Excel ustunlari/versiyalari, ruxsatlar, fayl/parser limitlari
 va atomar audit saqlangan. Umumiy tekshiruv: 313/313 test.
+
+## 10. Fan va xona kataloglari — 2026-10-21
+
+[Fan/xona importi](MAKTAB-SOZLAMALARI.md#fan-va-xona-excel-importi) yangi `maktabcrm:subjects:v1` va `maktabcrm:rooms:v1` shablonlarida ishlaydi. Kod kiritilmaydi. Xona sig‘imi bo‘sh bo‘lsa 24; sinf ixtiyoriy. Faqat direktor, qat’iy `.xlsx` parseri va umumiy resurs/vakolat/preview/atomar audit shartlari qo‘llanadi. Foydalanuvchining shu kataloglar uchun tasdiqlagan dizayniga muvofiq, yangi to‘g‘ri qatorlar alohida tasdiqlanadi, mavjud va xatoli qatorlar o‘tkaziladi. Boshqa importlarning hamma-qator-to‘g‘ri rejimi o‘zgarmaydi.

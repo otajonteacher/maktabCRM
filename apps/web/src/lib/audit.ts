@@ -72,6 +72,8 @@ export const actionNames: Record<string, string> = {
   SUBJECT_UPDATED: "Fan o‘zgardi",
   ROOM_CREATED: "Xona yaratildi",
   ROOM_UPDATED: "Xona o‘zgardi",
+  CATALOG_IMPORT_CHECKED: "Fan/xona importi tekshirildi",
+  CATALOG_IMPORT_COMMITTED: "Fan/xona importi saqlandi",
   SUBJECT_DELETED: "Fan o‘chirildi",
   ROOM_DELETED: "Xona o‘chirildi",
   STAFF_CREATED: "Xodim kartasi yaratildi",
