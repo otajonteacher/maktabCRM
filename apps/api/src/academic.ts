@@ -200,7 +200,7 @@ export class AcademicController {
     return this.service.write(req,async tx=>{
       const old=await this.service.year(tx,req.actor.schoolId,id);this.service.version(old,body.version);const dates=range(body);
       if(dates.startDate>=dates.endDate)throw new AcademicError('DATE_RANGE');
-      if((dates.startDate.getTime()!==old.startDate.getTime()||dates.endDate.getTime()!==old.endDate.getTime())&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},startDate:{lte:dates.endDate},endDate:{gte:dates.startDate}}}))throw new HttpException('O‘quv yillari sanalari kesishmoqda.',409);
+      if((dates.startDate.getTime()!==old.startDate.getTime()||dates.endDate.getTime()!==old.endDate.getTime())&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},startDate:{lte:dates.endDate},endDate:{gte:dates.startDate}}}))throw new SettingsError('O‘quv yillari sanalari kesishmoqda.',409);
       if(old.status==='ARCHIVED'||(old.status==='CLOSED'&&(body.status!=='ARCHIVED'||body.name!==old.name||dates.startDate.getTime()!==old.startDate.getTime()||dates.endDate.getTime()!==old.endDate.getTime())))throw new AcademicError('YEAR_READONLY',409);
       if(old.status==='ACTIVE'&&['DRAFT','ARCHIVED'].includes(body.status))throw new AcademicError('YEAR_TRANSITION',409);
       if(body.status==='ACTIVE'&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},status:'ACTIVE'}}))throw new AcademicError('ACTIVE_YEAR_EXISTS',409);

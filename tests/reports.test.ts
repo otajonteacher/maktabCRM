@@ -618,7 +618,7 @@ describe('school settings: protected catalog, calendar and brand',()=>{
   const f=fixture;for(const svg of ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>','<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.invalid/private"/></svg>','<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg>&x;</svg>','<svg xmlns="http://www.w3.org/2000/svg"><path fill="url(https://example.invalid/paint)" d="M0 0"/></svg>','not an image'])expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.from(svg),type:'image/png'})).status).toBe(400);
   const simple='<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#0f766e"/></svg>';
   expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.from(simple),type:'image/svg+xml'})).status).toBe(201);
-  expect((await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.alloc(1048577),type:'image/png'})).status).toBe(413);expect((await db.school.findUnique({where:{id:'school'}})).version).toBe(0);
+  const oversized=await multipart(f.a,'/school/logo/preview','POST',{kind:'square'},{name:'file',bytes:Buffer.alloc(1048577),type:'image/png'});expect(oversized.status).toBe(413);expect(oversized.data.message).toContain('1 MiB');expect((await db.school.findUnique({where:{id:'school'}})).version).toBe(0);
  });
  it('imports lowercase generated subject codes through the existing strict teacher XLSX workflow',async()=>{
   const f=fixture,subject=await f.a.send('/settings/subjects','POST',{name:'Ona tili',state:'ACTIVE'});expect(subject.status).toBe(201);
