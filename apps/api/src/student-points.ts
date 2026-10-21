@@ -1,3 +1,4 @@
+import {termLocked} from './settings-rules';
 import {Body,Controller,ForbiddenException,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {Authenticated,AuthRequest,Director} from './security';
@@ -21,7 +22,7 @@ export class StudentPointsService {
  give(r:AuthRequest,b:D.GivePoint){return this.core.journal.transaction(r,async tx=>{const teacher=await this.teacher(tx,r),sid=r.actor.schoolId;
   const existing=await tx.studentPoint.findUnique({where:{schoolId_requestKey:{schoolId:sid,requestKey:b.requestKey}},select:{...pointSelect,criterionId:true}});if(existing){if(existing.createdById!==r.actor.id||existing.lessonId!==b.lessonId||existing.studentId!==b.studentId||existing.criterionId!==b.criterionId||existing.note!==b.note)fail('Takroriy so‘rov mazmuni o‘zgargan.',409);return existing}
   const lesson=await tx.journalLesson.findFirst({where:{id:b.lessonId,schoolId:sid,teacherId:teacher.id,date:dateOnly(schoolClock().date),cancelled:false}});
-  if(!lesson)throw new NotFoundException();const term=await tx.term.findFirst({where:{id:lesson.termId,schoolId:sid,status:'OPEN',academicYear:{status:'ACTIVE'}}}),state=await tx.journalTermState.findUnique({where:{termId:lesson.termId}});if(!term||state?.closedAt)fail('Chorak yopilgan.');
+  if(!lesson)throw new NotFoundException();const term=await tx.term.findFirst({where:{id:lesson.termId,schoolId:sid,OR:[{status:'OPEN'},{autoCalendar:true}],academicYear:{status:'ACTIVE'}}}),state=await tx.journalTermState.findUnique({where:{termId:lesson.termId}});if(!term||termLocked(term,state,schoolClock().date))fail('Chorak yopilgan.');
   const source=(await this.core.journal.sources(tx,r,lesson.scopeId,lesson.termId)).find(s=>s.id===lesson.sourceId);
   if(!source||!await this.core.journal.assignment(tx,r,source,lesson.date,teacher.id))throw new ForbiddenException();
   // The saved, school-scoped lesson roster is the authority. No caller-supplied teacher/class is accepted.

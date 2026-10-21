@@ -8,9 +8,9 @@ import { audit } from './audit';
 import { AuthRequest, Director } from './security';
 import { AcademicService } from './academic';
 class SchoolBody {
-  @IsString() @MinLength(1) @MaxLength(200) name!: string;
-  @IsString() @MaxLength(40) shortName!: string;
-  @IsString() @MaxLength(300) slogan!: string;
+  @IsString() @MinLength(1) @MaxLength(80) name!: string;
+  @IsString() @MaxLength(20) shortName!: string;
+  @IsString() @MaxLength(70) slogan!: string;
   @IsString() @Matches(/^#[0-9a-fA-F]{6}$/) color!: string;
   @IsInt() @Min(0) version!: number;
 }
@@ -30,7 +30,7 @@ class RecentAuditQuery extends AuditFilters {}
 export class SchoolController {
   constructor(private readonly db: Database, private readonly academic: AcademicService) {}
   @Get() @Director()
-  get(@Req() req: AuthRequest) {return this.db.school.findUniqueOrThrow({where: {id: req.actor.schoolId}, select: {name: true, shortName: true, slogan: true, color: true, version: true}});}
+  get(@Req() req: AuthRequest) {return this.db.school.findUniqueOrThrow({where:{id:req.actor.schoolId},select:{name:true,shortName:true,slogan:true,color:true,version:true}});}
   @Patch() @Director()
   async update(@Body() body: SchoolBody, @Req() req: AuthRequest) {
     return this.academic.write(req, async tx => {

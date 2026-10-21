@@ -147,6 +147,11 @@ model School {
   shortName String @default("")
   slogan String @default("")
   color String @default("#7049df")
+  menuTheme String @default("DARK")
+  brandingConfigured Boolean @default(false)
+  logoSquare Bytes?
+  logoWide Bytes?
+  favicon Bytes?
   version Int @default(0)
   users User[]
   academicYears AcademicYear[]
@@ -258,6 +263,7 @@ enum ClassShift {
   FULL_DAY
 }
 enum RoomType {
+  COMPUTER
   GENERAL
   LAB
   SPORT
@@ -291,6 +297,7 @@ model Term {
   startDate DateTime @db.Date
   endDate DateTime @db.Date
   status TermStatus @default(PLANNED)
+  autoCalendar Boolean @default(false)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   scheduleLessons ScheduleLesson[]
@@ -300,6 +307,7 @@ model Term {
   scheduleImports ScheduleImport[]
 }
 model Subject {
+  state String @default("ACTIVE")
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
@@ -315,6 +323,7 @@ model Subject {
   @@unique([schoolId, code])
 }
 model Room {
+  state String @default("ACTIVE")
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
@@ -884,6 +893,7 @@ model JournalTermState {
   termId String @id @db.Uuid
   schoolId String
   closedAt DateTime? @db.Timestamptz(3)
+  reopenedUntil DateTime? @db.Timestamptz(3)
   version Int @default(0)
   // Frozen source/result/policy references. Only authorized users receive scoped projections.
   results Json

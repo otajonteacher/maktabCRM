@@ -1,3 +1,4 @@
+import {effectiveTerm} from './settings-rules';
 import {NotFoundException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {calculate,ResultSource} from './journal-rules';
@@ -13,7 +14,7 @@ export async function rankingContext(tx:Tx,r:AuthRequest,termId?:string){
  const sid=r.actor.schoolId,today=schoolClock().date;
  const year=await tx.academicYear.findFirst({where:{schoolId:sid,status:'ACTIVE'},select:{id:true},orderBy:{startDate:'desc'}});
  if(!year){if(termId)throw new NotFoundException();return {year:null,term:null,terms:[],today}}
- const terms=await tx.term.findMany({where:{schoolId:sid,academicYearId:year.id,startDate:{lte:dateOnly(today)}},select:{id:true,name:true,startDate:true,endDate:true,status:true},orderBy:{order:'asc'},take:101});capped(terms,100);
+ const rawTerms=await tx.term.findMany({where:{schoolId:sid,academicYearId:year.id,startDate:{lte:dateOnly(today)}},select:{id:true,name:true,startDate:true,endDate:true,status:true,autoCalendar:true},orderBy:{order:'asc'},take:101});const terms=rawTerms.map(t=>effectiveTerm(t,today));capped(terms,100);
  const term=termId?terms.find(t=>t.id===termId):terms.find(t=>t.status==='OPEN'&&stamp(t.endDate)>=today)||terms.at(-1)||null;
  if(termId&&!term)throw new NotFoundException();
  return {year,term,terms,today};

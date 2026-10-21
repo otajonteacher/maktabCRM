@@ -1,3 +1,4 @@
+import {calendarStatus,SettingsError} from './settings-rules';
 import {Body, Controller, Delete, Get, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req} from '@nestjs/common';
 import {AcademicYearStatus, ClassShift, Prisma, RoomType, TermStatus} from '@prisma/client';
 import {Transform, Type} from 'class-transformer';
@@ -91,7 +92,7 @@ class ClassUpdate extends ClassFields {
   @IsInt() @Min(0) version!: number;
 }
 const yearSelect = {id:true, name:true, startDate:true, endDate:true, status:true, version:true} as const;
-const termSelect = {...yearSelect, academicYearId:true, order:true} as const;
+const termSelect = {...yearSelect, academicYearId:true, order:true, autoCalendar:true} as const;
 const subjectSelect = {id:true, code:true, name:true, active:true, version:true} as const;
 const roomSelect = {...subjectSelect, capacity:true, type:true} as const;
 const classSelect = {id:true, academicYearId:true, code:true, grade:true, label:true, shift:true, capacity:true, mainRoomId:true, active:true, version:true} as const;
@@ -132,6 +133,9 @@ export class AcademicService {
     await audit(tx,{actorId:req.actor.id,actorName:req.actor.name,actorRole:req.actor.role,action,entityId:result.id,...(before ? {before:json(before)} : {}),after:json(result)});
     return result;
   }
+  async validateSubjectAvailability(tx:Prisma.TransactionClient,req:AuthRequest,id:string,active:boolean){
+    if(!active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);
+  }
   deleteCatalog(req:AuthRequest, kind:'subject'|'room', id:string, body:CatalogDelete) {
     return this.write(req,async tx=>{
       // Also lock the catalog row: its recorded snapshot and reference check must belong to this deletion.
@@ -141,7 +145,7 @@ export class AcademicService {
       const old=kind==='subject'?await tx.subject.findFirst({where,select:subjectSelect}):await tx.room.findFirst({where,select:roomSelect});
       if(!old)throw new NotFoundException();
       this.version(old,body.version);
-      if(body.confirmation!==old.code)throw new AcademicError('DELETE_CONFIRMATION');
+      if(body.confirmation!==old.code.toUpperCase())throw new AcademicError('DELETE_CONFIRMATION');
       // Historical and archived classes count too; no reference is detached or deleted implicitly.
       if(kind==='room'&&await tx.schoolClass.count({where:{schoolId:req.actor.schoolId,mainRoomId:id}}))throw new AcademicError('DELETE_IN_USE',409);
       try {
@@ -190,11 +194,13 @@ export class AcademicController {
     const [rows,total]=await this.db.$transaction([this.db.academicYear.findMany({where,...pagination(query),select:yearSelect}),this.db.academicYear.count({where})]);return page(rows,query.limit,total);
   }
   @Post('years')
-  createYear(@Req() req:AuthRequest,@Body() body:YearBody) {return this.service.write(req,async tx=>this.service.record(tx,req,'ACADEMIC_YEAR_CREATED',await tx.academicYear.create({data:{schoolId:req.actor.schoolId,...range(body)},select:yearSelect})));}
+  createYear(@Req() req:AuthRequest,@Body() body:YearBody) {return this.service.write(req,async tx=>{const d=range(body);if(d.startDate>=d.endDate)throw new AcademicError('DATE_RANGE');if(await tx.academicYear.count({where:{schoolId:req.actor.schoolId,startDate:{lte:d.endDate},endDate:{gte:d.startDate}}}))throw new SettingsError('O‘quv yillari sanalari kesishmasligi kerak.',409);return this.service.record(tx,req,'ACADEMIC_YEAR_CREATED',await tx.academicYear.create({data:{schoolId:req.actor.schoolId,...d},select:yearSelect}));});}
   @Patch('years/:id')
   updateYear(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:YearUpdate) {
     return this.service.write(req,async tx=>{
       const old=await this.service.year(tx,req.actor.schoolId,id);this.service.version(old,body.version);const dates=range(body);
+      if(dates.startDate>=dates.endDate)throw new AcademicError('DATE_RANGE');
+      if((dates.startDate.getTime()!==old.startDate.getTime()||dates.endDate.getTime()!==old.endDate.getTime())&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},startDate:{lte:dates.endDate},endDate:{gte:dates.startDate}}}))throw new SettingsError('O‘quv yillari sanalari kesishmoqda.',409);
       if(old.status==='ARCHIVED'||(old.status==='CLOSED'&&(body.status!=='ARCHIVED'||body.name!==old.name||dates.startDate.getTime()!==old.startDate.getTime()||dates.endDate.getTime()!==old.endDate.getTime())))throw new AcademicError('YEAR_READONLY',409);
       if(old.status==='ACTIVE'&&['DRAFT','ARCHIVED'].includes(body.status))throw new AcademicError('YEAR_TRANSITION',409);
       if(body.status==='ACTIVE'&&await tx.academicYear.count({where:{schoolId:req.actor.schoolId,id:{not:id},status:'ACTIVE'}}))throw new AcademicError('ACTIVE_YEAR_EXISTS',409);
@@ -217,7 +223,7 @@ export class AcademicController {
   updateTerm(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:TermUpdate) {
     return this.service.write(req,async tx=>{
       const old=await tx.term.findFirst({where:{id,schoolId:req.actor.schoolId},select:termSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);
-      const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);if(old.status==='CLOSED')throw new AcademicError('TERM_READONLY',409);
+      const year=await this.service.year(tx,req.actor.schoolId,old.academicYearId);this.service.editable(year.status);if(old.status==='CLOSED'||old.autoCalendar&&calendarStatus(old,schoolToday())==='ENDED')throw new AcademicError('TERM_READONLY',409);
       if(await tx.journalLesson.count({where:{schoolId:req.actor.schoolId,termId:id}})) {
         // Academic settings cannot bypass the journal's formula/freeze/reopen workflow or move dated lessons between terms.
         if(body.status!==old.status||body.startDate!==old.startDate.toISOString().slice(0,10)||body.endDate!==old.endDate.toISOString().slice(0,10))throw new HttpException('Jurnal mavjud chorakni elektron jurnal orqali boshqaring.',409);
@@ -236,7 +242,7 @@ export class AcademicController {
   createSubject(@Req() req:AuthRequest,@Body() body:SubjectBody) {return this.service.write(req,async tx=>this.service.record(tx,req,'SUBJECT_CREATED',await tx.subject.create({data:{schoolId:req.actor.schoolId,code:body.code,name:body.name},select:subjectSelect})));}
   @Patch('subjects/:id')
   updateSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:SubjectUpdate) {
-    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(!body.active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{code:body.code,name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
+    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(body.code!==old.code.toUpperCase())throw new HttpException('Kod o‘zgartirilmaydi.',409);if(!body.active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
   }
   @Delete('subjects/:id')
   deleteSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'subject',id,body);}
@@ -250,9 +256,9 @@ export class AcademicController {
   @Patch('rooms/:id')
   updateRoom(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:RoomUpdate) {
     return this.service.write(req,async tx=>{
-      const old=await tx.room.findFirst({where:{id,schoolId:req.actor.schoolId},select:roomSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);
+      const old=await tx.room.findFirst({where:{id,schoolId:req.actor.schoolId},select:roomSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(body.code!==old.code.toUpperCase())throw new HttpException('Kod o‘zgartirilmaydi.',409);
       if(await tx.schoolClass.count({where:{mainRoomId:id,active:true,academicYear:{status:{in:['DRAFT','ACTIVE']}},...(!body.active?{}:{capacity:{gt:body.capacity}})}}))throw new AcademicError('ROOM_IN_USE',409);
-      return this.service.record(tx,req,'ROOM_UPDATED',await tx.room.update({where:{id},data:{code:body.code,name:body.name,capacity:body.capacity,type:body.type,active:body.active,version:{increment:1}},select:roomSelect}),old);
+      return this.service.record(tx,req,'ROOM_UPDATED',await tx.room.update({where:{id},data:{name:body.name,capacity:body.capacity,type:body.type,active:body.active,version:{increment:1}},select:roomSelect}),old);
     });
   }
   @Delete('rooms/:id')

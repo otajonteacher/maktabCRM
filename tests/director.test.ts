@@ -2179,7 +2179,7 @@ describe('quarter timetable: bounds, read-only history and atomic copies',()=>{
   expect((await f.a.send('/schedule/lessons','POST',missing)).status).toBe(400);
   expect((await f.a.send('/schedule/lessons','POST',{...f.body,termId:randomUUID()})).status).toBe(404);
   expect((await f.a.send('/schedule/lessons','POST',{...f.body,endDate:f.end})).data.code).toBe('SCHEDULE_TERM');
-  const year=await f.post('/academic/years',{name:'Other scoped year',startDate:scheduleToday(),endDate:f.end}),other=await f.post('/academic/years/'+year.id+'/terms',{name:'Other term',order:1,startDate:f.start,endDate:f.end});
+  const year=await f.post('/academic/years',{name:'Other scoped year',startDate:scheduleAdd(f.end,1),endDate:scheduleAdd(f.end,60)}),other=await f.post('/academic/years/'+year.id+'/terms',{name:'Other term',order:1,startDate:scheduleAdd(f.end,1),endDate:scheduleAdd(f.end,60)});
   expect((await f.a.send('/schedule/lessons','POST',{...f.body,termId:other.id})).data.code).toBe('SCHEDULE_TERM');
   expect((await f.a.send('/schedule/choices?'+new URLSearchParams({scheduleId:f.bell.id,termId:f.term.id,startDate:f.start,endDate:f.end}))).data.code).toBe('SCHEDULE_TERM');
   const lesson=await f.post('/schedule/lessons',f.body);
