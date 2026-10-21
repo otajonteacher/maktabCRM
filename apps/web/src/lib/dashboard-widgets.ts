@@ -4,3 +4,6 @@ export type HrWidgets={month:string;highest:{name:string;score:number;status:str
 export type FinanceWidgets={trend:{month:string;net:string;receipts:string;refunds:string}[];today:{net:string;receipts:string;count:number};methods:{method:string;amount:string}[];debtors:{name:string;studentNo:string;debt:string;days:number}[];discounts:{kind:string;count:number}[];approvals:number};
 export type SystemWidgets={announcements:{id:string;title:string;kind:string;publishAt:string;read:number;recipients:number}[];unread:number;sessions:{name:string;role:string;lastSeenAt:string;current:boolean}[];sessionTotal:number;terms:{id:string;name:string;startDate:string;endDate:string;status:string}[]};
 export type DashboardWidgets={education:EducationWidgets;hr:HrWidgets;finance:FinanceWidgets;system:SystemWidgets};
+
+export type StudentRanking={generatedAt:string;termId:string|null;terms:{id:string;name:string}[];minimumCount:number;grade:number|null;eligible:number;items:{rank:number;studentNo:string;name:string;classCode:string;grade:number;score:number;count:number;attendance:number|null;penalty:number}[]};
+export type ClassPoints={period:'WEEK'|'MONTH'|'TERM';from:string;to:string;items:{code:string;students:number;penalty:number;reward:number}[]};

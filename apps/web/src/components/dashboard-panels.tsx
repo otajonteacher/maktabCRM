@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {DashboardLeaders,DashboardClassPoints} from './dashboard-leaders';
 import {ReactNode,useState} from 'react';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {ArrowRight,ChartNoAxesCombined,LockKeyhole,ShieldCheck,Trophy} from 'lucide-react';
@@ -9,7 +10,6 @@ import {StudentSummary} from '@/lib/students';
 import {Audit,actionNames,changeSummary,roleNames} from '@/lib/audit';
 import {auditDate,schoolDate} from '@/lib/dates';
 import {formatMoney,financeNames} from '@/lib/finance';
-import {minuteText} from '@/lib/schedule';
 import {compactMoney,remainingDays,dashboardMonth,dashboardScore} from '@/lib/dashboard-format';
 function Card({title,meta,children,className=''}:{title:string;meta?:ReactNode;children:ReactNode;className?:string}){return <section className={'dh-card '+className}><div className="dh-card-heading"><h2>{title}</h2>{meta&&<div className="dh-card-meta">{meta}</div>}</div>{children}</section>}
 function More({href,children}:{href:string;children:ReactNode}){return <Link className="dh-more" href={href} prefetch={false}>{children}<ArrowRight size={14}/></Link>}
@@ -19,19 +19,18 @@ function Progress({value,max=100,danger=false,label}:{value:number;max?:number;d
 function Unavailable({children,icon='lock'}:{children:ReactNode;icon?:'lock'|'chart'|'trophy'}){return <div className="dh-unavailable">{icon==='chart'?<ChartNoAxesCombined size={26}/>:icon==='trophy'?<Trophy size={26}/>:<LockKeyhole size={24}/>}<p>{children}</p></div>}
 const shortDate=(date:string)=>schoolDate(new Date(date.length===10?date+'T12:00:00Z':date),true);
 const monthLabel=dashboardMonth;
-export function DashboardEducation({data,summary,students,journalLink}:{data:EducationWidgets;summary:DirectorSummary|null;students:StudentSummary|null;journalLink:string}){
+export function DashboardEducation({data,summary,students,journalLink,revision}:{data:EducationWidgets;summary:DirectorSummary|null;students:StudentSummary|null;journalLink:string;revision:number}){
  const [scope,setScope]=useState('');
- const lessons=summary?.lessons.items||[],selected=scope?lessons.filter(l=>l.scopeName===scope):lessons,at=data.attendance;
- const minute=summary?Number(summary.time.slice(0,2))*60+Number(summary.time.slice(3)):null;
+ const lessons=summary?.ongoing?.items||[],selected=scope?lessons.filter(l=>l.scopeName===scope):lessons,at=data.attendance;
  const distribution=students?.occupancy||[],distributed=distribution.reduce((n,c)=>n+c.students,0);
- return <div className="dh-grid dh-education-grid">
+ return <><div className="dh-education-leading"><DashboardLeaders revision={revision}/><DashboardClassPoints revision={revision}/></div><div className="dh-grid dh-education-grid">
   <Card title="Bugungi davomat" meta={at.filter(c=>c.known>0&&c.unknown===0).length+' ta sinfda belgilangan'}>
    <div className="dh-list">{at.slice(0,4).map(c=><div className="dh-list-row" key={c.id}><strong>{c.code}</strong><span className="dh-secondary">{c.known+c.unknown?`${c.present} / ${c.known+c.unknown}`:'—'}</span><Badge tone={c.unknown?'danger':c.known?'good':'neutral'}>{c.unknown?'Belgilanmagan':c.known?'Belgilandi':'Yozuv yo‘q'}</Badge></div>)}</div>
    {!at.length&&<Empty>Faol sinflar hali kiritilmagan.</Empty>}<p className="dh-caption">Ochilgan va boshlangan darslar bo‘yicha. Sonlar dars-o‘quvchi yozuvlaridir.</p><More href="/dashboard/attendance">Barcha sinflar</More>
   </Card>
-  <Card title="Bugungi dars jadvali" meta={<select className="dh-scope-select" aria-label="Bugungi darslar uchun sinf yoki guruh" value={scope} onChange={e=>setScope(e.target.value)}><option value="">Barcha</option>{[...new Set(lessons.map(l=>l.scopeName))].map(s=><option key={s} value={s}>{s}</option>)}</select>}>
-   <div className="dh-list">{selected.slice(0,4).map(l=><div className="dh-list-row dh-lesson-row" key={l.seriesId}><time>{minuteText(l.startMinute)}</time><div><strong>{l.subjectName} · {l.scopeName}</strong><small>{l.teacherName}</small></div>{minute!==null&&minute>=l.startMinute&&minute<l.endMinute?<Badge tone="good">Hozir</Badge>:<span className="dh-secondary">{l.roomName}</span>}</div>)}</div>
-   {!selected.length&&<Empty>{summary?'Bugunga dars topilmadi.':'Jadval yuklanmoqda…'}</Empty>}{summary&&summary.lessons.total>50&&<p className="dh-caption">Dastlabki 50 ta darsdan ko‘rsatilmoqda. To‘liq ro‘yxat jadvalda.</p>}<More href="/dashboard/schedule">To‘liq jadval</More>
+  <Card title="Hozir davom etayotgan darslar" meta={<select className="dh-scope-select" aria-label="Bugungi darslar uchun sinf yoki guruh" value={scope} onChange={e=>setScope(e.target.value)}><option value="">Barcha</option>{[...new Set(lessons.map(l=>l.scopeName))].map(s=><option key={s} value={s}>{s}</option>)}</select>}>
+   <div className="dh-list">{selected.slice(0,4).map(l=><div className="dh-list-row dh-lesson-row" key={l.seriesId}><span className="dh-lesson-scope">{l.scopeName}</span><div><strong>{l.subjectName}</strong><small>{l.teacherName}</small></div><span className="dh-secondary">{l.roomName}</span></div>)}</div>
+   {!selected.length&&<Empty>{summary?'Hozir davom etayotgan dars yo‘q.':'Jadval yuklanmoqda…'}</Empty>}{summary&&<p className="dh-caption">Jami {summary.ongoing.total} ta dars · Toshkent vaqti {summary.time}{summary.ongoing.total>50?' · dastlabki 50 tasidan ko‘rsatilmoqda':''}</p>}<More href="/dashboard/schedule">Butun maktab jadvali</More>
   </Card>
   <Card title="Jurnali to‘ldirilmagan" meta={<Badge tone={data.incomplete.length?'danger':'neutral'}>{summary?.journal?summary.journal.unopened+summary.journal.missingTopic:'—'} dars</Badge>}>
    <div className="dh-list">{data.incomplete.slice(0,4).map(l=><Link className="dh-list-row dh-journal-row" href={journalLink} prefetch={false} key={l.seriesId+l.date}><div><strong>{l.subjectName} · {l.scopeName}</strong><small>{shortDate(l.date)} · {l.opened?'Mavzu kiritilmagan':'Jurnal ochilmagan'}</small></div><ArrowRight size={14}/></Link>)}</div>
@@ -50,12 +49,9 @@ export function DashboardEducation({data,summary,students,journalLink}:{data:Edu
    <div className="dh-list">{distribution.map((c,i)=><div className="dh-list-row" key={c.label}><span className={'dh-dot segment-'+i}/><strong>{c.label}</strong><b>{c.students}</b></div>)}</div>
    {!distribution.length&&<Empty>Sinf biriktiruvlari hali mavjud emas.</Empty>}<p className="dh-caption">{summary?.setup.classes.length||0} ta sinf · {data.groupCounts.internal} ta sinf guruhi · {data.groupCounts.level} ta daraja guruhi</p><More href="/dashboard/reports/students">Taqsimot hisoboti</More>
   </Card>
-  <Card title="Sinflar jarima ballari" meta="shu oy">
-   <div className="dh-list">{data.penalties.map(c=><div className="dh-list-row dh-score-row" key={c.code}><strong>{c.code}</strong><Progress value={c.points} max={Math.max(1,...data.penalties.map(p=>p.points))} danger label={c.code+' jarima ballari'}/><b>{c.points}</b></div>)}</div>{!data.penalties.length&&<Empty>Bu oy jarima ballari qayd etilmagan.</Empty>}<More href="/dashboard/points/penalties">Jarima ballari</More>
-  </Card>
-  <Card title="Maktabning top-20 o‘quvchisi" meta={<Trophy size={18}/>} className="dh-wide-two"><Unavailable icon="trophy">Reyting uchun hisoblash davri, minimal baholar soni va teng ball qoidalarini kelishamiz. Shundan keyin parallel sinflardan top-5 va maktab top-20 ro‘yxati shu yerda chiqadi.</Unavailable><More href="/dashboard/journal">Elektron jurnal</More></Card>
- </div>;
+ </div></>;
 }
+
 export function DashboardHr({data}:{data:HrWidgets}){
  const ranking=(rows:HrWidgets['highest'],danger=false)=><div className="dh-list dh-kpi-list">{rows.map((p,i)=><div className="dh-list-row dh-score-row" key={i}><div><strong>{p.name}</strong>{p.status==='DRAFT'&&<small>Joriy hisob · tasdiqlanmagan</small>}</div><Progress value={p.score} danger={danger} label={p.name+' KPI bali'}/><b>{dashboardScore(p.score)}</b></div>)}</div>;
  return <div className="dh-grid dh-two-columns">
