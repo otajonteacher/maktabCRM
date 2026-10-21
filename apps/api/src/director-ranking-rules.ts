@@ -5,3 +5,10 @@ export function chooseLeaders(candidates:RankingCandidate[]){
  const counts=new Map<number,number>();
  return [...candidates].filter(x=>x.count>=5&&Number.isFinite(x.score)).sort(compare).filter(x=>{const n=counts.get(x.grade)||0;counts.set(x.grade,n+1);return n<5}).slice(0,20).map((x,i)=>({...x,rank:i+1}));
 }
+
+/** Subject averages already have one decimal: sum integer tenths before rounding their mean. */
+export function rankingAverage(scores:number[]){
+ if(!scores.length)return null;
+ const tenths=scores.reduce((n,score)=>n+Math.round(score*10),0);
+ return Math.floor((2*tenths+scores.length)/(2*scores.length))/10;
+}

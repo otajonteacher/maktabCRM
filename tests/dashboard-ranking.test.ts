@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {chooseLeaders,RankingCandidate} from '../apps/api/src/director-ranking-rules';
+import {chooseLeaders,rankingAverage,RankingCandidate} from '../apps/api/src/director-ranking-rules';
 const pupil=(id:string,extra:Partial<RankingCandidate>={}):RankingCandidate=>({studentNo:id,name:'Synthetic '+id,classCode:'8A',grade:8,score:90,count:5,attendance:90,penalty:0,...extra});
 describe('dashboard ranking rules',()=>{
  it('takes five from each complete parallel before limiting the school to twenty, without mutating input',()=>{
@@ -10,6 +10,7 @@ describe('dashboard ranking rules',()=>{
   const result=chooseLeaders([pupil('few',{count:4,score:100}),pupil('invalid',{score:NaN}),pupil('absent',{attendance:0}),pupil('unknown',{attendance:null}),pupil('more-penalty',{penalty:5}),pupil('002'),pupil('001'),pupil('higher',{score:91})]);
   expect(result.map(p=>p.studentNo)).toEqual(['higher','001','002','more-penalty','absent']);
  });
+ it('rounds equally weighted subject averages exactly at half-tenth boundaries',()=>{expect(rankingAverage([50.3,50.4])).toBe(50.4);expect(rankingAverage([50.3,78.6])).toBe(64.5);expect(rankingAverage([80,80,100])).toBe(86.7);expect(rankingAverage([])).toBeNull()});
  it('ranks all five thousand eligible pupils rather than an arbitrary first page',()=>{
   const rows=Array.from({length:5000},(_,i)=>pupil(String(i),{score:i/50,grade:i%11+1}));expect(chooseLeaders(rows)[0].studentNo).toBe('4999');
  });

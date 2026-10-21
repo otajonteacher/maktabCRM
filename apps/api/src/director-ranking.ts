@@ -5,7 +5,7 @@ import {ReportError} from './reports';
 import {AuthRequest} from './security';
 import {schoolClock} from './school-clock';
 import {dateOnly} from './student-rules';
-import {chooseLeaders,RankingCandidate} from './director-ranking-rules';
+import {chooseLeaders,rankingAverage,RankingCandidate} from './director-ranking-rules';
 type Tx=Prisma.TransactionClient;
 const stamp=(d:Date)=>d.toISOString().slice(0,10);
 const capped=(rows:unknown[],max:number)=>{if(rows.length>max)throw new ReportError('Reyting hajmi katta. Parallel sinf filtridan foydalaning.',413)};
@@ -61,7 +61,7 @@ export async function studentRanking(tx:Tx,r:AuthRequest,q:{termId?:string;grade
  const att=new Map(attendance.map(x=>[x.studentId,x.rate])),pen=new Map(penalties.map(x=>[x.studentId,x.points]));
  const candidates:RankingCandidate[]=[];
  for(const p of pupils){const scores=values.get(p.id)||[],count=scores.reduce((n,v)=>n+v.count,0);if(count<5||!scores.length||scores.some(v=>!v.valid))continue;
-  candidates.push({studentNo:p.studentNo,name:p.name,classCode:p.classCode,grade:p.grade,score:Math.round(scores.reduce((n,x)=>n+x.score,0)/scores.length*10)/10,count,attendance:att.get(p.id)??null,penalty:pen.get(p.id)??0});
+  candidates.push({studentNo:p.studentNo,name:p.name,classCode:p.classCode,grade:p.grade,score:rankingAverage(scores.map(x=>x.score))!,count,attendance:att.get(p.id)??null,penalty:pen.get(p.id)??0});
  }
  return {...base,items:chooseLeaders(candidates),eligible:candidates.length};
 }
