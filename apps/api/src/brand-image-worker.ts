@@ -16,7 +16,13 @@ async function run(){
  const options={limitInputPixels:16000000,animated:false},meta=await sharp(bytes,options).metadata();
  if(!meta.width||!meta.height||meta.width>4096||meta.height>4096||(meta.pages??1)>1)throw Error('DIMENSIONS');
  const wide=workerData.kind==='wide';const result=await sharp(bytes,options).rotate().resize(wide?768:384,wide?192:384,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png().toBuffer();
- const icon=wide?null:await sharp(result).resize(64,64).png().toBuffer(),stats=await sharp(result).stats(),color='#'+[stats.dominant.r,stats.dominant.g,stats.dominant.b].map(n=>n.toString(16).padStart(2,'0')).join('');
+ const icon=wide?null:await sharp(result).resize(64,64).png().toBuffer();
+ // Ignore transparent padding when suggesting a colour from a logo.
+ const pixels=await sharp(result).resize(64,64,{fit:'inside'}).toColourspace('srgb').ensureAlpha().raw().toBuffer();
+ const buckets=new Map<number,{weight:number;r:number;g:number;b:number}>();
+ for(let at=0;at<pixels.length;at+=4){const [r,g,b,a]=pixels.subarray(at,at+4);if(a<128)continue;const key=((r>>4)<<8)|((g>>4)<<4)|(b>>4),entry=buckets.get(key)||{weight:0,r:0,g:0,b:0};entry.weight+=a;entry.r+=r*a;entry.g+=g*a;entry.b+=b*a;buckets.set(key,entry)}
+ const dominant=[...buckets.values()].sort((a,b)=>b.weight-a.weight)[0],color=dominant?'#'+[dominant.r,dominant.g,dominant.b].map(n=>Math.round(n/dominant.weight).toString(16).padStart(2,'0')).join(''):'#14213d';
+ pixels.fill(0);
  bytes.fill(0);parentPort!.postMessage({bytes:result,icon,color});
 }
 run().catch(()=>parentPort!.postMessage({error:true}));
