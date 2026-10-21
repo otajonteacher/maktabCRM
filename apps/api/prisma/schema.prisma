@@ -160,6 +160,7 @@ model School {
   subjects Subject[]
   rooms Room[]
   staff StaffProfile[]
+  catalogImports CatalogImport[]
   teacherImports TeacherImport[]
   students Student[]
   guardians Guardian[]
@@ -187,6 +188,7 @@ model User {
   recoveryCodes RecoveryCode[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   staff StaffProfile?
+  catalogImports CatalogImport[]
   teacherImports TeacherImport[]
   student Student?
   guardian Guardian?
@@ -1292,4 +1294,28 @@ model ExamDecision {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([examId, revision])
   @@index([schoolId, examId, createdAt])
+}
+
+model CatalogImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String @default("school")
+  school School @relation(fields:[schoolId],references:[id],onDelete:Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields:[actorId,schoolId],references:[id,schoolId],onDelete:Restrict)
+  sessionId String @db.Uuid
+  kind String
+  status String
+  sourceHash String
+  templateVersion String
+  encryptedPreview String?
+  total Int
+  fresh Int
+  existing Int
+  errors Int
+  accepted Int @default(0)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@index([actorId,sessionId,kind,createdAt])
 }

@@ -27,6 +27,19 @@ async function rejects(buffer: Buffer) {
   await expect(parseInWorker(buffer)).rejects.toThrow();
 }
 describe("bounded XLSX OOXML/ZIP worker", () => {
+  it.each(['subjects','rooms'])('keeps the %s catalog schema strict and rejects active workbook content',async(kind)=>{
+    const rows=kind==='subjects'?[['O‘qish','faol']]:[['101-xona','','dars xona','','faol']];
+    const parts=templateParts(rows,kind);expect(await parseInWorker(await zipParts(parts),kind)).toEqual(rows);
+    await expect(parseInWorker(await zipParts(parts),kind==='subjects'?'rooms':'subjects')).rejects.toThrow();
+    for(const [name,from,to]of [
+      ['xl/worksheets/sheet2.xml','<is>','<f>1+1</f><is>'],
+      ['xl/_rels/workbook.xml.rels','Target="worksheets/sheet1.xml"','TargetMode="External" Target="https://example.invalid/secret"'],
+      ['xl/worksheets/sheet2.xml','<row r="2">','<row r="2" hidden="1">'],
+      ['xl/worksheets/sheet2.xml',kind==='subjects'?'Fan nomi':'Xona nomi','Kod'],
+      ['xl/workbook.xml','<workbook','<!DOCTYPE workbook [<!ENTITY e SYSTEM "file:///private">]><workbook'],
+    ]){const changed={...parts,[name]:parts[name].replace(from,to)};await expect(parseInWorker(await zipParts(changed),kind)).rejects.toThrow()}
+    await expect(parseInWorker(await zipParts({...parts,'xl/vbaProject.bin':'synthetic'}),kind)).rejects.toThrow();
+  });
   it("accepts empty inline text cells produced by spreadsheet editors", async () => {
     const parts = templateParts([row]);
     parts["xl/worksheets/sheet2.xml"] = parts[

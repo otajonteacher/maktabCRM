@@ -57,13 +57,18 @@ export const SCHEDULE_HEADERS = [
   "Shanba",
 ];
 export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
+export const CATALOG_HEADERS = {subjects:["Fan nomi","Holati"],rooms:["Xona nomi","Xona sig‘imi","Xona turi","Biriktirilgan sinf","Holati"]};
+export const catalogVersion = (kind:"subjects"|"rooms")=>"maktabcrm:"+kind+":v1";
 type ImportKind =
+  | "subjects"
+  | "rooms"
   | "teachers"
   | "students"
   | "groups"
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==="subjects"||kind==="rooms")return {headers:CATALOG_HEADERS[kind],version:catalogVersion(kind)};
   if (kind === "teachers")
     return { headers: HEADERS, version: TEMPLATE_VERSION };
   if (kind === "students")
@@ -97,6 +102,16 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='subjects'||kind==='rooms')return workbookParts([
+    {name:'Yoriqnoma',xml:worksheet([[version],['Faqat Malumotlar varag‘ini to‘ldiring. Namuna import qilinmaydi. Kodni dastur avtomatik yaratadi.'],['Holati: faol / rejada / arxivlangan'+(kind==='rooms'?' / tamirda':'')+'. Bo‘sh bo‘lsa: faol.'],...(kind==='rooms'?[
+      ['Xona sig‘imi ixtiyoriy: bo‘sh qoldirilsa 24 o‘quvchi olinadi. 1–5000 orasidagi butun sonni matn katagiga yozing.'],
+      ['Xona turi majburiy: dars xona / kompyuter xona / laboratoriya / sport xonasi / boshqa.'],
+      ['Biriktirilgan sinf ixtiyoriy: faol o‘quv yilidagi sinf kodi. Kerak bo‘lmasa bu ustunni bo‘sh qoldiring.'],
+      ['Biriktirish faqat faol, sig‘imi yetarli xonaga; sinf avval boshqa xonaga biriktirilmagan bo‘lsin.']
+    ]:[['Fan nomi majburiy. Haftalik soatlar import qilinmaydi, Fan rejasida belgilanadi.']]),['Mavjud yoki takror nomlar o‘tkaziladi, ularning ma’lumotlari o‘zgartirilmaydi. To‘g‘ri yangi qatorlar alohida tasdiqlanadi.'],['Barcha kataklar matn. Formula, makros, tashqi bog‘lanish, yashirin satr/ustun qabul qilinmaydi. 5000 qatorgacha.']],[110])},
+    {name:'Malumotlar',xml:worksheet([headers,...rows],kind==='rooms'?[32,24,28,26,22]:[38,24])},
+    {name:'Namuna',xml:worksheet([headers,...(kind==='rooms'?[['101-xona','','dars xona','','faol'],['Kompyuter xonasi','24','kompyuter xona','','rejada']]:[['Matematika','faol'],['Ona tili','rejada']])],kind==='rooms'?[32,24,28,26,22]:[38,24])}
+  ],1);
   if (kind === "schedule5" || kind === "schedule6")
     return workbookParts(
       [

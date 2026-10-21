@@ -19,7 +19,7 @@ Umumiy ma’lumotlar (Brend), O‘quv yillari, Choraklar, Fanlar va Xonalar foyd
 - Yil va chorak jadvalida alohida Ko‘rish (faqat o‘qish), Tahrirlash va O‘chirish ikonlari bor. O‘chirish faqat ishlatilmagan, yakunlanmagan yozuv uchun: nom bilan tasdiq, sabab, versiya, direktor/sessiya/CSRF tekshiruvlari va atomar audit talab qilinadi. Bog‘langan joriy yoki tarixiy ma’lumot bo‘lsa, bazadagi RESTRICT/NO ACTION cheklovlari ham o‘chirishni rad etadi; hech qanday bog‘lanish uzilmaydi. Yakunlangan/arxivlangan yil yoki yakunlangan chorak bazada ham o‘chirilmaydi.
 - Yangi chorakda birinchi bo‘sh tartib va `1-chorak`, `2-chorak` kabi nom taklif qilinadi. Saqlash, yilni almashtirish yoki o‘chirishdan keyin taklif yangilanadi; qo‘lda yozilgan nom tartib almashtirganda saqlanadi.
 - Chorak tartibi 1–4, bir yilda takrorlanmaydi, sanalar yil ichida, o‘zaro kesishmaydi. Ta’til paytida joriy chorak bo‘lmasligi mumkin.
-- Dars, imtihon va jurnal yozuvi umuman yo‘q chorak alohida sabab bilan yakunlanadi. Ma’lumoti bor chorak faqat elektron jurnalning odatiy tekshiruvlari orqali yakunlanadi.
+- Choraklar jadvalidagi “Jurnalni yakunlash” va “Bo‘sh chorakni yakunlash” takroriy havolalari olib tashlangan. Oddiy yakunlash Elektron jurnal → To‘ldirish nazoratida qoladi. Dars, imtihon va jurnal yozuvi umuman yo‘q chorakni sabab bilan yakunlovchi mavjud himoyalangan API saqlanadi. Ma’lumoti bor chorak faqat elektron jurnalning odatiy tekshiruvlari orqali yakunlanadi.
 - Yangi sozlamalarda yaratilgan choraklar `autoCalendar=true`: rejalashtirilgan / joriy / yopilgan ko‘rinishi **Asia/Tashkent** sanasidan hisoblanadi. Eski qo‘lda boshqarilgan choraklar o‘z holatini saqlaydi; migratsiya ularni yashirincha ochmaydi yoki yakunlamaydi.
 - Sana tugashi bilan odatiy baho/davomat yozish yopiladi. Sananing tugashi jurnal natijalarini yakunlash/finalizatsiya qilishdan alohida. Yakunlangan natijalar va formula manbalari o‘zgarishsiz saqlanadi.
 - Yangi chorak jurnalini qayta ochish: faqat direktor, sabab, aynan shu chorak, kelajakdagi tugash vaqti (ko‘pi bilan 24 soat), versiya va audit. Muddat tugaganda ruxsat yopiladi. Darsga berilgan vakolat va **20:00** cheklovi o‘z kuchida; chorakni ochish barcha ustozlarga cheksiz yozish ruxsati bermaydi. Yopilgan yil ochilmaydi.
@@ -46,6 +46,35 @@ Xona: nom, avtomatik kod, musbat butun sig‘im, Dars / Kompyuter / Laboratoriya
 | Sport zal | `sport_zal` |
 
 Faol bo‘lmagan xonaga yangi jadval tuzib bo‘lmaydi. Sig‘im yetishmasa saqlash aniq sabab bilan rad etiladi. Ishlatilayotgan xona/fan holatini o‘zgartirish avval mavjud bog‘lanishlar va kelajak darslarini tekshiradi. O‘tgan yillardagi sinf-xona tarixi avtomatik uzilmaydi. Bir xonaga avval bir nechta sinf biriktirilgan bo‘lsa, bu bog‘lanishlar Sinflar bo‘limida boshqariladi. Ishlatilgan katalog yozuvi o‘chirilmaydi; ishlatilmagan yozuv kod va sabab bilan tasdiqlanib o‘chirilishi mumkin.
+
+## Fan va xona Excel importi
+
+Fan va xona jadvalida Ko‘rish, Tahrirlash va O‘chirish ikonlari to‘g‘ridan-to‘g‘ri ko‘rinadi. Ishlatilgan yozuvni o‘chirish himoyasi saqlanadi. “Excel’dan import” bosilganda shu sahifa pastidagi import paneli ochilib, unga skroll qilinadi. Fayl tanlash yoki tashlash, shablon olish, qatorlarni oldindan ko‘rish, xatolarni `.xlsx` qilib olish, bekor qilish va tasdiqlash ishlaydi. Qatorlar 25 tadan sahifalanadi; panel telefon ekraniga moslashadi.
+
+| Fan shabloni | Qoidasi |
+| --- | --- |
+| Fan nomi | majburiy, 100 belgigacha |
+| Holati | faol / rejada / arxivlangan; bo‘sh bo‘lsa faol |
+
+| Xona shabloni | Qoidasi |
+| --- | --- |
+| Xona nomi | majburiy, 100 belgigacha |
+| Xona sig‘imi | ixtiyoriy, 1–5000 orasidagi butun son; **bo‘sh bo‘lsa 24** |
+| Xona turi | dars xona / kompyuter xona / laboratoriya / sport xonasi / boshqa |
+| Biriktirilgan sinf | ixtiyoriy, faol o‘quv yilidagi faol sinf kodi; bo‘sh qolishi mumkin |
+| Holati | faol / tamirda / rejada / arxivlangan; bo‘sh bo‘lsa faol |
+
+Kod ustuni yo‘q: server kodni avvalgi qoidalar bilan yaratadi, band bo‘lsa 2, 3… qo‘shadi. Nom registr, apostrof va kirill/lotin bo‘yicha normallashtiriladi; shu nom bazada yoki faylda avval uchrasa mavjud deb o‘tkaziladi. Mavjud yozuvga hech qanday holat, sig‘im yoki sinf o‘zgarishi qo‘llanmaydi.
+
+Katalog importi foydalanuvchi bergan dizaynga muvofiq **faqat yangi va to‘g‘ri qatorlarni** qo‘shadi; mavjud va xatoli qatorlar qo‘shilmaydi. Tasdiqlash tugmasida qo‘shiladigan aniq son chiqadi. Bu istisno o‘quvchi, o‘qituvchi, guruh va jadval importining avvalgi “hamma qator to‘g‘ri bo‘lsin” qoidasini o‘zgartirmaydi. Xatoli kataklar hech qachon biznes bazasiga yozilmaydi.
+
+Sinf biriktirish faqat faol xonaga, sinf sig‘imidan kam bo‘lmagan sig‘im bilan bajariladi. Sinf avval boshqa xonaga biriktirilgan yoki bir faylda ikki yangi xonaga berilgan bo‘lsa qator xato bo‘ladi; mavjud/historik bog‘lanish yashirincha almashtirilmaydi. Faol yil bo‘lmasa sinfsiz xonalar importi ishlaydi, sinf berilgan qator xato bo‘ladi.
+
+Import faqat direktor uchun: `/imports/catalog/subjects/*` va `/imports/catalog/rooms/*`. Faqat server shablonidagi `.xlsx`, 5 MiB va 5000 qatorgacha. Mavjud qat’iy ZIP/XML parseri (5 soniya/128 MiB), formula/makros/tashqi havola/yashirin tarkib cheklovlari saqlanadi. Barcha kataklar matn; sig‘im soni ham shablonning matn formatidagi katagiga yoziladi. Xato eksporti ham aniq matn kataklaridan tuziladi.
+
+Preview AES-GCM bilan alohida katalog kontekstida shifrlanadi va actor/sessiya/maktab/turga bog‘lanadi; 30 daqiqa amal qiladi. Original fayl saqlanmaydi, buffer tozalanadi. Bekor qilish/yakunlashda preview o‘chiriladi; eskirgan ishlar tozalanadi. Bir xodimga bitta, umumiy ikki tekshiruv, 15 daqiqada beshta upload chegarasi boshqa importlar bilan birga ishlaydi. Katalogdagi 20 000 dan ortiq yozuv yoki 10 000 dan ortiq faol sinf uchun bu importning nazoratli hajm chegarasi bor.
+
+Tasdiqlash serverda saqlangan qatorlarni qayta tekshiradi. Kod bandligi, mavjud nom, faol yil yoki sinf versiyasi o‘zgarsa yangi preview talab qilinadi. Bir importni takror tasdiqlash idempotent; boshqa preview bilan ayni yozuvni qayta yaratish rad etiladi. Yangi katalog yozuvlari, ixtiyoriy sinf biriktirishlari, import holati va zarur audit bitta tranzaksiyada saqlanadi. Auditda import sonlari va yaratilgan yozuv/bog‘lanish IDlari bor; to‘liq Excel va raw kataklar yo‘q.
 
 ## Moslik va xavfsizlik
 
