@@ -71,17 +71,16 @@ bo‘yicha avvalgi kelishuv saqlanadi.
 
 ## Amalga oshirishdan oldin aniqlashtiriladigan hisoblash qoidalari
 
-- O‘quvchilar reytingining davri, fanlar ulushi, minimal baholar soni, teng ball
-  holati va parallel sinflarni guruhlash qoidasi. Top-20 har qanday davrdagi
-  baholarni tasodifiy aralashtirish orqali hisoblanmaydi.
+- O‘quvchilar reytingi qoidalari oxirgi dizayn asosida quyida belgilandi;
+  turli choraklardagi baholar aralashtirilmaydi.
 - Xodimlar davomati, jarima/rag‘bat mezonlari, kim kiritishi va tasdiqlashi.
   KPI natijalari bilan bog‘lanishi alohida belgilanadi.
 - Xarajatlar, kassalar va ish haqining hisoblash hamda tasdiqlash qoidalari;
   tushum, sof tushum va kassa qoldig‘ining aniq ma’nosi.
 - Shubhali kirish mezonlari va ko‘rsatiladigan xavfsizlik ma’lumotlari qamrovi.
 
-Bu qoidalar hali kelishilmagan tafsilotlardir; ular tayyor yoki tasdiqlangan deb
-ko‘rsatilmaydi.
+Xodimlar va yangi moliyaviy hisoblar bo‘yicha yuqoridagi qoidalar hali
+kelishilmagan; ular tayyor yoki tasdiqlangan deb ko‘rsatilmaydi.
 
 ## Xavfsizlik va bajarilishni kuzatish
 
@@ -97,42 +96,97 @@ ko‘rsatilmaydi.
   funksiyalar tayyor deb bildiriladi.
 
 ## Dizayn namunasi va birinchi amalga oshirilgan bosqich — 2026-10-21
-+
-+Buyurtmachi bergan to‘rtta rasm asosida bosh sahifa maketi: tepada 4 karta,
-+7 kunlik davomat diagrammasi, pastda «O‘quv jarayoni», «Kadrlar», «Moliya»,
-+«Tizim va xavfsizlik» tablari. Oq kartalar, och fon, ko‘k diagrammalar, sariq
-+tanlanish chizig‘i va ixcham holat belgilaridan foydalaniladi. Yangi menyu yo‘q.
-+Bu namuna birinchi bosqichdagi 4 kartani belgilaydi; umumiy rejadagi 6–8 kartalik
-+maqsad keyingi funksiyalar bilan to‘ldiriladi. Kartalardagi raqamlar namunadan
-+ko‘chirilmaydi — faqat ruxsatli API ma’lumoti ko‘rsatiladi.
-+
-+| Reja bandlari | Ushbu bosqichdagi holat |
-+| --- | --- |
-+| 1 | Faol son bor; o‘tgan oyga nisbatan o‘zgarish hali yo‘q. |
-+| 2 | Maktab/sinf filtri bilan 7 kunlik diagramma ulangan. Ma’lumotsiz kun dam olish kuni deb taxmin qilinmaydi. |
-+| 3–4 | Shu oy sof tushum va jami qarz kartalari ulangan. Pul qaytarish/bekor qilish sof tushumdan ayriladi. |
-+| 5 | Xodimlar va o‘qituvchilar soni bor; bugungi kelmaganlar hisobi hali yo‘q. |
-+| 6 | Top-20 uchun joy bor; hisoblash qoidalari kelishilmagani sabab reyting chiqarilmaydi. |
-+| 7 | Bekor qilinmagan o‘quvchi jarima ballarining shu oydagi sinflar bo‘yicha top-5 diagrammasi ulangan. |
-+| 8 | Ochilgan va boshlangan darslar bo‘yicha sinf davomati va belgilanmagan yozuvlar ko‘rsatiladi. Bu barcha rejalashtirilgan darslar yakunlandi degani emas. |
-+| 9 | Bugungi darslar va ko‘rsatilgan darslar ichida sinf/guruh filtri bor; to‘liq jadvalga havola saqlangan. |
-+| 10 | Ochilmagan/mavzusiz, vaqti tugagan darslar ko‘rinadi; avtomatik eslatma yuborish hali yo‘q. |
-+| 11 | Yaqin rejalashtirilgan imtihonlar va e’lon qilingan natijalarga havolalar ulangan. |
-+| 12 | Joriy chorak uchun Hisobotlardagi baholash siyosati va qayta topshirish hisobi ishlatiladi. Sinf bali — bahosi bor o‘quvchi–fan o‘rtachalarining o‘rtachasi; bahosiz yozuv nol emas. |
-+| 13 | Mavjud sinf bosqichlari taqsimoti, faol sinf/guruh sonlari ko‘rinadi; alohida guruhlar taqsimot diagrammasi hali yo‘q. |
-+| 14 | Shu oy bo‘yicha har bir faol o‘qituvchining eng so‘nggi to‘liq KPI natijasidan yuqori/past 5 hisoblanadi. Qoralama natijalar tasdiqlanmagan deb belgilanadi. |
-+| 15–16 | Xodimlar jarima/rag‘bat, davomati va almashtirish hisobi hali yo‘q; holati ochiq yozilgan. |
-+| 17 | Oxirgi 1–6 oy sof tushum grafigi bor; xarajat va foyda deb ko‘rsatilmaydi. |
-+| 18 | Muddati o‘tgan hisoblar qoldig‘idan top-5 qarzdor va kechikish kunlari hisoblanadi. |
-+| 19 | Bugungi tasdiqlangan to‘lovlar summasi/soni va to‘lov usullari ulangan; kassalar qoldig‘i hali yo‘q. |
-+| 20–21 | Ish haqi/xarajatlar hali yo‘q. Faol chegirmalar turi/soni va kutilayotgan moliyaviy tasdiqlar ko‘rsatiladi. Chegirma sabablari taxminiy toifalarga ajratilmaydi. |
-+| 22 | Faol yuborilgan e’lon/xabarlar, o‘qilganlar ulushi va direktorning o‘qilmagan xabarlari bor. |
-+| 23 | Direktor uchun mavjud audit yozuvlari va to‘liq jurnalga havola bor. |
-+| 24 | Oxirgi 30 daqiqada faol, muddati va securityVersion mos sessiyalar ko‘rinadi; qurilma/IP va shubhali kirishlar to‘qib chiqarilmaydi. |
-+| 25 | Joriy yil/chorak, chorak tugashigacha kunlar va davrlar rivoji ulangan. |
-+
-+Qo‘shimcha o‘qish endpointi: `GET /dashboard/widgets?section=education|hr|finance|system`.
-+Faqat direktor; server sessiya va maktab qamrovini qayta tekshiradi. `months` 1–6
-+bilan cheklanadi, ortiqcha maydonlar rad etiladi, javoblar `no-store`. Javoblarda
-+parol, token, telefon, shaxsiy dars izohi, savol-javob kaliti yoki sessiya tokeni yo‘q.
-+Yangi migratsiya va paket talab qilinmaydi.
+
+Buyurtmachi bergan to‘rtta rasm asosida bosh sahifa maketi: tepada 4 karta,
+7 kunlik davomat diagrammasi, pastda «O‘quv jarayoni», «Kadrlar», «Moliya»,
+«Tizim va xavfsizlik» tablari. Oq kartalar, och fon, ko‘k diagrammalar, sariq
+tanlanish chizig‘i va ixcham holat belgilaridan foydalaniladi. Yangi menyu yo‘q.
+Bu namuna birinchi bosqichdagi 4 kartani belgilaydi; umumiy rejadagi 6–8 kartalik
+maqsad keyingi funksiyalar bilan to‘ldiriladi. Kartalardagi raqamlar namunadan
+ko‘chirilmaydi — faqat ruxsatli API ma’lumoti ko‘rsatiladi.
+
+| Reja bandlari | Ushbu bosqichdagi holat |
+| --- | --- |
+| 1 | Faol son bor; o‘tgan oyga nisbatan o‘zgarish hali yo‘q. |
+| 2 | Maktab/sinf filtri bilan 7 kunlik diagramma ulangan. Ma’lumotsiz kun dam olish kuni deb taxmin qilinmaydi. |
+| 3–4 | Shu oy sof tushum va jami qarz kartalari ulangan. Pul qaytarish/bekor qilish sof tushumdan ayriladi. |
+| 5 | Xodimlar va o‘qituvchilar soni bor; bugungi kelmaganlar hisobi hali yo‘q. |
+| 6 | Oxirgi namuna bo‘yicha chorak/parallellar filtri, top-20, 2–1–3 podiumi, baho diagrammalari va barcha o‘rinlarni ochish ulangan. Qoidalar quyida. |
+| 7 | Hafta/oy/chorak filtri bilan jarima va rag‘batning bitta o‘quvchiga o‘rtacha bali; eng yuqori 6 sinf, ikkita yonma-yon ustun. |
+| 8 | Ochilgan va boshlangan darslar bo‘yicha sinf davomati va belgilanmagan yozuvlar ko‘rsatiladi. Bu barcha rejalashtirilgan darslar yakunlandi degani emas. |
+| 9 | Hozir davom etayotgan darslar Toshkent vaqti va har bir dars boshlanish/tugash vaqti asosida ajratiladi. Dastlabki 50 joriy dars ichida sinf/guruh filtri; butun jadvalga havola bor. |
+| 10 | Ochilmagan/mavzusiz, vaqti tugagan darslar ko‘rinadi; avtomatik eslatma yuborish hali yo‘q. |
+| 11 | Yaqin rejalashtirilgan imtihonlar va e’lon qilingan natijalarga havolalar ulangan. |
+| 12 | Joriy chorak uchun Hisobotlardagi baholash siyosati va qayta topshirish hisobi ishlatiladi. Sinf bali — bahosi bor o‘quvchi–fan o‘rtachalarining o‘rtachasi; bahosiz yozuv nol emas. |
+| 13 | Mavjud sinf bosqichlari taqsimoti, faol sinf/guruh sonlari ko‘rinadi; alohida guruhlar taqsimot diagrammasi hali yo‘q. |
+| 14 | Shu oy bo‘yicha har bir faol o‘qituvchining eng so‘nggi to‘liq KPI natijasidan yuqori/past 5 hisoblanadi. Qoralama natijalar tasdiqlanmagan deb belgilanadi. |
+| 15–16 | Xodimlar jarima/rag‘bat, davomati va almashtirish hisobi hali yo‘q; holati ochiq yozilgan. |
+| 17 | Oxirgi 1–6 oy sof tushum grafigi bor; xarajat va foyda deb ko‘rsatilmaydi. |
+| 18 | Muddati o‘tgan hisoblar qoldig‘idan top-5 qarzdor va kechikish kunlari hisoblanadi. |
+| 19 | Bugungi tasdiqlangan to‘lovlar summasi/soni va to‘lov usullari ulangan; kassalar qoldig‘i hali yo‘q. |
+| 20–21 | Ish haqi/xarajatlar hali yo‘q. Faol chegirmalar turi/soni va kutilayotgan moliyaviy tasdiqlar ko‘rsatiladi. Chegirma sabablari taxminiy toifalarga ajratilmaydi. |
+| 22 | Faol yuborilgan e’lon/xabarlar, o‘qilganlar ulushi va direktorning o‘qilmagan xabarlari bor. |
+| 23 | Direktor uchun mavjud audit yozuvlari va to‘liq jurnalga havola bor. |
+| 24 | Oxirgi 30 daqiqada faol, muddati va securityVersion mos sessiyalar ko‘rinadi; qurilma/IP va shubhali kirishlar to‘qib chiqarilmaydi. |
+| 25 | Joriy yil/chorak, chorak tugashigacha kunlar va davrlar rivoji ulangan. |
+
+Qo‘shimcha o‘qish endpointi: `GET /dashboard/widgets?section=education|hr|finance|system`.
+Faqat direktor; server sessiya va maktab qamrovini qayta tekshiradi. `months` 1–6
+bilan cheklanadi, ortiqcha maydonlar rad etiladi, javoblar `no-store`. Javoblarda
+parol, token, telefon, shaxsiy dars izohi, savol-javob kaliti yoki sessiya tokeni yo‘q.
+Yangi migratsiya va paket talab qilinmaydi.
+
+
+## Oxirgi dizayn standarti — 2026-10-21
+
+Bu bo‘lim buyurtmachining **oxirgi to‘rtta rasmi** asosiy namuna ekanini qayd etadi.
+Keyingi dizayn ishlari ham shu rang va tuzilishga moslanadi.
+
+- Sahifa foni `#F4F6FB`, oq kartalar, asosiy matn `#172641`, yordamchi matn
+  `#617392`, ingichka chegara `#DFE7F2`, burchaklar 17px.
+- Diagramma ko‘ki `#324E91`, asosiy sariq `#FCA311`, rag‘bat yashili `#5BA582`,
+  jarima qizili `#B7281F`. Navigatsiya uchun mavjud `#14213D` saqlanadi.
+- Yuqorida chapda to‘rtta ko‘rsatkich **2×2**, o‘ngda 7 kunlik davomat diagrammasi.
+  Bu yuqori blok faqat o‘quv tabida turadi; boshqa tablar namunadagi kabi bevosita
+  o‘z kartalaridan boshlanadi. Tablar: O‘quv jarayoni / Kadrlar / Moliya / Tizim va
+  xavfsizlik, aktiv tab ostida sariq chiziq.
+- O‘quv tabida birinchi qator: kengroq top-20 karta va jarima/rag‘bat kartasi.
+  Keyin uchta ustunda oltita karta: davomat, joriy darslar, to‘ldirilmagan jurnal,
+  imtihonlar, past o‘zlashtirish, o‘quvchilar taqsimoti.
+- Kadrlar: ikkita keng karta, pastda to‘liq kenglikdagi davomat kartasi.
+  Moliya: keng grafik va bugungi to‘lovlar, keyin 2×2 kartalar.
+  Tizim/xavfsizlik: 2×2 kartalar, e’lon va audit chapda kengroq.
+- Telefon/planshetda kartalar pastga tartibli joylashadi; sahifa gorizontal skroll qilmaydi.
+  Reyting kengayganda qolgan o‘rinlar sahifani uzaytiradi, ichki skroll qo‘shilmaydi.
+- Rasmdagi ism, raqam, rasm, «03:00», reja foizi, kassa va qurilma ma’lumotlari
+  namuna. Tizim faqat bazadagi haqiqiy va ruxsatli qiymatlarni beradi.
+  Mavjud bo‘lmagan modullar tushunarli holat matni bilan ko‘rsatiladi.
+
+### Reyting va diagramma qoidalari
+
+1. Faqat faol o‘quv yili, boshlangan chorak va shu chorak tugashi/bugungi sana
+   orasidagi chegara olinadi. Parallel filtrida sinfning `grade` qiymati ishlatiladi.
+2. O‘quvchi faol bo‘lishi va kesim sanasida faol sinfga biriktirilgan bo‘lishi kerak.
+   Kamida **5 ta hisobga olinadigan ish** talab etiladi. Qayta topshirishlar yangi
+   mustaqil ish hisoblanmaydi; mavjud BEST/LAST qoidasi amal qiladi.
+3. Har bir fanning o‘rtachasi teng ulushda olinadi, yakun 1 kasrga yaxlitlanadi.
+   Bahosi bor fanlar uchun siyosat yetarli bo‘lishi kerak; bahosiz fan nol bo‘lmaydi.
+   Yopilgan chorakda saqlangan natijalarning o‘rtachalari olinadi.
+4. Har paralleldan eng yaxshi 5 ta, ulardan maktab bo‘yicha 20 ta.
+   Teng ball: ma’lum davomat ulushi yuqori, so‘ng jarima bali kam, so‘ng barqaror
+   o‘quvchi raqami bo‘yicha. UNKNOWN davomat yo‘qlik deb olinmaydi.
+5. Birinchi uchta o‘rin **2–1–3** tartibida podiumda. Haqiqiy profil rasmi
+   hali saqlanmagani uchun bosh harflar ishlatiladi. Surat/token URLlari qo‘shilmaydi.
+6. Yangilanish jonli hisoblanadi: sahifa ko‘rinib turganda 30 soniyada yangilanadi.
+   Haqiqiy hisoblash vaqti chiqadi; tungi 03:00 vazifasi mavjud deb ko‘rsatilmaydi.
+7. Jarima/rag‘bat uchun davr: dushanbadan bugungacha, oyning boshidan bugungacha
+   yoki joriy/oxirgi boshlangan chorak. Bekor qilingan ball/dars hisoblanmaydi.
+   Sinfdagi davrga tegishli barcha biriktirilgan o‘quvchilar maxrajga kiradi;
+   ball olganlargina olinmaydi. Eng yuqori jarima o‘rtachali 6 sinf ko‘rsatiladi.
+
+Qo‘shimcha endpointlar: `GET /dashboard/ranking?termId=<uuid>&grade=1..11` va
+`GET /dashboard/points?period=WEEK|MONTH|TERM`. Faqat direktor. Sessiya va maktab
+serverda tekshiriladi; boshqa yil/maktab choragi 404, noto‘g‘ri yoki ortiqcha filtr
+400, ruxsatsiz rol 403. Javoblar `no-store`, kiritilgan izoh/sirlarni qaytarmaydi.
+Hisoblash limitdan oshsa noto‘liq reyting o‘rniga aniq xato va filtr tavsiyasi chiqadi.
+Yangi migratsiya, paket yoki bazani qayta to‘ldirish talab etilmaydi.
