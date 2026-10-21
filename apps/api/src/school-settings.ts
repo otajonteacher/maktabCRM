@@ -1,8 +1,9 @@
-import {Body,Controller,Get,Post,Patch,Param,ParseUUIDPipe,Query,Req,NotFoundException} from '@nestjs/common';
+import {Body,Controller,Delete,Get,Post,Patch,Param,ParseUUIDPipe,Query,Req,NotFoundException} from '@nestjs/common';
 import {IsIn,IsString,IsInt,IsOptional,IsUUID,IsDateString,Matches,Min,Max,MaxLength,MinLength} from 'class-validator';
 import {Transform,Type} from 'class-transformer';
 import {Prisma,RoomType} from '@prisma/client';
 import {IsEnum} from 'class-validator';
+import {audit} from './audit';
 import {Database} from './database';
 import {AcademicService} from './academic';
 import {AuthRequest,Director} from './security';
@@ -46,6 +47,7 @@ class TermFields{
 }
 class TermEdit extends TermFields{@IsInt() @Min(0) version!:number}
 class EmptyClose{@IsInt() @Min(0) version!:number;@Trim() @IsString() @MinLength(5) @MaxLength(300) reason!:string}
+class CalendarDelete extends EmptyClose{@Trim() @IsString() @MinLength(1) @MaxLength(100) confirmation!:string}
 class CodePreview{@Trim() @IsString() @MinLength(1) @MaxLength(100) name!:string;@IsIn(['subjects','rooms']) kind!:'subjects'|'rooms'}
 const subject={id:true,name:true,code:true,state:true,active:true,version:true} as const;
 const room={...subject,capacity:true,type:true} as const;
@@ -108,6 +110,23 @@ export class SchoolSettingsController{
   const d=dates(b);if(await tx.academicYear.count({where:{schoolId:r.actor.schoolId,startDate:{lte:d.endDate},endDate:{gte:d.startDate}}}))throw new SettingsError('O‘quv yillari sanalari kesishmasligi kerak.',409);
   if(b.status==='ACTIVE'&&await tx.academicYear.count({where:{schoolId:r.actor.schoolId,status:'ACTIVE'}}))throw new SettingsError('Boshqa faol yil mavjud. Avval uning choraklari va rejalarini yakunlab, yilni yoping.',409);
   return this.academic.record(tx,r,'ACADEMIC_YEAR_CREATED',await tx.academicYear.create({data:{...d,schoolId:r.actor.schoolId,status:b.status as 'ACTIVE'|'DRAFT'},select:{id:true,name:true,startDate:true,endDate:true,status:true,version:true}}));
+ })}
+ @Delete('years/:id') deleteYear(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:CalendarDelete){return this.removeCalendar(r,id,b,'years')}
+ @Delete('terms/:id') deleteTerm(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:CalendarDelete){return this.removeCalendar(r,id,b,'terms')}
+ private removeCalendar(r:AuthRequest,id:string,b:CalendarDelete,kind:'years'|'terms'){return this.academic.write(r,async tx=>{
+  // Lock the scoped row before checking its version and references. FK locks also
+  // serialize concurrent child creation against deletion; no history is cascaded.
+  if(kind==='years')await tx.$queryRaw`SELECT id FROM "AcademicYear" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
+  else await tx.$queryRaw`SELECT id FROM "Term" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
+  const where={id,schoolId:r.actor.schoolId},old=kind==='years'?await tx.academicYear.findFirst({where,select:{id:true,name:true,startDate:true,endDate:true,status:true,version:true}}):await tx.term.findFirst({where,select:term});
+  if(!old)throw new NotFoundException();this.academic.version(old,b.version);
+  if(b.confirmation!==old.name)throw new SettingsError('O‘chirishni tasdiqlash uchun yozuvning to‘liq nomini kiriting.');
+  if(['CLOSED','ARCHIVED'].includes(old.status))throw new SettingsError('Yakunlangan yoki arxivlangan yozuv o‘chirilmaydi. Tarix saqlanadi.',409);
+  if(kind==='terms')this.academic.editable((await this.academic.year(tx,r.actor.schoolId,(old as {academicYearId:string}).academicYearId)).status);
+  const [result]=await tx.$queryRaw<{deleted:number}[]>`SELECT public.settings_delete_calendar(${kind},${id}::uuid,${r.actor.schoolId},${b.version}::integer) AS deleted`;
+  if(result.deleted===-1)throw new SettingsError('Yozuv ishlatilgan: unga bog‘langan chorak, sinf, dars, jurnal yoki boshqa tarix bor. O‘chirib bo‘lmaydi.',409);
+  if(result.deleted!==1)throw new SettingsError('Yozuv o‘zgargan. Ro‘yxatni yangilang.',409);
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:kind==='years'?'ACADEMIC_YEAR_DELETED':'TERM_DELETED',entityId:id,before:JSON.parse(JSON.stringify(old)),reason:b.reason});return {id,deleted:true};
  })}
  @Get('years/:id/terms') terms(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string){return this.read(r,async tx=>{
   await this.academic.year(tx,r.actor.schoolId,id);const rows=await tx.term.findMany({where:{schoolId:r.actor.schoolId,academicYearId:id},select:term,orderBy:{order:'asc'}}),states=await tx.journalTermState.findMany({where:{schoolId:r.actor.schoolId,termId:{in:rows.map(x=>x.id)}},select:{termId:true,version:true,closedAt:true,reopenedUntil:true}});

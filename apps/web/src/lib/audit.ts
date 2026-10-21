@@ -64,6 +64,8 @@ export const actionNames: Record<string, string> = {
   SCHOOL_UPDATED: "Maktab sozlamalari o‘zgardi",
   ACADEMIC_YEAR_CREATED: "O‘quv yili yaratildi",
   ACADEMIC_YEAR_UPDATED: "O‘quv yili o‘zgardi",
+  ACADEMIC_YEAR_DELETED: "O‘quv yili o‘chirildi",
+  TERM_DELETED: "Chorak o‘chirildi",
   TERM_CREATED: "Chorak yaratildi",
   TERM_UPDATED: "Chorak o‘zgardi",
   SUBJECT_CREATED: "Fan yaratildi",
