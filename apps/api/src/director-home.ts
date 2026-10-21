@@ -1,5 +1,7 @@
 import {Controller,ForbiddenException,Get,Injectable,NotFoundException,Query,Req} from '@nestjs/common';
-import {IsOptional,IsUUID} from 'class-validator';
+import {IsOptional,IsUUID,IsIn,IsInt,Min,Max} from 'class-validator';
+import {Type} from 'class-transformer';
+import {educationWidgets,hrWidgets,financeWidgets,systemWidgets} from './director-widgets';
 import {Prisma} from '@prisma/client';
 import {AuthRequest,Director} from './security';
 import {JournalService} from './journal';
@@ -10,6 +12,7 @@ import {schoolClock} from './school-clock';
 import {overdueBalances} from './finance-overdue';
 type Tx=Prisma.TransactionClient;
 class ReadinessQuery{}
+class WidgetsQuery{@IsIn(['education','hr','finance','system']) section!:string;@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(6) months=6}
 class HomeQuery{@IsOptional() @IsUUID() classId?:string}
 const stamp=(d:Date)=>d.toISOString().slice(0,10);
 const pct=(present:number,known:number)=>known?Math.round(present/known*1000)/10:null;
@@ -36,6 +39,7 @@ export class DirectorHomeService{
     AND EXISTS(SELECT 1 FROM "BellSlot" s WHERE s."schoolId"=b."schoolId" AND s."scheduleId"=b."id")) ORDER BY c."code" LIMIT 1001`:[];
   return {year,term,classes,subjects,rooms,missingBell};
  }
+ widgets(r:AuthRequest,q:WidgetsQuery){return this.read(r,async tx=>{if(q.section==='hr')return hrWidgets(tx,r);if(q.section==='finance')return financeWidgets(tx,r,q.months);const setup=await this.setup(tx,r,schoolClock().date);return q.section==='education'?educationWidgets(tx,r,this.reports,setup):systemWidgets(tx,r,setup)})}
  readiness(r:AuthRequest){const today=schoolClock().date;return this.read(r,tx=>this.setup(tx,r,today))}
  summary(r:AuthRequest,q:HomeQuery){const now=new Date(),{date:today,time,minute}=schoolClock(now);
   return this.read(r,async tx=>{
@@ -43,11 +47,12 @@ export class DirectorHomeService{
    if(q.classId&&!classes.some(c=>c.id===q.classId))throw new NotFoundException();
    const start=stamp(new Date(dateOnly(today).getTime()-6*86400000));
    const [overdue]=await tx.$queryRaw<{amount:Prisma.Decimal;students:bigint;invoices:bigint}[]>(Prisma.sql`SELECT COALESCE(sum(balance),0)::numeric AS amount,count(DISTINCT "studentId") FILTER(WHERE balance>0) AS students,count(*) FILTER(WHERE balance>0) AS invoices FROM (${overdueBalances(sid,today)}) x`);
-   const [cash,pendingDecisions,awaitingExecution]=await Promise.all([
+   const [cash,debt,pendingDecisions,awaitingExecution]=await Promise.all([
     tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{gte:dateOnly(today.slice(0,7)+'-01'),lte:dateOnly(today)}},_sum:{cashDelta:true}}),
+    tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{lte:dateOnly(today)}},_sum:{debtDelta:true}}),
     tx.financeApproval.count({where:{schoolId:sid,status:'PENDING'}}),tx.financeApproval.count({where:{schoolId:sid,status:'APPROVED'}}),
    ]);
-   const finance={overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),pendingDecisions,awaitingExecution};
+   const finance={debt:money(debt._sum.debtDelta),overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),pendingDecisions,awaitingExecution};
    let journal:{total:number;unopened:number;missingTopic:number;recorded:number}|null=null;
    let lessons:{items:HomeLesson[];total:number}={items:[],total:0};
    let attendance:AttendanceDay[]=[];
@@ -85,6 +90,7 @@ type HomeLesson={id:string|null;seriesId:string;ordinal:number;startMinute:numbe
 @Controller('dashboard') @Director()
 export class DirectorHomeController{
  constructor(private readonly service:DirectorHomeService){}
+ @Get('widgets') @Director() widgets(@Req()r:AuthRequest,@Query()q:WidgetsQuery){return this.service.widgets(r,q)}
  @Get('summary') summary(@Req()r:AuthRequest,@Query()q:HomeQuery){return this.service.summary(r,q)}
  @Get('readiness') readiness(@Req()r:AuthRequest,@Query()_q:ReadinessQuery){return this.service.readiness(r)}
 }
