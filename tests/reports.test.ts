@@ -518,3 +518,34 @@ describe('director final dashboard: ranking, points and ongoing lessons',()=>{
   await tick(f.d+'T04:15:00Z');expect((await f.a.send('/dashboard/summary')).data.ongoing.total).toBe(0);await tick(f.d+'T03:45:00Z');const d=await open();await fixtures.journalLesson.update({where:{id:d.lesson.id},data:{cancelled:true}});expect((await f.a.send('/dashboard/summary')).data.ongoing.total).toBe(0);
  });
 });
+
+describe('home audit: ten entries, safe projection and school boundaries',()=>{
+ const record=async(action:string,extra:Record<string,unknown>={},user=fixture.users.DIRECTOR)=>fixtures.$transaction((tx:any)=>require('../apps/api/dist/audit').audit(tx,{actorId:user.id,actorName:user.name,actorRole:user.role,action,entityId:'synthetic-object',after:extra}));
+ it('requires a director, denies stale sessions and rejects unbounded or forged selectors',async()=>{
+  const f=fixture,n=new Agent();await n.prepare();expect((await n.send('/audit/recent')).status).toBe(401);for(const who of [f.teacherAgent,f.assistant,f.parent,f.student,f.accountant])expect((await who.send('/audit/recent')).status).toBe(403);
+  for(const q of ['limit=50','cursor='+randomUUID(),'schoolId=foreign','actorId=invalid','action=BAD%27SQL','action=LOGIN&action=LOGOUT','from=2026-02-30','from=2026-10-21&to=2026-10-01','q='+('x'.repeat(101)),'q=one&q=two'])expect((await f.a.send('/audit/recent?'+q)).status).toBe(400);
+  await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});expect((await f.a.send('/audit/recent')).status).toBe(401);
+ });
+ it('returns the latest ten by immutable sequence and filters the whole history rather than only those ten',async()=>{
+  const f=fixture,ids=[];for(let i=0;i<14;i++)ids.push((await record('SCHOOL_UPDATED',{name:i===0?'Unique historical marker':'Synthetic school '+i,privateNote:'Private note'},i%2?f.users.TEACHER:f.users.DIRECTOR)).id);
+  const before=await fixtures.auditEvent.count(),r=await f.a.send('/audit/recent');expect(r.status,JSON.stringify(r.data)).toBe(200);expect(r.headers.get('cache-control')).toBe('no-store');expect(r.data.items.map((e:any)=>e.id)).toEqual(ids.slice(-10).reverse());expect(r.data.items.some((e:any)=>e.actorRole==='TEACHER')).toBe(true);
+  const search=await f.a.send('/audit/recent?q=Unique%20historical');expect(search.data.items.map((e:any)=>e.id)).toEqual([ids[0]]);expect((await f.a.send('/audit/recent?actorId='+f.users.TEACHER.id+'&action=SCHOOL_UPDATED')).data.items).toHaveLength(7);
+  expect(Object.keys(r.data.items[0]).sort()).toEqual(['id','actorName','actorRole','action','createdAt','object','summary','category'].sort());expect(JSON.stringify(r.data)).not.toContain('Private note');expect(await fixtures.auditEvent.count()).toBe(before);
+ });
+ it('uses inclusive Tashkent dates and literal search characters, without widening SQL patterns',async()=>{
+  const f=fixture;await tick(f.d+'T18:59:59Z');const before=await record('SCHOOL_UPDATED',{name:'Literal %_ marker'});await tick(f.d+'T19:00:00Z');await record('SCHOOL_UPDATED',{name:'Next local day'});
+  const r=await f.a.send('/audit/recent?from='+f.d+'&to='+f.d+'&action=SCHOOL_UPDATED');expect(r.status).toBe(200);expect(r.data.items.map((e:any)=>e.id)).toEqual([before.id]);expect((await f.a.send('/audit/recent?q=%25_')).data.items.map((e:any)=>e.id)).toEqual([before.id]);expect((await f.a.send('/audit/recent?q='+encodeURIComponent("' OR 1=1 --"))).data.items).toEqual([]);
+ });
+ it('keeps foreign actors, event IDs and cursors out of both preview and full audit history',async()=>{
+  const f=fixture;await record('SCHOOL_UPDATED',{name:'Primary school marker'});await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{await fixtures.school.create({data:{id:'foreign'}});const u=await fixtures.user.create({data:{schoolId:'foreign',name:'Private foreign actor',login:'foreign_audit_director',role:'ACCOUNTANT',passwordHash:f.users.DIRECTOR.passwordHash}}),event=await record('SCHOOL_UPDATED',{name:'Private foreign object'},u);
+   await fixtures.$transaction((tx:any)=>require('../apps/api/dist/audit').audit(tx,{actorId:null,actorName:'Anonymous primary marker',actorRole:'ANONYMOUS',action:'LOGIN_DENIED',entityId:'login'}));
+   for(const path of ['/audit','/audit/recent','/audit/actors']){const a=await f.a.send(path);expect(a.status).toBe(200);expect(JSON.stringify(a.data)).not.toContain('Private foreign');}
+   expect((await f.a.send('/audit/recent?actorId='+u.id)).data.items).toEqual([]);expect((await f.a.send('/audit?cursor='+event.id)).status).toBe(404);
+   const replacement=await fixtures.$transaction(async(tx:any)=>{await tx.user.update({where:{id:f.users.DIRECTOR.id},data:{active:false}});return tx.user.create({data:{schoolId:'foreign',name:'Synthetic replacement director',login:'foreign_replacement_director',role:'DIRECTOR',passwordHash:f.users.DIRECTOR.passwordHash}})}),foreign=await agent(replacement.id);for(const path of ['/audit','/audit/recent','/audit/actors']){const b=await foreign.send(path);expect(b.status).toBe(200);expect(JSON.stringify(b.data)).not.toContain('Primary school marker');expect(JSON.stringify(b.data)).not.toContain('Anonymous primary marker')}
+  }finally{await migration.query('TRUNCATE "School" CASCADE;ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK(id=\'school\')')}
+ });
+ it('resolves real journal context and returns a compact score transition without teacher/pupil notes',async()=>{
+  const f=fixture,d=await seedJournal(),r=await f.a.send('/audit/recent?action=JOURNAL_SAVED');expect(r.status).toBe(200);expect(r.data.items[0]).toMatchObject({object:'8A · '+f.subject.name,summary:'— → 80 · 1 ta davomat yozuvi · Dars mavzusi yangilandi',category:'Baho'});for(const secret of ['Private teacher note','Synthetic private attendance note','Synthetic private comment','studentId','passwordHash'])expect(JSON.stringify(r.data)).not.toContain(secret);
+ });
+});

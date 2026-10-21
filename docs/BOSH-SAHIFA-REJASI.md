@@ -126,7 +126,7 @@ ko‘chirilmaydi — faqat ruxsatli API ma’lumoti ko‘rsatiladi.
 | 19 | Bugungi tasdiqlangan to‘lovlar summasi/soni va to‘lov usullari ulangan; kassalar qoldig‘i hali yo‘q. |
 | 20–21 | Ish haqi/xarajatlar hali yo‘q. Faol chegirmalar turi/soni va kutilayotgan moliyaviy tasdiqlar ko‘rsatiladi. Chegirma sabablari taxminiy toifalarga ajratilmaydi. |
 | 22 | Faol yuborilgan e’lon/xabarlar, o‘qilganlar ulushi va direktorning o‘qilmagan xabarlari bor. |
-| 23 | Direktor uchun mavjud audit yozuvlari va to‘liq jurnalga havola bor. |
+| 23 | O‘quv tabining oxirida direktor uchun 10 ta eng yangi o‘zgarish, xodim/amal/davr/qidiruv filtrlari va to‘liq jurnalga havola bor. Tizim tabidagi ixcham audit ham saqlanadi. |
 | 24 | Oxirgi 30 daqiqada faol, muddati va securityVersion mos sessiyalar ko‘rinadi; qurilma/IP va shubhali kirishlar to‘qib chiqarilmaydi. |
 | 25 | Joriy yil/chorak, chorak tugashigacha kunlar va davrlar rivoji ulangan. |
 
@@ -190,3 +190,32 @@ serverda tekshiriladi; boshqa yil/maktab choragi 404, noto‘g‘ri yoki ortiqch
 400, ruxsatsiz rol 403. Javoblar `no-store`, kiritilgan izoh/sirlarni qaytarmaydi.
 Hisoblash limitdan oshsa noto‘liq reyting o‘rniga aniq xato va filtr tavsiyasi chiqadi.
 Yangi migratsiya, paket yoki bazani qayta to‘ldirish talab etilmaydi.
+
+
+## Bosh sahifa oxiridagi o‘zgarishlar jurnali — 2026-10-21
+
+Oxirgi namuna bo‘yicha o‘quv tabining oltita kartasidan keyin to‘liq kenglikdagi
+jadval turadi. Ustunlar: Vaqt / Xodim / Amal / Obyekt / O‘zgarish / Tur.
+Filtrsiz barcha vaqtdagi eng yangi 10 ta yozuv chiqadi; xodim, aniq amal turi,
+bugun/oxirgi 7 kun/oxirgi 30 kun va xodim yoki obyekt nomi bo‘yicha qidiruv bor.
+Filtr serverda butun tarixga tatbiq qilinib, natijadan oxirgi 10 tasi olinadi.
+Xodim tanlovi avvalgi audit API kabi eng so‘nggi 200 aktyor bilan cheklangan;
+ro‘yxatda bo‘lmagan eski xodimni ism orqali qidirish mumkin.
+
+- Yangi `GET /audit/recent` faqat direktor uchun. Satrlar o‘zgarmas audit ketma-ketligi
+  bo‘yicha yangisidan eskisiga saralanadi; javob 10 ta bilan qat’iy cheklangan.
+- Oldingi audit sahifasi ham saqlanadi. Ro‘yxat, aktyorlar, qidiruv va kursorlar
+  serverdagi aktyorning maktabi bilan cheklanadi. Anonim tizim hodisalari faqat
+  mavjud yagona asosiy `school` maktabiga tegishli; boshqa maktab ularga kira olmaydi.
+- Sana chegaralari Toshkent vaqti bo‘yicha, ikkala tanlangan kunni ham qamraydi.
+- Bosh sahifaga `before`, `after`, sabab, shaxsiy izoh, parol/token yoki xom JSON
+  yuborilmaydi. Faqat qisqa ruxsatli xulosa, kategoriya va obyekt konteksti chiqadi.
+  Jurnal darsi uchun haqiqiy sinf/guruh va fan nomi olinadi; noma’lum obyektga
+  taxminiy o‘quvchi yoki sinf nomi yozilmaydi.
+- Raqamli pul qiymatlari suzuvchi nuqtaga o‘tkazilmaydi. Jadvaldagi qisqa matnlar
+  barcha tafsilot o‘rnini bosmaydi; batafsil tarixga alohida havola bor.
+- O‘qish yozuvlarni tahrirlamaydi/o‘chirmaydi va qo‘shimcha biznes audit yaratmaydi.
+  Xato/ruxsat rad etilganda eski jadval chiqarilmaydi, qayta yuklash mavjud.
+- Sahifa ko‘rinib turganda 30 soniyalik yangilanish ishlaydi; telefonlarda satrlar
+  yorliqli shaklga o‘tadi. Jadval ichida vertikal skroll yoki yangi menyu yo‘q.
+- Migratsiya va yangi paket kerak emas; audit xesh zanjiri o‘zgarmaydi.

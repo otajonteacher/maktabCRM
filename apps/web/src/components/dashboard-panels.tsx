@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import {DashboardAuditSnapshot} from './dashboard-audit';
 import {DashboardLeaders,DashboardClassPoints} from './dashboard-leaders';
 import {ReactNode,useState} from 'react';
 import {Bar,BarChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
@@ -7,7 +8,7 @@ import {ArrowRight,ChartNoAxesCombined,LockKeyhole,ShieldCheck,Trophy} from 'luc
 import {EducationWidgets,HrWidgets,FinanceWidgets,SystemWidgets} from '@/lib/dashboard-widgets';
 import {DirectorSummary} from '@/lib/director-home';
 import {StudentSummary} from '@/lib/students';
-import {Audit,actionNames,changeSummary,roleNames} from '@/lib/audit';
+import {roleNames} from '@/lib/audit';
 import {auditDate,schoolDate} from '@/lib/dates';
 import {formatMoney,financeNames} from '@/lib/finance';
 import {compactMoney,remainingDays,dashboardMonth,dashboardScore} from '@/lib/dashboard-format';
@@ -78,13 +79,13 @@ export function DashboardFinance({data,months,setMonths}:{data:FinanceWidgets;mo
   <Card title="Chegirmalar va tasdiqlash" meta={<Badge tone={data.approvals?'danger':'neutral'}>{data.approvals} ta kutilmoqda</Badge>}><div className="dh-list">{data.discounts.map(d=><div className="dh-list-row" key={d.kind}><strong>{d.kind==='PERCENT'?'Foizli chegirmalar':'Aniq summali chegirmalar'}</strong><b>{d.count} ta</b></div>)}</div>{!data.discounts.length&&<Empty>Shu oyga faol chegirmalar yo‘q.</Empty>}<p className="dh-caption">Chegirma turlari shartnomada saqlangan ma’lumotlar asosida. Tasdiqlar faqat chegirmalar bilan cheklanmaydi.</p><More href="/dashboard/finance/approvals">Tasdiqlashlarni ko‘rish</More></Card>
  </div>;
 }
-export function DashboardSystem({data,summary,events}:{data:SystemWidgets;summary:DirectorSummary|null;events:Audit[]}){
+export function DashboardSystem({data,summary,revision}:{data:SystemWidgets;summary:DirectorSummary|null;revision:number}){
  const year=summary?.setup.year,term=summary?.setup.term,today=summary?.date;
  const elapsed=year&&today?Math.max(0,Math.min(100,(new Date(today).getTime()-new Date(year.startDate).getTime())/Math.max(1,new Date(year.endDate).getTime()-new Date(year.startDate).getTime())*100)):null;
  return <div className="dh-grid dh-system-grid">
   <Card title="E’lonlar va xabarlar" meta={<Badge tone={data.unread?'danger':'neutral'}>{data.unread} ta o‘qilmagan</Badge>}><div className="dh-list">{data.announcements.map(a=><Link className="dh-list-row dh-notice-row" href={a.kind==='ANNOUNCEMENT'?'/dashboard/announcements':'/dashboard/messages'} prefetch={false} key={a.id}><div><strong>{a.title}</strong><small>{shortDate(a.publishAt)} · {a.read} / {a.recipients} o‘qilgan</small></div>{a.recipients>0?<><Progress value={a.read} max={a.recipients} label={a.title+' o‘qilishi'}/><span className="dh-secondary">{Math.round(a.read/a.recipients*100)}%</span></>:<span className="dh-secondary">—</span>}</Link>)}</div>{!data.announcements.length&&<Empty>Faol e’lon yoki xabar yo‘q.</Empty>}<More href="/dashboard/announcements">Barcha e’lonlar</More><p className="dh-caption">O‘qilmaganlar — sizning kiruvchi xabarlaringiz.</p></Card>
   <Card title="O‘quv yili va chorak" meta={year?.name||'Belgilanmagan'}><div className="dh-terms">{data.terms.map(t=><div key={t.id} className={t.id===term?.id?'current':''}><div className="dh-term-track"><span style={{width:t.id===term?.id&&today?Math.max(0,Math.min(100,(new Date(today).getTime()-new Date(t.startDate).getTime())/Math.max(1,new Date(t.endDate).getTime()-new Date(t.startDate).getTime())*100))+'%':t.endDate.slice(0,10)<(today||'')?'100%':'0%'}}/></div><span>{t.name}</span></div>)}</div>{!data.terms.length&&<Empty>Choraklar hali kiritilmagan.</Empty>}<strong className="dh-big-number">{term&&today?remainingDays(term.endDate,today)+' kun':'—'}</strong><p className="dh-caption">{term?'Joriy chorak tugashigacha qoldi':'Bugungi sanada ochiq chorak yo‘q'}{elapsed!==null?' · yilning '+Math.round(elapsed)+'% qismi o‘tdi':''}</p><More href="/dashboard/academic?section=terms">Yil va choraklar</More></Card>
-  <Card title="Audit log: oxirgi muhim o‘zgarishlar" meta={<Badge><ShieldCheck size={12}/>Faqat direktor</Badge>}><div className="dh-list">{events.map(e=><Link href="/dashboard/audit" prefetch={false} className="dh-audit-row" key={e.id}><time>{new Intl.DateTimeFormat('uz-UZ',{timeZone:'Asia/Tashkent',hour:'2-digit',minute:'2-digit'}).format(new Date(e.createdAt))}</time><div><strong>{e.actorName} · {actionNames[e.action]||e.action}</strong><small title={changeSummary(e)}>{changeSummary(e)}</small></div><Badge tone={e.action.startsWith('FINANCE')?'amber':e.action.includes('MARK')?'danger':'neutral'}>{e.action.startsWith('FINANCE')?'Moliya':e.action.includes('JOURNAL')?'Jurnal':e.action.includes('POINT')?'Ball':'Tizim'}</Badge></Link>)}</div>{!events.length&&<Empty>O‘zgarishlar hali qayd etilmagan.</Empty>}<More href="/dashboard/audit">To‘liq jurnal</More></Card>
+  <Card title="Audit log: oxirgi muhim o‘zgarishlar" meta={<Badge><ShieldCheck size={12}/>Faqat direktor</Badge>}><DashboardAuditSnapshot revision={revision}/><More href="/dashboard/audit">To‘liq jurnal</More></Card>
   <Card title="Faol sessiyalar" meta={data.sessionTotal+' ta faol'}><div className="dh-list">{data.sessions.map((s,i)=><div className="dh-list-row dh-session-row" key={i}><div><strong>{s.name}</strong><small>{roleNames[s.role]||s.role} · {auditDate(s.lastSeenAt)}</small></div>{s.current?<Badge tone="good">Joriy</Badge>:<span className="dh-secondary">Faol</span>}</div>)}</div>{!data.sessions.length&&<Empty>Faol sessiya yo‘q.</Empty>}<p className="dh-caption">Oxirgi 30 daqiqada faol kirishlar. Qurilma/IP yig‘ilmaydi; shubhali kirishlarni avtomatik aniqlash hali ulanmagan.</p><More href="/dashboard/users/sessions">Barcha sessiyalar</More></Card>
  </div>;
 }
