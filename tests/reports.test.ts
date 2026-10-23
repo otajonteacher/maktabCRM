@@ -704,6 +704,19 @@ describe('catalog imports: protected subject and room XLSX workflow',()=>{
   expect((await f.a.send(root()+'/'+parallelJob.data.id+'/confirm','POST',{version:1})).status).toBe(409);
   const again=await uploadCatalog('subjects',rows);expect(again.data).toMatchObject({fresh:0,existing:5,errors:2,status:'INVALID'});expect((await f.a.send(root()+'/'+again.data.id+'/confirm','POST',{version:1})).status).toBe(409);
  });
+ it('rejects inherited object property names as catalog import state and room type values',async()=>{
+  for(const [kind,rows] of [
+   ['subjects',[['Synthetic invalid subject','constructor']]],
+   ['rooms',[['Synthetic invalid type','','constructor','','faol'],['Synthetic invalid state','','dars xona','','constructor']]],
+  ] as const){
+   const job=await uploadCatalog(kind,rows.map(row=>[...row]));
+   expect(job.status).toBe(201);expect(job.data).toMatchObject({status:'INVALID',fresh:0,errors:rows.length});
+   const preview=(await fixture.a.send(root(kind)+'/'+job.data.id)).data;
+   expect(preview.rows.every((row:any)=>row.result==='ERROR'&&row.issues.length>0)).toBe(true);
+   expect((await fixture.a.send(root(kind)+'/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+  }
+  expect(await db.subject.count()).toBe(1);expect(await db.room.count()).toBe(1);
+ });
  it('validates room defaults, types, active-year class capacity and unique assignments while retaining existing rooms',async()=>{
   const f=fixture;await fixtures.schoolClass.update({where:{id:f.classes[1].id},data:{mainRoomId:null}});
   const j=await uploadCatalog('rooms',[
