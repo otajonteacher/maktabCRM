@@ -73,7 +73,7 @@ export class ExamCore {
             examFail('Fan bo‘yicha faol, malakali o‘qituvchi kerak.', 400);
     }
     async roster(tx: ExamTx, r: AuthRequest, e: Exam, scopes: ExamScope[]) {
-        const date = new Date(examStamp(e.startsAt)), result: {
+        const stamp = examStamp(e.startsAt), date = new Date(stamp), result: {
             scopeId: string;
             studentId: string;
             classId: string;
@@ -81,19 +81,51 @@ export class ExamCore {
             studentName: string;
             studentNo: string;
         }[] = [], seen = new Set<string>();
-        for (const scope of scopes) {
+        const queries: Prisma.Sql[] = [];
+        for (const [ordinal, scope] of scopes.entries()) {
             const source = await this.scope(tx, r, scope.sourceId, e);
             if (source.teacherId !== scope.teacherId)
                 examFail('O‘qituvchi biriktiruvi o‘zgargan. Qoralamani yangilang.');
             await this.teacher(tx, r, scope.teacherId, e.subjectId, date);
-            const students = await tx.classEnrollment.findMany({ where: { schoolId: r.actor.schoolId, startDate: { lte: date }, endDate: { gt: date }, student: { schoolId: r.actor.schoolId, status: 'ACTIVE' }, ...(source.classId ? { classId: source.classId } : { groupMemberships: { some: { schoolId: r.actor.schoolId, groupId: scope.sourceId, startDate: { lte: date }, endDate: { gt: date } } } }) }, select: { studentId: true, classId: true, schoolClass: { select: { code: true } }, student: { select: { studentNo: true, lastName: true, firstName: true, middleName: true } } }, take: 5001 });
+            // Fetch flat, bounded snapshots in one round trip. Source and teacher
+            // eligibility still run above under the same school transaction lock.
+            // LIMIT 1 keeps the unique-ID lookups ahead of school/status filters:
+            // fresh bulk data must not cause repeated scans of a status index.
+            queries.push(Prisma.sql`
+                SELECT ${ordinal}::integer AS ordinal,ce."studentId",ce."classId",c.code AS "classCode",
+                       s."studentNo",s."lastName",s."firstName",s."middleName"
+                FROM "ClassEnrollment" ce
+                JOIN LATERAL (
+                    SELECT "studentNo","lastName","firstName","middleName","schoolId",status
+                    FROM "Student" WHERE id=ce."studentId" LIMIT 1
+                ) s ON s."schoolId"=ce."schoolId" AND s.status='ACTIVE'
+                JOIN LATERAL (
+                    SELECT code,"schoolId" FROM "SchoolClass" WHERE id=ce."classId" LIMIT 1
+                ) c ON c."schoolId"=ce."schoolId"
+                WHERE ce."schoolId"=${r.actor.schoolId} AND ce."startDate"<=${stamp}::date AND ce."endDate">${stamp}::date
+                  AND ${source.classId ? Prisma.sql`ce."classId"=${source.classId}::uuid` : Prisma.sql`EXISTS (
+                      SELECT 1 FROM "GroupMember" gm WHERE gm."enrollmentId"=ce.id AND gm."schoolId"=ce."schoolId"
+                      AND gm."groupId"=${scope.sourceId}::uuid AND gm."startDate"<=${stamp}::date AND gm."endDate">${stamp}::date
+                  )`}`);
+        }
+        if (!queries.length) return result;
+        const students = await tx.$queryRaw<{
+            ordinal:number;studentId:string;classId:string;classCode:string;studentNo:string;
+            lastName:string;firstName:string;middleName:string;
+        }[]>(Prisma.sql`SELECT * FROM (${Prisma.join(queries,' UNION ALL ')}) roster ORDER BY ordinal LIMIT 5001`);
+        const byScope = new Map<number,typeof students>();
+        for (const student of students) {
+            const rows=byScope.get(student.ordinal)||[];rows.push(student);byScope.set(student.ordinal,rows);
+        }
+        for (const [ordinal, scope] of scopes.entries()) {
+            const students=byScope.get(ordinal)||[];
             if (!students.length)
                 examFail(scope.name + ' uchun o‘quvchilar topilmadi.', 400);
             for (const s of students) {
                 if (seen.has(s.studentId))
                     examFail('O‘quvchi ikki tanlangan guruhga kiradi. Qamrovni aniqlashtiring.', 400);
                 seen.add(s.studentId);
-                result.push({ scopeId: scope.id, studentId: s.studentId, classId: s.classId, classCode: s.schoolClass.code, studentName: examName(s.student), studentNo: s.student.studentNo });
+                result.push({ scopeId: scope.id, studentId: s.studentId, classId: s.classId, classCode: s.classCode, studentName: examName(s), studentNo: s.studentNo });
             }
             if (result.length > 5000)
                 examFail('Bitta imtihonda eng ko‘pi 5 000 o‘quvchi bo‘lishi mumkin.', 400);

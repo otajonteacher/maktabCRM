@@ -136,8 +136,15 @@ export class ExamsService {
             const p = await this.preparation(tx, r, e);
             if (p.warnings.length && e.conflictReason.trim().length < 5)
                 examFail(p.warnings[0]);
-            const shuffled = shuffle(p.roster), data = shuffled.map((s, i) => ({ ...s, schoolId: r.actor.schoolId, examId: id, variantId: p.variants[i % p.variants.length].id }));
-            await tx.examParticipant.createMany({ data });
+            const shuffled = shuffle(p.roster), data = shuffled.map((s, i) => ({ ...s, variantId: p.variants[i % p.variants.length].id }));
+            // One bounded JSON parameter avoids tens of thousands of ORM bind
+            // parameters. All foreign keys and deferred audit guards still run.
+            const inserted=await tx.$executeRaw`
+                INSERT INTO "ExamParticipant" (id,"schoolId","examId","scopeId","studentId","classId","classCode","studentName","studentNo","variantId")
+                SELECT gen_random_uuid(),${r.actor.schoolId},${id}::uuid,x."scopeId",x."studentId",x."classId",x."classCode",x."studentName",x."studentNo",x."variantId"
+                FROM jsonb_to_recordset(${JSON.stringify(data)}::jsonb)
+                AS x("scopeId" uuid,"studentId" uuid,"classId" uuid,"classCode" text,"studentName" text,"studentNo" text,"variantId" uuid)`;
+            if (inserted!==data.length) examFail('Qatnashchilar ro‘yxati to‘liq saqlanmadi.');
             await tx.exam.update({ where: { id }, data: { status: 'PLANNED', version: { increment: 1 } } });
             await this.core.record(tx, r, 'EXAM_PLANNED', id, { students: data.length, variants: p.variants.length, warnings: p.warnings }, undefined, b.reason);
             return { version: e.version + 1 };
