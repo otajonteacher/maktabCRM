@@ -564,14 +564,14 @@ async function admitStudent(a:Agent,student:any,schoolClass:any,date='2026-09-01
 // Seed equivalent pupils, individual confirmed contacts and enrollments in one
 // fixture transaction. All DB identity, date, capacity and reference guards run.
 // Student creation/admission API and audit assertions remain in their own suites.
-async function seedEnrolledStudents(schoolClass:any,firstNames:string[]) {
+async function seedEnrolledStudents(schoolClass:any,firstNames:string[],dates={startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}) {
  if(!firstNames.length)return [];
  const ids=firstNames.map(()=>randomUUID()),guardianIds=firstNames.map(()=>randomUUID());
  return fixtures.$transaction(async(tx:any)=>{
   const rows=await tx.student.createManyAndReturn({data:firstNames.map((firstName,i)=>({...studentBody,id:ids[i],schoolId:'school',firstName,birthDate:new Date(studentBody.birthDate),status:'ACTIVE',version:1}))});
   await tx.guardian.createMany({data:guardianIds.map(id=>({id,schoolId:'school',...guardianBody}))});
   await tx.studentGuardian.createMany({data:ids.map((studentId,i)=>({schoolId:'school',studentId,guardianId:guardianIds[i],relationship:'FATHER',primaryContact:true,confirmedById:directorId}))});
-  await tx.classEnrollment.createMany({data:ids.map(studentId=>({schoolId:'school',studentId,classId:schoolClass.id,startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}))});
+  await tx.classEnrollment.createMany({data:ids.map(studentId=>({schoolId:'school',studentId,classId:schoolClass.id,...dates}))});
   const byId=new Map(rows.map((row:any)=>[row.id,row]));return ids.map(id=>byId.get(id) as any);
  });
 }
@@ -2852,6 +2852,78 @@ describe('managed classes and safe Excel class import',()=>{
   expect(preview.rows[1].issues.join(' ')).toContain('Ta’lim tili:');
   expect((await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);
   expect(await db.schoolClass.count()).toBe(0);
+ });
+ it('orders the complete class list by numeric grade and label across pages and filters',async()=>{
+  const {a}=await enrolled(),year=await activeYear(a);
+  for(const [grade,label]of [[11,'B'],[2,'B'],[1,'B'],[10,'A'],[11,'A'],[2,'A'],[1,'A']])expect((await a.send('/academic/classes/managed','POST',{grade,label})).status).toBe(201);
+  let cursor:string|null=null;const codes:string[]=[];
+  do{const result=await a.send('/academic/classes?yearId='+year.id+'&limit=2'+(cursor?'&cursor='+cursor:''));expect(result.status).toBe(200);expect(result.data.total).toBe(7);codes.push(...result.data.items.map((r:any)=>r.code));cursor=result.data.nextCursor}while(cursor);
+  expect(codes).toEqual(['1A','1B','2A','2B','10A','11A','11B']);
+  const filtered=await a.send('/academic/classes?yearId='+year.id+'&grade=2&shift=FULL_DAY&active=true&q=2');expect(filtered.data.items.map((r:any)=>r.code)).toEqual(['2A','2B']);
+  const one=(await a.send('/academic/classes?grade=1&limit=1')).data;
+  expect((await a.send('/academic/classes?grade=2&cursor='+one.nextCursor)).status).toBe(404);
+  expect((await a.send('/academic/classes?cursor='+randomUUID())).status).toBe(404);
+ });
+ it('protects class deletion with director authorization, CSRF, origin, strict fields and session revocation',async()=>{
+  const {a}=await enrolled();await activeYear(a);const row=(await a.send('/academic/classes/managed','POST',{grade:1})).data,path='/academic/classes/'+row.id,body=deletion(row);
+  const anon=new Agent();await anon.prepare();expect((await anon.send(path,'DELETE',body)).status).toBe(401);
+  for(const role of ['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT'])expect((await (await otherRole(role)).send(path,'DELETE',body)).status).toBe(403);
+  for(const overrides of [{'x-csrf-token':''},{origin:'https://evil.invalid'}])expect((await a.send(path,'DELETE',body,overrides)).status).toBe(403);
+  for(const extra of [{schoolId:'foreign'},{actorId:teacherId},{role:'DIRECTOR'},{confirmation:'WRONG'},{reason:' '},{version:'0'},{version:-1}])expect((await a.send(path,'DELETE',{...body,...extra})).status).toBe(400);
+  for(const field of ['version','confirmation','reason']){const missing={...body};delete missing[field];expect((await a.send(path,'DELETE',missing)).status).toBe(400)}
+  expect((await a.send('/academic/classes/'+randomUUID(),'DELETE',body)).status).toBe(404);
+  await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE id=$1',[directorId]);expect((await a.send(path,'DELETE',body)).status).toBe(401);
+  expect(await db.schoolClass.count({where:{id:row.id}})).toBe(1);
+ });
+ it('deletes only the current version of unused classes, records one audit and reallocates their label',async()=>{
+  const {a}=await enrolled();await activeYear(a);const old=(await a.send('/academic/classes/managed','POST',{grade:1})).data;
+  const row=(await a.send('/academic/classes/'+old.id+'/managed','PATCH',{...managed(old),capacity:26})).data,path='/academic/classes/'+row.id;
+  expect((await a.send(path,'DELETE',deletion(old))).data.code).toBe('STALE');
+  const result=await Promise.all([a.send(path,'DELETE',deletion(row)),a.send(path,'DELETE',deletion(row))]);expect(result.map(r=>r.status).sort()).toEqual([200,404]);
+  expect(await db.schoolClass.count({where:{id:row.id}})).toBe(0);const events=await db.auditEvent.findMany({where:{entityId:row.id,action:'CLASS_DELETED'}});expect(events).toHaveLength(1);expect(events[0]).toMatchObject({actorId:directorId,actorRole:'DIRECTOR',before:row,after:null,reason:deletion(row).reason});
+  expect(await db.auditEvent.count({where:{entityId:row.id,action:'CLASS_CREATED'}})).toBe(1);
+  expect((await a.send('/academic/classes/next-label?grade=1')).data.label).toBe('A');
+  await expect(db.$executeRawUnsafe('DELETE FROM "SchoolClass"')).rejects.toBeDefined();
+ });
+ it('preserves current, past and future enrollment history and unrelated teaching references',async()=>{
+  const {a}=await enrolled(),year=await activeYear(a);
+  const classes=[];for(let grade=1;grade<=3;grade++)classes.push((await a.send('/academic/classes/managed','POST',{grade})).data);
+  const today=new Date(groupToday()+'T00:00:00Z');
+  for(const [i,row]of classes.entries()){
+   const start=i===2?today:new Date(today.getTime()-86400000),end=i===0?today:new Date(today.getTime()+2*86400000);
+   await seedEnrolledStudents(row,['Synthetic delete '+i],{startDate:start,endDate:end});
+   // PostgreSQL disallows admissions after its current date. Move only the app's
+   // test clock back one day to exercise a future row without bypassing that guard.
+   if(i===2){vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(today.getTime()-12*3600000))}
+   try{
+    expect((await a.send('/academic/classes?grade='+row.grade)).data.items[0].studentCount).toBe(i===1?1:0);
+    expect((await a.send('/academic/classes/'+row.id,'DELETE',deletion(row))).data.code).toBe('DELETE_IN_USE');
+    const [raw]=await db.$queryRaw`SELECT settings_delete_class(${row.id}::uuid,'school',0) AS affected`;expect(raw.affected).toBe(-1);
+   }finally{if(i===2){vi.useRealTimers();await fixtures.session.updateMany({where:{userId:directorId},data:{lastSeenAt:new Date()}})}}
+  }
+  const free=(await a.send('/academic/classes/managed','POST',{grade:4})).data;
+  const bid=randomUUID();await fixtures.bellSchedule.create({data:{id:bid,schoolId:'school',academicYearId:year.id,shift:'FULL_DAY',name:'Synthetic class profile',weekDays:5,allClasses:false,startDate:today,endDate:new Date(year.endDate)}});await fixtures.bellScheduleClass.create({data:{scheduleId:bid,classId:free.id,schoolId:'school'}});
+  expect((await a.send('/academic/classes/'+free.id,'DELETE',deletion(free))).data.code).toBe('DELETE_IN_USE');
+  expect(await db.schoolClass.count()).toBe(4);expect(await db.classEnrollment.count()).toBe(3);expect(await db.auditEvent.count({where:{action:'CLASS_DELETED'}})).toBe(0);
+ });
+ it('keeps enrollment/deletion races consistent and rolls deletion back when audit fails',async()=>{
+  const {a}=await enrolled();await activeYear(a);const row=(await a.send('/academic/classes/managed','POST',{grade:1})).data,path='/academic/classes/'+row.id;
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_class_delete_audit CHECK(action<>'CLASS_DELETED') NOT VALID`);
+  try{expect((await a.send(path,'DELETE',deletion(row))).status).toBe(500);expect(await db.schoolClass.count({where:{id:row.id}})).toBe(1)}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_class_delete_audit')}
+  const student=await createStudent(a);const [admitted,removed]=await Promise.all([admitStudent(a,student,row),a.send(path,'DELETE',deletion(row))]);expect([[201,409],[404,200]]).toContainEqual([admitted.status,removed.status]);
+  const remains=await db.schoolClass.count({where:{id:row.id}});expect(await db.classEnrollment.count({where:{classId:row.id}})).toBe(remains);expect(await db.auditEvent.count({where:{entityId:row.id,action:'CLASS_DELETED'}})).toBe(remains?0:1);
+ });
+ it('refuses finalized classes and hides foreign-school classes from deletion and list cursors',async()=>{
+  const {a}=await enrolled(),year=await activeYear(a),row=(await a.send('/academic/classes/managed','POST',{grade:1})).data;
+  const closed=await a.send('/academic/years/'+year.id,'PATCH',yearUpdate({...year,version:1},'CLOSED'));expect(closed.status).toBe(200);
+  expect((await a.send('/academic/classes/'+row.id,'DELETE',deletion(row))).data.code).toBe('YEAR_READONLY');
+  const [raw]=await db.$queryRaw`SELECT settings_delete_class(${row.id}::uuid,'school',0) AS affected`;expect(raw.affected).toBe(-1);
+  const sid='synthetic-class-school',yid=randomUUID(),cid=randomUUID();await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{
+   await migration.query('INSERT INTO "School" (id) VALUES ($1)',[sid]);await migration.query('INSERT INTO "AcademicYear" (id,"schoolId",name,"startDate","endDate") VALUES ($1,$2,$3,$4,$5)',[yid,sid,'Synthetic foreign year',year.startDate,year.endDate]);await migration.query('INSERT INTO "SchoolClass" (id,"schoolId","academicYearId",code,grade,label) VALUES ($1,$2,$3,$4,2,$5)',[cid,sid,yid,'2A','A']);
+   expect((await a.send('/academic/classes/'+cid,'DELETE',{...deletion(row),confirmation:'2A'})).status).toBe(404);expect((await a.send('/academic/classes?cursor='+cid)).status).toBe(404);expect((await a.send('/academic/classes?yearId='+yid)).data.total).toBe(0);
+   expect(await fixtures.schoolClass.count({where:{id:cid}})).toBe(1);
+  }finally{await migration.query('DELETE FROM "SchoolClass" WHERE "schoolId"=$1',[sid]);await migration.query('DELETE FROM "AcademicYear" WHERE "schoolId"=$1',[sid]);await migration.query('DELETE FROM "School" WHERE id=$1',[sid]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK (id='school')`)}
  });
  it('rolls back imported classes and status when required audit fails',async()=>{
   const {a}=await enrolled();await activeYear(a);const job=await upload(a,[valid]);

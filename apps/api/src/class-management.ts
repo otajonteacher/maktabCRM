@@ -1,8 +1,9 @@
-import {Body,Controller,Get,Injectable,Param,ParseUUIDPipe,Patch,Post,Query,Req,NotFoundException} from '@nestjs/common';
+import {Body,Controller,Delete,Get,Injectable,Param,ParseUUIDPipe,Patch,Post,Query,Req,NotFoundException} from '@nestjs/common';
 import {ClassShift,Prisma} from '@prisma/client';
 import {Transform,Type} from 'class-transformer';
 import {IsBoolean,IsEnum,IsIn,IsInt,IsOptional,IsString,IsUUID,Matches,Max,Min} from 'class-validator';
-import {AcademicService,AcademicError} from './academic';
+import {AcademicService,AcademicError,CatalogDelete} from './academic';
+import {audit} from './audit';
 import {AuthRequest,Director} from './security';
 import {SettingsError} from './settings-rules';
 import {dateOnly,enrollmentPeak,nextDate,schoolToday} from './student-rules';
@@ -51,6 +52,21 @@ export class ClassManagementService{
   const {version,...data}=body;
   return this.academic.record(tx,r,'CLASS_UPDATED',await tx.schoolClass.update({where:{id},data:{...data,label,code:body.grade===old.grade&&label===old.label?old.code:String(body.grade)+label,mainRoomId:body.mainRoomId??null,homeroomTeacherId:body.homeroomTeacherId??null,version:{increment:1}},select:classFields}),old);
  })}
+ remove(r:AuthRequest,id:string,body:CatalogDelete){return this.academic.write(r,async tx=>{
+  await tx.$queryRaw`SELECT id FROM "SchoolClass" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
+  const old=await tx.schoolClass.findFirst({where:{id,schoolId:r.actor.schoolId},select:classFields});if(!old)throw new NotFoundException();
+  this.academic.version(old,body.version);
+  if(body.confirmation!==old.code.toUpperCase())throw new AcademicError('DELETE_CONFIRMATION');
+  const year=await this.academic.year(tx,r.actor.schoolId,old.academicYearId);this.academic.editable(year.status);
+  // Any enrollment, including past or future enrollment, must retain its class.
+  if(await tx.classEnrollment.count({where:{classId:id,schoolId:r.actor.schoolId}}))throw new AcademicError('DELETE_IN_USE',409);
+  // A narrow database function retains all foreign-key guards; no history is detached.
+  const [result]=await tx.$queryRaw<{affected:number}[]>`SELECT settings_delete_class(${id}::uuid,${r.actor.schoolId},${body.version}::integer) AS affected`;
+  if(result.affected===-1)throw new AcademicError('DELETE_IN_USE',409);
+  if(result.affected!==1)throw new AcademicError('STALE',409);
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'CLASS_DELETED',entityId:id,before:JSON.parse(JSON.stringify(old)),reason:body.reason});
+  return {id,deleted:true};
+ })}
 }
 @Controller('academic/classes') @Director()
 export class ClassManagementController{
@@ -58,4 +74,5 @@ export class ClassManagementController{
  @Get('next-label') next(@Req()r:AuthRequest,@Query()q:GradeQuery){return this.service.next(r,q.grade)}
  @Post('managed') create(@Req()r:AuthRequest,@Body()b:ManagedClassBody){return this.service.create(r,b)}
  @Patch(':id/managed') update(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:ManagedClassUpdate){return this.service.update(r,id,b)}
+ @Delete(':id') remove(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:CatalogDelete){return this.service.remove(r,id,b)}
 }

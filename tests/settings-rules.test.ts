@@ -26,4 +26,13 @@ describe('school settings rules',()=>{
   expect(brandPalette('#324e91','LIGHT','#14213d','#fca311').menu).toBe('#14213d');
  });
 
+ it('keeps button and logo colors independent from brand/menu colors with readable text and safe fallbacks',()=>{
+  for(const color of ['#324e91','#fca311','#ffffff','#000000']){
+   const p=brandPalette(color,'DARK','#14213d','#fca311','#b91c1c','#ffffff');
+   expect([p.button,p.logo,p.menu,p.active]).toEqual(['#b91c1c','#ffffff','#14213d','#fca311']);
+   for(const [bg,fg]of [[p.button,p.buttonInk],[p.logo,p.logoInk]]){const l=luminance(bg),il=luminance(fg);expect((Math.max(l,il)+.05)/(Math.min(l,il)+.05)).toBeGreaterThanOrEqual(4.5)}
+  }
+  const fallback=brandPalette('#324e91','DARK',undefined,undefined,'url(javascript:alert(1))','bad');expect(fallback.button).toBe('#324e91');expect(fallback.logo).toBe('#324e91');
+ });
+
 });

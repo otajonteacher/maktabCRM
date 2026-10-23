@@ -4,6 +4,10 @@ Sinflar sahifasi faol o‘quv yilini maktab sozlamalaridan oladi. Yangi sinfda b
 
 Sinf rahbari maydoni akkaunt yoki qo‘shimcha kirish huquqi bermaydi; amaldagi server ruxsat nazorati saqlanadi.
 
+Ro‘yxat serverda bosqichning son qiymati, belgi va barqaror ID bo‘yicha o‘sish tartibida beriladi: 1A, 1B, 2A … 10A, 11A. Bu tartib qidiruv, filtr va keyingi sahifalarda ham saqlanadi. Kursor faqat shu maktab va shu filtrdagi sinfga tegishli bo‘lishi mumkin. Jadval uzun rahbar ismlarini qatorga o‘rab chiqaradi; kichik ekranda kartali ko‘rinishga o‘tadi va ikkala amal ikoni saqlanadi.
+
+Tahrirlash yonidagi o‘chirish ikoni faqat ishlatilmagan sinfni butunlay o‘chirish uchun. Direktor kod, sabab va joriy versiya bilan tasdiqlaydi. Joriy, oldingi yoki kelgusi o‘quvchi biriktirishlari, fan rejasi, qo‘ng‘iroq profili, jurnal, imtihon yoki import bog‘lanishi mavjud sinf o‘chirilmaydi. Yakunlangan/arxivlangan yil sinflari ham saqlanadi. Server maktab, rol, sessiya, CSRF va Originni tekshiradi; bazada tashqi kalitlar va yil himoyasi qayta tekshiriladi. Runtime akkaunt umumiy DELETE huquqini olmaydi; tor doiradagi `settings_delete_class` funksiyasidan foydalanadi. O‘chirish va `CLASS_DELETED` auditi atomar; audit xatosi sinfni qaytaradi. Haqiqatan o‘chirilgan bo‘sh sinfning belgisi yana tanlanishi mumkin.
+
 Xona va rahbar ixtiyoriy; yangi biriktirishlar shu maktabning faol xonasi va faol o‘qituvchisidan tanlanadi. Kichik xona biriktirishni to‘xtatmaydi, formada va importda ogohlantirish chiqaradi. Dars jadvalidagi sig‘im/to‘qnashuv tekshiruvlari o‘zgarmaydi. Arxivlash o‘quvchi va qabul tarixini o‘chirmaydi; davom etayotgan fan rejasi oldin yakunlanishi kerak. Sig‘im mavjud va rejalashtirilgan o‘quvchilar sonidan kamaytirilmaydi.
 
 ## Excel

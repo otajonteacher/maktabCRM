@@ -150,6 +150,8 @@ model School {
   menuTheme String @default("DARK")
   menuBackground String @default("#14213d")
   menuActiveColor String @default("#fca311")
+  buttonColor String @default("#7049df")
+  logoBackground String @default("#7049df")
   brandingConfigured Boolean @default(false)
   logoSquare Bytes?
   logoWide Bytes?
