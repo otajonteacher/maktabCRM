@@ -2887,6 +2887,7 @@ describe('managed classes and safe Excel class import',()=>{
  });
  it('preserves current, past and future enrollment history and unrelated teaching references',async()=>{
   const {a}=await enrolled(),year=await activeYear(a);
+  const previousDeletions=await db.auditEvent.count({where:{action:'CLASS_DELETED'}});
   const classes=[];for(let grade=1;grade<=3;grade++)classes.push((await a.send('/academic/classes/managed','POST',{grade})).data);
   const today=new Date(groupToday()+'T00:00:00Z');
   for(const [i,row]of classes.entries()){
@@ -2904,7 +2905,7 @@ describe('managed classes and safe Excel class import',()=>{
   const free=(await a.send('/academic/classes/managed','POST',{grade:4})).data;
   const bid=randomUUID();await fixtures.bellSchedule.create({data:{id:bid,schoolId:'school',academicYearId:year.id,shift:'FULL_DAY',name:'Synthetic class profile',weekDays:5,allClasses:false,startDate:today,endDate:new Date(year.endDate)}});await fixtures.bellScheduleClass.create({data:{scheduleId:bid,classId:free.id,schoolId:'school'}});
   expect((await a.send('/academic/classes/'+free.id,'DELETE',deletion(free))).data.code).toBe('DELETE_IN_USE');
-  expect(await db.schoolClass.count()).toBe(4);expect(await db.classEnrollment.count()).toBe(3);expect(await db.auditEvent.count({where:{action:'CLASS_DELETED'}})).toBe(0);
+  expect(await db.schoolClass.count()).toBe(4);expect(await db.classEnrollment.count()).toBe(3);expect(await db.auditEvent.count({where:{action:'CLASS_DELETED',entityId:{in:[...classes.map(row=>row.id),free.id]}}})).toBe(0);expect(await db.auditEvent.count({where:{action:'CLASS_DELETED'}})).toBe(previousDeletions);
  });
  it('keeps enrollment/deletion races consistent and rolls deletion back when audit fails',async()=>{
   const {a}=await enrolled();await activeYear(a);const row=(await a.send('/academic/classes/managed','POST',{grade:1})).data,path='/academic/classes/'+row.id;
