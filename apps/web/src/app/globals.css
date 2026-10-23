@@ -65,8 +65,8 @@ h2 {font-size:16px;line-height:1.4;font-weight:700;letter-spacing:-.25px}
 h3 {font-size:14px;font-weight:650}
 .muted,small {color:var(--muted)}
 small {font-size:12px;display:block;line-height:1.5}
-.button {display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;background:var(--brand);color:var(--brand-ink);border-radius:10px;padding:10px 15px;min-height:42px;font-size:13px;font-weight:600;transition:box-shadow .15s,background .15s}
-.button:not(.secondary):not(:disabled) {box-shadow:0 4px 10px color-mix(in srgb,var(--brand) 16%,transparent)}
+.button {display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;background:var(--button-color,var(--brand));color:var(--button-ink,var(--brand-ink));border-radius:10px;padding:10px 15px;min-height:42px;font-size:13px;font-weight:600;transition:box-shadow .15s,background .15s}
+.button:not(.secondary):not(:disabled) {box-shadow:0 4px 10px color-mix(in srgb,var(--button-color,var(--brand)) 16%,transparent)}
 .button:not(:disabled):hover {filter:brightness(.97)}
 .button.secondary {background:#fff;color:var(--ink);border-color:var(--line);box-shadow:0 1px 2px #25233c04}
 .button:disabled {background:#fafafd;color:#898598;border-color:var(--line);box-shadow:none}
@@ -78,7 +78,7 @@ form {display:flex;flex-direction:column;gap:20px}
 .login-card {background:white;border:1px solid var(--line);border-radius:24px;width:100%;max-width:460px;padding:38px;box-shadow:0 12px 45px #45317f08}
 .login-card h1 {text-align:center}
 .login-card>p {text-align:center;margin:10px 0 28px}
-.login-logo {width:58px;height:58px;border-radius:18px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;margin:0 auto 20px;box-shadow:0 6px 16px #7049df20}
+.login-logo {width:58px;height:58px;border-radius:18px;background:var(--logo-background,var(--brand));color:var(--logo-ink,var(--brand-ink));display:grid;place-items:center;margin:0 auto 20px;box-shadow:0 6px 16px #7049df20}
 .login-foot {display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-top:28px;padding-top:22px}
 .error {color:#ae3454}
 .success {color:#137653}
@@ -94,7 +94,7 @@ form {display:flex;flex-direction:column;gap:20px}
 .school-brand>div {min-width:0;overflow-wrap:anywhere}
 .school-brand strong {font-size:18px;line-height:1.3;font-weight:750;letter-spacing:-.4px;display:block}
 .school-brand small {margin-top:5px;font-size:11px}
-.brand-icon {background:var(--brand);color:var(--brand-ink);width:42px;height:44px;border-radius:13px;display:grid;place-items:center;flex-shrink:0}
+.brand-icon {background:var(--logo-background,var(--brand));color:var(--logo-ink,var(--brand-ink));width:42px;height:44px;border-radius:13px;display:grid;place-items:center;flex-shrink:0}
 .nav-label {font-size:10px;letter-spacing:1.5px;font-weight:650;color:#9691a5;margin:10px 14px}
 .sidebar nav {overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#dedbe9 transparent}
 .nav-item {width:100%;display:flex;align-items:center;gap:11px;padding:11px 12px;border:0;background:transparent;text-align:left;color:var(--muted);border-radius:10px;margin:3px 0;font-size:12px;line-height:1.5;min-height:43px}

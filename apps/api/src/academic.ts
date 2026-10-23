@@ -73,7 +73,7 @@ class RoomUpdate extends RoomBody {
   @IsBoolean() active!: boolean;
   @IsInt() @Min(0) version!: number;
 }
-class CatalogDelete {
+export class CatalogDelete {
   @IsInt() @Min(0) version!: number;
   @Code() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,39}$/) confirmation!: string;
   @Trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
@@ -267,7 +267,11 @@ export class AcademicController {
   @Get('classes')
   async classes(@Req() req:AuthRequest,@Query() query:ClassQuery) {
     const where:Prisma.SchoolClassWhereInput={schoolId:req.actor.schoolId,...(query.grade?{grade:query.grade}:{}),...(query.shift?{shift:query.shift}:{}),...(query.yearId?{academicYearId:query.yearId}:{}),...(query.active?{active:query.active==='true'}:{}),...(query.q?{OR:[{label:{contains:query.q,mode:'insensitive'}},{code:{contains:query.q,mode:'insensitive'}},{homeroomTeacher:{OR:['lastName','firstName','middleName'].map(key=>({[key]:{contains:query.q,mode:'insensitive'}}))}}]}:{})};
-    const [rows,total]=await this.db.$transaction([this.db.schoolClass.findMany({where,...pagination(query),select:classListSelect}),this.db.schoolClass.count({where})]);
+    const [rows,total]=await this.db.$transaction(async tx=>{
+      // A cursor must belong to this school's filtered list, even when its ID is known.
+      if(query.cursor&&!await tx.schoolClass.findFirst({where:{...where,id:query.cursor},select:{id:true}}))throw new NotFoundException();
+      return Promise.all([tx.schoolClass.findMany({where,take:query.limit+1,...(query.cursor?{cursor:{id:query.cursor},skip:1}:{}),orderBy:[{grade:'asc'},{label:'asc'},{id:'asc'}],select:classListSelect}),tx.schoolClass.count({where})]);
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     const today=dateOnly(schoolToday()),counts=rows.length?await this.db.classEnrollment.groupBy({by:['classId'],where:{schoolId:req.actor.schoolId,classId:{in:rows.map(row=>row.id)},startDate:{lte:today},endDate:{gt:today}},_count:{_all:true}}):[];
     return page(rows.map(row=>({...row,studentCount:counts.find(c=>c.classId===row.id)?._count._all??0})),query.limit,total);
   }
