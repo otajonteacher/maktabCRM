@@ -148,6 +148,31 @@ describe('examinations: results, journal integration, correction and exports', (
 });
 async function groupSource(mode: string) { const f = fixture, subject = await fixtures.subject.create({ data: { schoolId: 'school', code: 'EX_' + mode, name: 'Synthetic group subject' } }); await fixtures.staffSubject.create({ data: { schoolId: 'school', staffId: f.teacher.id, subjectId: subject.id } }); const scheme = await post('/groups/schemes', { academicYearId: f.year.id, subjectId: subject.id, code: 'EX_SCHEME', name: 'Synthetic exam scheme', mode, classIds: mode === 'LEVEL_GROUP' ? f.classes.map((c: any) => c.id) : [f.classes[0].id], startDate: day(f.start), endDate: day(f.end) }); const group = await post('/groups', { schemeId: scheme.id, code: 'EX_GROUP', name: 'Synthetic exam group', level: '', capacity: mode === 'INTERNAL_GROUP' ? 2 : 20, teacherId: f.teacher.id, startDate: day(f.start), endDate: day(f.end) }); const ids = mode === 'LEVEL_GROUP' ? [f.students[0].id, f.students[2].id] : [f.students[0].id]; await post('/groups/' + group.id + '/members', { version: group.version, date: day(f.start), studentIds: ids, reason }); return { subject, group, ids }; }
 describe('examinations: grouped courses, scope isolation and concurrency', () => {
+    it('batches class snapshots without including inactive or out-of-date pupils and preserves quoted names', async () => {
+        const f=fixture, names={lastName:'O‘tkir "Sinov"',firstName:'Yangi',middleName:'Ali o‘g‘li'};
+        await fixtures.student.update({where:{id:f.students[0].id},data:names});
+        await fixtures.student.update({where:{id:f.students[1].id},data:{status:'WITHDRAWN'}});
+        const second=await fixtures.classTeachingPlan.create({data:{schoolId:'school',classId:f.classes[1].id,subjectId:f.subject.id,teacherId:f.teacher.id,mode:'WHOLE_CLASS',startDate:add(f.d,0),endDate:f.until}});
+        const expired=await fixtures.student.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Expired',birthDate:new Date('2012-01-01'),status:'ACTIVE'}});
+        await fixtures.classEnrollment.create({data:{schoolId:'school',studentId:expired.id,classId:f.classes[0].id,startDate:f.start,endDate:add(f.d,0)}});
+        const e=await exam({body:{scopes:[{sourceId:f.plan.id},{sourceId:second.id}]}});await plan(e);
+        const rows=await fixtures.examParticipant.findMany({where:{examId:e.id}});
+        expect(rows.map((row:any)=>row.studentId).sort()).toEqual([f.students[0].id,f.students[2].id].sort());
+        expect(rows.find((row:any)=>row.studentId===f.students[0].id)).toMatchObject({studentName:[names.lastName,names.firstName,names.middleName].join(' '),studentNo:f.students[0].studentNo,classCode:f.classes[0].code});
+        await fixtures.student.update({where:{id:f.students[0].id},data:{lastName:'Changed later'}});
+        expect((await fixtures.examParticipant.findFirst({where:{examId:e.id,studentId:f.students[0].id}})).studentName).toContain(names.lastName);
+    });
+    it('honors group membership end dates and rejects a source with no eligible pupils', async () => {
+        const f=fixture,g=await groupSource('LEVEL_GROUP'),q=await question({subjectId:g.subject.id});
+        await fixtures.groupMember.updateMany({where:{groupId:g.group.id,studentId:f.students[2].id},data:{endDate:add(f.d,0)}});
+        const groupExam=await exam({questions:[q],body:{subjectId:g.subject.id,scopes:[{sourceId:g.group.id}]}});
+        expect((await post('/exams/'+groupExam.id+'/preview',{version:1})).students).toBe(1);
+        await fixtures.groupMember.updateMany({where:{groupId:g.group.id,studentId:f.students[0].id},data:{endDate:add(f.d,0)}});
+        const response=await f.a.send('/exams/'+groupExam.id+'/plan','POST',{version:1,reason});
+        expect(response.status).toBe(400);expect(response.data.message).toContain('uchun o‘quvchilar topilmadi');
+        expect(await fixtures.examParticipant.count({where:{examId:groupExam.id}})).toBe(0);
+        expect((await fixtures.exam.findUnique({where:{id:groupExam.id}})).status).toBe('DRAFT');
+    });
     for (const mode of ['INTERNAL_GROUP', 'LEVEL_GROUP'])
         it('uses the dated ' + mode + ' roster without changing permanent classes', async () => { const f = fixture, g = await groupSource(mode), q = await question({ subjectId: g.subject.id }), e = await exam({ questions: [q], body: { subjectId: g.subject.id, scopes: [{ sourceId: g.group.id }] } }); await plan(e); const d = await detail(e); expect(d.scopes[0].mode).toBe(mode); expect(d.results.map((r: any) => r.studentId).sort()).toEqual([...g.ids].sort()); expect(await fixtures.student.count()).toBe(3); expect(await fixtures.classEnrollment.count()).toBe(3); expect(await fixtures.groupMember.count()).toBe(g.ids.length); });
     it('keeps another teacher and pupil out of exams, attempts, counts and exports', async () => { const f = fixture, e = await exam({ body: { invigilatorId: undefined } }); await plan(e); const user = await fixtures.user.create({ data: { schoolId: 'school', login: 'other_exam_teacher', name: 'Synthetic other teacher', role: 'TEACHER', passwordHash: 'synthetic-unusable' } }), teacher = await fixtures.staffProfile.create({ data: { schoolId: 'school', userId: user.id, employeeNo: 'EX_OTHER', lastName: 'Synthetic', firstName: 'Other', kind: 'TEACHER', position: 'Teacher', startDate: f.start } }); await fixtures.staffSubject.create({ data: { schoolId: 'school', staffId: teacher.id, subjectId: f.subject.id } }); const other = await agent(user.id); expect((await other.send('/exams')).data.items).toHaveLength(0); expect((await other.send('/exams/' + e.id)).status).toBe(404); expect((await other.send('/exams/' + e.id + '/export', 'POST', { kind: 'RESULTS_XLSX' })).status).toBe(404); await grading(e); expect((await other.send('/exams/' + e.id + '/participants/' + f.students[0].id + '/attempt', 'POST', {})).status).toBe(404); const otherPupil = await fixtures.user.create({ data: { schoolId: 'school', login: 'other_exam_pupil', name: 'Synthetic other pupil', role: 'STUDENT', passwordHash: 'synthetic-unusable' } }); await fixtures.student.update({ where: { id: f.students[2].id }, data: { userId: otherPupil.id } }); const pupil = await agent(otherPupil.id); expect((await pupil.send('/exams/' + e.id)).status).toBe(404); expect((await pupil.send('/exams')).data.total).toBe(0); });
@@ -195,6 +220,16 @@ describe('examinations: large cohort and export budgets', () => {
         expect((parts['xl/worksheets/sheet1.xml'].match(/<row /g) || []).length).toBe(5001);
         const pdf = await post('/exams/' + e.id + '/export', { kind: 'RESULTS_PDF' });
         expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+        const extraClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:f.year.id,code:'9EXL',grade:9,label:'EXL',shift:'MORNING',capacity:1}});
+        const extraPlan=await fixtures.classTeachingPlan.create({data:{schoolId:'school',classId:extraClass.id,subjectId:f.subject.id,teacherId:f.teacher.id,mode:'WHOLE_CLASS',startDate:add(f.d,0),endDate:f.until}});
+        const extraPupil=await fixtures.student.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Beyond exam limit',birthDate:new Date('2013-01-01'),status:'ACTIVE'}});
+        await fixtures.classEnrollment.create({data:{schoolId:'school',studentId:extraPupil.id,classId:extraClass.id,startDate:f.start,endDate:f.until}});
+        const overflow=await exam({questions:e.questions,body:{roomId:undefined,invigilatorId:undefined,startsAt:f.d+'T13:00:00Z',endsAt:f.d+'T14:00:00Z',scopes:[...planIds,extraPlan.id].map(sourceId=>({sourceId}))}});
+        const rejected=await f.a.send('/exams/'+overflow.id+'/plan','POST',{version:1,reason});
+        expect(rejected.status).toBe(400);expect(rejected.data.message).toContain('5 000');
+        expect(await fixtures.examParticipant.count({where:{examId:overflow.id}})).toBe(0);
+        expect((await fixtures.exam.findUnique({where:{id:overflow.id}})).status).toBe('DRAFT');
+        expect(await fixtures.examParticipant.count({where:{examId:e.id}})).toBe(5000);
     }, 60000);
 });
 describe('examinations: current eligibility and retake time conflicts', () => {

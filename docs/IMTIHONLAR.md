@@ -34,4 +34,14 @@ Imtihondan kelgan baho jurnalning oddiy muharririda yoki bevosita ilova DB roli 
 
 ## Tekshirish
 
+### Katta ro‘yxatni rejalashtirish
+
+Sinf/guruh manbasi va o‘qituvchi malakasi shu tranzaksiyada qayta tekshiriladi. O‘quvchilar barcha tanlangan manbalar uchun bitta parametrli SQL so‘rovida olinadi; har bir manba maktab, faol o‘quvchi, sinfga qabul va guruh a’zoligi sanalari bilan cheklangan. Javob faqat nusxa uchun zarur maydonlardan iborat va 5001 qatordan oshmaydi; 5000 dan ortiq, takrorlangan o‘quvchi yoki bo‘sh manba rad etiladi.
+
+Yangi yuklangan katta to‘plamda statistikalar hali yangilanmagan bo‘lsa ham, o‘quvchi va sinf yozuvi avval noyob ID orqali olinadi, maktab/holat shu yozuvga qarshi tekshiriladi. Bu eski rejada faol o‘quvchilar indeksining har bir qatnashchi uchun qayta skanerlanishini to‘xtatadi. Tuzatish `ANALYZE`ni testga qo‘shish yoki baza himoyalarini o‘chirishga bog‘liq emas.
+
+Qatnashchilar bitta JSON parametridan bitta `INSERT` bilan yoziladi. Maktab va imtihon server parametrlaridan olinadi. Bazadagi barcha tashqi kalitlar, o‘zgarmas tarix va kechiktirilgan audit triggerlari ishlaydi. Qatnashchilar, imtihon holati va audit bitta tranzaksiyada qoladi. 10 soniyalik tranzaksiya va unumdorlik mezoni, 5000 o‘quvchi, 100 manba va eksport chegaralari oshirilmagan. Migratsiya yoki mavjud ma’lumotni qayta yozish talab qilinmaydi.
+
+`tests/exams.test.ts` 5000 qatnashchi va to‘liq eksportdan tashqari 5001-o‘quvchini rad etish, faol/davrga mos o‘quvchilar, tugagan guruh a’zoligi va bo‘sh manbani rad etish, qo‘shtirnoqli nom nusxasi hamda audit xatosida to‘liq rollbackni tekshiradi.
+
 `npm run typecheck`, API/web production build, `npm test`, `npm audit --audit-level=high`. Barcha yozuvchi sinovlar faqat ikki URL/rol tekshiruvidan o‘tgan mahalliy `maktabcrm_test` bazasida sun’iy ma’lumotlar bilan ishlaydi. Imtihon sinovlari 5 000 qatnashchi, qog‘oz/onlayn usul, yozma baholash, guruhlar, muddat chegarasi, maxfiylik, CSRF, begona IDlar, parallel amallar, audit rollback, eski tasdiqlar, eksport va jurnal cheklovlarini qamraydi.
