@@ -67,7 +67,7 @@ beforeAll(async()=>{
   // These tests own/reset the schema with TRUNCATE. Background expiry DELETEs
   // can otherwise deadlock with that privileged fixture operation. Keep expiry
   // checks and explicit cleanup tests intact; production timers are unchanged.
-  for(const [module,service] of [['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
+  for(const [module,service] of [['catalog-import','CatalogImportService'],['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
 });
 beforeEach(async()=>{
   // Authentication-only cases leave every business table empty. Avoid rewriting
@@ -2759,4 +2759,74 @@ describe("group import batch persistence: source guards, versions and rollback",
     expect(retried.status).toBe(201);
     expect(retried.data.accepted).toBe(2);
   });
+});
+
+describe('managed classes and safe Excel class import',()=>{
+ const managed=(row:any)=>({grade:row.grade,label:row.label,capacity:row.capacity,shift:row.shift,language:row.language,mainRoomId:row.mainRoomId,homeroomTeacherId:row.homeroomTeacherId,active:row.active,version:row.version});
+ async function activeYear(a:Agent){const year=await setupYear(a);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);return year}
+ async function upload(a:Agent,rows:string[][],overrides:Record<string,string>={}){
+  const data=new FormData();data.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'classes'))]),'sinflar.xlsx');
+  const response=await fetch(base+'/api/imports/catalog/classes',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...overrides},body:data});return {status:response.status,data:await response.json()};
+ }
+ const valid=['1','A','','to‘liq kun','','','',''];
+ it('requires a director and signed CSRF for every new class and import route',async()=>{
+  const a=new Agent();await a.prepare();
+  for(const path of ['/academic/classes/next-label?grade=1','/imports/catalog/classes/template','/imports/catalog/classes/current'])expect((await a.send(path)).status).toBe(401);
+  expect((await a.send('/academic/classes/managed','POST',{grade:1})).status).toBe(401);
+  expect((await upload(a,[valid])).status).toBe(401);
+  const b=new Agent();await b.prepare();const raw=token(),teacher=await db.user.findUnique({where:{id:teacherId}});await db.session.create({data:{userId:teacherId,tokenHash:digest(raw),securityVersion:teacher.securityVersion,expiresAt:new Date(Date.now()+3600000)}});b.cookies.set('maktab_session',raw);
+  expect((await b.send('/academic/classes/next-label?grade=1')).status).toBe(403);
+  expect((await upload(b,[valid])).status).toBe(403);
+  const {a:director}=await enrolled();await activeYear(director);
+  expect((await director.send('/academic/classes/managed','POST',{grade:1},{'x-csrf-token':''})).status).toBe(403);
+  expect((await upload(director,[valid],{origin:'https://evil.invalid'})).status).toBe(403);
+ });
+ it('allocates labels atomically per grade in the active year with server defaults and immutable code/year inputs',async()=>{
+  const {a}=await enrolled();expect((await a.send('/academic/classes/managed','POST',{grade:1})).status).toBe(409);const year=await activeYear(a);
+  for(const extra of [{code:'FORGED'},{academicYearId:randomUUID()},{schoolId:'other'},{capacity:0},{grade:12},{homeroomTeacherId:randomUUID()}])expect((await a.send('/academic/classes/managed','POST',{grade:1,...extra})).status).toBe(400);
+  const created=await Promise.all([a.send('/academic/classes/managed','POST',{grade:1}),a.send('/academic/classes/managed','POST',{grade:1})]);
+  expect(created.map(v=>v.status)).toEqual([201,201]);expect(created.map(v=>v.data.code).sort()).toEqual(['1A','1B']);
+  for(const v of created)expect(v.data).toMatchObject({academicYearId:year.id,capacity:24,shift:'FULL_DAY',language:'UZ',active:true});
+  expect((await a.send('/academic/classes/next-label?grade=1')).data.label).toBe('C');
+  expect((await a.send('/academic/classes/next-label?grade=2')).data.label).toBe('A');
+  expect((await a.send('/academic/classes/managed','POST',{grade:1,label:'A',shift:'AFTERNOON'})).status).toBe(409);
+ });
+ it('assigns active rooms and teachers, accepts small-room warnings, counts students and preserves history on archive',async()=>{
+  const {a}=await enrolled();await activeYear(a);const teacher=await createStaff(a),room=(await a.send('/academic/rooms','POST',{...roomBody,capacity:10})).data;
+  const result=await a.send('/academic/classes/managed','POST',{grade:1,mainRoomId:room.id,homeroomTeacherId:teacher.id,language:'EN'});expect(result.status).toBe(201);
+  let row=result.data;const student=await createStudent(a);expect((await admitStudent(a,student,row)).status).toBe(201);
+  const list=(await a.send('/academic/classes?grade=1&shift=FULL_DAY&q='+encodeURIComponent(teacher.lastName))).data;
+  expect(list.total).toBe(1);expect(list.items[0].studentCount).toBe(1);expect(list.items[0].homeroomTeacher.employeeNo).toBe(teacher.employeeNo);expect(JSON.stringify(list)).not.toContain(staffBody.phone);
+  const saved=await a.send('/academic/classes/'+row.id+'/managed','PATCH',{...managed(row),active:false});expect(saved.status).toBe(200);row=saved.data;
+  expect(await db.classEnrollment.count({where:{classId:row.id}})).toBe(1);
+  expect((await a.send('/academic/classes/'+row.id+'/managed','PATCH',{...managed(row),version:0})).status).toBe(409);
+  expect((await a.send('/academic/classes/'+randomUUID()+'/managed','PATCH',managed(row))).status).toBe(404);
+ });
+ it('previews NEW, EXISTS and ERROR separately, uses defaults and never changes existing classes',async()=>{
+  const {a}=await enrolled();await activeYear(a);const existing=(await a.send('/academic/classes/managed','POST',{grade:1})).data;
+  const teacher=await createStaff(a),room=(await a.send('/academic/rooms','POST',{...roomBody,capacity:10})).data;
+  const rows=[valid,['2','B','','1-smena',room.code,teacher.employeeNo,'rus',''],['12','A','','to‘liq kun','','','',''],['3','','','to‘liq kun','','','',''],['4','A','','','','','',''],['2','B','24','1-smena','','','','']];
+  const job=await upload(a,rows);expect(job.status).toBe(201);expect(job.data).toMatchObject({fresh:1,existing:1,errors:4});
+  const preview=(await a.send('/imports/catalog/classes/'+job.data.id)).data;
+  expect(preview.rows[1]).toMatchObject({code:'2B',capacity:24,language:'RU',shift:'MORNING',result:'NEW'});expect(preview.rows[1].warnings).toHaveLength(1);
+  const confirmed=await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1});expect(confirmed.status).toBe(201);expect(confirmed.data.accepted).toBe(1);
+  expect(await db.schoolClass.count()).toBe(2);expect(await db.schoolClass.findUnique({where:{id:existing.id}})).toMatchObject({capacity:24,version:0});
+  const imported=await db.schoolClass.findFirst({where:{code:'2B'}});expect(imported).toMatchObject({mainRoomId:room.id,homeroomTeacherId:teacher.id,language:'RU'});
+  expect((await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect(await db.schoolClass.count()).toBe(2);
+ });
+ it('checks session ownership, changed references, stale previews, missing codes and replay races',async()=>{
+  const {a}=await enrolled();await activeYear(a);
+  const job=await upload(a,[valid]);expect(job.status).toBe(201);
+  const other=new Agent();await other.prepare();const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});other.cookies.set('maktab_session',raw);expect((await other.send('/imports/catalog/classes/'+job.data.id)).status).toBe(404);
+  expect((await a.send('/academic/classes/managed','POST',{grade:1})).status).toBe(201);
+  expect((await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+  const missing=await upload(a,[['2','A','','1-smena','unknown','unknown','','']]);expect(missing.data.status).toBe('INVALID');
+  const second=await upload(a,[['2','A','','1-smena','','','','']]);
+  const responses=await Promise.all([a.send('/imports/catalog/classes/'+second.data.id+'/confirm','POST',{version:1}),a.send('/imports/catalog/classes/'+second.data.id+'/confirm','POST',{version:1})]);expect(responses.map(v=>v.status)).toEqual([201,201]);expect(await db.schoolClass.count()).toBe(2);
+ });
+ it('rolls back imported classes and status when required audit fails',async()=>{
+  const {a}=await enrolled();await activeYear(a);const job=await upload(a,[valid]);
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_class_import_audit CHECK(action<>'CATALOG_IMPORT_COMMITTED') NOT VALID`);
+  try{expect((await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.schoolClass.count()).toBe(0);expect((await db.catalogImport.findUnique({where:{id:job.data.id}})).status).toBe('READY')}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_class_import_audit')}
+ });
 });
