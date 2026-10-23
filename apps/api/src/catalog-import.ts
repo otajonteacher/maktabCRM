@@ -26,6 +26,7 @@ const key=Buffer.from(hkdfSync('sha256',config.encryptionKey,Buffer.alloc(0),'ma
 const hash=(value:unknown)=>createHash('sha256').update(canonical(JSON.parse(JSON.stringify(value)))).digest('hex');
 const words=(value:string)=>latinWords(value).join(' ');
 const classKey=(value:string)=>words(value).replace(/ /g,'');
+function catalogValue<T>(values:Record<string,T>,value:string):T|undefined{return Object.hasOwn(values,value)?values[value]:undefined}
 const stateNames:Record<string,string>={faol:'ACTIVE',rejada:'PLANNED',arxivlangan:'ARCHIVED',tamirda:'REPAIR'};
 const roomTypes:Record<string,RoomType>={'dars':'GENERAL','dars xona':'GENERAL','dars xonasi':'GENERAL','kompyuter':'COMPUTER','kompyuter xona':'COMPUTER','kompyuter xonasi':'COMPUTER','laboratoriya':'LAB','laboratoriya xonasi':'LAB','labaratoriya':'LAB','labaratoriya xonasi':'LAB','sport zal':'SPORT','sport zali':'SPORT','sport xona':'SPORT','sport xonasi':'SPORT','boshqa':'OTHER'};
 function seal(id:string,value:Stored){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(id));const json=JSON.stringify(value);if(Buffer.byteLength(json)>10*1024*1024)throw new SettingsError('Import ma’lumotlari juda katta. Faylni kichikroq qismlarga ajrating.',413);const bytes=Buffer.concat([cipher.update(json,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]).toString('base64')}
@@ -53,7 +54,7 @@ export class CatalogImportService implements OnModuleDestroy{
   const byClass=new Map<string,typeof classes>();for(const c of classes){const k=classKey(c.code);byClass.set(k,[...(byClass.get(k)||[]),c])}
   const usedClasses=new Set<string>(),rows:CheckedRow[]=[];
   for(const rawRow of raw){
-   const values=rawRow.values.map(v=>v.trim()),name=values[0],state=stateNames[words(values[kind==='rooms'?4:1]||'faol')];
+   const values=rawRow.values.map(v=>v.trim()),name=values[0],state=catalogValue(stateNames,words(values[kind==='rooms'?4:1]||'faol'));
    const row:CheckedRow={row:rawRow.row,name,code:'',state:state||'',result:'NEW',issues:[]};
    if(!name||name.length>100)row.issues.push('Nom majburiy, 100 belgidan oshmasin.');
    let base='';try{base=catalogCode(name,kind)}catch{row.issues.push('Nomda harf yoki raqam bo‘lsin.')}
@@ -61,7 +62,7 @@ export class CatalogImportService implements OnModuleDestroy{
    if(known&&!row.issues.length){row.result='EXISTS';row.code=known;row.classCode=kind==='rooms'?values[3]:undefined;rows.push(row);continue}
    if(!state||kind==='subjects'&&state==='REPAIR')row.issues.push('Holati: faol / rejada / arxivlangan'+(kind==='rooms'?' / tamirda.':'.'));
    if(kind==='rooms'){
-    const capacity=values[1]===''?24:Number(values[1]);row.capacity=capacity;row.type=roomTypes[words(values[2])];row.classCode=values[3];
+    const capacity=values[1]===''?24:Number(values[1]);row.capacity=capacity;row.type=catalogValue(roomTypes,words(values[2]));row.classCode=values[3];
     if(!/^\d+$/.test(values[1]||'24')||!Number.isSafeInteger(capacity)||capacity<1||capacity>5000){row.capacity=0;row.issues.push('Sig‘im 1–5000 orasidagi butun son bo‘lsin; bo‘sh bo‘lsa 24 olinadi.')}
     if(!row.type)row.issues.push('Xona turi noma’lum. Dars xona / kompyuter xona / laboratoriya / sport xonasi / boshqa deb yozing.');
     if(values[3]){const cs=byClass.get(classKey(values[3]))||[],c=cs.length===1?cs[0]:null;
@@ -99,7 +100,7 @@ export class CatalogImportService implements OnModuleDestroy{
   const languages:Record<string,string>={ozbek:'UZ',rus:'RU',ingliz:'EN','chet tili':'FOREIGN'};
   const rows:CheckedRow[]=raw.map(item=>{
    const v=item.values.map(x=>x.trim()),grade=Number(v[0]),label=v[1].toUpperCase(),capacity=v[2]?Number(v[2]):24;
-   const row:CheckedRow={row:item.row,name:grade+label,code:grade+label,roomCode:v[4],teacherCode:v[5],grade,label,capacity,shift:shifts[words(v[3])],language:languages[words(v[6]||'o‘zbek')],state:stateNames[words(v[7]||'faol')]||'',result:'NEW',issues:[],warnings:[]};
+   const row:CheckedRow={row:item.row,name:grade+label,code:grade+label,roomCode:v[4],teacherCode:v[5],grade,label,capacity,shift:catalogValue(shifts,words(v[3])),language:catalogValue(languages,words(v[6]||'o‘zbek')),state:catalogValue(stateNames,words(v[7]||'faol'))||'',result:'NEW',issues:[],warnings:[]};
    if(!/^\d+$/.test(v[0])||!Number.isInteger(grade)||grade<1||grade>11)row.issues.push('Sinf bosqichi 1–11 bo‘lishi kerak.');
    if(!/^[A-Z]{1,3}$/.test(label))row.issues.push('Sinf belgisi majburiy: A–ZZZ lotin harflari.');
    if(!/^\d+$/.test(v[2]||'24')||!Number.isInteger(capacity)||capacity<1||capacity>500){row.capacity=0;row.issues.push('Sig‘im 1–500 bo‘lsin; bo‘sh bo‘lsa 24.');}

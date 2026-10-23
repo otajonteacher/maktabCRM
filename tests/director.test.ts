@@ -2842,6 +2842,17 @@ describe('managed classes and safe Excel class import',()=>{
   const second=await upload(a,[['2','A','','1-smena','','','','']]);
   const responses=await Promise.all([a.send('/imports/catalog/classes/'+second.data.id+'/confirm','POST',{version:1}),a.send('/imports/catalog/classes/'+second.data.id+'/confirm','POST',{version:1})]);expect(responses.map(v=>v.status)).toEqual([201,201]);expect(await db.schoolClass.count()).toBe(2);
  });
+ it('rejects inherited object property names as class import shift and language values',async()=>{
+  const {a}=await enrolled();await activeYear(a);
+  const job=await upload(a,[['1','A','','constructor','','','',''],['2','A','','to‘liq kun','','','constructor','']]);
+  expect(job.status).toBe(201);expect(job.data).toMatchObject({status:'INVALID',fresh:0,errors:2});
+  const preview=(await a.send('/imports/catalog/classes/'+job.data.id)).data;
+  expect(preview.rows.map((row:any)=>row.result)).toEqual(['ERROR','ERROR']);
+  expect(preview.rows[0].issues.join(' ')).toContain('Smena majburiy');
+  expect(preview.rows[1].issues.join(' ')).toContain('Ta’lim tili:');
+  expect((await a.send('/imports/catalog/classes/'+job.data.id+'/confirm','POST',{version:1})).status).toBe(409);
+  expect(await db.schoolClass.count()).toBe(0);
+ });
  it('rolls back imported classes and status when required audit fails',async()=>{
   const {a}=await enrolled();await activeYear(a);const job=await upload(a,[valid]);
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_class_import_audit CHECK(action<>'CATALOG_IMPORT_COMMITTED') NOT VALID`);
