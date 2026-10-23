@@ -621,10 +621,28 @@ describe('students: authorization, minimum personal data, admission history and 
   expect((await a.send('/students?classId='+schoolClass.id)).data.total).toBe(0);expect((await a.send('/students?classId='+target.id)).data.total).toBe(1);
   const changed=await a.send('/students/'+row.id,'PATCH',{...studentBody,gender:'UNKNOWN',version:moved.data.student.version});expect(changed.status).toBe(200);const summary=(await a.send('/students/summary')).data;expect(summary.unknown).toBe(1);expect(summary.boys+summary.girls).toBe(0);
  });
- it('serializes concurrent admissions into the last seat and prevents class shrink/archive',async()=>{
-  const {a}=await enrolled(),{schoolClass}=await studentClass(a,1);const one=await createStudent(a),two=await createStudent(a);const results=await Promise.all([admitStudent(a,one,schoolClass),admitStudent(a,two,schoolClass)]);expect(results.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.classEnrollment.count()).toBe(1);
+ it('serializes last-seat admissions, prevents shrinking and preserves history when archiving',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,1);const one=await createStudent(a),two=await createStudent(a);
+  const results=await Promise.all([admitStudent(a,one,schoolClass),admitStudent(a,two,schoolClass)]);
+  expect(results.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.classEnrollment.count()).toBe(1);
+  // The legacy API keeps its contract; the managed API supports audited archiving.
   expect((await a.send('/academic/classes/'+schoolClass.id,'PATCH',{...classUpdate(schoolClass),active:false})).data.code).toBe('CLASS_IN_USE');
-  await expect(db.schoolClass.update({where:{id:schoolClass.id},data:{active:false}})).rejects.toBeDefined();
+  await fixtures.schoolClass.update({where:{id:schoolClass.id},data:{capacity:3}});
+  const waiting=results[0].status===201?two:one;expect((await admitStudent(a,waiting,schoolClass)).status).toBe(201);
+  // A positive capacity below the actual roster is rejected by both API and database.
+  const body={grade:schoolClass.grade,shift:schoolClass.shift,capacity:3,language:'UZ',mainRoomId:null,homeroomTeacherId:null,active:true,version:schoolClass.version};
+  expect((await a.send('/academic/classes/'+schoolClass.id+'/managed','PATCH',{...body,capacity:1})).data.code).toBe('CLASS_IN_USE');
+  await expect(db.schoolClass.update({where:{id:schoolClass.id},data:{capacity:1}})).rejects.toBeDefined();
+  const history=await db.classEnrollment.findMany({where:{classId:schoolClass.id},orderBy:{id:'asc'}});expect(history).toHaveLength(2);
+  const archived=await a.send('/academic/classes/'+schoolClass.id+'/managed','PATCH',{...body,active:false});
+  expect(archived.status).toBe(200);expect(archived.data.active).toBe(false);
+  expect(await db.classEnrollment.findMany({where:{classId:schoolClass.id},orderBy:{id:'asc'}})).toEqual(history);
+  expect(await db.student.count({where:{id:{in:[one.id,two.id]},status:'ACTIVE'}})).toBe(2);
+  const event=await db.auditEvent.findFirst({where:{entityId:schoolClass.id,action:'CLASS_UPDATED'},orderBy:{sequence:'desc'}});
+  expect(event.before.active).toBe(true);expect(event.after.active).toBe(false);
+  // There is still a spare seat: rejection must be caused by the archived state.
+  const third=await createStudent(a);const denied=await admitStudent(a,third,schoolClass);
+  expect(denied.status).toBe(400);expect(denied.data.code).toBe('STUDENT_CLASS');expect(await db.classEnrollment.count()).toBe(2);
  });
  it('enforces exclusion, minimum DB privileges, birth consistency and calendar history below the API',async()=>{
   const {a}=await enrolled(),{year,schoolClass}=await studentClass(a);let row=await createStudent(a);row=(await admitStudent(a,row,schoolClass)).data.student;

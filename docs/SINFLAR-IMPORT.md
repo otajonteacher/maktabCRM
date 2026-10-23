@@ -44,3 +44,9 @@ Yangi UI `/academic/classes/managed` va `/:id/managed`dan foydalanadi: kod va yi
 2026-10-23 tekshiruvi: API/web build va typecheck o‘tdi. Barcha 610 test ketma-ket bosqichlarda bajarildi: 609 tasi o‘tdi. Sinflarga oid 6 yangi API testi va 2 XLSX testi, shuningdek 5000 o‘qituvchi, 5000 o‘quvchi, 5000 guruh biriktiruvi va 720 dars nusxalash testlari o‘tdi. 5000 o‘quvchili imtihon rejalashtirish/eksport testi HTTP 500 / Prisma P2028 bilan qolmoqda; u o‘zgartirilmagan main nusxasida ham takrorlandi. To‘liq `npm test` yashil deb hisoblanmaydi.
 
 1440 va 390 px brauzer tekshiruvida sun’iy API javoblari bilan standart qiymatlar, bosqich/belgi yangilanishi, xona ogohlantirishi, server boshqaradigan maydonlar va uch rangli import ko‘rildi. Haqiqiy API xatti-harakati yuqoridagi integratsion testlarda alohida tekshirildi. `npm audit --audit-level=high` pin qilingan Next.js 16.4.0 uchun avvaldan mavjud bitta kritik zaiflik bildiradi; dependency/lockfile bu o‘zgarishda yangilanmadi.
+
+## CI arxivlash shartnomasi tuzatishi
+
+Eski regressiya testi bazadan o‘quvchisi bor sinfni arxivlashni rad etishni kutgan. Bu kutish yangi arxivlash talabiga zid edi. Test endi oxirgi o‘rin uchun parallel qabul, API va bazada haqiqiy o‘quvchilar sonidan past sig‘imni rad etish, boshqariladigan API orqali arxivlashdagi o‘zgarmagan qabul tarixi/audit hamda bo‘sh o‘rin bo‘lsa ham arxiv sinfga yangi qabulni rad etishni tekshiradi. Eski API shartnomasi alohida tekshiriladi; test yoki tranzaksiya limitlari o‘zgartirilmagan.
+
+Next.js 16.4.0 o‘rniga xavfsizlik patchi 16.4.2 pin qilindi va lockfile yangilandi. Shu patch bilan `npm audit --audit-level=high`: 0 ta zaiflik. Yuqoridagi avvalgi audit natijasi tarixiy natijadir.
