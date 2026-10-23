@@ -352,8 +352,11 @@ model SchoolClass {
   code String
   grade Int
   label String
-  shift ClassShift @default(MORNING)
-  capacity Int
+  shift ClassShift @default(FULL_DAY)
+  language String @default("UZ")
+  homeroomTeacherId String? @db.Uuid
+  homeroomTeacher StaffProfile? @relation("ClassHomeroom", fields: [homeroomTeacherId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  capacity Int @default(24)
   mainRoomId String? @db.Uuid
   mainRoom Room? @relation(fields: [mainRoomId, schoolId], references: [id, schoolId], onDelete: Restrict)
   active Boolean @default(true)
@@ -530,6 +533,7 @@ model StaffProfile {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   subjects StaffSubject[]
+  homeroomClasses SchoolClass[] @relation("ClassHomeroom")
   groupAssignments GroupTeacherAssignment[]
   teachingPlans ClassTeachingPlan[]
   @@unique([id, schoolId])

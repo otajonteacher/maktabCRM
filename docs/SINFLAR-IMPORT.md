@@ -1,0 +1,46 @@
+# Sinflar va Excel importi
+
+Sinflar sahifasi faol o‘quv yilini maktab sozlamalaridan oladi. Yangi sinfda bosqich 1, sig‘im 24, smena to‘liq kun, til o‘zbek va holat faol. Server har bir bosqich uchun keyingi bo‘sh belgini tanlaydi (A…Z, AA…ZZZ) va kodni bosqich + belgidan yaratadi. Parallel so‘rovlar maktab blokirovkasi ostida bajariladi. Arxivlangan sinf belgisi qayta ishlatilmaydi.
+
+Sinf rahbari maydoni akkaunt yoki qo‘shimcha kirish huquqi bermaydi; amaldagi server ruxsat nazorati saqlanadi.
+
+Xona va rahbar ixtiyoriy; yangi biriktirishlar shu maktabning faol xonasi va faol o‘qituvchisidan tanlanadi. Kichik xona biriktirishni to‘xtatmaydi, formada va importda ogohlantirish chiqaradi. Dars jadvalidagi sig‘im/to‘qnashuv tekshiruvlari o‘zgarmaydi. Arxivlash o‘quvchi va qabul tarixini o‘chirmaydi; davom etayotgan fan rejasi oldin yakunlanishi kerak. Sig‘im mavjud va rejalashtirilgan o‘quvchilar sonidan kamaytirilmaydi.
+
+## Excel
+
+“Excel’dan import” tugmasi sahifa ichidagi import maydonini ochadi va unga skroll qiladi. Shablonning faqat `Malumotlar` varag‘i o‘qiladi, `Namuna` varag‘i import qilinmaydi. 5 MiB va 500 qator chegarasi bor. Barcha kataklar matn bo‘lishi kerak.
+
+| Ustun | Talab |
+| --- | --- |
+| Sinf bosqichi | Majburiy, 1–11 |
+| Sinf belgisi | Majburiy, A–ZZZ lotin harflari |
+| Sig‘imi (24) | Ixtiyoriy, bo‘sh bo‘lsa 24; 1–500 |
+| Smena | Majburiy: to‘liq kun / 1-smena / 2-smena |
+| Xona kodi | Ixtiyoriy, faol xona kodi |
+| O‘qituvchi kodi | Ixtiyoriy, faol o‘qituvchining xodim kodi |
+| Ta’lim tili | O‘zbek (standart), rus, ingliz, chet tili |
+| Holati | Faol (standart), arxivlangan |
+
+O‘quv yili va sinf kodi import ustunlari emas. Matndagi talabga muvofiq belgi va smena majburiy, rasmning ixtiyoriy maydonlar haqidagi yozuvlaridan shu jihatdan farq qiladi.
+
+Yangi qator — yashil, mavjud sinf — sariq, xato — qizil. Bu fonlar fanlar va xonalar importida ham ishlaydi. Mavjud sinf o‘zgarmaydi. Fayl ichidagi takrorlar xato; tasdiqlanganda faqat yangi, to‘g‘ri qatorlar atomar saqlanadi. Xatolar Excelga yuklab olinadi.
+
+Import direktor, maktab va uni yaratgan sessiyaga bog‘langan, 30 daqiqa amal qiladi. Qat’iy ZIP/XML worker formulalar, makroslar, tashqi bog‘lanishlar va yashirin tuzilmalarni rad etadi. Tasdiqlashda faol yil, kodlar va biriktirishlar qayta tekshiriladi. O‘zgarish bo‘lsa qayta yuklash talab qilinadi. Audit muvaffaqiyatsiz bo‘lsa sinflar va import holati birgalikda qaytariladi. Takroriy tasdiqlash yangi sinf yaratmaydi.
+
+`202610230002_class_archive_history` arxivlashda o‘quvchi tarixini saqlashga ruxsat beradi; joriy va kelgusi sig‘im nazorati o‘z kuchida qoladi.
+
+## Moslik va migratsiya
+
+`202610230001_class_management` mavjud sinflar, kodlar va tarixni qayta yozmaydi. Tilga UZ standarti, ixtiyoriy sinf rahbari va maktab bilan kompozit tashqi kalit qo‘shiladi. Yil + bosqich + registrga bog‘liq bo‘lmagan belgi uchun bazada noyob indeks mavjud; smena alohida dublikat yaratishga asos bo‘lmaydi.
+
+Agar eski bazada turli smenalarda bir xil yil/bosqich/belgi bor bo‘lsa, indeks migratsiyasi to‘xtaydi. Avtomatik o‘chirish yoki qayta nomlash bajarilmaydi; bunday ma’lumotni alohida ko‘rib chiqish kerak.
+
+Yangi UI `/academic/classes/managed` va `/:id/managed`dan foydalanadi: kod va yil mijozdan qabul qilinmaydi. Eski API shartnomalari va avvalgi sinf kodlari moslik uchun saqlangan; ularga ham yangi noyob indeks amal qiladi. Mavjud sinfning bosqichi/belgisi o‘zgarmasa eski kodi saqlanadi.
+
+## Tekshiruvlar
+
+`npm run build`, `npm run typecheck`, `npm test`. Yangi integratsion testlar `tests/director.test.ts`dagi “managed classes and safe Excel class import” to‘plamida; XLSX shabloni va xavfli fayl chegaralari `tests/class-xlsx.test.ts`da.
+
+2026-10-23 tekshiruvi: API/web build va typecheck o‘tdi. Barcha 610 test ketma-ket bosqichlarda bajarildi: 609 tasi o‘tdi. Sinflarga oid 6 yangi API testi va 2 XLSX testi, shuningdek 5000 o‘qituvchi, 5000 o‘quvchi, 5000 guruh biriktiruvi va 720 dars nusxalash testlari o‘tdi. 5000 o‘quvchili imtihon rejalashtirish/eksport testi HTTP 500 / Prisma P2028 bilan qolmoqda; u o‘zgartirilmagan main nusxasida ham takrorlandi. To‘liq `npm test` yashil deb hisoblanmaydi.
+
+1440 va 390 px brauzer tekshiruvida sun’iy API javoblari bilan standart qiymatlar, bosqich/belgi yangilanishi, xona ogohlantirishi, server boshqaradigan maydonlar va uch rangli import ko‘rildi. Haqiqiy API xatti-harakati yuqoridagi integratsion testlarda alohida tekshirildi. `npm audit --audit-level=high` pin qilingan Next.js 16.4.0 uchun avvaldan mavjud bitta kritik zaiflik bildiradi; dependency/lockfile bu o‘zgarishda yangilanmadi.

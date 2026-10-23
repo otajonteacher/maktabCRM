@@ -41,7 +41,7 @@ class ListQuery {
   @IsOptional() @Trim() @IsString() @MaxLength(100) q?: string;
 }
 class CatalogQuery extends ListQuery { @IsOptional() @IsIn(['true','false']) active?: string; }
-class ClassQuery extends CatalogQuery { @IsOptional() @IsUUID() yearId?: string; }
+class ClassQuery extends CatalogQuery { @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(11) grade?:number; @IsOptional() @IsEnum(ClassShift) shift?:ClassShift; @IsOptional() @IsUUID() yearId?: string; }
 class YearQuery extends ListQuery { @IsOptional() @IsEnum(AcademicYearStatus) status?: AcademicYearStatus; }
 class YearBody {
   @Trim() @IsString() @MinLength(1) @MaxLength(100) name!: string;
@@ -96,6 +96,7 @@ const termSelect = {...yearSelect, academicYearId:true, order:true, autoCalendar
 const subjectSelect = {id:true, code:true, name:true, active:true, version:true} as const;
 const roomSelect = {...subjectSelect, capacity:true, type:true} as const;
 const classSelect = {id:true, academicYearId:true, code:true, grade:true, label:true, shift:true, capacity:true, mainRoomId:true, active:true, version:true} as const;
+const classListSelect = {id:true, academicYearId:true, code:true, grade:true, label:true, shift:true, capacity:true, mainRoomId:true, homeroomTeacherId:true, language:true, homeroomTeacher:{select:{id:true,employeeNo:true,lastName:true,firstName:true,middleName:true}}, active:true, version:true} as const;
 function range(body: YearBody) {
   if (body.startDate > body.endDate) throw new AcademicError('DATE_RANGE');
   return {name:body.name, startDate:new Date(`${body.startDate}T00:00:00Z`), endDate:new Date(`${body.endDate}T00:00:00Z`)};
@@ -265,8 +266,10 @@ export class AcademicController {
   deleteRoom(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'room',id,body);}
   @Get('classes')
   async classes(@Req() req:AuthRequest,@Query() query:ClassQuery) {
-    const where:Prisma.SchoolClassWhereInput={schoolId:req.actor.schoolId,...(query.yearId?{academicYearId:query.yearId}:{}),...(query.active?{active:query.active==='true'}:{}),...(query.q?{OR:[{label:{contains:query.q,mode:'insensitive'}},{code:{contains:query.q,mode:'insensitive'}}]}:{})};
-    const [rows,total]=await this.db.$transaction([this.db.schoolClass.findMany({where,...pagination(query),select:classSelect}),this.db.schoolClass.count({where})]);return page(rows,query.limit,total);
+    const where:Prisma.SchoolClassWhereInput={schoolId:req.actor.schoolId,...(query.grade?{grade:query.grade}:{}),...(query.shift?{shift:query.shift}:{}),...(query.yearId?{academicYearId:query.yearId}:{}),...(query.active?{active:query.active==='true'}:{}),...(query.q?{OR:[{label:{contains:query.q,mode:'insensitive'}},{code:{contains:query.q,mode:'insensitive'}},{homeroomTeacher:{OR:['lastName','firstName','middleName'].map(key=>({[key]:{contains:query.q,mode:'insensitive'}}))}}]}:{})};
+    const [rows,total]=await this.db.$transaction([this.db.schoolClass.findMany({where,...pagination(query),select:classListSelect}),this.db.schoolClass.count({where})]);
+    const today=dateOnly(schoolToday()),counts=rows.length?await this.db.classEnrollment.groupBy({by:['classId'],where:{schoolId:req.actor.schoolId,classId:{in:rows.map(row=>row.id)},startDate:{lte:today},endDate:{gt:today}},_count:{_all:true}}):[];
+    return page(rows.map(row=>({...row,studentCount:counts.find(c=>c.classId===row.id)?._count._all??0})),query.limit,total);
   }
   @Post('classes')
   createClass(@Req() req:AuthRequest,@Body() body:ClassBody) {

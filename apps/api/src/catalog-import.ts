@@ -5,7 +5,7 @@ import {defer,finalize,switchMap} from 'rxjs';
 import {Type} from 'class-transformer';
 import {IsInt,IsOptional,Max,Min} from 'class-validator';
 import {createCipheriv,createDecipheriv,createHash,hkdfSync,randomBytes,randomUUID} from 'node:crypto';
-import {Prisma,RoomType} from '@prisma/client';
+import {ClassShift,Prisma,RoomType} from '@prisma/client';
 import {Database} from './database';
 import {AcademicService} from './academic';
 import {AuthRequest,Director} from './security';
@@ -16,10 +16,10 @@ import {audit} from './audit';
 import {ImportUploadSlots} from './import-upload';
 import {CATALOG_HEADERS,catalogVersion,parseInWorker,templateParts,zipParts,XLSX_LIMIT} from './teacher-xlsx';
 import {workbookParts,worksheet,XLSX_MIME} from './xlsx-workbook';
-export enum CatalogKind {Subjects='subjects',Rooms='rooms'}
-type Kind='subjects'|'rooms';
+export enum CatalogKind {Subjects='subjects',Rooms='rooms',Classes='classes'}
+type Kind='subjects'|'rooms'|'classes';
 type RawRow={row:number;values:string[]};
-type CheckedRow={row:number;name:string;code:string;state:string;capacity?:number;type?:RoomType;classCode?:string;classId?:string;classVersion?:number;result:'NEW'|'EXISTS'|'ERROR';issues:string[]};
+type CheckedRow={roomCode?:string;teacherCode?:string;grade?:number;label?:string;shift?:ClassShift;language?:string;mainRoomId?:string;homeroomTeacherId?:string;warnings?:string[];row:number;name:string;code:string;state:string;capacity?:number;type?:RoomType;classCode?:string;classId?:string;classVersion?:number;result:'NEW'|'EXISTS'|'ERROR';issues:string[]};
 type Checked={rows:CheckedRow[];yearId:string|null;fresh:number;existing:number;errors:number};
 type Stored={sourceHash:string;version:string;raw:RawRow[];checked:Checked;fingerprint:string};
 const key=Buffer.from(hkdfSync('sha256',config.encryptionKey,Buffer.alloc(0),'maktabcrm:catalog-import:v1',32));
@@ -42,6 +42,7 @@ export class CatalogImportService implements OnModuleDestroy{
  reserve(r:AuthRequest){return this.slots.reserve(r,'catalog')}
  release(r:AuthRequest){this.slots.release(r)}
  async check(tx:Prisma.TransactionClient,r:AuthRequest,kind:Kind,raw:RawRow[]):Promise<Checked>{
+  if(kind==='classes')return this.checkClasses(tx,r,raw);
   const entries=kind==='subjects'?await tx.subject.findMany({where:{schoolId:r.actor.schoolId},select:{name:true,code:true},take:20001}):await tx.room.findMany({where:{schoolId:r.actor.schoolId},select:{name:true,code:true},take:20001});
   if(entries.length>20000)throw new SettingsError('Katalog hajmi import chegarasidan oshgan. Qo‘lda qo‘shishdan foydalaning.',413);
   const names=new Map(entries.map(v=>[words(v.name),v.code])),codes=new Set(entries.map(v=>v.code.toLowerCase())),nextSuffix=new Map<string,number>();
@@ -83,6 +84,39 @@ export class CatalogImportService implements OnModuleDestroy{
   }
   return {rows,yearId:year?.id??null,fresh:rows.filter(v=>v.result==='NEW').length,existing:rows.filter(v=>v.result==='EXISTS').length,errors:rows.filter(v=>v.result==='ERROR').length};
  }
+ async checkClasses(tx:Prisma.TransactionClient,r:AuthRequest,raw:RawRow[]):Promise<Checked>{
+  if(raw.length>500)throw new SettingsError('Sinflar importi 500 qatordan oshmasin.',413);
+  const year=await tx.academicYear.findFirst({where:{schoolId:r.actor.schoolId,status:'ACTIVE'},select:{id:true}});
+  if(!year)throw new SettingsError('Avval maktab sozlamalarida faol o‘quv yilini belgilang.',409);
+  const [classes,rooms,teachers]=await Promise.all([
+   tx.schoolClass.findMany({where:{schoolId:r.actor.schoolId,academicYearId:year.id},select:{grade:true,label:true,code:true},take:10001}),
+   tx.room.findMany({where:{schoolId:r.actor.schoolId,active:true},select:{id:true,code:true,capacity:true},take:20001}),
+   tx.staffProfile.findMany({where:{schoolId:r.actor.schoolId,active:true,kind:'TEACHER'},select:{id:true,employeeNo:true},take:20001})]);
+  if(classes.length>10000||rooms.length>20000||teachers.length>20000)throw new SettingsError('Tanlovlar import chegarasidan oshgan.',413);
+  const known=new Map(classes.map(c=>[c.grade+':'+c.label.toUpperCase(),c.code])),seen=new Set<string>(),codes=new Set(classes.map(c=>c.code.toUpperCase()));
+  const byRoom=new Map(rooms.map(v=>[v.code.toUpperCase(),v])),byTeacher=new Map(teachers.map(v=>[v.employeeNo.toUpperCase(),v]));
+  const shifts:Record<string,ClassShift>={'toliq kun':'FULL_DAY','1 smena':'MORNING','2 smena':'AFTERNOON'};
+  const languages:Record<string,string>={ozbek:'UZ',rus:'RU',ingliz:'EN','chet tili':'FOREIGN'};
+  const rows:CheckedRow[]=raw.map(item=>{
+   const v=item.values.map(x=>x.trim()),grade=Number(v[0]),label=v[1].toUpperCase(),capacity=v[2]?Number(v[2]):24;
+   const row:CheckedRow={row:item.row,name:grade+label,code:grade+label,roomCode:v[4],teacherCode:v[5],grade,label,capacity,shift:shifts[words(v[3])],language:languages[words(v[6]||'o‘zbek')],state:stateNames[words(v[7]||'faol')]||'',result:'NEW',issues:[],warnings:[]};
+   if(!/^\d+$/.test(v[0])||!Number.isInteger(grade)||grade<1||grade>11)row.issues.push('Sinf bosqichi 1–11 bo‘lishi kerak.');
+   if(!/^[A-Z]{1,3}$/.test(label))row.issues.push('Sinf belgisi majburiy: A–ZZZ lotin harflari.');
+   if(!/^\d+$/.test(v[2]||'24')||!Number.isInteger(capacity)||capacity<1||capacity>500){row.capacity=0;row.issues.push('Sig‘im 1–500 bo‘lsin; bo‘sh bo‘lsa 24.');}
+   if(!row.shift)row.issues.push('Smena majburiy: to‘liq kun / 1-smena / 2-smena.');
+   if(!row.language)row.issues.push('Ta’lim tili: o‘zbek / rus / ingliz / chet tili.');
+   if(!['ACTIVE','ARCHIVED'].includes(row.state))row.issues.push('Holati: faol / arxivlangan.');
+   if(v[4]){const room=byRoom.get(v[4].toUpperCase());if(!room)row.issues.push('Faol xona kodi topilmadi.');else{row.mainRoomId=room.id;row.roomCode=room.code;if(room.capacity<capacity)row.warnings!.push('Xona sig‘imi sinf sig‘imidan kichik.');}}
+   if(v[5]){const teacher=byTeacher.get(v[5].toUpperCase());if(!teacher)row.issues.push('Faol o‘qituvchi kodi topilmadi.');else {row.homeroomTeacherId=teacher.id;row.teacherCode=teacher.employeeNo;}}
+   const identity=grade+':'+label;
+   if(seen.has(identity))row.issues.push('Sinf faylda takrorlangan.');seen.add(identity);
+   if(row.issues.length)row.result='ERROR';
+   else if(known.has(identity)){row.result='EXISTS';row.code=known.get(identity)!;}
+   else if(codes.has(row.code)){row.result='ERROR';row.issues.push('Avtomatik kod boshqa mavjud sinf kodi bilan band.');}
+   return row;
+  });
+  return {rows,yearId:year.id,fresh:rows.filter(v=>v.result==='NEW').length,existing:rows.filter(v=>v.result==='EXISTS').length,errors:rows.filter(v=>v.result==='ERROR').length};
+ }
  async upload(r:AuthRequest,kind:Kind,file:{originalname:string;size:number;buffer:Buffer}|undefined){
   if(!file||file.size>XLSX_LIMIT||file.originalname.length>200||!file.originalname.toLowerCase().endsWith('.xlsx')){file?.buffer.fill(0);throw new SettingsError('Faqat .xlsx formatidagi Excel fayli, 5 MiBgacha.')}
   const sourceHash=createHash('sha256').update(file.buffer).digest('hex');let values:string[][];
@@ -112,6 +146,7 @@ export class CatalogImportService implements OnModuleDestroy{
   const fresh=checked.rows.filter(v=>v.result==='NEW'),created=fresh.map(row=>({id:randomUUID(),row}));
   for(let from=0;from<created.length;from+=500){const batch=created.slice(from,from+500);
    if(kind==='subjects')await tx.subject.createMany({data:batch.map(({id,row})=>({id,schoolId:r.actor.schoolId,name:row.name,code:row.code,state:row.state,active:row.state==='ACTIVE'}))});
+   else if(kind==='classes')await tx.schoolClass.createMany({data:batch.map(({id,row})=>({id,schoolId:r.actor.schoolId,academicYearId:checked.yearId!,code:row.code,grade:row.grade!,label:row.label!,capacity:row.capacity!,shift:row.shift!,language:row.language!,mainRoomId:row.mainRoomId??null,homeroomTeacherId:row.homeroomTeacherId??null,active:row.state==='ACTIVE'}))});
    else await tx.room.createMany({data:batch.map(({id,row})=>({id,schoolId:r.actor.schoolId,name:row.name,code:row.code,state:row.state,active:row.state==='ACTIVE',capacity:row.capacity!,type:row.type!}))});
   }
   const assignments=created.filter(x=>x.row.classId).map(({id,row})=>({id:row.classId!,roomId:id,version:row.classVersion!}));
@@ -132,7 +167,7 @@ const kindPipe=new ParseEnumPipe(CatalogKind);
 @Controller('imports/catalog/:kind') @Director()
 export class CatalogImportController{
  constructor(private readonly imports:CatalogImportService,private readonly academic:AcademicService){}
- @Get('template') async template(@Req()r:AuthRequest,@Param('kind',kindPipe)kind:CatalogKind,@Query()_q:EmptyQuery,@Res()res:Response){await this.academic.write(r,async()=>{});const bytes=await zipParts(templateParts([],kind));res.type(XLSX_MIME).setHeader('Content-Disposition','attachment; filename="'+(kind==='subjects'?'fanlar':'xonalar')+'-v1.xlsx"');res.send(bytes)}
+ @Get('template') async template(@Req()r:AuthRequest,@Param('kind',kindPipe)kind:CatalogKind,@Query()_q:EmptyQuery,@Res()res:Response){await this.academic.write(r,async()=>{});const bytes=await zipParts(templateParts([],kind));res.type(XLSX_MIME).setHeader('Content-Disposition','attachment; filename="'+(kind==='subjects'?'fanlar':kind==='classes'?'sinflar':'xonalar')+'-v1.xlsx"');res.send(bytes)}
  @Post() @UseInterceptors(CatalogUploadLimit,FileInterceptor('file',{limits:{fileSize:XLSX_LIMIT,files:1,fields:0,parts:2,headerPairs:100}}))
  upload(@Req()r:AuthRequest,@Param('kind',kindPipe)kind:CatalogKind,@Query()_q:EmptyQuery,@UploadedFile()file:{originalname:string;size:number;buffer:Buffer}|undefined){return this.imports.upload(r,kind,file)}
  @Get('current') async current(@Req()r:AuthRequest,@Param('kind',kindPipe)kind:CatalogKind,@Query()_q:EmptyQuery){return {job:await this.imports.current(r,kind)}}
