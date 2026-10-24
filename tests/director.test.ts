@@ -2928,8 +2928,19 @@ describe('managed classes and safe Excel class import',()=>{
   const {a}=await enrolled();await activeYear(a);const row=(await a.send('/academic/classes/managed','POST',{grade:1})).data,path='/academic/classes/'+row.id;
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_class_delete_audit CHECK(action<>'CLASS_DELETED') NOT VALID`);
   try{expect((await a.send(path,'DELETE',deletion(row))).status).toBe(500);expect(await db.schoolClass.count({where:{id:row.id}})).toBe(1)}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_class_delete_audit')}
-  const student=await createStudent(a);const [admitted,removed]=await Promise.all([admitStudent(a,student,row),a.send(path,'DELETE',deletion(row))]);expect([[201,409],[404,200]]).toContainEqual([admitted.status,removed.status]);
+  const student=await createStudent(a);const [admitted,removed]=await Promise.all([admitStudent(a,student,row),a.send(path,'DELETE',deletion(row))]);
+  // A deleted class is an invalid admission source: classFor returns STUDENT_CLASS,
+  // while a class already holding an enrollment cannot be deleted.
+  expect([[201,409],[400,200]]).toContainEqual([admitted.status,removed.status]);
+  if(admitted.status===400)expect(admitted.data.code).toBe('STUDENT_CLASS');else expect(removed.data.code).toBe('DELETE_IN_USE');
   const remains=await db.schoolClass.count({where:{id:row.id}});expect(await db.classEnrollment.count({where:{classId:row.id}})).toBe(remains);expect(await db.auditEvent.count({where:{entityId:row.id,action:'CLASS_DELETED'}})).toBe(remains?0:1);
+  expect(await db.student.findUnique({where:{id:student.id},select:{status:true,version:true}})).toEqual({status:remains?'ACTIVE':'READY',version:student.version+remains});expect(await db.auditEvent.count({where:{entityId:student.id,action:'STUDENT_ENROLLED'}})).toBe(remains);
+ });
+ it('rejects admission after class deletion with its validation code and preserves the ready pupil without partial writes',async()=>{
+  const {a}=await enrolled();await activeYear(a);const row=(await a.send('/academic/classes/managed','POST',{grade:1})).data,student=await createStudent(a);
+  expect((await a.send('/academic/classes/'+row.id,'DELETE',deletion(row))).status).toBe(200);
+  const result=await admitStudent(a,student,row);expect(result.status).toBe(400);expect(result.data.code).toBe('STUDENT_CLASS');
+  expect(await db.student.findUnique({where:{id:student.id},select:{status:true,version:true}})).toEqual({status:'READY',version:student.version});expect(await db.classEnrollment.count({where:{studentId:student.id}})).toBe(0);expect(await db.auditEvent.count({where:{entityId:student.id,action:'STUDENT_ENROLLED'}})).toBe(0);expect(await db.auditEvent.count({where:{entityId:row.id,action:'CLASS_DELETED'}})).toBe(1);
  });
  it('refuses finalized classes and hides foreign-school classes from deletion and list cursors',async()=>{
   const {a}=await enrolled(),year=await activeYear(a),row=(await a.send('/academic/classes/managed','POST',{grade:1})).data;
