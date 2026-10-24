@@ -108,7 +108,7 @@ function json(value: unknown): Prisma.InputJsonValue {return JSON.parse(JSON.str
 @Injectable()
 export class AcademicService {
   constructor(private readonly db:Database) {}
-  async write<T>(req:AuthRequest, work:(tx:Prisma.TransactionClient)=>Promise<T>):Promise<T> {
+  async write<T>(req:AuthRequest, work:(tx:Prisma.TransactionClient)=>Promise<T>,timeout:10000|30000=10000):Promise<T> {
     try {
       return await this.db.$transaction(async tx=>{
         // Lock identity and session before rechecking revocation, then serialize school configuration writes.
@@ -119,7 +119,7 @@ export class AcademicService {
         if (!actor?.active || actor.role!=='DIRECTOR' || actor.schoolId!==req.actor.schoolId || actor.securityVersion!==req.actor.securityVersion || !session || session.userId!==req.actor.id || session.securityVersion!==actor.securityVersion || session.expiresAt<=now || now.getTime()-session.lastSeenAt.getTime()>=30*60_000) throw new HttpException('Forbidden',403);
         await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${req.actor.schoolId} FOR UPDATE`;
         return work(tx);
-      },{maxWait:5000,timeout:10000});
+      },{maxWait:5000,timeout});
     } catch(error) {
       const scheduleError=scheduleDbError(error);if(scheduleError)throw scheduleError;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {

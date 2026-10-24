@@ -137,10 +137,14 @@ export class StudentDirectoryService {
   const current:Prisma.ClassEnrollmentWhereInput={schoolId:sid,startDate:{lte:day},endDate:{gt:day},schoolClass:{active:true,academicYearId:year?.id??'00000000-0000-0000-0000-000000000000'}};
   const where:Prisma.StudentWhereInput={schoolId:sid,...(q.view==='WITHDRAWN'?{status:'WITHDRAWN' as const}:q.view==='LEGACY'?{status:{in:['READY','PAUSED','GRADUATED'] as StudentStatus[]}}:{status:{in:['ACTIVE','PROBATION'] as StudentStatus[]},enrollments:{some:{...current,...(!q.q?{classId:classId??'00000000-0000-0000-0000-000000000000'}:{})}}}),...(q.q?{OR:[...['firstName','lastName','middleName','studentNo'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{guardians:{some:{validTo:null,guardian:{phone:{contains:q.q}}}}}]}:{})};
   const perClass=q.view==='CURRENT'&&!q.q;
-  const [rows,total,stats]=await Promise.all([tx.student.findMany({where,select:details,orderBy:[{lastName:'asc'},{firstName:'asc'},{id:'asc'}],take:perClass?501:50,skip:perClass?0:(q.page-1)*50}),tx.student.count({where}),tx.student.groupBy({by:['status','gender'],where:{schoolId:sid,status:{in:['ACTIVE','PROBATION']},enrollments:{some:current}},_count:{_all:true}})]);
+  // Closed admissions must still count in the withdrawn view. Counters share
+  // the view and school scope, independently of its current search/page.
+  const statsWhere:Prisma.StudentWhereInput={schoolId:sid,...(q.view==='WITHDRAWN'?{status:'WITHDRAWN'}:q.view==='LEGACY'?{status:{in:['READY','PAUSED','GRADUATED']}}:{status:{in:['ACTIVE','PROBATION']},enrollments:{some:current}})};
+  const [rows,total,stats]=await Promise.all([tx.student.findMany({where,select:details,orderBy:[{lastName:'asc'},{firstName:'asc'},{id:'asc'}],take:perClass?501:50,skip:perClass?0:(q.page-1)*50}),tx.student.count({where}),tx.student.groupBy({by:['status','gender'],where:statsWhere,_count:{_all:true}})]);
   if(perClass&&rows.length>500)throw new SettingsError('Sinf ro‘yxati ruxsat etilgan hajmdan katta.',409);
   const count=(status:string,gender?:string)=>stats.filter(v=>v.status===status&&(!gender||v.gender===gender)).reduce((s,v)=>s+v._count._all,0);
-  return {year,classes:classes.map(c=>({...c,students:c._count.enrollments,_count:undefined})),classId:classId??null,items:rows,total,page:q.page,pages:perClass?1:Math.max(1,Math.ceil(total/50)),summary:{active:count('ACTIVE'),trial:count('PROBATION'),boys:count('ACTIVE','MALE'),girls:count('ACTIVE','FEMALE'),unknown:count('ACTIVE','UNKNOWN')}};
+  const genderCount=(gender:string)=>stats.filter(v=>v.gender===gender&&(q.view!=='CURRENT'||v.status==='ACTIVE')).reduce((s,v)=>s+v._count._all,0);
+  return {year,classes:classes.map(c=>({...c,students:c._count.enrollments,_count:undefined})),classId:classId??null,items:rows,total,page:q.page,pages:perClass?1:Math.max(1,Math.ceil(total/50)),summary:{active:count('ACTIVE'),trial:count('PROBATION'),withdrawn:count('WITHDRAWN'),archived:count('READY')+count('PAUSED')+count('GRADUATED'),boys:genderCount('MALE'),girls:genderCount('FEMALE'),unknown:genderCount('UNKNOWN')}};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
  async export(r:AuthRequest,b:DirectoryExport){
   if(b.scope==='CLASSES'&&!b.classIds.length||b.scope==='ALL'&&b.classIds.length)throw new SettingsError('Eksport uchun sinflarni tekshiring.');
