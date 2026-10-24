@@ -789,7 +789,16 @@ describe('single guardian contacts and safe student backfill',()=>{
   expect(result.map(r=>r.status).sort()).toEqual([201,409]);expect(await db.guardian.count()).toBe(1);expect(await db.studentGuardian.count()).toBe(1);
   expect((await a.send('/students/'+row.id+'/contact','POST',{...body,version:1})).data.code).toBe('GUARDIAN_LINK');
   const other=(await a.send('/guardians','POST',{...guardianBody,firstName:'Ikkinchi'})).data;
-  await expect(db.studentGuardian.create({data:{schoolId:'school',studentId:row.id,guardianId:other.id,relationship:'FATHER',primaryContact:false,financialAccess:false,notifications:false,confirmedById:directorId}})).rejects.toBeDefined();
+  const secondary={schoolId:'school',studentId:row.id,guardianId:other.id,relationship:'FATHER',primaryContact:false,financialAccess:false,notifications:false,confirmedById:directorId};
+  // Legacy backfill still creates only one contact. Managed cards may add a
+  // second contact; the database retains one primary and a maximum of two.
+  await expect(db.studentGuardian.create({data:{...secondary,primaryContact:true}})).rejects.toBeDefined();
+  await expect(db.studentGuardian.create({data:{...secondary,confirmedById:teacherId}})).rejects.toBeDefined();
+  expect(await db.studentGuardian.create({data:secondary})).toMatchObject({primaryContact:false,financialAccess:false,notifications:false});
+  const third=(await a.send('/guardians','POST',{...guardianBody,firstName:'Uchinchi'})).data;
+  await expect(db.studentGuardian.create({data:{...secondary,guardianId:third.id}})).rejects.toBeDefined();
+  expect(await db.studentGuardian.count({where:{studentId:row.id,validTo:null}})).toBe(2);
+  expect(await db.studentGuardian.count({where:{studentId:row.id,validTo:null,primaryContact:true}})).toBe(1);
   expect((await a.send('/students/'+row.id+'/guardians','POST',{guardianId:other.id,relationship:'MOTHER',primaryContact:false,financialAccess:false,notifications:false,version:1,reason:'Ikkinchi kontakt kiritish sinovi'})).status).toBe(409);
  });
  it('updates optional contact fields safely, checks guardian version and leaves contact values out of audit',async()=>{
