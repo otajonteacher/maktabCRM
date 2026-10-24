@@ -85,7 +85,7 @@ export class StaffDirectoryService{
   const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);this.validate(b);
   // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
   if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
-  const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data=this.data(b);
+  const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};
   await assertTeacherSources(tx,r.actor.schoolId,id,{active:data.active,kind:data.kind,startDate:data.startDate,endDate:data.endDate,subjectIds:b.subjectIds});
   await tx.staffSubject.updateMany({where:{schoolId:r.actor.schoolId,staffId:id,active:true,subjectId:{notIn:b.subjectIds}},data:{active:false,endedAt:new Date()}});
   const added=b.subjectIds.filter(v=>!retained.includes(v));if(added.length)await tx.staffSubject.createMany({data:added.map(subjectId=>({schoolId:r.actor.schoolId,staffId:id,subjectId}))});

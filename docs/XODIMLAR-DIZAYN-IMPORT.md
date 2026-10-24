@@ -18,6 +18,8 @@ Kod serverda `ustoz001`, `ustoz002` … shaklida, barcha ish turlari uchun yagon
 
 Xodim turi kirish roli emas: buxgalter/kassir yoki o‘qituvchi tanlash akkaunt, parol, moliyaviy yoki jurnal huquqini bermaydi. Kirish akkauntlari mavjud alohida modulda boshqariladi.
 
+Eski kartaning erkin yozilgan lavozimi ism/telefon kabi boshqa ma’lumotlarni tahrirlashda saqlanadi. Xodim turi aniq o‘zgartirilganda lavozim yangi tur nomiga moslanadi.
+
 ## Import
 
 “Excel’dan import” pastdagi import maydonini ochib, unga skroll qiladi. Faqat qat’iy tekshirilgan `.xlsx`, 5 MiB va **500 qatorgacha**. Maketdagi CSV import yozuvi oldingi xavfsizlik kelishuvi sabab qo‘llanmaydi; CSV faqat eksportda mavjud. Yangi shablon `xodimlar.xlsx`, `maktabcrm:staff:v1`; eski teachers v1 shabloni boshqa oqimga tegishli va yangi endpointda rad etiladi.
