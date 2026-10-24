@@ -135,6 +135,7 @@ export class GuardianBody extends Names {
   email = "";
   @Trim()
   @IsString()
+  @Transform(({value})=>typeof value==='string'?value.replace(/^https:\/\/t\.me\/([A-Za-z][A-Za-z0-9_]{4,31})\/?$/, '@$1'):value)
   @MaxLength(33)
   @Matches(/^(?:|@[A-Za-z][A-Za-z0-9_]{4,31})$/)
   telegram = "";
@@ -447,7 +448,7 @@ export class StudentService {
   enroll(req: AuthRequest, id: string, body: EnrollmentBody) {
     return this.academic.write(req, (tx) => this.enrollIn(tx, req, id, body));
   }
-  private async enrollIn(
+  async enrollIn(
     tx: Prisma.TransactionClient,
     req: AuthRequest,
     id: string,

@@ -32,7 +32,7 @@ export class ExamAttempts {
             await this.core.openPeriod(tx, e);
             if (e.mode !== 'ONLINE' || !['PLANNED', 'GRADING'].includes(e.status))
                 examFail('Onlayn topshirish ochiq emas.');
-            if (!await tx.student.count({ where: { id: studentId, schoolId: r.actor.schoolId, status: 'ACTIVE' } }))
+            if (!await tx.student.count({ where: { id: studentId, schoolId: r.actor.schoolId, status: {in:['ACTIVE','PROBATION']} } }))
                 throw new ForbiddenException();
             let attempt = await this.latest(tx, e, studentId);
             if (!attempt) {
@@ -94,7 +94,7 @@ export class ExamAttempts {
             const e = await this.core.exam(tx, r, old.examId, a);
             await this.pupil(tx, r, e, a, old.studentId);
             await this.core.openPeriod(tx, e);
-            if (!await tx.student.count({ where: { id: old.studentId, schoolId: r.actor.schoolId, status: 'ACTIVE' } }))
+            if (!await tx.student.count({ where: { id: old.studentId, schoolId: r.actor.schoolId, status: {in:['ACTIVE','PROBATION']} } }))
                 throw new ForbiddenException();
             if (e.mode !== 'ONLINE' || !['PLANNED', 'GRADING'].includes(e.status))
                 examFail('Topshirish yopilgan.');
@@ -182,7 +182,7 @@ export class ExamAttempts {
             const from = new Date(b.startsAt), until = new Date(b.endsAt), term = await tx.term.findFirst({ where: { id: e.termId, schoolId: r.actor.schoolId, status: { not: 'CLOSED' } } });
             if (!term || from >= until || until <= new Date() || examStamp(from) !== examStamp(until) || new Date(examStamp(from)) < term.startDate || new Date(examStamp(until)) > term.endDate || until.getTime() - from.getTime() < e.duration * 60000)
                 examFail('Qayta topshirish vaqti ochiq chorak ichida bo‘lsin.', 400);
-            if (!await tx.student.count({ where: { id: b.studentId, schoolId: r.actor.schoolId, status: 'ACTIVE' } }))
+            if (!await tx.student.count({ where: { id: b.studentId, schoolId: r.actor.schoolId, status: {in:['ACTIVE','PROBATION']} } }))
                 examFail('Qayta topshirish uchun o‘quvchi faol bo‘lsin.', 400);
             await this.core.teacher(tx, r, p.scope.teacherId, e.subjectId, new Date(examStamp(from)));
             if (e.invigilatorId && !await tx.staffProfile.count({ where: { id: e.invigilatorId, schoolId: r.actor.schoolId, active: true, startDate: { lte: new Date(examStamp(from)) }, OR: [{ endDate: null }, { endDate: { gte: new Date(examStamp(from)) } }] } }))

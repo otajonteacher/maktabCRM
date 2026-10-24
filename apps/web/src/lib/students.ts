@@ -1,5 +1,5 @@
 export type StudentStatus =
-  "READY" | "ACTIVE" | "PAUSED" | "WITHDRAWN" | "GRADUATED";
+  "PROBATION" | "READY" | "ACTIVE" | "PAUSED" | "WITHDRAWN" | "GRADUATED";
 export type StudentGender = "UNKNOWN" | "MALE" | "FEMALE";
 export type Student = {
   id: string;
@@ -81,10 +81,11 @@ export const studentName = (row: {
   middleName: string;
 }) => [row.lastName, row.firstName, row.middleName].filter(Boolean).join(" ");
 export const statusNames: Record<StudentStatus, string> = {
+  PROBATION: "Sinovda",
   READY: "Qabulga tayyor",
   ACTIVE: "Faol",
   PAUSED: "Vaqtincha to‘xtatilgan",
-  WITHDRAWN: "Chiqarilgan",
+  WITHDRAWN: "Ketgan",
   GRADUATED: "Bitirgan",
 };
 export const genderNames: Record<StudentGender, string> = {

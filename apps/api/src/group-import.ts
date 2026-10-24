@@ -1,3 +1,4 @@
+import {studentCode} from './student-rules';
 import {
   Body,
   CallHandler,
@@ -198,7 +199,7 @@ export class GroupImportService implements OnModuleDestroy {
     if (!raw.length) throw new GroupImportError("IMPORT_EMPTY");
     const rows = raw.map((values, i) => ({
         row: i + 2,
-        studentNo: values[0].normalize("NFC").trim().toUpperCase(),
+        studentNo: studentCode(values[0].normalize("NFC")),
         lastName: values[1].normalize("NFC").trim(),
         firstName: values[2].normalize("NFC").trim(),
         middleName: values[3].normalize("NFC").trim(),

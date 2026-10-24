@@ -38,7 +38,7 @@ beforeAll(async () => {
     app = await createApp();
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();
-    for (const [module, name] of [['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
+    for (const [module, name] of [['pupil-import','PupilImportService'],['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
         app.get(require('../apps/api/dist/' + module)[name]).onModuleDestroy();
 });
 beforeEach(async () => {
@@ -515,6 +515,17 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect(result.count).toBe(1);
         expect(result.value).toBe(90);
         expect(await db.journalMark.count()).toBe(2);
+    });
+    it('blocks marks and attendance after departure even in a saved lesson, preserving earlier history and trial membership',async()=>{
+        const f=fixture;
+        await fixtures.student.update({where:{id:f.students[0].id},data:{status:'PROBATION'}});
+        const d=await open();expect(d.students.find((p:any)=>p.id===f.students[0].id).status).toBe('PROBATION');
+        await fixtures.classEnrollment.updateMany({where:{studentId:f.students[0].id},data:{endDate:add(f.d,0)}});
+        const rejected=await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d));expect(rejected.status).toBe(400);expect(rejected.data.code).toBe('JOURNAL_ROSTER');
+        const quick=await f.a.send('/journal/marks/quick','POST',{sourceId:f.source.id,date:f.d,studentId:f.students[0].id,version:-1,score:80});expect(quick.status).toBe(400);expect(quick.data.code).toBe('JOURNAL_ROSTER');
+        await expect(db.journalMark.create({data:{schoolId:'school',lessonId:d.lesson.id,assessmentId:d.assessments[0].id,studentId:f.students[0].id,status:'SCORED',score:80,authorId:f.users.DIRECTOR.id}})).rejects.toBeDefined();
+        await expect(db.journalParticipant.updateMany({where:{lessonId:d.lesson.id,studentId:f.students[0].id},data:{attendance:'PRESENT'}})).rejects.toBeDefined();
+        expect(await db.journalMark.count()).toBe(0);expect(await db.journalParticipant.count({where:{lessonId:d.lesson.id}})).toBe(2);
     });
     it('preserves the dated roster after enrollment changes and rejects direct snapshot mutation/deletion', async () => {
         const f = fixture, d = await open();

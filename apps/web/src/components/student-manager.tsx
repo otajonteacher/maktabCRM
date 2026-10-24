@@ -1,388 +1,52 @@
-"use client";
-import { useCallback, useEffect, useState } from "react";
-import {
-  GraduationCap,
-  Users,
-  UserRoundPlus,
-  Plus,
-  Search,
-  RefreshCw,
-  UserRound,
-} from "lucide-react";
-import { api } from "@/lib/api";
-import { Button } from "./button";
-import { TeacherImport } from "./teacher-import";
-import { catalog, Dialog, Pagination, ProfileForm } from "./student-controls";
-import { StudentCard } from "./student-card";
-import { StudentExportButton } from "./student-export-button";
-import {
-  Page,
-  SchoolClass,
-  SchoolYear,
-  Student,
-  StudentSummary,
-  StudentStatus,
-  genderNames,
-  statusNames,
-  studentName,
-} from "@/lib/students";
-export function StudentManager({initialStatus=''}:{initialStatus?:StudentStatus|''}) {
-  const [rows, setRows] = useState<Student[]>([]),
-    [total, setTotal] = useState(0),
-    [summary, setSummary] = useState<StudentSummary | null>(null),
-    [query, setQuery] = useState<{q:string;status:string;classId:string}>({ q: "", status: initialStatus, classId: "" }),
-    [q, setQ] = useState(""),
-    [status, setStatus] = useState<string>(initialStatus),
-    [classId, setClassId] = useState("");
-  const [cursor, setCursor] = useState<string | null>(null),
-    [back, setBack] = useState<(string | null)[]>([]),
-    [next, setNext] = useState<string | null>(null),
-    [years, setYears] = useState<SchoolYear[]>([]),
-    [yearId, setYearId] = useState(""),
-    [classes, setClasses] = useState<SchoolClass[]>([]),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
-  const [detailId, setDetailId] = useState<string | null>(null),
-    [creating, setCreating] = useState(false);
-
-  const refresh = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      try {
-        const params = new URLSearchParams({ limit: "25" });
-        for (const [key, value] of Object.entries(query))
-          if (value) params.set(key, value);
-        if (cursor) params.set("cursor", cursor);
-        const [result, counts] = await Promise.all([
-          api<Page<Student>>("/students?" + params, { signal }),
-          api<StudentSummary>("/students/summary", { signal }),
-        ]);
-        if (!signal?.aborted) {
-          setRows(result.items);
-          setTotal(result.total);
-          setSummary(counts);
-          setNext(result.nextCursor);
-          setError("");
-        }
-      } catch (e) {
-        if (!signal?.aborted)
-          setError(e instanceof Error ? e.message : "Ro‘yxat ochilmadi.");
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [query, cursor],
-  );
-  useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
-  }, [refresh]);
-  useEffect(() => {
-    const controller = new AbortController();
-    catalog<SchoolYear>("/academic/years", controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) {
-          setYears(items);
-          setYearId(
-            items.find((y) => y.status === "ACTIVE")?.id ||
-              items.find((y) => y.status === "DRAFT")?.id ||
-              "",
-          );
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, []);
-  useEffect(() => {
-    setClasses([]);
-    if (!yearId) return;
-    const controller = new AbortController();
-    catalog<SchoolClass>(
-      "/academic/classes?active=true&yearId=" + yearId,
-      controller.signal,
-    )
-      .then((items) => {
-        if (!controller.signal.aborted)
-          setClasses(
-            items.sort(
-              (a, b) =>
-                a.grade - b.grade ||
-                a.label.localeCompare(b.label, "uz", { numeric: true }) ||
-                a.shift.localeCompare(b.shift) ||
-                a.code.localeCompare(b.code, "uz", { numeric: true }),
-            ),
-          );
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, [yearId]);
-  function reset() {
-    setCursor(null);
-    setBack([]);
-  }
-  async function changed() {
-    setNotice("O‘zgarish saqlandi.");
-    await refresh();
-  }
-  return (
-    <>
-      <div className="staff-summary">
-        {[
-          [GraduationCap, "Faol o‘quvchilar", summary?.total],
-          [
-            Users,
-            "O‘g‘il / Qiz",
-            summary ? `${summary.boys} / ${summary.girls}` : undefined,
-          ],
-          [UserRoundPlus, "Qabulga tayyor", summary?.ready],
-        ].map(([Icon, label, value]) => {
-          const I = Icon as typeof Users;
-          return (
-            <section className="card compact-stat" key={String(label)}>
-              <I size={20} />
-              <div>
-                <small>{String(label)}</small>
-                <strong>{value === undefined ? "—" : String(value)}</strong>
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {summary && summary.unknown > 0 && (
-        <p className="muted student-note">
-          {summary.unknown} ta faol o‘quvchining jinsi ko‘rsatilmagan.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="alert error">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="alert success">
-          {notice}
-        </p>
-      )}
-      <section className="card">
-        <div className="card-heading">
-          <div>
-            <h2>O‘quvchilar ro‘yxati</h2>
-            <p className="muted">
-              Sinflar bo‘yicha tartib: 1 → 11; sinf ichida ichki raqam bo‘yicha.
-              Biriktirilmagan kartalar oxirida.
-            </p>
-          </div>
-          <div className="staff-actions">
-            <Button
-              secondary
-              disabled={loading}
-              aria-label="O‘quvchilarni yangilash"
-              onClick={() => void refresh()}
-            >
-              <RefreshCw size={16} />
-            </Button>
-            <Button onClick={() => setCreating(true)}>
-              <Plus size={16} />
-              O‘quvchi qo‘shish
-            </Button>
-          </div>
-        </div>
-        <label className="student-year">
-          O‘quv yili
-          <select
-            aria-label="O‘quv yili"
-            value={yearId}
-            onChange={(e) => {
-              setYearId(e.target.value);
-              setClassId("");
-              setQuery((value) => ({ ...value, classId: "" }));
-              reset();
-            }}
-          >
-            <option value="">O‘quv yilini tanlang</option>
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>
-                {y.name} ·{" "}
-                {y.status === "ACTIVE"
-                  ? "Faol"
-                  : y.status === "DRAFT"
-                    ? "Qoralama"
-                    : "Yopilgan"}
-              </option>
-            ))}
-          </select>
-        </label>
-        {['WITHDRAWN','GRADUATED'].includes(initialStatus)&&<p className="academic-note">Arxiv va bitiruvchilar: holat filtridan «Bitirgan» yoki «Chiqarilgan»ni tanlab, qidirishni bosing.</p>}
-        <form
-          className="staff-filters student-filters"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery({ q: q.trim(), status, classId });
-            reset();
-          }}
-        >
-          <label>
-            Qidirish
-            <input
-              maxLength={100}
-              placeholder="Ism yoki ichki raqam"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </label>
-          <label>
-            Holat
-            <select
-              aria-label="Holat"
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-            >
-              <option value="">Barchasi</option>
-              {Object.entries(statusNames).map(([key, value]) => (
-                <option key={key} value={key}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Sinf
-            <select
-              aria-label="Sinf"
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
-            >
-              <option value="">Barcha sinflar</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button secondary disabled={loading}>
-            <Search size={16} />
-            Qidirish
-          </Button>
-          <StudentExportButton
-            onError={setError}
-            onSaved={() =>
-              setNotice(
-                "Barcha o‘quvchilar va amaldagi vasiylar uchun Excel eksporti tayyorlandi.",
-              )
-            }
-          />
-        </form>
-        <div className="table-scroll" aria-busy={loading}>
-          {loading ? (
-            <p role="status" className="empty">
-              Ro‘yxat yuklanmoqda…
-            </p>
-          ) : (
-            <table className="academic-table">
-              <thead>
-                <tr>
-                  <th>O‘quvchi</th>
-                  <th>Ichki raqam</th>
-                  <th>Jins</th>
-                  <th>Hozirgi sinf</th>
-                  <th>Holat</th>
-                  <th>Amallar</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong>{studentName(row)}</strong>
-                    </td>
-                    <td>{row.studentNo}</td>
-                    <td>{genderNames[row.gender]}</td>
-                    <td>
-                      {row.enrollments?.[0]?.schoolClass.code ||
-                        "Biriktirilmagan"}
-                    </td>
-                    <td>
-                      <span
-                        className={`status-pill ${row.status === "ACTIVE" ? "" : "quiet"}`}
-                      >
-                        {statusNames[row.status]}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        className="text-button"
-                        onClick={() => setDetailId(row.id)}
-                      >
-                        <UserRound size={15} />
-                        Karta
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-        {!loading && !rows.length && (
-          <p className="empty">Tanlangan filtr bo‘yicha o‘quvchilar yo‘q.</p>
-        )}
-        <Pagination
-          total={total}
-          count={rows.length}
-          index={back.length + 1}
-          busy={loading}
-          previous={
-            back.length
-              ? () => {
-                  setCursor(back.at(-1)!);
-                  setBack((value) => value.slice(0, -1));
-                }
-              : undefined
-          }
-          next={
-            next
-              ? () => {
-                  setBack((value) => [...value, cursor]);
-                  setCursor(next);
-                }
-              : undefined
-          }
-        />
-      </section>
-      <TeacherImport
-        onSaved={() => void refresh()}
-        kind="students"
-        academicYearId={yearId || undefined}
-      />
-      {creating && (
-        <Dialog title="O‘quvchi qo‘shish" onClose={() => setCreating(false)}>
-          <ProfileForm
-            years={years}
-            initialYearId={yearId}
-            onSaved={(row) => {
-              setCreating(false);
-              setDetailId(row.id);
-              void changed();
-            }}
-          />
-        </Dialog>
-      )}
-      {detailId && (
-        <StudentCard
-          id={detailId}
-          years={years}
-          initialYearId={yearId}
-          onClose={() => setDetailId(null)}
-          onChanged={changed}
-        />
-      )}
-    </>
-  );
+'use client';
+import {FormEvent,useCallback,useEffect,useRef,useState} from 'react';
+import Link from 'next/link';
+import {ArrowDownToLine,ChevronDown,ChevronLeft,ChevronRight,Pencil,Plus,RotateCcw,Search,Trash2,Users,X} from 'lucide-react';
+import {api} from '@/lib/api';
+import {Pupil,PupilClass,PupilDirectory} from '@/lib/pupils';
+import {shortDate,statusNames,StudentStatus,relationshipNames,today} from '@/lib/students';
+import {staffDownload} from '@/lib/staff-directory';
+import {useUnsaved} from '@/lib/use-unsaved';
+import {PupilImport} from './pupil-import';
+import {PupilEditor} from './student-editor';
+import {LegacyStudentManager} from './student-legacy';
+import {StudentCard} from './student-card';
+import {Dialog} from './student-controls';
+export function StudentManager({initialStatus=''}:{initialStatus?:StudentStatus|''}){
+ const [data,setData]=useState<PupilDirectory|null>(null),[classId,setClass]=useState(''),[q,setQ]=useState(''),[search,setSearch]=useState(''),[page,setPage]=useState(1),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[editing,setEditing]=useState<Pupil|null|undefined>(),[deleting,setDeleting]=useState<Pupil|null>(null),[returning,setReturning]=useState<Pupil|null>(null),[history,setHistory]=useState<string|null>(null),[importOpen,setImport]=useState(false),[importBusy,setImportBusy]=useState(false),[exportOpen,setExport]=useState(false),[exportBusy,setExportBusy]=useState(false),[legacy,setLegacy]=useState(initialStatus==='GRADUATED'||initialStatus==='READY'||initialStatus==='PAUSED');
+ const anchor=useRef<HTMLDivElement>(null),withdrawn=initialStatus==='WITHDRAWN';
+ const refresh=useCallback(async(signal?:AbortSignal)=>{setLoading(true);setError('');try{const params=new URLSearchParams({view:withdrawn?'WITHDRAWN':'CURRENT',page:String(page)});if(classId&&!search&&!withdrawn)params.set('classId',classId);if(search)params.set('q',search);const d=await api<PupilDirectory>('/students/directory?'+params,{signal});if(!signal?.aborted)setData(d)}catch(e){if(!signal?.aborted)setError(e instanceof Error?e.message:'Ro‘yxat ochilmadi.')}finally{if(!signal?.aborted)setLoading(false)}},[classId,search,page,withdrawn]);
+ useEffect(()=>{if(legacy)return;const c=new AbortController();void refresh(c.signal);return()=>c.abort()},[refresh,legacy]);
+ async function saved(message?:string){setEditing(undefined);setReturning(null);setDeleting(null);setNotice(message||'O‘zgarish saqlandi.');await refresh()}
+ const classes=data?.classes||[],selected=classes.find(c=>c.id===(classId||data?.classId)),index=classes.findIndex(c=>c.id===selected?.id),rows=data?.items||[],summary=data?.summary,boys=summary?.boys||0,girls=summary?.girls||0,disabled=importBusy||exportBusy;
+ function choose(id:string){setClass(id);setPage(1);setQ('');setSearch('')}
+ if(legacy)return <div className="school-settings settings-design"><button className="ss-secondary" onClick={()=>setLegacy(false)}>← Yangi ro‘yxatga qaytish</button><LegacyStudentManager initialStatus={initialStatus}/></div>;
+ return <div className="school-settings settings-design pupil-directory"><div className="ss-page-heading"><div><p className="ss-help">O‘quvchilar › {withdrawn?'Ketganlar':'Ro‘yxat'}</p><h1>{withdrawn?'Ketgan o‘quvchilar':'O‘quvchilar'}</h1><div className="pd-year"><span className="ss-tag green">Faol o‘quv yili: {data?.year?.name||'belgilanmagan'}</span><span>{classes.length} ta faol sinf</span></div></div><div className="staff-actions"><div className="sd-export-anchor"><button className="ss-secondary" disabled={disabled||!data?.year} aria-expanded={exportOpen} onClick={()=>setExport(v=>!v)}>Eksport <ChevronDown size={15}/></button>{exportOpen&&<PupilExport classes={classes} selected={selected?.id} onBusy={setExportBusy} onClose={()=>setExport(false)}/>}</div><button className="ss-secondary" disabled={disabled||!data?.year} onClick={()=>{setImport(true);requestAnimationFrame(()=>anchor.current?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'}))}}>Excel’dan import <ArrowDownToLine size={16}/></button><button className="ss-primary" disabled={disabled||!classes.length} onClick={()=>setEditing(null)}><Plus size={16}/>Yangi o‘quvchi</button></div></div>
+ <div className="pd-tabs"><Link href="/dashboard/students" aria-current={!withdrawn?'page':undefined}>Ro‘yxat</Link><Link href="/dashboard/students?status=WITHDRAWN" aria-current={withdrawn?'page':undefined}>Ketganlar</Link><button onClick={()=>setLegacy(true)}>Boshqa kartalar va tarix</button></div>
+ <div className="pd-stats"><section className="ss-card"><p>Jami faol o‘quvchilar</p><strong>{summary?.active??'—'}</strong><small>{classes.length} ta sinf · sinovda: {summary?.trial??'—'} ta</small></section><section className="ss-card"><p>O‘g‘il bolalar / Qizlar</p><strong>{summary?`${boys} / ${girls}`:'—'}</strong><div className="pd-gender-bar" aria-label={`${boys} o‘g‘il, ${girls} qiz`}><span style={{width:boys+girls?boys/(boys+girls)*100+'%':'0%'}}/></div><small><i/> O‘g‘il {boys+girls?Math.round(boys/(boys+girls)*100):0}% · <i/> Qiz {boys+girls?Math.round(girls/(boys+girls)*100):0}%{summary?.unknown?` · Jinsi ko‘rsatilmagan: ${summary.unknown}`:''}</small></section></div>
+ {error&&<p role="alert" className="alert error">{error}</p>}{notice&&<p role="status" className="alert success">{notice}</p>}
+ <section className="ss-card pd-list"><form className="pd-filters" onSubmit={e=>{e.preventDefault();setSearch(q.trim());setPage(1)}}><label className="pd-search"><span className="sr-only">Barcha sinflardan qidirish</span><input maxLength={100} placeholder="Barcha sinflar bo‘yicha qidirish: ism, familiya, kod, telefon…" value={q} onChange={e=>setQ(e.target.value)}/><button className="ss-icon" aria-label="Qidirish" disabled={disabled}><Search size={18}/></button></label>{!withdrawn&&<label><span className="sr-only">Sinf tanlash</span><select aria-label="Sinf tanlash" value={selected?.id||''} disabled={disabled||loading} onChange={e=>choose(e.target.value)}>{!classes.length&&<option value="">Faol sinflar yo‘q</option>}{classes.map(c=><option key={c.id} value={c.id}>{c.code} · {c.students} / {c.capacity}</option>)}</select></label>}</form>
+ <div className="pd-class-heading"><h2>{search?'Qidiruv natijalari':withdrawn?'Ketganlar':selected?selected.code+' sinf':'Faol sinf yo‘q'}</h2><span>{search||withdrawn?data?.total||0:rows.length} o‘quvchi{!withdrawn&&!search?` · ${rows.filter(s=>s.gender==='MALE').length} o‘g‘il · ${rows.filter(s=>s.gender==='FEMALE').length} qiz`:''}</span>{search&&<button className="ss-secondary" onClick={()=>{setSearch('');setQ('')}}>Qidiruvni tozalash</button>}</div>
+ <div className="pd-table-wrap" aria-busy={loading}><table className="pd-table"><colgroup><col className="pd-number"/><col className="pd-code"/><col/><col/><col/><col className="pd-date"/><col className="pd-date"/><col className="pd-state"/><col/><col className="pd-phone"/><col className="pd-actions"/></colgroup><thead><tr className="pd-groups"><th colSpan={8}><span>O‘QUVCHI</span></th><th colSpan={2}><span>OTA-ONA / VASIY</span></th><th/></tr><tr><th>№</th><th>Kod</th><th>Familiya</th><th>Ism</th><th>Otasining ismi</th><th>Tug‘ilgan</th><th>{withdrawn?'Ketgan':'Qabul'}</th><th>Holati</th><th>Vasiy</th><th>Telefon</th><th><span className="sr-only">Amallar</span></th></tr></thead><tbody>{!loading&&rows.map((s,i)=>{const g=s.guardians.find(v=>v.primaryContact),enrollment=s.enrollments[0];return <tr key={s.id}><td data-label="№">{i+1}</td><td data-label="Kod"><button className="pd-code-link" onClick={()=>setHistory(s.id)} title="Karta va tarix"><code>{s.studentNo}</code></button>{(search||withdrawn)&&<button className="pd-class-link" onClick={()=>choose(enrollment?.classId||'')}>{enrollment?.schoolClass.code||'—'}</button>}</td><td data-label="Familiya">{s.lastName}</td><td data-label="Ism">{s.firstName}<small>{s.gender==='MALE'?'O‘g‘il':s.gender==='FEMALE'?'Qiz':'Jinsi kiritilmagan'}</small></td><td data-label="Otasining ismi">{s.middleName||<span className="muted">Mavjud emas</span>}</td><td data-label="Tug‘ilgan">{s.birthDate?shortDate(s.birthDate):'—'}</td><td data-label={withdrawn?'Ketgan':'Qabul'}>{withdrawn?s.departureDate?shortDate(s.departureDate):enrollment?shortDate(enrollment.endDate):'—':enrollment?shortDate(enrollment.startDate):'—'}</td><td data-label="Holati"><span className={'ss-status '+(s.status==='ACTIVE'?'active':s.status==='PROBATION'?'probation':'left')}>{statusNames[s.status]}</span></td><td data-label="Vasiy">{g?<>{relationshipNames[g.relationship]} · {g.guardian.lastName} {g.guardian.firstName}<small>{s.guardians.length>1?'+ yana bir aloqa':''}</small></>:'Mavjud emas'}</td><td data-label="Telefon">{g?.guardian.phone||'Mavjud emas'}</td><td data-label="Amallar"><div className="ss-inline-actions">{withdrawn?<button className="ss-icon" title="Qaytarish" aria-label={s.studentNo+' ni qaytarish'} disabled={disabled} onClick={()=>setReturning(s)}><RotateCcw size={16}/></button>:<button className="ss-icon" title="Tahrirlash" aria-label={s.studentNo+' ni tahrirlash'} disabled={disabled} onClick={()=>setEditing(s)}><Pencil size={16}/></button>}<button className="ss-icon ss-delete" title="Faqat tarixsiz sinov kartasini o‘chirish mumkin" aria-label={s.studentNo+' ni o‘chirish'} disabled={disabled||s.status!=='PROBATION'} onClick={()=>setDeleting(s)}><Trash2 size={16}/></button></div></td></tr>})}</tbody></table>{loading?<p className="empty" role="status">Yuklanmoqda…</p>:!rows.length&&<p className="empty">{withdrawn?'Ketgan o‘quvchilar yo‘q.':!classes.length?'Avval faol o‘quv yilida sinf yarating.':'Bu sinfda hozircha o‘quvchi yo‘q.'}</p>}</div>
+ <div className="pd-pagination"><button className="ss-secondary" disabled={disabled||loading||(search||withdrawn?page<=1:index<=0)} onClick={()=>search||withdrawn?setPage(v=>v-1):choose(classes[index-1].id)}><ChevronLeft size={16}/>Oldingi{!search&&!withdrawn?' sinf'+(classes[index-1]?' · '+classes[index-1].code:''):''}</button><span>{search||withdrawn?`Sahifa ${page} / ${data?.pages||1}`:`Sinf ${index>=0?index+1:0} / ${classes.length}`}</span><button className="ss-secondary" disabled={disabled||loading||(search||withdrawn?page>=(data?.pages||1):index<0||index>=classes.length-1)} onClick={()=>search||withdrawn?setPage(v=>v+1):choose(classes[index+1].id)}>Keyingi{!search&&!withdrawn?' sinf'+(classes[index+1]?' · '+classes[index+1].code:''):''}<ChevronRight size={16}/></button></div><p className="ss-help">O‘chirish faqat tarixsiz, xato kiritilgan sinov kartasi uchun. Sinfga dars biriktirilgan yoki bog‘liq yozuv mavjud bo‘lsa, “Ketgan” holati ishlatiladi.</p></section>
+ {importOpen&&<div ref={anchor} className="ci-anchor pd-import"><PupilImport onBusy={setImportBusy} onClose={()=>setImport(false)} onSaved={()=>void refresh()}/></div>}
+ {editing!==undefined&&data&&<PupilEditor row={editing} classes={classes} year={data.year} initialClassId={selected?.id} onClose={()=>setEditing(undefined)} onSaved={message=>void saved(message)}/>}
+ {deleting&&<PupilDelete row={deleting} onClose={()=>setDeleting(null)} onSaved={()=>void saved()}/>}
+ {returning&&<PupilReturn row={returning} classes={classes} onClose={()=>setReturning(null)} onSaved={()=>void saved()}/>}
+ {history&&<Dialog title="O‘quvchi kartasi va tarixi" onClose={()=>setHistory(null)}><StudentCard id={history} years={data?.year?[{...data.year,status:'ACTIVE'}]:[]} initialYearId={data?.year?.id||''} onClose={()=>setHistory(null)} onChanged={refresh}/></Dialog>}
+ </div>;
+}
+function PupilExport({classes,selected,onClose,onBusy}:{classes:PupilClass[];selected?:string;onClose:()=>void;onBusy:(v:boolean)=>void}){
+ const [format,setFormat]=useState('XLSX'),[scope,setScope]=useState('ALL'),[ids,setIds]=useState<string[]>(selected?[selected]:[]),[guardians,setGuardians]=useState(true),[withdrawn,setWithdrawn]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');const ref=useRef<HTMLFormElement>(null),held=useRef(false);useUnsaved(busy);
+ useEffect(()=>{const click=(e:PointerEvent)=>{if(!held.current&&ref.current&&!ref.current.contains(e.target as Node)&&!(e.target as Element).closest('.sd-export-anchor>button'))onClose()},key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!held.current)onClose()};document.addEventListener('pointerdown',click);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',click);document.removeEventListener('keydown',key)}},[onClose]);
+ async function download(e:FormEvent){e.preventDefault();if(held.current)return;held.current=true;setBusy(true);onBusy(true);setError('');try{await staffDownload('/students/directory/export','oquvchilar.'+(format==='CSV'?'csv':'xlsx'),{format,scope,classIds:scope==='ALL'?[]:ids,includeGuardians:guardians,includeWithdrawn:withdrawn});onClose()}catch(e){setError(e instanceof Error?e.message:'Eksport bajarilmadi.')}finally{held.current=false;setBusy(false);onBusy(false)}}
+ return <form ref={ref} className="sd-export-panel" aria-label="O‘quvchilarni eksport qilish" onSubmit={download}><div className="sd-panel-heading"><h2>O‘quvchilarni eksport qilish</h2><button className="ss-icon" type="button" aria-label="Eksportni yopish" disabled={busy} onClick={onClose}><X size={18}/></button></div><fieldset disabled={busy}><label>Format</label><div className="ss-segment">{['XLSX','CSV'].map(f=><button key={f} type="button" aria-pressed={format===f} onClick={()=>setFormat(f)}>{f==='XLSX'?'Excel (.xlsx)':'CSV'}</button>)}</div><label>Qaysi sinflar</label><label className="sd-check"><input type="radio" name="pupil-export-scope" checked={scope==='ALL'} onChange={()=>setScope('ALL')}/>Barcha sinflar</label><label className="sd-check"><input type="radio" name="pupil-export-scope" checked={scope==='CLASSES'} onChange={()=>setScope('CLASSES')}/>Sinf tanlash ({ids.length} ta)</label>{scope==='CLASSES'&&<><div className="pd-chips">{ids.map(id=><button type="button" key={id} onClick={()=>setIds(ids.filter(v=>v!==id))}>{classes.find(c=>c.id===id)?.code}<X size={13}/></button>)}</div><select aria-label="Eksportga sinf qo‘shish" value="" onChange={e=>setIds([...ids,e.target.value])}><option value="">+ Sinf qo‘shish</option>{classes.filter(c=>!ids.includes(c.id)).map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></>}<label className="sd-check"><input type="checkbox" checked={guardians} onChange={e=>setGuardians(e.target.checked)}/>Ota-ona ma’lumotlarini qo‘shish</label><label className="sd-check"><input type="checkbox" checked={withdrawn} onChange={e=>setWithdrawn(e.target.checked)}/>Ketganlarni ham qo‘shish</label>{error&&<p role="alert" className="alert error">{error}</p>}<button className="ss-primary" disabled={scope==='CLASSES'&&!ids.length}>{busy?'Tayyorlanmoqda…':'Yuklab olish'}</button></fieldset></form>;
+}
+function PupilReturn({row,classes,onClose,onSaved}:{row:Pupil;classes:PupilClass[];onClose:()=>void;onSaved:()=>void}){
+ const [classId,setClass]=useState(classes[0]?.id||''),[date,setDate]=useState(today()),[busy,setBusy]=useState(false),[error,setError]=useState('');const held=useRef(false);useUnsaved(busy);
+ return <Dialog title={row.studentNo+' · Qaytarish'} onClose={()=>{if(!held.current)onClose()}}><form className="pd-return" aria-busy={busy} onSubmit={async e=>{e.preventDefault();if(held.current)return;held.current=true;setBusy(true);setError('');try{await api('/students/directory/'+row.id+'/return',{method:'POST',body:JSON.stringify({version:row.version,classId,date})});onSaved()}catch(e){setError(e instanceof Error?e.message:'Qaytarilmadi.')}finally{held.current=false;setBusy(false)}}}><fieldset disabled={busy}><p>Kod va eski tarix saqlanadi. Sinfdagi bo‘sh joy serverda tekshiriladi.</p><label>Sinf<select required value={classId} onChange={e=>setClass(e.target.value)}>{classes.map(c=><option key={c.id} value={c.id}>{c.code} · {c.students} / {c.capacity}</option>)}</select></label><label>Qaytgan sana<input type="date" required max={today()} min={row.departureDate?.slice(0,10)} value={date} onChange={e=>setDate(e.target.value)}/></label>{error&&<p role="alert" className="alert error">{error}</p>}<button className="ss-primary" disabled={!classId}>{busy?'Saqlanmoqda…':'Qaytarish'}</button></fieldset></form></Dialog>;
+}
+function PupilDelete({row,onClose,onSaved}:{row:Pupil;onClose:()=>void;onSaved:()=>void}){
+ const [confirmation,setConfirmation]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');const held=useRef(false);useUnsaved(busy);
+ return <Dialog title="Xato kiritilgan kartani o‘chirish" onClose={()=>{if(!held.current)onClose()}}><form className="pd-return" aria-busy={busy} onSubmit={async e=>{e.preventDefault();if(held.current)return;held.current=true;setBusy(true);setError('');try{await api('/students/directory/'+row.id,{method:'DELETE',body:JSON.stringify({version:row.version,confirmation:confirmation.trim().toUpperCase(),reason})});onSaved()}catch(e){setError(e instanceof Error?e.message:'O‘chirilmadi.')}finally{held.current=false;setBusy(false)}}}><fieldset disabled={busy}><p>{row.lastName} {row.firstName} · <code>{row.studentNo}</code>. Amal qaytarilmaydi. Dars va shaxsiy tarix serverda tekshiriladi.</p><label>Tasdiqlash uchun kod<input required value={confirmation} onChange={e=>setConfirmation(e.target.value)} maxLength={40}/></label><label>Sabab<input required minLength={5} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>{error&&<p role="alert" className="alert error">{error}</p>}<button className="ss-primary pd-danger" disabled={confirmation.trim().toUpperCase()!==row.studentNo.toUpperCase()}>{busy?'O‘chirilmoqda…':'O‘chirish'}</button></fieldset></form></Dialog>;
 }

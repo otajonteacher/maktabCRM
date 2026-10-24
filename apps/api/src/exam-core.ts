@@ -98,7 +98,7 @@ export class ExamCore {
                 JOIN LATERAL (
                     SELECT "studentNo","lastName","firstName","middleName","schoolId",status
                     FROM "Student" WHERE id=ce."studentId" LIMIT 1
-                ) s ON s."schoolId"=ce."schoolId" AND s.status='ACTIVE'
+                ) s ON s."schoolId"=ce."schoolId" AND s.status IN ('ACTIVE','PROBATION')
                 JOIN LATERAL (
                     SELECT code,"schoolId" FROM "SchoolClass" WHERE id=ce."classId" LIMIT 1
                 ) c ON c."schoolId"=ce."schoolId"
