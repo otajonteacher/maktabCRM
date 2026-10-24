@@ -6,7 +6,7 @@
 
 Ikki karta faol yilning faol sinflaridagi **ACTIVE** o‘quvchilar va ularning jinsi bo‘yicha hisobni beradi. **PROBATION** sinov o‘quvchilari alohida sanaladi, sinf sig‘imi va jurnalda qatnashadi. Eski UNKNOWN jins taxmin bilan o‘zgartirilmaydi.
 
-Yangi kodlar bazada `stud0001`, `stud0002` shaklida ajratiladi. Eski MAKTAB va boshqa kodlar o‘zgarmaydi. Avvalgi yagona NUMERIC hisoblagich saqlanadi; mavjud maktabda yangi raqam oldingi hisoblagichdan davom etadi. O‘chirish raqamni qayta foydalanishga bermaydi. Qo‘lda kod berish va almashtirish ruxsati ochilmaydi. Eski import va guruh importi yangi kodlarni taniydi.
+Yangi kodlar bazada `stud0001`, `stud0002` shaklida ajratiladi. Eski MAKTAB va boshqa kodlar o‘zgarmaydi. Avvalgi yagona NUMERIC hisoblagich saqlanadi; mavjud maktabda yangi raqam oldingi hisoblagichdan davom etadi. O‘chirish raqamni qayta foydalanishga bermaydi. Qo‘lda kod berish va almashtirish ruxsati ochilmaydi. Eski import va guruh importi yangi kodlarni taniydi. Tarixiy `STUD…` va yangi kichik harfdagi `stud…` aynan o‘z holatida ajratiladi, bir kartaning o‘rniga boshqasi topilmaydi.
 
 Forma o‘quvchi va ota-ona/vasiy qismlaridan iborat. Kamida bir aloqa, ixtiyoriy ikkinchi aloqa; birinchi — asosiy. Telefon oilada bir nechta farzand uchun takrorlanishi mumkin. Mavjud vasiyni biriktirish direktor tanlovi bilan bajariladi. Bunda moliyaviy kirish, bildirishnoma yoki akkaunt huquqi avtomatik berilmaydi. Biriktirilgan vasiy ma’lumotini tahrirlashda uning versiyasi tekshiriladi. Bo‘sh ixtiyoriy maydonlar bazada bo‘sh qoladi, ko‘rinishda “Mavjud emas”. Telegram uchun @username yoki aniq HTTPS t.me havolasi qabul qilinadi; bazada @username saqlanadi.
 

@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 // Normalize the new prefix without renumbering historical identities.
-export const studentCode = (value: string) => /^stud[0-9]+$/i.test(value.trim()) ? 'stud' + value.trim().slice(4) : value.trim().toUpperCase();
+export const studentCode = (value: string) => /^stud[0-9]+$/.test(value.trim()) ? value.trim() : value.trim().toUpperCase();
 // Reuse the formatter, not its date value: every call still reads the current
 // server date in Asia/Tashkent, including across midnight during long imports.
 const schoolDayFormatter = new Intl.DateTimeFormat("sv-SE", {

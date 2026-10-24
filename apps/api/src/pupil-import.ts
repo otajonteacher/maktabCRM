@@ -32,7 +32,7 @@ function unseal(id:string,value:string):Preview{const b=Buffer.from(value,'base6
 const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
 const clean=(v:string)=>v.trim().toLowerCase().replace(/[‘’ʻʼ`']/g,'').replace(/\s+/g,'');
 function mapped<T extends Record<string,string>>(value:string,labels:T){const v=clean(value)==='bugalter'?'buxgalter':clean(value);return Object.entries(labels).find(([key,label])=>clean(key)===v||clean(label)===v)?.[0]}
-function date(value:string,fallback=''){const v=value.trim();if(!v)return fallback;const m=/^(\d{2})\.(\d{2})\.(20\d{2})$/.exec(v);return m?m[3]+'-'+m[2]+'-'+m[1]:v}
+function date(value:string,fallback=''){const v=value.trim();if(!v)return fallback;const m=/^(\d{2})\.(\d{2})\.((?:19|20)\d{2})$/.exec(v);return m?m[3]+'-'+m[2]+'-'+m[1]:v}
 class ImportPage{@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(20) page=1;@IsOptional() @IsIn(['NEW','EXISTS','ERROR']) result?:Result}
 class Confirm{@IsInt() @Min(1) @Max(1) version!:number}
 const reportFields={id:true,status:true,total:true,errors:true,accepted:true,expiresAt:true} as const;
