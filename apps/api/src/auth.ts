@@ -42,7 +42,7 @@ export class AuthService {
     const linked = valid && user && (user.role === Role.TEACHER
       ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
       : user.role === Role.PARENT ? await this.db.guardian.count({where:{schoolId:user.schoolId,userId:user.id,active:true}})
-      : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id}})
+      : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id,status:{notIn:['WITHDRAWN','GRADUATED']}}})
       : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}))
       : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
     if (!valid || !user?.active || !linked) {
@@ -66,7 +66,20 @@ export class AuthService {
     }
     const raw = token();
     const secret = user.totpEncrypted ? null : encrypt(new OTPAuth.Secret({size: 20}).base32);
-    await this.db.challenge.create({data: {tokenHash: digest(raw), userId: user.id, securityVersion: user.securityVersion, pendingEncrypted: secret, expiresAt: new Date(Date.now() + 5 * 60_000)}});
+    const challengeData = {tokenHash: digest(raw), userId: user.id, securityVersion: user.securityVersion, pendingEncrypted: secret, expiresAt: new Date(Date.now() + 5 * 60_000)};
+    if(user.role===Role.STUDENT){
+      // Serialize issuance with withdrawal's revocation, then recheck the
+      // pupil after password verification instead of trusting the earlier read.
+      try{await this.db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${user.id}::uuid FOR UPDATE`;
+        const current=await tx.user.findUnique({where:{id:user.id}});
+        if(!current?.active||current.role!==Role.STUDENT||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash||!await tx.student.count({where:{schoolId:user.schoolId,userId:user.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
+        await tx.challenge.create({data:challengeData});
+      });}catch(error){
+        if(error instanceof UnauthorizedException)await this.denied(user.id,user.name,user.role);
+        throw error;
+      }
+    }else await this.db.challenge.create({data:challengeData});
     cookie(res, 'challenge', raw, 5 * 60_000);
     // No authenticated session exists until a valid TOTP or one-use recovery code is consumed.
     return {next: secret ? 'enroll' : 'verify'};
@@ -103,6 +116,7 @@ export class AuthService {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id}::uuid FOR UPDATE`;
       const current = await tx.user.findUnique({where: {id: user.id}});
       if (!current?.active || current.securityVersion !== user.securityVersion || current.totpEncrypted !== user.totpEncrypted) throw new UnauthorizedException();
+      if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
       const consumed = await tx.challenge.deleteMany({where: {id: challenge.id, expiresAt: {gt: new Date()}, securityVersion: user.securityVersion}});
       if (consumed.count !== 1) throw new UnauthorizedException();
       if (isRecovery) {

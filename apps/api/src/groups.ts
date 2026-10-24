@@ -977,7 +977,7 @@ export class GroupService {
         ["oquvchi_raqami", r.studentNo, 40],
         ["guruh_kodi", r.groupCode, 40],
       ] as const)
-        if (!/^[A-Z0-9][A-Z0-9_-]*$/.test(value) || value.length > max) {
+        if (!(column === 'oquvchi_raqami' ? /^[A-Za-z0-9][A-Za-z0-9_-]*$/ : /^[A-Z0-9][A-Z0-9_-]*$/).test(value) || value.length > max) {
           issues.push({
             row: r.row,
             column,
@@ -1038,7 +1038,7 @@ export class GroupService {
         >`WITH input AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(valid)}::jsonb) AS x("row" int,"studentNo" text,"groupCode" text,"startDate" date,"lastName" text,"firstName" text,"middleName" text)),resolved AS (
     SELECT x.*,COALESCE(x."startDate",g."startDate") AS "resolvedStart",g."id" AS "resolvedGroup" FROM input x LEFT JOIN "TeachingGroup" g ON g."schemeId"=${schemeId}::uuid AND g."schoolId"=${schoolId} AND g."code"=x."groupCode" AND g."active" AND g."deletedAt" IS NULL)
    SELECT i."row",i."studentNo",i."groupCode",i."lastName",i."firstName",i."middleName",i."resolvedStart" AS "startDate",g."startDate" AS "groupStart",g."endDate" AS "groupEnd",s."lastName" AS "storedLastName",s."firstName" AS "storedFirstName",s."middleName" AS "storedMiddleName",s."id" AS "studentId",g."id" AS "groupId",g."schemeId",g."capacity",e."id" AS "enrollmentId",p."id" AS "planId",LEAST(e."endDate",p."endDate",g."endDate") AS "endDate",m."groupId" AS "existingGroupId",m."startDate" AS "existingStart",m."endDate" AS "existingEnd",COALESCE((SELECT range_agg(daterange(a."startDate",a."endDate",'[)')) @> daterange(i."resolvedStart",LEAST(e."endDate",p."endDate",g."endDate"),'[)') FROM "GroupTeacherAssignment" a WHERE a."groupId"=g."id" AND a."schoolId"=${schoolId} AND a."startDate"<a."endDate"),false) AS "teacherCovered"
-   FROM resolved i LEFT JOIN "Student" s ON s."studentNo"=i."studentNo" AND s."schoolId"=${schoolId} AND s."status"='ACTIVE'
+   FROM resolved i LEFT JOIN "Student" s ON s."studentNo"=i."studentNo" AND s."schoolId"=${schoolId} AND s."status" IN ('ACTIVE','PROBATION')
    LEFT JOIN "TeachingGroup" g ON g."id"=i."resolvedGroup" AND g."startDate"<=i."resolvedStart" AND g."endDate">i."resolvedStart"
    LEFT JOIN "ClassEnrollment" e ON e."studentId"=s."id" AND e."schoolId"=${schoolId} AND e."startDate"<=i."resolvedStart" AND e."endDate">i."resolvedStart"
    LEFT JOIN "ClassTeachingPlan" p ON p."schemeId"=${schemeId}::uuid AND p."schoolId"=${schoolId} AND p."classId"=e."classId" AND p."startDate"<=i."resolvedStart" AND p."endDate">i."resolvedStart"

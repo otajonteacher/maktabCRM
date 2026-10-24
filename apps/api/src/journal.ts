@@ -18,7 +18,7 @@ import { zipParts } from './teacher-xlsx';
 type Tx = Prisma.TransactionClient;
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const person = { id: true, lastName: true, firstName: true, middleName: true } as const;
-const studentSelect = { ...person, studentNo: true } as const;
+const studentSelect = { ...person, studentNo: true, status: true } as const;
 const fullname = (p: {
     lastName: string;
     firstName: string;
@@ -247,6 +247,8 @@ export class JournalService {
             const roster = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: id, studentId: { in: ids } } });
             if (ids.some(x => !roster.some(p => p.studentId === x)))
                 throw new JournalError('JOURNAL_ROSTER', 400);
+            const attending=await tx.classEnrollment.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:ids},startDate:{lte:l.date},endDate:{gt:l.date}},select:{studentId:true,classId:true}});
+            if(ids.some(id=>!attending.some(e=>e.studentId===id&&roster.some(p=>p.studentId===id&&p.classId===e.classId))))throw new JournalError('JOURNAL_ROSTER',400);
             const old = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, assessmentId: assessment.id, studentId: { in: b.marks.map(x => x.studentId) } } });
             const changes: unknown[] = [];
             for (const m of b.marks) {
@@ -292,6 +294,7 @@ export class JournalService {
             await this.window(tx, r, l, a, b.reason);
             if (!await tx.journalParticipant.count({ where: { schoolId: r.actor.schoolId, lessonId: l.id, studentId: b.studentId } }))
                 throw new JournalError('JOURNAL_ROSTER', 400);
+            if(!await tx.classEnrollment.count({where:{schoolId:r.actor.schoolId,studentId:b.studentId,startDate:{lte:l.date},endDate:{gt:l.date}}}))throw new JournalError('JOURNAL_ROSTER',400);
             // Only the original current assessment is writable from the quick-entry grid.
             const assessment = await tx.journalAssessment.findFirst({ where: { schoolId: r.actor.schoolId, lessonId: l.id, kind: 'CURRENT', rootId: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
             if (!assessment || b.assessmentId && b.assessmentId !== assessment.id)

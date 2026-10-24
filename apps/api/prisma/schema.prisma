@@ -375,6 +375,7 @@ model SchoolClass {
 }
 
 enum StudentStatus {
+  PROBATION
   READY
   ACTIVE
   PAUSED
@@ -405,6 +406,10 @@ model Student {
   birthDate DateTime? @db.Date
   gender StudentGender @default(UNKNOWN)
   status StudentStatus @default(READY)
+  departureDate DateTime? @db.Date
+  departureNote String @default("")
+  photoBytes Bytes?
+  photoVersion Int @default(0)
   version Int @default(0)
   importId String? @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)

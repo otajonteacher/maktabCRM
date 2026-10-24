@@ -10,6 +10,8 @@ import {
   Worker,
   workerData,
 } from "node:worker_threads";
+export const PUPIL_TEMPLATE_VERSION='maktabcrm:pupils:v1';
+export const PUPIL_HEADERS=['Familiya','Ism','Otasining ismi','Jinsi','Tug‘ilgan sana','Sinf','Qarindoshligi','Vasiy familiyasi','Vasiy ismi','Vasiy otasining ismi','Vasiy telefoni','Telegram','Email','Qabul sanasi','Holati','Ketgan sana','Izoh'];
 export const STAFF_TEMPLATE_VERSION='maktabcrm:staff:v1';
 export const STAFF_HEADERS=['Ism','Familiya','Otasining ismi','Telefon raqam','Xodim turi','Ishni boshlash sanasi','Fan kodlari','Holati','Ketgan sanasi'];
 export const TEMPLATE_VERSION = "maktabcrm:teachers:v1";
@@ -63,6 +65,7 @@ export const CATALOG_HEADERS = {classes:["Sinf bosqichi","Sinf belgisi","Sig‘i
 export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+kind+":v1";
 type ImportKind =
   | "staff"
+  | "pupils"
   | "classes"
   | "subjects"
   | "rooms"
@@ -72,6 +75,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==="pupils")return {headers:PUPIL_HEADERS,version:PUPIL_TEMPLATE_VERSION};
   if(kind==="staff")return {headers:STAFF_HEADERS,version:STAFF_TEMPLATE_VERSION};
   if(kind==="subjects"||kind==="rooms"||kind==="classes")return {headers:CATALOG_HEADERS[kind],version:catalogVersion(kind)};
   if (kind === "teachers")
@@ -107,6 +111,11 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='pupils')return workbookParts([
+    {name:'Yoriqnoma',xml:worksheet([[version],['Faol yil sinflariga: familiya, ism, jinsi, tug‘ilgan sana, sinf kodi, qarindoshligi, vasiy familiyasi, ismi va telefoni majburiy.'],['Kod avtomatik stud0001…; qabul sanasi bo‘sh bo‘lsa bugun, holati bo‘sh bo‘lsa faol. Holatlar: faol / sinovda / ketgan. Ketgan sana majburiy; qatnashmaydigan birinchi kun.'],['Otasining ismi bo‘sh yoki yo‘q bo‘lsa mavjud emas. Sana YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Jinsi: o‘g‘il / qiz. Qarindoshligi: ota / ona / vasiy. Telegram: @username yoki https://t.me/username.'],['Ism, familiya, tug‘ilgan sana va vasiy telefoni mos bo‘lsa mavjud karta o‘tkaziladi. Noaniq moslik xato, avtomatik birlashtirilmaydi.'],['To‘g‘ri yangi qatorlar saqlanadi. Mavjudlar va xatolar o‘tkaziladi. 500 qatorgacha, faqat tekshirilgan XLSX, formulalar taqiqlangan.']],[120])},
+    {name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>25))},
+    {name:'Namuna',xml:worksheet([headers,['Suniy','Namuna','','o‘g‘il','14.03.2016','1A','ota','Suniy','Vasiy','','+998900000001','','','','faol','',''],['Suniy','Namuna2','','qiz','20.02.2016','1A','ona','Suniy','Vasiy2','','+998900000002','','','','sinovda','','']],headers.map(()=>25))}
+  ],1);
   if(kind==='staff')return workbookParts([
     {name:'Yoriqnoma',xml:worksheet([[version],['Ism, familiya, telefon va xodim turi majburiy. Kod avtomatik: ustoz001, ustoz002…'],['Otasining ismi bo‘sh bo‘lsa Mavjud emas. Sana bo‘sh bo‘lsa bugun; YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Xodim turi: o‘qituvchi / MMIBDO‘ / O‘IBDO‘ / buxgalter / kassir / boshqa.'],['Fan kodlari faqat o‘qituvchi uchun. Faol fan kodlarini vergul yoki nuqtali vergul bilan ajrating.'],['Holati: faol (standart) / ta’tilda / sinovda / ishdan ketgan. Ishdan ketgan bo‘lsa ketgan sanasi majburiy.'],['Mavjud telefonli xodim o‘tkaziladi; fayldagi takror telefon xato. To‘g‘ri yangi qatorlar import qilinadi.'],['Faqat Malumotlar varag‘i; 500 qatorgacha, barcha kataklar matn. Formula, makros va tashqi bog‘lanish taqiqlanadi.']],[110])},
     {name:'Malumotlar',xml:worksheet([headers,...rows],[22,24,28,26,24,28,32,24,24])},
@@ -1101,7 +1110,7 @@ export async function parseTeacherXlsx(
     used.add(ref.target);
     const columns = name === "Yoriqnoma" ? 1 : headers.length;
     const maxRows =
-      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : (kind==="classes"||kind==="staff") ? 501 : 5001) : 100;
+      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : (kind==="classes"||kind==="staff"||kind==="pupils") ? 501 : 5001) : 100;
     const reader = rowCollector(shared, columns, maxRows);
     const bytes = parts.get(ref.target);
     if (!bytes) throw Error("Missing part");

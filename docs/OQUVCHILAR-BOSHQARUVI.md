@@ -1,0 +1,39 @@
+# O‘quvchilar — faol yil bo‘yicha boshqaruv
+
+## Ro‘yxat va kartalar
+
+`/dashboard/students` faol yil va uning faol sinflarini ko‘rsatadi. Sinflar bosqich va belgi bo‘yicha, raqamli bosqich tartibida keladi: 1A, 1B, 2A … 11A. Bir sinfning barcha o‘quvchisi bir sahifada; oldingi/keyingi va sinf tanlash mavjud. Butun maktabdan ism, familiya, kod yoki vasiy telefoni orqali qidiruv alohida 50 talik natijalarni ko‘rsatadi.
+
+Ikki karta faol yilning faol sinflaridagi **ACTIVE** o‘quvchilar va ularning jinsi bo‘yicha hisobni beradi. **PROBATION** sinov o‘quvchilari alohida sanaladi, sinf sig‘imi va jurnalda qatnashadi. Eski UNKNOWN jins taxmin bilan o‘zgartirilmaydi.
+
+Yangi kodlar bazada `stud0001`, `stud0002` shaklida ajratiladi. Eski MAKTAB va boshqa kodlar o‘zgarmaydi. Avvalgi yagona NUMERIC hisoblagich saqlanadi; mavjud maktabda yangi raqam oldingi hisoblagichdan davom etadi. O‘chirish raqamni qayta foydalanishga bermaydi. Qo‘lda kod berish va almashtirish ruxsati ochilmaydi. Eski import va guruh importi yangi kodlarni taniydi. Tarixiy `STUD…` va yangi kichik harfdagi `stud…` aynan o‘z holatida ajratiladi, bir kartaning o‘rniga boshqasi topilmaydi.
+
+Forma o‘quvchi va ota-ona/vasiy qismlaridan iborat. Kamida bir aloqa, ixtiyoriy ikkinchi aloqa; birinchi — asosiy. Telefon oilada bir nechta farzand uchun takrorlanishi mumkin. Mavjud vasiyni biriktirish direktor tanlovi bilan bajariladi. Bunda moliyaviy kirish, bildirishnoma yoki akkaunt huquqi avtomatik berilmaydi. Biriktirilgan vasiy ma’lumotini tahrirlashda uning versiyasi tekshiriladi. Bo‘sh ixtiyoriy maydonlar bazada bo‘sh qoladi, ko‘rinishda “Mavjud emas”. Telegram uchun @username yoki aniq HTTPS t.me havolasi qabul qilinadi; bazada @username saqlanadi.
+
+## Ketish, qaytish va o‘chirish
+
+Ketgan sana — **qatnashmaydigan birinchi kun**. Qabul intervallari `[boshlanish, tugash)` ko‘rinishida saqlanadi. Ketgan sana majburiy; maktab/izoh ixtiyoriy. Sinf va guruh a’zoligi yopiladi, o‘quvchi `Ketganlar` ro‘yxatiga o‘tadi. Eski baholar, davomati va qabul tarixi o‘chirilmaydi. Eski ochilgan jurnal nusxasi yangi baho yoki davomat kiritish huquqini bermaydi: yozish paytida dars sanasidagi qabul server va bazada tekshiriladi.
+
+Ketganda o‘quvchining sessiya/challenge’lari bekor qilinadi; login va barcha autentifikatsiyalangan endpointlar holatni tekshiradi. Ota-onaning boshqa farzandlariga kirishi o‘zgarmaydi. Qaytarish sinf/sana, versiya va sig‘im tekshirilib atomar bajariladi. Kod va tarix saqlanadi. `User.active` o‘zgartirilmaydi: direktor avval bloklagan akkaunt qaytarish orqali ochilib qolmaydi. Oldingi sessiyalar qayta tiklanmaydi.
+
+O‘chirish faqat PROBATION holatidagi xato karta uchun: yagona amaldagi qabul, akkaunt/guruh va boshqa shaxsiy tarix yo‘q, sinfga fan rejasi/dars biriktirilmagan. Tarixiy vasiy bog‘lanishi yoki kirish vakolati mavjud bo‘lsa o‘chirish rad etiladi. Barcha tashqi kalit cheklovlari saqlanadi. Kod bilan tasdiq, sabab va shu tranzaksiyadagi `STUDENT_DELETED` auditi majburiy. Runtime akkauntga umumiy DELETE berilmaydi. Boshqa holatlarda “Ketgan” ishlatiladi.
+
+Eski READY, PAUSED, GRADUATED kartalar va mavjud tarixiy amallar “Boshqa kartalar va tarix” orqali saqlangan. Eski API/shablonlar olib tashlanmagan.
+
+## Import va eksport
+
+Yangi boshqaruv importi: `/api/imports/pupils`. `.xlsx`, 5 MiB, 500 qatorgacha. Eski `/api/imports/students` CREATE/CONTACTS va 5000 qatorlik imkoniyati saqlangan.
+
+Import pastga ochiladi, shablon va namunalar bor. Majburiy: familiya, ism, jins, tug‘ilgan sana, faol yil sinf kodi, qarindoshlik turi, vasiy familiyasi, ismi va telefoni. Kod ustuni yo‘q. Qabul sanasi bo‘sh bo‘lsa tekshirish kunidagi Toshkent sanasi, holati bo‘sh bo‘lsa faol. Ketgan bo‘lsa ketgan sana talab qilinadi. Otasining ismlari, Telegram, email va izoh ixtiyoriy.
+
+NEW — yashil, EXISTS — sariq, ERROR — qizil. Familiya/ism/tug‘ilgan sana va vasiy telefoni bir kartaga mos tushsa mavjud karta o‘tkaziladi. Noaniq yoki ko‘p moslik birlashtirilmaydi, xato bilan qo‘lda tekshirishga qoldiriladi. Fayldagi takror shaxs xato. Mavjud va xatoli qatorlarga tegilmaydi; yangi to‘g‘ri qatorlar atomar saqlanadi.
+
+XLSX qat’iy ZIP/XML tekshiruvi va cheklangan worker orqali ochiladi. Formulalar, makros, tashqi bog‘lanish va ortiqcha tuzilma rad etiladi. Asl fayl saqlanmaydi. Preview AES-GCM bilan shifrlangan, school/actor/session va versiyaga bog‘langan, 30 daqiqada tugaydi; tasdiqdan so‘ng mazmun tozalanadi. Tasdiq paytida sinflar, mosliklar va sig‘im qayta tekshiriladi. Takror tasdiq yangi karta yaratmaydi.
+
+Eksport: `/api/students/directory/export`, XLSX yoki CSV, barcha yoki tanlangan faol yil sinflari, ota-ona ma’lumotlari va ketganlarni qo‘shish tanlovi. Ketganlar standartda chiqarilmaydi. Kamida bitta sinf tanlanishi, boshqa maktab sinfi yo‘qligi serverda tekshiriladi. Login, parol, sessiya va ichki ORM maydonlari eksport qilinmaydi. XLSX qiymatlari matn; CSV formula injection’dan himoyalangan. 50000 karta / 32 MiB, bir aktyorga bitta va jarayonda ikkita eksport, 15 daqiqada beshta so‘rov. Eksport ommaviy katalogga yozilmaydi; javob no-store, auditda sonlar/tanlovlar, kontakt qiymatlari yo‘q.
+
+Barcha yangi endpointlar direktor, maktab va obyekt qamrovini tekshiradi. Yozish/eksportlarda Origin va imzolangan CSRF majburiy. DTO whitelist ortiqcha kod, rol, akkaunt va vasiylik vakolati maydonlarini rad etadi. Zarur audit va yozuvlar bitta tranzaksiyada.
+
+## Ixtiyoriy rasm
+
+O‘quvchi rasmi PNG/JPEG/WebP, 1 MiBgacha. Server haqiqiy mazmunni tekshiradi va cheklangan workerda metama’lumotlarsiz 384×384 PNGga qayta kodlaydi; SVG bu oqimda qabul qilinmaydi. Rasm private bazada saqlanadi, ommaviy URL yoki public papkaga tushmaydi. Olish/yuklash/o‘chirish direktor va maktab bilan cheklangan; o‘zgartirishda versiya, CSRF va audit bor. Auditda rasm yoki uning base64 qiymati yo‘q. Kartani saqlash va ixtiyoriy rasmni saqlash alohida amallar: rasm rad etilsa karta saqlangani va rasm qayta yuklanishi kerakligi aniq ko‘rsatiladi, karta qayta yaratilmaydi.

@@ -51,6 +51,7 @@ const widths = [
   22, 22,
 ];
 const statuses: Record<string, string> = {
+  PROBATION: "Sinovda",
   READY: "Qabulga tayyor",
   ACTIVE: "Faol",
   PAUSED: "Vaqtincha to‘xtatilgan",
@@ -75,6 +76,7 @@ type ExportRow = {
   yearName: string | null;
   admissionDate: Date | null;
   guardianCount: number | null;
+  guardianPrimaryCount: number | null;
   guardianLastName: string | null;
   guardianFirstName: string | null;
   guardianMiddleName: string | null;
@@ -127,7 +129,7 @@ export class StudentExportService {
         const rows = await tx.$queryRaw<ExportRow[]>`
           SELECT s."studentNo",s."lastName",s."firstName",s."middleName",s."birthDate",s."gender"::text,s."status"::text,
             c."code" AS "classCode",y."name" AS "yearName",e."startDate" AS "admissionDate",
-            g."guardianCount",g."guardianLastName",g."guardianFirstName",g."guardianMiddleName",
+            g."guardianCount",g."guardianPrimaryCount",g."guardianLastName",g."guardianFirstName",g."guardianMiddleName",
             g."relationship",g."phone",g."secondaryPhone",g."email",g."telegram",
             g."primaryContact",g."financialAccess",g."notifications"
           FROM "Student" s
@@ -136,7 +138,7 @@ export class StudentExportService {
           LEFT JOIN "SchoolClass" c ON c."id"=e."classId" AND c."schoolId"=s."schoolId"
           LEFT JOIN "AcademicYear" y ON y."id"=c."academicYearId" AND y."schoolId"=s."schoolId"
           LEFT JOIN LATERAL (
-            SELECT COUNT(*) OVER ()::int AS "guardianCount",v."lastName" AS "guardianLastName",
+            SELECT COUNT(*) OVER ()::int AS "guardianCount",COUNT(*) FILTER (WHERE l."primaryContact") OVER ()::int AS "guardianPrimaryCount",v."lastName" AS "guardianLastName",
               v."firstName" AS "guardianFirstName",v."middleName" AS "guardianMiddleName",
               l."relationship"::text,l."primaryContact",l."financialAccess",l."notifications",
               v."phone",v."secondaryPhone",v."email",v."telegram"
@@ -150,7 +152,7 @@ export class StudentExportService {
             regexp_replace(s."studentNo",'[0-9]+$',''),substring(s."studentNo" FROM '[0-9]+$')::numeric ASC NULLS LAST,
             s."studentNo",s."id" LIMIT 50001`;
         if (rows.length > 50000) throw new StudentExportError("EXPORT_LIMIT");
-        if (rows.some((row) => (row.guardianCount || 0) > 1))
+        if (rows.some((row) => (row.guardianCount || 0) > 1 && row.guardianPrimaryCount !== 1))
           throw new StudentExportError("EXPORT_GUARDIAN");
         const data = rows.map((row) => [
           row.studentNo,

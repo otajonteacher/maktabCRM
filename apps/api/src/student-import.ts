@@ -1,3 +1,4 @@
+import {studentCode} from './student-rules';
 import {
   Body,
   CallHandler,
@@ -320,7 +321,7 @@ export class StudentImportService implements OnModuleDestroy {
                 in: [
                   ...new Set(
                     rows
-                      .map((r) => r.values[0].trim().toUpperCase())
+                      .map((r) => studentCode(r.values[0]))
                       .filter(Boolean),
                   ),
                 ],
@@ -384,7 +385,7 @@ export class StudentImportService implements OnModuleDestroy {
         email,
         telegram,
       ] = values;
-      const studentNo = number.toUpperCase(),
+      const studentNo = studentCode(number),
         gender = genderText.toUpperCase();
       const contactErrors =
         fieldChecks?.get(row.row)?.contactErrors ??
@@ -466,7 +467,7 @@ export class StudentImportService implements OnModuleDestroy {
           0,
           "Yangi o‘quvchi uchun raqam ustunini bo‘sh qoldiring. Raqam saqlashda avtomatik beriladi.",
         );
-      if (mode === "CONTACTS" && !/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(studentNo))
+      if (mode === "CONTACTS" && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(studentNo))
         issue(row, 0, "Mavjud kartadagi ichki o‘quvchi raqamini kiriting.");
       const current = existingByNumber.get(studentNo);
       let unchanged = false;

@@ -1,0 +1,1 @@
+ALTER TYPE "StudentStatus" ADD VALUE 'PROBATION';

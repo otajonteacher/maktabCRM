@@ -6,6 +6,7 @@ export type JournalAccess = {
     staffId: string | null;
 };
 export type JournalPerson = {
+    status?: string;
     id: string;
     studentId?: string;
     studentNo: string;

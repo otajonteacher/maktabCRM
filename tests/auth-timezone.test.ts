@@ -72,7 +72,7 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             const director = await fixture.user.create({ data: { login: 'timezone_director', name: 'Synthetic timezone director', role: 'DIRECTOR', passwordHash: hash } });
             const teacher = await fixture.staffProfile.create({ data: { schoolId: 'school', employeeNo: 'TZTEACHER', lastName: 'Synthetic', firstName: 'Timezone teacher', kind: 'TEACHER', position: 'Teacher', startDate: new Date('2026-01-01') } });
             app = await createApp(); await app.listen(0, '127.0.0.1');
-            for (const [m, n] of [['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']]) app.get(require('../apps/api/dist/' + m)[n]).onModuleDestroy();
+            for (const [m, n] of [['pupil-import','PupilImportService'],['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']]) app.get(require('../apps/api/dist/' + m)[n]).onModuleDestroy();
             const [{ tz }] = await db.$queryRaw`SELECT current_setting('TimeZone') AS tz`; expect(tz).toBe(zone);
             const a = new Agent(await app.getUrl()); await a.prepare();
             expect((await a.send('/auth/login', 'POST', { login: director.login, password })).status).toBe(201);
