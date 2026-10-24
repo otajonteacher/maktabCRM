@@ -5,6 +5,22 @@
 
 /* The settings shell has margin:0 auto; a modal needs auto margins on both axes. */
 .academic-dialog.sd-editor{inset:0;margin:auto;max-height:calc(100dvh - 48px)}
+.academic-dialog.sd-editor{scrollbar-width:thin;scrollbar-color:#b8c6da transparent;scrollbar-gutter:stable}
+@supports selector(::-webkit-scrollbar){
+  .academic-dialog.sd-editor{scrollbar-width:auto;scrollbar-color:auto}
+  .sd-editor::-webkit-scrollbar{width:6px;height:6px}
+  .sd-editor::-webkit-scrollbar-track{background:transparent;margin-block:14px}
+  .sd-editor::-webkit-scrollbar-thumb{background:#b8c6da;border-radius:999px;min-height:36px}
+  .sd-editor::-webkit-scrollbar-thumb:hover{background:#8fa4c0}
+  .sd-editor::-webkit-scrollbar-button{display:none}
+}
+@media(forced-colors:active){
+  .academic-dialog.sd-editor{scrollbar-width:auto;scrollbar-color:auto}
+  .sd-editor::-webkit-scrollbar{width:auto;height:auto}
+  .sd-editor::-webkit-scrollbar-track{background:Canvas}
+  .sd-editor::-webkit-scrollbar-thumb{background:CanvasText}
+  .sd-editor::-webkit-scrollbar-button{display:revert}
+}
 .sd-phone-input{display:flex;align-items:center;border:1px solid #cbd8ec;border-radius:10px;background:#fff;min-width:0;overflow:hidden}
 .sd-phone-input:focus-within{outline:2px solid var(--brand);outline-offset:1px}
 .sd-phone-input>span{padding:0 0 0 14px;color:#172641;font-weight:500;flex:none}
