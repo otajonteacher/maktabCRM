@@ -92,14 +92,19 @@ export class PupilImportService implements OnModuleDestroy{
  }
  async current(r:AuthRequest){const job=await this.db.teacherImport.findFirst({where:{schoolId:r.actor.schoolId,actorId:r.actor.id,sessionId:r.sessionId,templateVersion:PUPIL_TEMPLATE_VERSION,expiresAt:{gt:new Date()},status:{in:['READY','INVALID','COMPLETED']}},orderBy:{createdAt:'desc'},select:{id:true}});return {job:job?await this.preview(r,job.id,{page:1}):null}}
  async preview(r:AuthRequest,id:string,q:ImportPage){const job=await this.owned(this.db,r,id),p=job.encryptedPreview?unseal(id,job.encryptedPreview):null,all=p?.rows??[],rows=q.result?all.filter(v=>v.result===q.result):all;return {...Object.fromEntries(Object.keys(reportFields).map(k=>[k,job[k as keyof typeof job]])),...(p?this.counts(all):{fresh:job.accepted,existing:Math.max(0,job.total-job.accepted-job.errors),errors:job.errors}),version:1,page:q.page,pages:Math.max(1,Math.ceil(rows.length/25)),filteredTotal:rows.length,rows:rows.slice((q.page-1)*25,q.page*25).map(({body,...row})=>({...row,firstName:body.firstName,lastName:body.lastName,birthDate:body.birthDate,classId:body.classId,phone:body.contacts[0].phone,status:body.status}))}}
- confirm(r:AuthRequest,id:string){return this.academic.write(r,async tx=>{
+ async confirm(r:AuthRequest,id:string){try{return await this.academic.write(r,async tx=>{
   const job=await this.owned(tx,r,id);if(job.status==='COMPLETED')return {id,status:job.status,accepted:job.accepted};if(job.status!=='READY'||!job.encryptedPreview)throw new SettingsError('Importda yangi to‘g‘ri qator yo‘q.',409);
   const p=unseal(id,job.encryptedPreview);if(p.hash!==job.sourceHash||p.version!==PUPIL_TEMPLATE_VERSION)throw new SettingsError('Import o‘zgargan.',409);
   const checked=await this.rows(tx,r,p.rows,p.date);if(hash(checked.map(v=>({body:v.body,result:v.result})))!==p.normalizedHash)throw new SettingsError('Sinflar, sig‘im yoki kartalar o‘zgargan. Faylni qayta yuklang.',409);
   const accepted=await this.createBatch(tx,r,id,checked.filter(v=>v.result==='NEW').map(v=>v.body));
   await tx.teacherImport.update({where:{id},data:{status:'COMPLETED',accepted,encryptedPreview:null}});
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'PUPIL_IMPORT_COMPLETED',entityId:id,after:{accepted,existing:this.counts(checked).existing,errors:job.errors}});return {id,status:'COMPLETED',accepted};
- })}
+ // This bounded 500-row operation includes revalidation, database guards and
+ // the mandatory audit. Keep the ordinary write budget unchanged elsewhere.
+ },30000)}catch(error){
+  if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2028')throw new SettingsError('Importni saqlash vaqti tugadi. Hech qanday qator qisman saqlanmaydi. Tekshirilgan fayl muddati tugamagan bo‘lsa, import tugmasini qayta bosing.',503);
+  throw error;
+ }}
  async createBatch(tx:Prisma.TransactionClient,r:AuthRequest,jobId:string,bodies:PupilBody[]){
   const {randomUUID}=await import('node:crypto');
   const rows=bodies.map(b=>({id:randomUUID(),guardianId:randomUUID(),...b,contacts:b.contacts.map(c=>({lastName:c.lastName,firstName:c.firstName,middleName:c.middleName,phone:c.phone,email:c.email,telegram:c.telegram,relationship:c.relationship}))}));

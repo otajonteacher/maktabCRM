@@ -18,7 +18,9 @@ Ketganda o‘quvchining sessiya/challenge’lari bekor qilinadi; login va barcha
 
 O‘chirish faqat PROBATION holatidagi xato karta uchun: yagona amaldagi qabul, akkaunt/guruh va boshqa shaxsiy tarix yo‘q, sinfga fan rejasi/dars biriktirilmagan. Tarixiy vasiy bog‘lanishi yoki kirish vakolati mavjud bo‘lsa o‘chirish rad etiladi. Barcha tashqi kalit cheklovlari saqlanadi. Kod bilan tasdiq, sabab va shu tranzaksiyadagi `STUDENT_DELETED` auditi majburiy. Runtime akkauntga umumiy DELETE berilmaydi. Boshqa holatlarda “Ketgan” ishlatiladi.
 
-Eski READY, PAUSED, GRADUATED kartalar va mavjud tarixiy amallar “Boshqa kartalar va tarix” orqali saqlangan. Eski API/shablonlar olib tashlanmagan.
+Takroriy “Boshqa kartalar va tarix” oynasi olib tashlangan. Eski READY, PAUSED, GRADUATED kartalar “Arxiv / Bitiruvchilar” menyusida shu yangi jadvalda ko‘rinadi. Kodni bosib karta va tarix ochiladi; eski ma’lumotlar va API/shablonlar saqlangan. “Ketganlar” kartalari barcha ketgan o‘quvchilarni va ularning jinsini hisoblaydi, qidiruv yoki sahifa bu umumiy hisobni o‘zgartirmaydi.
+
+Qo‘lda qo‘shish formasida rasm ism-familiya yonida, uning pastida qabul maydonlari joylashgan. Ketish maydonlari “Ketgan” tanlanmaguncha o‘chiq, Telegram/email esa doim ochiq. Jadvalda ism ostidagi takroriy jins yozuvi olib tashlangan.
 
 ## Import va eksport
 
@@ -29,6 +31,8 @@ Import pastga ochiladi, shablon va namunalar bor. Majburiy: familiya, ism, jins,
 NEW — yashil, EXISTS — sariq, ERROR — qizil. Familiya/ism/tug‘ilgan sana va vasiy telefoni bir kartaga mos tushsa mavjud karta o‘tkaziladi. Noaniq yoki ko‘p moslik birlashtirilmaydi, xato bilan qo‘lda tekshirishga qoldiriladi. Fayldagi takror shaxs xato. Mavjud va xatoli qatorlarga tegilmaydi; yangi to‘g‘ri qatorlar atomar saqlanadi.
 
 XLSX qat’iy ZIP/XML tekshiruvi va cheklangan worker orqali ochiladi. Formulalar, makros, tashqi bog‘lanish va ortiqcha tuzilma rad etiladi. Asl fayl saqlanmaydi. Preview AES-GCM bilan shifrlangan, school/actor/session va versiyaga bog‘langan, 30 daqiqada tugaydi; tasdiqdan so‘ng mazmun tozalanadi. Tasdiq paytida sinflar, mosliklar va sig‘im qayta tekshiriladi. Takror tasdiq yangi karta yaratmaydi.
+
+500 qatorgacha importni tasdiqlash tranzaksiyasi uchun alohida 30 soniyalik chegara bor; oddiy yozuvlarning 10 soniyalik chegarasi saqlanadi. Vaqt tugasa xavfsiz 503 xabari qaytadi; ma’lumot, hisoblagich va import holati atomar qaytadi, muddati tugamagan preview qayta tasdiqlanishi mumkin. Bu chegara sekin muhitdagi katta import uchun ajratilgan; umumiy “Amal bajarilmadi” rasmi o‘zi ishlab turgan serverdagi xato sababini tasdiqlamaydi. 496 yangi / 4 xato qatorning 22 sinfga importi, audit xatosi va timeoutdan keyingi qayta urinish alohida sinov bilan qamrab olingan.
 
 Eksport: `/api/students/directory/export`, XLSX yoki CSV, barcha yoki tanlangan faol yil sinflari, ota-ona ma’lumotlari va ketganlarni qo‘shish tanlovi. Ketganlar standartda chiqarilmaydi. Kamida bitta sinf tanlanishi, boshqa maktab sinfi yo‘qligi serverda tekshiriladi. Login, parol, sessiya va ichki ORM maydonlari eksport qilinmaydi. XLSX qiymatlari matn; CSV formula injection’dan himoyalangan. 50000 karta / 32 MiB, bir aktyorga bitta va jarayonda ikkita eksport, 15 daqiqada beshta so‘rov. Eksport ommaviy katalogga yozilmaydi; javob no-store, auditda sonlar/tanlovlar, kontakt qiymatlari yo‘q.
 

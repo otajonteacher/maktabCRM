@@ -3102,6 +3102,13 @@ async function newPupil(a:Agent,classId:string,extra:Record<string,unknown>={}){
 async function pupilFile(a:Agent,rows:string[][],headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'pupils'))]),'pupils.xlsx');const res=await fetch(base+'/api/imports/pupils',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:res.status,data:await res.json()}}
 function pupilImportRow(code:string,extra:Record<number,string>={}){const row=['SyntheticPupil','Import','','o‘g‘il','15.01.2013',code,'ota','SyntheticGuardian','PrivateContact','','+998900001235','','','01.09.2026','faol','',''];for(const [i,v] of Object.entries(extra))row[Number(i)]=v;return row}
 describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
+ it('counts withdrawn pupils and genders independently of active pupils, search and pagination',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a);await newPupil(a,schoolClass.id);
+  await fixtures.student.createMany({data:Array.from({length:52},(_,i)=>({schoolId:'school',lastName:'WithdrawnSynthetic',firstName:'Pupil_'+String(i).padStart(2,'0'),gender:i<28?'MALE':i<48?'FEMALE':'UNKNOWN',status:'WITHDRAWN',departureDate:new Date('2026-10-01')}))});
+  const current=await a.send('/students/directory');expect(current.data.summary).toMatchObject({active:1,withdrawn:0,boys:1,girls:0,unknown:0});
+  for(const suffix of ['', '&page=2','&q=Pupil_00']){const result=await a.send('/students/directory?view=WITHDRAWN'+suffix);expect(result.status).toBe(200);expect(result.data.summary).toMatchObject({active:0,trial:0,withdrawn:52,boys:28,girls:20,unknown:4})}
+  expect((await a.send('/students/directory?view=WITHDRAWN&page=2')).data.items).toHaveLength(2);
+ });
  it('requires director, school scope and signed CSRF on the whole managed surface',async()=>{
   const anonymous=new Agent();await anonymous.prepare();const id=randomUUID(),reads=['/students/directory','/students/directory/contacts?phone=%2B998900001234','/imports/pupils/current','/imports/pupils/template','/imports/pupils/'+id,'/imports/pupils/'+id+'/errors'];for(const path of reads)expect((await anonymous.send(path)).status).toBe(401);
   for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){const other=await otherRole(role);for(const path of reads)expect((await other.send(path)).status).toBe(403);for(const [path,method] of [['/students/directory','POST'],['/students/directory/'+id,'PATCH'],['/students/directory/'+id,'DELETE'],['/students/directory/'+id+'/return','POST'],['/students/directory/export','POST'],['/imports/pupils/'+id+'/confirm','POST'],['/imports/pupils/'+id+'/cancel','POST']])expect((await other.send(path,method,{})).status).toBe(403)}
@@ -3155,6 +3162,13 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('rolls a timed-out pupil import back and permits a safe idempotent retry without exposing errors',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  const service=app.get(require('../apps/api/dist/pupil-import.js').PupilImportService),original=service.createBatch.bind(service);
+  vi.spyOn(service,'createBatch').mockImplementationOnce(async(...args:any[])=>{await original(...args);throw new (require('@prisma/client').Prisma.PrismaClientKnownRequestError)('PRIVATE_SQL_AND_PERSONAL_DATA',{code:'P2028',clientVersion:'7.10.0'})});
+  try{const result=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(result.status).toBe(503);expect(result.data.message).toContain('vaqti tugadi');expect(JSON.stringify(result.data)).not.toMatch(/PRIVATE|P2028|Prisma|SQL/);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{vi.restoreAllMocks()}
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);expect(await db.student.count()).toBe(1);
+ });
  it('reuses a guardian explicitly for siblings, supports two contacts and never transfers access rights',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),parentAccounts=await db.user.count({where:{role:'PARENT'}});const first=await newPupil(a,schoolClass.id),g=first.guardians[0].guardian,contact={...pupilContact,...g,id:undefined,guardianId:g.id};
   const second=await newPupil(a,schoolClass.id,{firstName:'Sibling',contacts:[contact,{...pupilContact,phone:'+998900001236',relationship:'MOTHER'}]});expect(second.guardians).toHaveLength(2);expect(await db.guardian.count()).toBe(2);expect(await db.studentGuardian.count({where:{guardianId:g.id}})).toBe(2);expect(await db.studentGuardian.count({where:{OR:[{financialAccess:true},{notifications:true}]}})).toBe(0);expect(await db.user.count({where:{role:'PARENT'}})).toBe(parentAccounts);
@@ -3191,6 +3205,22 @@ describe('managed pupil safeguards and private photos',()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_pupil_import_audit CHECK (action<>\'PUPIL_IMPORT_COMPLETED\') NOT VALID');try{expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_pupil_import_audit')}
   expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect((await db.student.findFirst()).studentNo).toBe('stud0001');
+ });
+ it('imports 496 valid pupils across 22 classes while skipping four invalid rows',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,24,'1-A');await fixtures.schoolClass.update({where:{id:schoolClass.id},data:{grade:1}});const classes=[schoolClass];
+  for(let i=1;i<22;i++)classes.push(await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:schoolClass.academicYearId,code:Math.floor(i/2)+1+(i%2?'B':'A'),grade:Math.floor(i/2)+1,label:i%2?'B':'A',capacity:24,shift:'FULL_DAY'}}));
+  await newPupil(a,schoolClass.id,{firstName:'ManualBeforeImport'});
+  const rows=Array.from({length:500},(_,i)=>pupilImportRow(classes[i%22].code,{1:'Mixed_'+String(i).padStart(4,'0'),10:'+99890'+String(1000000+i),13:'',14:i<4?'invalid':i%7===0?'sinovda':'faol'}));
+  const uploaded=await pupilFile(a,rows);expect(uploaded.status,JSON.stringify(uploaded.data)).toBe(201);expect(uploaded.data).toMatchObject({fresh:496,errors:4});
+  const saved=await a.send('/imports/pupils/'+uploaded.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(496);expect(await db.student.count()).toBe(497);expect(await db.classEnrollment.count()).toBe(497);
+  expect((await a.send('/imports/pupils/'+uploaded.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(496);expect(await db.student.count()).toBe(497);
+ });
+ it('commits a bounded pupil import when storage exceeds the ordinary write deadline',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code,{1:'SlowStorageSynthetic'})])).data;
+  // A real slow database write reproduces the former 10-second transaction
+  // expiry without extending the test runner or bypassing any database guard.
+  await migration.query(`CREATE FUNCTION pupil_slow_storage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."firstName"='SlowStorageSynthetic' THEN PERFORM pg_sleep(10.1); END IF; RETURN NEW; END $$; CREATE TRIGGER pupil_slow_storage BEFORE INSERT ON "Student" FOR EACH ROW EXECUTE FUNCTION pupil_slow_storage()`);
+  try{const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(1);expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(1)}finally{await migration.query('DROP TRIGGER pupil_slow_storage ON "Student"; DROP FUNCTION pupil_slow_storage()')}
  });
  it('imports all 500 bounded pupil rows atomically and rejects a 501-row workbook',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a,500),rows=Array.from({length:500},(_,i)=>pupilImportRow(schoolClass.code,{1:'Bulk_'+String(i).padStart(4,'0')}));
