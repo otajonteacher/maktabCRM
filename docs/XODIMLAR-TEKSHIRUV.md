@@ -1,5 +1,7 @@
 # Xodim va o‘qituvchi kartalari — birinchi bosqich
 
+2026-10-24 dagi yangi dizayn, managed kartalar, telefon/kod yaxlitligi va xodim import/eksporti: [Xodimlar dizayni va importi](XODIMLAR-DIZAYN-IMPORT.md). Quyida eski API va shablonning saqlangan moslik shartnomasi keltirilgan.
+
 2026-10-09. Asos: TZ 7.3/26.3, tasdiqlangan xavfsizlik siyosati va Excel import shartnomasi.
 
 ## Ishlaydigan qism

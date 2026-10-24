@@ -47,7 +47,7 @@ beforeAll(async () => {
     app = await createApp();
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();
-    for (const [module, name] of [['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
+    for (const [module, name] of [['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
         app.get(require('../apps/api/dist/' + module)[name]).onModuleDestroy();
 });
 const stamp = (d: Date) => d.toISOString().slice(0, 10);

@@ -527,6 +527,11 @@ model StaffProfile {
   firstName String
   middleName String @default("")
   phone String @default("")
+  phoneKey String?
+  employeeSequence BigInt?
+  middleNameMissing Boolean @default(false)
+  staffType String @default("OTHER")
+  employmentStatus String @default("ACTIVE")
   kind StaffKind
   position String
   startDate DateTime @db.Date
@@ -541,9 +546,15 @@ model StaffProfile {
   @@unique([id, schoolId])
   @@index([importId])
   @@unique([schoolId, employeeNo])
+  @@unique([schoolId, phoneKey])
+  @@unique([schoolId, employeeSequence])
   @@unique([userId, schoolId])
   @@index([schoolId, active, kind, createdAt, id])
   scheduleLessons ScheduleLesson[]
+}
+model StaffNumberCounter {
+  schoolId String @id
+  nextValue BigInt @default(1)
 }
 model StaffSubject {
   id String @id @default(uuid()) @db.Uuid
