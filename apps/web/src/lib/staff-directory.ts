@@ -7,6 +7,7 @@ export type StaffDirectoryRow={id:string;employeeNo:string;firstName:string;last
 export type StaffFilters={q:string;staffType:string;employmentStatus:string};
 export type StaffDirectoryPage={items:StaffDirectoryRow[];total:number;allTotal:number;page:number;pages:number;limit:number};
 export const staffPhoneLabel=(phone:string)=>phone.replace(/^\+998(\d{2})(\d{3})(\d{2})(\d{2})$/,'+998 $1 $2 $3 $4');
+export function staffNationalPhone(value:string){const compact=value.replace(/[\s()-]/g,''),digits=compact.replace(/\D/g,'');return compact.startsWith('+998')||digits.length>9&&digits.startsWith('998')?digits.slice(3):digits}
 export const staffToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export async function staffDownload(path:string,filename:string,body?:unknown){
  const headers=new Headers();if(body!==undefined){const csrf=await fetch('/api/auth/csrf',{cache:'no-store',credentials:'same-origin'});if(!csrf.ok)throw Error('Sessiyani tekshiring.');headers.set('x-csrf-token',(await csrf.json()).token);headers.set('content-type','application/json')}

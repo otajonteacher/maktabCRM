@@ -400,7 +400,7 @@ export function GroupConfig({
                     disabled={
                       budgetLoading ||
                       !!budgetError ||
-                      (kind === "group" && availability?.remaining === 0)
+                      (kind === "group" && needsBudget && availability?.remaining === 0)
                     }
                     onChange={(e) => setCapacity(e.target.value)}
                   />
@@ -546,11 +546,11 @@ export function GroupConfig({
               {budgetError}
             </p>
           )}
-          {kind === "group" && availability?.remaining === 0 && (
-            <p className="alert error">
-              Sinf sig‘imi guruhlarga to‘liq taqsimlangan. Yangi guruh uchun
-              avval mavjud guruh sig‘imini kamaytiring yoki foydalanilmagan
-              guruhni o‘chiring.
+          {kind === "group" && needsBudget && availability?.remaining === 0 && (
+            <p className={availability.pupils === 0 ? "alert" : "alert error"} role={availability.pupils === 0 ? "status" : "alert"}>
+              {availability.pupils === 0
+                ? "Bu sinfda guruh davri bo‘yicha hisoblanadigan faol o‘quvchi yo‘q. Avval O‘quvchilar bo‘limida o‘quvchilarni shu sinfga biriktiring, keyin guruh yarating. Guruhlar sig‘imi sinfdagi faol o‘quvchilar sonidan hisoblanadi."
+                : "Sinfdagi faol o‘quvchilar uchun joylar guruhlarga to‘liq taqsimlangan. Yangi guruh uchun avval mavjud guruh sig‘imini kamaytiring yoki foydalanilmagan guruhni o‘chiring."}
             </p>
           )}
           {teacherError && (
@@ -583,7 +583,7 @@ export function GroupConfig({
                 (needsTeacher && !visibleTeachers.length) ||
                 budgetLoading ||
                 !!budgetError ||
-                (kind === "group" && availability?.remaining === 0) ||
+                (kind === "group" && needsBudget && availability?.remaining === 0) ||
                 (kind === "scheme" && !classIds.length)
               }
             >

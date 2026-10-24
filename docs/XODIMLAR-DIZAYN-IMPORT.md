@@ -2,7 +2,7 @@
 
 2026-10-24 dagi maket va talablar. Sinflar, eski xodim kodlari, akkauntlar va biriktirishlar saqlanadi. Yangi dizayn `/dashboard/staff` sahifasida ishlaydi.
 
-Ro‘yxat 25 tadan sahifalanadi; oldingi/keyingi va raqamli sahifalar bor. Qidiruv butun ro‘yxatdagi ism, familiya, ota ismi, telefon va kodni qamrab oladi. Ish turi va ish holati filtrlanadi. Uzoq ismlar o‘raladi; tor ekranlarda kartali ko‘rinish bor. Telefon faqat direktorga ochiq yangi directory DTOda qaytariladi; eski `/staff` ro‘yxati telefonlarni bermaydi.
+Ro‘yxat standart 25 tadan sahifalanadi; 25/50/75/100 tanlanadi. Markazda faqat “Oldingi / Keyingi” tugmalari bor. Hajm yoki filtr o‘zgarsa birinchi sahifaga qaytiladi. API ham faqat shu to‘rtta hajmni qabul qiladi. Qidiruv butun ro‘yxatdagi ism, familiya, ota ismi, telefon va kodni qamrab oladi. Ish turi va ish holati filtrlanadi. Uzoq ismlar o‘raladi; tor ekranlarda kartali ko‘rinish bor. Telefon faqat direktorga ochiq yangi directory DTOda qaytariladi; eski `/staff` ro‘yxati telefonlarni bermaydi.
 
 Yangi xodim modalida ism, familiya va telefon majburiy. Ota ismi bo‘lmasa tegishli checkbox belgilanadi: bazada bo‘sh qiymat va mavjud emas belgisi, interfeys/eksportda “Mavjud emas” ishlatiladi. Boshlash sanasi Asia/Tashkent bo‘yicha bugungi sana; o‘zgartirish mumkin. Xodim turi: o‘qituvchi, MMIBDO‘, O‘IBDO‘, buxgalter, kassir, boshqa. Faqat o‘qituvchiga ko‘p tanlovli faol fanlar beriladi; tanlangan belgilarni X bilan olib tashlash mumkin.
 
@@ -11,6 +11,8 @@ Foydalanuvchi tasdiqlagan to‘rtta holat qo‘lda va importda bir xil: **faol, 
 ## Telefon, kod va moslik
 
 Yangi interfeys va importda telefon majburiy, E.164 formatiga keltiriladi. Masalan `90 123 45 67`, `998901234567` va `+998 (90) 123-45-67` ayni `+998901234567` hisoblanadi. Bir maktabda yangi yoki o‘zgartirilgan telefon qaytarilmaydi; ishdan ketgan karta ham raqamni egallab turadi. Telefon kelgusidagi login/SMS oqimi uchun ma’lumot sifatida saqlanadi; ushbu o‘zgarish mavjud parol/MFAni almashtirmaydi, SMS orqali kirishni yoqmaydi.
+
+Qo‘shish/tahrirlash modali baland va past ekranlarda markazda, tashqi bo‘shliq bilan ochiladi; uzun mazmun ichkarida skroll qilinadi. Yangi O‘zbekiston raqamida `+998` o‘chmaydigan alohida prefiks, kiritiladigan qism esa 9 ta raqam. To‘liq raqamni qo‘yish prefiksni ikki marta qo‘shmaydi; serverga to‘liq E.164 yuboriladi. Avval saqlangan boshqa davlat raqamlari tahrirda majburan `+998`ga o‘zgartirilmaydi.
 
 Kod serverda `ustoz001`, `ustoz002` … shaklida, barcha ish turlari uchun yagona ketma-ketlikdan olinadi. Mijoz kod, sequence, schoolId, userId yoki rol yubora olmaydi. Parallel amallar maktab blokirovkasi va hisoblagich bilan ketadi; audit xatosi hisoblagichni ham qaytaradi. O‘chirilgan raqam qayta berilmaydi; eski `USTOZ...` raqamlari ham hisobga olinadi. Eski erkin kodlar qayta nomlanmaydi.
 
@@ -50,7 +52,7 @@ Faqat ishlatilmagan karta kod, sabab va joriy versiya bilan o‘chiriladi. Uning
 
 ## API
 
-- GET `/api/staff/directory?page=1&q=...&staffType=...&employmentStatus=...` — direktorga ro‘yxat, 25 ta.
+- GET `/api/staff/directory?page=1&limit=25&q=...&staffType=...&employmentStatus=...` — direktorga ro‘yxat; limit 25/50/75/100.
 - POST `/api/staff/managed`, PATCH `/api/staff/:id/managed` — server kodi va versiyali tahrirlash.
 - DELETE `/api/staff/:id` — `{version, confirmation, reason}`.
 - POST `/api/staff/directory/export` — `{format:XLSX|CSV, scope:FILTERED|ALL, includeContact, q?, staffType?, employmentStatus?}`.

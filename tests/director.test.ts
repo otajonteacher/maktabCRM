@@ -1598,6 +1598,12 @@ async function internalFixture(pupils=4){
 }
 const groupUpdate=(g:any,extra:Record<string,unknown>={})=>({code:g.code,name:g.name,level:g.level,capacity:g.capacity,active:g.active,version:g.version,...extra});
 describe('internal groups: actual class budget, distinct teachers, deletion and import identity',()=>{
+ it('reports zero pupils separately from reserved capacity and refuses empty-class groups at API and database levels',async()=>{
+  const {a,scheme,body}=await internalFixture(0),q='?startDate=2026-09-01&endDate=2027-05-31';
+  expect((await a.send('/groups/schemes/'+scheme.id+'/availability'+q)).data).toMatchObject({pupils:0,reserved:0,remaining:0});
+  const count=await db.auditEvent.count();expect((await a.send('/groups','POST',{...body,capacity:1})).data.code).toBe('GROUP_CLASS_CAPACITY');expect(await db.teachingGroup.count()).toBe(0);expect(await db.auditEvent.count()).toBe(count);
+  await expect(db.teachingGroup.create({data:{schoolId:'school',schemeId:scheme.id,code:'RAW_EMPTY',name:'Synthetic empty class',capacity:1,startDate:new Date('2026-09-01'),endDate:new Date('2027-06-01')}})).rejects.toBeDefined();
+ });
  it('reserves 12+12 seats for 24 pupils and refuses a third or an increased capacity',async()=>{
   const {a,scheme,body,teachers}=await internalFixture(24);
   const first=(await a.send('/groups','POST',{...body,capacity:12})).data;
@@ -2956,7 +2962,7 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   const {a}=await enrolled(),profile=await create(a),anon=new Agent();await anon.prepare();
   for(const who of [anon,...await Promise.all(['ASSISTANT','TEACHER','ACCOUNTANT','PARENT','STUDENT'].map(otherRole))]){
    const denied=who===anon?401:403;
-   for(const path of ['/staff/directory','/imports/staff/template','/imports/staff/current','/imports/staff/'+randomUUID(),'/imports/staff/'+randomUUID()+'/errors'])expect((await who.send(path)).status).toBe(denied);
+   for(const path of ['/staff/directory','/staff/directory?limit=100&page=2','/imports/staff/template','/imports/staff/current','/imports/staff/'+randomUUID(),'/imports/staff/'+randomUUID()+'/errors'])expect((await who.send(path)).status).toBe(denied);
    expect((await who.send('/staff/managed','POST',body(2))).status).toBe(denied);expect((await who.send('/staff/'+profile.id+'/managed','PATCH',update(profile))).status).toBe(denied);expect((await who.send('/staff/'+profile.id,'DELETE',deletion({...profile,code:profile.employeeNo}))).status).toBe(denied);
    expect((await exported(who)).status).toBe(denied);expect((await upload(who,[row()])).status).toBe(denied);for(const suffix of ['confirm','cancel'])expect((await who.send('/imports/staff/'+randomUUID()+'/'+suffix,'POST',{version:1})).status).toBe(denied);
   }
@@ -2992,6 +2998,13 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   expect((await a.send('/staff/directory?q=ustoz027')).data.total).toBe(1);expect((await a.send('/staff/directory?q='+encodeURIComponent('+998 90 000 00 27'))).data.total).toBe(1);expect((await a.send('/staff/directory?employmentStatus=ON_LEAVE')).data.total).toBe(1);expect((await a.send('/staff/directory?staffType=ACCOUNTANT')).data.total).toBe(0);
   for(const forbidden of ['passwordHash','securityVersion','userId','schoolId','phoneKey','employeeSequence'])expect(JSON.stringify(first)).not.toContain('"'+forbidden+'"');
   await createStaff(a,{employeeNo:'LEGACY_POSITION',kind:'STAFF',position:'Suniy maxsus lavozim'});const old=(await a.send('/staff/directory?q=LEGACY_POSITION')).data.items[0],edited=await a.send('/staff/'+old.id+'/managed','PATCH',update(old,{lastName:'Tahrirlangan'}));expect(edited.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Suniy maxsus lavozim');const changed=await a.send('/staff/'+old.id+'/managed','PATCH',update(edited.data,{staffType:'CASHIER'}));expect(changed.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Kassir');
+ });
+ it('paginates all allowed staff page sizes without duplicate or omitted rows and rejects unbounded limits',async()=>{
+  const {a}=await enrolled(),service=app.get(require('../apps/api/dist/staff-directory').StaffDirectoryService),r:any={actor:await db.user.findUnique({where:{id:directorId}}),sessionId:(await db.session.findFirst({where:{userId:directorId}})).id};
+  await app.get(require('../apps/api/dist/academic').AcademicService).write(r,(tx:any)=>service.createRows(tx,r,Array.from({length:127},(_,i)=>Object.assign(new (require('../apps/api/dist/staff-directory').StaffDirectoryBody)(),body(i+1)))));
+  for(const limit of [25,50,75,100]){const all:any[]=[];for(let page=1;page<=Math.ceil(127/limit);page++){const result=await a.send('/staff/directory?limit='+limit+'&page='+page);expect(result.status).toBe(200);expect(result.data).toMatchObject({limit,page,total:127,pages:Math.ceil(127/limit)});expect(result.data.items).toHaveLength(Math.min(limit,127-(page-1)*limit));all.push(...result.data.items)}expect(new Set(all.map(v=>v.id)).size).toBe(127);expect(all.map(v=>v.employeeNo)).toEqual(Array.from({length:127},(_,i)=>'ustoz'+String(i+1).padStart(3,'0')))}
+  for(const limit of ['0','1','26','101','1000000','1.5','abc','-25',''])expect((await a.send('/staff/directory?limit='+limit)).status).toBe(400);
+  expect((await a.send('/staff/directory?limit=100&employmentStatus=ON_LEAVE')).data).toMatchObject({limit:100,total:0,pages:1,items:[]});
  });
  it('exports filtered or all staff with optional phones/codes, safe XLSX/CSV cells and count-only audit',async()=>{
   const {a}=await enrolled(),one=await create(a,1,{firstName:'=HYPERLINK("https://invalid")'});await create(a,2,{staffType:'CASHIER',employmentStatus:'ON_LEAVE'});

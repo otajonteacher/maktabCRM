@@ -35,7 +35,10 @@ export class StaffDirectoryFilter{
  @IsOptional() @IsIn(Object.keys(staffTypes)) staffType?:keyof typeof staffTypes;
  @IsOptional() @IsIn(Object.keys(staffStates)) employmentStatus?:keyof typeof staffStates;
 }
-class StaffDirectoryQuery extends StaffDirectoryFilter{@Type(()=>Number) @IsInt() @Min(1) @Max(10000) page=1}
+class StaffDirectoryQuery extends StaffDirectoryFilter{
+ @Type(()=>Number) @IsInt() @Min(1) @Max(10000) page=1;
+ @Type(()=>Number) @IsIn([25,50,75,100]) limit=25;
+}
 class StaffExportBody extends StaffDirectoryFilter{
  @IsIn(['XLSX','CSV']) format!:string;
  @IsIn(['FILTERED','ALL']) scope!:string;
@@ -53,8 +56,8 @@ export class StaffDirectoryService{
   const phone=normalizeStaffPhone(q.q);return {schoolId,...(q.staffType?{staffType:q.staffType}:{}),...(q.employmentStatus?{employmentStatus:q.employmentStatus}:{}),...(q.q?{OR:[...['employeeNo','firstName','lastName','middleName'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{phone:{contains:typeof phone==='string'?phone:q.q}}]}:{})};
  }
  async list(r:AuthRequest,q:StaffDirectoryQuery){
-  const where=this.where(r.actor.schoolId,q),[items,total,allTotal]=await this.db.$transaction([this.db.staffProfile.findMany({where,take:25,skip:(q.page-1)*25,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields}),this.db.staffProfile.count({where}),this.db.staffProfile.count({where:{schoolId:r.actor.schoolId}})]);
-  return {items,total,allTotal,page:q.page,pages:Math.max(1,Math.ceil(total/25)),limit:25};
+  const where=this.where(r.actor.schoolId,q),[items,total,allTotal]=await this.db.$transaction([this.db.staffProfile.findMany({where,take:q.limit,skip:(q.page-1)*q.limit,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields}),this.db.staffProfile.count({where}),this.db.staffProfile.count({where:{schoolId:r.actor.schoolId}})]);
+  return {items,total,allTotal,page:q.page,pages:Math.max(1,Math.ceil(total/q.limit)),limit:q.limit};
  }
  validate(body:StaffDirectoryBody){
   if(!body.middleNameMissing&&!body.middleName.trim())throw new SettingsError('Otasining ismini kiriting yoki mavjud emasligini belgilang.');
