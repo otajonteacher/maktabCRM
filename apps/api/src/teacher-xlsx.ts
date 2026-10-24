@@ -10,6 +10,8 @@ import {
   Worker,
   workerData,
 } from "node:worker_threads";
+export const STAFF_TEMPLATE_VERSION='maktabcrm:staff:v1';
+export const STAFF_HEADERS=['Ism','Familiya','Otasining ismi','Telefon raqam','Xodim turi','Ishni boshlash sanasi','Fan kodlari','Holati','Ketgan sanasi'];
 export const TEMPLATE_VERSION = "maktabcrm:teachers:v1";
 export const HEADERS = [
   "xodim_raqami",
@@ -60,6 +62,7 @@ export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
 export const CATALOG_HEADERS = {classes:["Sinf bosqichi","Sinf belgisi","Sig‘imi (24)","Smena","Xona kodi","O‘qituvchi kodi","Ta’lim tili","Holati"],subjects:["Fan nomi","Holati"],rooms:["Xona nomi","Xona sig‘imi","Xona turi","Biriktirilgan sinf","Holati"]};
 export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+kind+":v1";
 type ImportKind =
+  | "staff"
   | "classes"
   | "subjects"
   | "rooms"
@@ -69,6 +72,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==="staff")return {headers:STAFF_HEADERS,version:STAFF_TEMPLATE_VERSION};
   if(kind==="subjects"||kind==="rooms"||kind==="classes")return {headers:CATALOG_HEADERS[kind],version:catalogVersion(kind)};
   if (kind === "teachers")
     return { headers: HEADERS, version: TEMPLATE_VERSION };
@@ -103,6 +107,11 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='staff')return workbookParts([
+    {name:'Yoriqnoma',xml:worksheet([[version],['Ism, familiya, telefon va xodim turi majburiy. Kod avtomatik: ustoz001, ustoz002…'],['Otasining ismi bo‘sh bo‘lsa Mavjud emas. Sana bo‘sh bo‘lsa bugun; YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Xodim turi: o‘qituvchi / MMIBDO‘ / O‘IBDO‘ / buxgalter / kassir / boshqa.'],['Fan kodlari faqat o‘qituvchi uchun. Faol fan kodlarini vergul yoki nuqtali vergul bilan ajrating.'],['Holati: faol (standart) / ta’tilda / sinovda / ishdan ketgan. Ishdan ketgan bo‘lsa ketgan sanasi majburiy.'],['Mavjud telefonli xodim o‘tkaziladi; fayldagi takror telefon xato. To‘g‘ri yangi qatorlar import qilinadi.'],['Faqat Malumotlar varag‘i; 500 qatorgacha, barcha kataklar matn. Formula, makros va tashqi bog‘lanish taqiqlanadi.']],[110])},
+    {name:'Malumotlar',xml:worksheet([headers,...rows],[22,24,28,26,24,28,32,24,24])},
+    {name:'Namuna',xml:worksheet([headers,['Suniy','Namuna','','+998900000001','o‘qituvchi','','','faol',''],['Suniy','Namuna2','Namuna o‘g‘li','+998900000002','buxgalter','','','ta’tilda',''],['Suniy','Namuna3','','+998900000003','kassir','','','sinovda','']],[22,24,28,26,24,28,32,24,24])}
+  ],1);
   if(kind==='classes')return workbookParts([
     {name:'Yoriqnoma',xml:worksheet([[version],['Faol o‘quv yili avtomatik olinadi. Sinf bosqichi (1–11), belgisi (A–ZZZ) va smena majburiy.'],['Smena: to‘liq kun / 1-smena / 2-smena. Sig‘imi bo‘sh bo‘lsa 24 (1–500).'],['Xona kodi va o‘qituvchi kodi ixtiyoriy; faqat faol xona va faol o‘qituvchi. Xona kichik bo‘lsa ogohlantiriladi.'],['Ta’lim tili: o‘zbek / rus / ingliz / chet tili. Bo‘sh bo‘lsa o‘zbek. Holati: faol / arxivlangan; bo‘sh bo‘lsa faol.'],['Kod kiritilmaydi, bosqich va belgidan avtomatik olinadi. Mavjud sinflar o‘tkaziladi; fayldagi takrorlar xato.'],['Faqat Malumotlar varag‘i import qilinadi. Namuna import qilinmaydi. 500 qatorgacha; barcha kataklar matn, formula va makros taqiqlanadi.']],[110])},
     {name:'Malumotlar',xml:worksheet([headers,...rows],[20,20,20,24,24,24,24,24])},
@@ -1092,7 +1101,7 @@ export async function parseTeacherXlsx(
     used.add(ref.target);
     const columns = name === "Yoriqnoma" ? 1 : headers.length;
     const maxRows =
-      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : kind==="classes" ? 501 : 5001) : 100;
+      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : (kind==="classes"||kind==="staff") ? 501 : 5001) : 100;
     const reader = rowCollector(shared, columns, maxRows);
     const bytes = parts.get(ref.target);
     if (!bytes) throw Error("Missing part");

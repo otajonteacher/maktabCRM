@@ -5,7 +5,7 @@ import {Button} from '@/components/button';
 import {api} from '@/lib/api';
 import {AcademicRecord, recordName} from '@/lib/academic';
 
-export type DeleteTarget = {kind:'subjects'|'rooms'|'classes';record:AcademicRecord};
+export type DeleteTarget = {kind:'subjects'|'rooms'|'classes'|'staff';record:AcademicRecord};
 export function CatalogDeleteDialog({target,onClose,onDeleted}:{target:DeleteTarget;onClose:()=>void;onDeleted:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);const titleId=useId();const pending=useRef(false);
   const [confirmation,setConfirmation]=useState('');const [reason,setReason]=useState('');
@@ -16,14 +16,15 @@ export function CatalogDeleteDialog({target,onClose,onDeleted}:{target:DeleteTar
   async function remove(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();if(pending.current||!valid)return;pending.current=true;setBusy(true);setError('');
     try {
-      await api(`/academic/${target.kind}/${target.record.id}`,{method:'DELETE',body:JSON.stringify({version:target.record.version,confirmation,reason})});
+      await api(`${target.kind==='staff'?'/staff':'/academic/'+target.kind}/${target.record.id}`,{method:'DELETE',body:JSON.stringify({version:target.record.version,confirmation,reason})});
       onDeleted();
     } catch(e) {setError(e instanceof Error?e.message:'O‘chirish bajarilmadi.');}
     finally {pending.current=false;setBusy(false);}
   }
   return <dialog ref={dialog} className="academic-dialog delete-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close();}}>
-    <div className="card-heading"><h2 id={titleId}>{target.kind==='subjects'?'Fanni o‘chirish':target.kind==='classes'?'Sinfni o‘chirish':'Xonani o‘chirish'}</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="O‘chirish oynasini yopish"><X size={20}/></button></div>
+    <div className="card-heading"><h2 id={titleId}>{target.kind==='subjects'?'Fanni o‘chirish':target.kind==='classes'?'Sinfni o‘chirish':target.kind==='staff'?'Xodimni o‘chirish':'Xonani o‘chirish'}</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="O‘chirish oynasini yopish"><X size={20}/></button></div>
     <p className="delete-warning">«{recordName(target.record)}» ({target.record.code}) butunlay o‘chiriladi. Bu amalni qaytarib bo‘lmaydi. O‘chirish va uning sababi o‘zgarishlar jurnalida saqlanadi.</p>
+    {target.kind==='staff'&&<p className="academic-note">Faqat ishlatilmagan xodim kartasi o‘chiriladi. Sinf, guruh, reja, jadval, jurnal, imtihon, xabar yoki kirish akkauntiga bog‘langan xodim o‘chirilmaydi; uning ish holatini o‘zgartiring.</p>}
     {target.kind==='rooms'&&<p className="academic-note">Sinfga biriktirilgan, jumladan eski yoki arxivlangan sinf ishlatgan xona o‘chirilmaydi. Tarixni saqlash uchun arxiv holatidan foydalanishingiz mumkin.</p>}
     {target.kind==='classes'&&<p className="academic-note">Faqat ishlatilmagan sinf o‘chiriladi. Oldin o‘quvchi biriktirilgan yoki reja, jurnal, imtihon va boshqa ma’lumotlarga bog‘langan sinfning tarixi saqlanadi. Bunday sinfni arxivlash mumkin.</p>}
     <form onSubmit={remove}>

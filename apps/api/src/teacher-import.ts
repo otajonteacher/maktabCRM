@@ -165,11 +165,11 @@ export class TeacherImportService implements OnModuleDestroy {
     const existing = await tx.staffProfile.findMany({
       where: {
         schoolId,
-        employeeNo: { in: rows.map((r) => r.values[0].trim().toUpperCase()) },
+        OR:[{employeeNo: { in: rows.map((r) => r.values[0].trim().toUpperCase()) }},{phone:{in:rows.map(r=>r.values[4].trim()).filter(Boolean)}}],
       },
-      select: { employeeNo: true },
+      select: { employeeNo: true,phone:true },
     });
-    const occupied = new Set(existing.map((r) => r.employeeNo));
+    const occupied = new Set(existing.map((r) => r.employeeNo)),occupiedPhones=new Set(existing.map(r=>r.phone).filter(Boolean)),seenPhones=new Set<string>();
     const bodies: StaffBody[] = [];
     for (const row of rows) {
       const [
@@ -230,6 +230,8 @@ export class TeacherImportService implements OnModuleDestroy {
           message: "Xodim raqami faylda yoki bazada takrorlangan.",
         });
       seen.add(normalized);
+      if(phone&&(seenPhones.has(phone)||occupiedPhones.has(phone)))issues.push({row:row.row,column:HEADERS[4],message:'Telefon faylda yoki bazada takrorlangan.'});
+      if(phone)seenPhones.add(phone);
       if (
         subjectCodes.length > 30 ||
         new Set(subjectCodes).size !== subjectCodes.length ||
@@ -321,6 +323,7 @@ export class TeacherImportService implements OnModuleDestroy {
         actorId: req.actor.id,
         schoolId: req.actor.schoolId,
         sessionId: req.sessionId,
+        templateVersion: TEMPLATE_VERSION,
         expiresAt: { gt: new Date() },
         status: { in: ["READY", "INVALID", "COMPLETED"] },
       },
@@ -335,6 +338,7 @@ export class TeacherImportService implements OnModuleDestroy {
         schoolId: req.actor.schoolId,
         actorId: req.actor.id,
         sessionId: req.sessionId,
+        templateVersion: TEMPLATE_VERSION,
       },
     });
     if (!job) throw new HttpException("Not found", 404);

@@ -1,0 +1,126 @@
+import {Body,Controller,Delete,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
+import {Prisma} from '@prisma/client';
+import {Transform,Type} from 'class-transformer';
+import {ArrayMaxSize,ArrayUnique,IsArray,IsBoolean,IsDateString,IsIn,IsInt,IsOptional,IsString,IsUUID,Matches,Max,MaxLength,Min,MinLength} from 'class-validator';
+import {Response} from 'express';
+import {AcademicService,AcademicError,CatalogDelete} from './academic';
+import {Database} from './database';
+import {audit} from './audit';
+import {AuthRequest,Director} from './security';
+import {SettingsError} from './settings-rules';
+import {StaffService} from './staff';
+import {assertTeacherSources} from './group-sources';
+import {schoolToday} from './student-rules';
+import {workbookParts,worksheet,XLSX_MIME} from './xlsx-workbook';
+import {zipParts} from './teacher-xlsx';
+export const staffTypes={TEACHER:'O‘qituvchi',MMIBDO:'MMIBDO‘',OIBDO:'O‘IBDO‘',ACCOUNTANT:'Buxgalter',CASHIER:'Kassir',OTHER:'Boshqa'} as const;
+export const staffStates={ACTIVE:'Faol',ON_LEAVE:'Ta’tilda',PROBATION:'Sinovda',LEFT:'Ishdan ketgan'} as const;
+export function normalizeStaffPhone(value:unknown){if(typeof value!=='string')return value;if(!/^[+\d\s()-]+$/.test(value))return value;let phone=value.replace(/[\s()-]/g,'');if(/^\d{9}$/.test(phone))phone='+998'+phone;else if(/^998\d{9}$/.test(phone))phone='+'+phone;return phone}
+const Trim=()=>Transform(({value})=>typeof value==='string'?value.trim():value);
+export class StaffDirectoryBody{
+ @Trim() @IsString() @MinLength(1) @MaxLength(100) firstName!:string;
+ @Trim() @IsString() @MinLength(1) @MaxLength(100) lastName!:string;
+ @Trim() @IsString() @MaxLength(100) middleName='';
+ @IsBoolean() middleNameMissing=false;
+ @Transform(({value})=>normalizeStaffPhone(value)) @IsString() @Matches(/^\+[1-9]\d{7,14}$/) phone!:string;
+ @IsIn(Object.keys(staffTypes)) staffType!:keyof typeof staffTypes;
+ @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) startDate=schoolToday();
+ @IsArray() @ArrayMaxSize(30) @ArrayUnique() @IsUUID('4',{each:true}) subjectIds:string[]=[];
+ @IsIn(Object.keys(staffStates)) employmentStatus:keyof typeof staffStates='ACTIVE';
+ @IsOptional() @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) endDate?:string|null;
+}
+class StaffDirectoryUpdate extends StaffDirectoryBody{@IsInt() @Min(0) version!:number}
+export class StaffDirectoryFilter{
+ @IsOptional() @Trim() @IsString() @MaxLength(100) q?:string;
+ @IsOptional() @IsIn(Object.keys(staffTypes)) staffType?:keyof typeof staffTypes;
+ @IsOptional() @IsIn(Object.keys(staffStates)) employmentStatus?:keyof typeof staffStates;
+}
+class StaffDirectoryQuery extends StaffDirectoryFilter{@Type(()=>Number) @IsInt() @Min(1) @Max(10000) page=1}
+class StaffExportBody extends StaffDirectoryFilter{
+ @IsIn(['XLSX','CSV']) format!:string;
+ @IsIn(['FILTERED','ALL']) scope!:string;
+ @IsBoolean() includeContact=true;
+}
+const fields={id:true,employeeNo:true,firstName:true,lastName:true,middleName:true,middleNameMissing:true,phone:true,kind:true,position:true,staffType:true,employmentStatus:true,startDate:true,endDate:true,active:true,version:true,subjects:{where:{active:true},select:{subject:{select:{id:true,code:true,name:true,active:true}}}}} as const;
+type Profile=Prisma.StaffProfileGetPayload<{select:typeof fields}>;
+const snapshot=(row:Profile)=>{const {phone,subjects,...safe}=row;return {...safe,subjectIds:subjects.map(s=>s.subject.id)}};
+const json=(v:unknown):Prisma.InputJsonValue=>JSON.parse(JSON.stringify(v));
+const exporting=new Set<string>();
+@Injectable()
+export class StaffDirectoryService{
+ constructor(private readonly db:Database,private readonly academic:AcademicService,private readonly staff:StaffService){}
+ where(schoolId:string,q:StaffDirectoryFilter):Prisma.StaffProfileWhereInput{
+  const phone=normalizeStaffPhone(q.q);return {schoolId,...(q.staffType?{staffType:q.staffType}:{}),...(q.employmentStatus?{employmentStatus:q.employmentStatus}:{}),...(q.q?{OR:[...['employeeNo','firstName','lastName','middleName'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{phone:{contains:typeof phone==='string'?phone:q.q}}]}:{})};
+ }
+ async list(r:AuthRequest,q:StaffDirectoryQuery){
+  const where=this.where(r.actor.schoolId,q),[items,total,allTotal]=await this.db.$transaction([this.db.staffProfile.findMany({where,take:25,skip:(q.page-1)*25,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields}),this.db.staffProfile.count({where}),this.db.staffProfile.count({where:{schoolId:r.actor.schoolId}})]);
+  return {items,total,allTotal,page:q.page,pages:Math.max(1,Math.ceil(total/25)),limit:25};
+ }
+ validate(body:StaffDirectoryBody){
+  if(!body.middleNameMissing&&!body.middleName.trim())throw new SettingsError('Otasining ismini kiriting yoki mavjud emasligini belgilang.');
+  if(body.middleNameMissing&&body.middleName.trim())throw new SettingsError('Otasining ismi mavjud emas bo‘lsa, maydonni bo‘sh qoldiring.');
+  if(body.staffType!=='TEACHER'&&body.subjectIds.length)throw new SettingsError('Fanlar faqat o‘qituvchiga biriktiriladi.');
+  if(body.employmentStatus==='LEFT'){
+   if(!body.endDate||body.endDate<body.startDate||body.endDate>schoolToday())throw new SettingsError('Ketgan sana ish boshlash sanasidan oldin yoki bugundan keyin bo‘lmasin.');
+  }else if(body.endDate)throw new SettingsError('Ketgan sana faqat ishdan ketgan xodim uchun kiritiladi.');
+ }
+ async phoneAvailable(tx:Prisma.TransactionClient,schoolId:string,phone:string,except?:string){if(await tx.staffProfile.findFirst({where:{schoolId,phone,...(except?{id:{not:except}}:{})},select:{id:true}}))throw new SettingsError('Bu telefon raqamli xodim mavjud.',409)}
+ async numbers(tx:Prisma.TransactionClient,schoolId:string,amount:number){const [row]=await tx.$queryRaw<{start:bigint}[]>`SELECT staff_allocate_numbers(${schoolId},${amount}::integer) AS start`;return row.start}
+ data(body:StaffDirectoryBody){this.validate(body);return {firstName:body.firstName.trim(),lastName:body.lastName.trim(),middleName:body.middleNameMissing?'':body.middleName.trim(),middleNameMissing:body.middleNameMissing,phone:body.phone,staffType:body.staffType,employmentStatus:body.employmentStatus,kind:body.staffType==='TEACHER'?'TEACHER' as const:'STAFF' as const,position:staffTypes[body.staffType],startDate:new Date(body.startDate+'T00:00:00Z'),endDate:body.employmentStatus==='LEFT'?new Date(body.endDate!+'T00:00:00Z'):null,active:body.employmentStatus!=='LEFT'};}
+ async subjects(tx:Prisma.TransactionClient,r:AuthRequest,body:StaffDirectoryBody,retained:string[]=[]){await this.staff.subjects(tx,r.actor.schoolId,{kind:body.staffType==='TEACHER'?'TEACHER':'STAFF',subjectIds:body.subjectIds} as Parameters<StaffService['subjects']>[2],retained)}
+ async createRows(tx:Prisma.TransactionClient,r:AuthRequest,bodies:StaffDirectoryBody[],importId?:string){
+  if(!bodies.length)return [];
+  const first=await this.numbers(tx,r.actor.schoolId,bodies.length);
+  const data=bodies.map((body,i)=>{const n=first+BigInt(i);return {schoolId:r.actor.schoolId,...this.data(body),employeeNo:'ustoz'+n.toString().padStart(3,'0'),employeeSequence:n,...(importId?{importId}:{})}});
+  const created=await tx.staffProfile.createManyAndReturn({data,select:{id:true,employeeNo:true}}),byCode=new Map(created.map(v=>[v.employeeNo,v.id]));
+  const assignments=bodies.flatMap((body,i)=>body.subjectIds.map(subjectId=>({schoolId:r.actor.schoolId,staffId:byCode.get(data[i].employeeNo)!,subjectId})));
+  if(assignments.length)await tx.staffSubject.createMany({data:assignments});return data.map(d=>({id:byCode.get(d.employeeNo)!,employeeNo:d.employeeNo}));
+ }
+ create(r:AuthRequest,b:StaffDirectoryBody){return this.academic.write(r,async tx=>{
+  this.validate(b);await this.phoneAvailable(tx,r.actor.schoolId,b.phone);await this.subjects(tx,r,b);
+  const [created]=await this.createRows(tx,r,[b]),row=await tx.staffProfile.findUniqueOrThrow({where:{id:created.id},select:fields});
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_CREATED',entityId:row.id,after:json(snapshot(row))});return row;
+ })}
+ update(r:AuthRequest,id:string,b:StaffDirectoryUpdate){return this.academic.write(r,async tx=>{
+  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);this.validate(b);
+  // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
+  if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
+  const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};
+  await assertTeacherSources(tx,r.actor.schoolId,id,{active:data.active,kind:data.kind,startDate:data.startDate,endDate:data.endDate,subjectIds:b.subjectIds});
+  await tx.staffSubject.updateMany({where:{schoolId:r.actor.schoolId,staffId:id,active:true,subjectId:{notIn:b.subjectIds}},data:{active:false,endedAt:new Date()}});
+  const added=b.subjectIds.filter(v=>!retained.includes(v));if(added.length)await tx.staffSubject.createMany({data:added.map(subjectId=>({schoolId:r.actor.schoolId,staffId:id,subjectId}))});
+  const row=await tx.staffProfile.update({where:{id,schoolId:r.actor.schoolId,version:b.version},data:{...data,version:{increment:1}},select:fields});
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:old.active&&!row.active?'STAFF_ARCHIVED':!old.active&&row.active?'STAFF_RESTORED':'STAFF_UPDATED',entityId:id,before:json(snapshot(old)),after:json({...snapshot(row),...(old.phone!==row.phone?{contactChanged:true}:{})}),...(!row.active&&old.active?{reason:'Ish holati: ishdan ketgan'}:{})});return row;
+ })}
+ remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{
+  await tx.$queryRaw`SELECT id FROM "StaffProfile" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
+  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);if(old.employeeNo.toUpperCase()!==b.confirmation)throw new AcademicError('DELETE_CONFIRMATION');
+  const [result]=await tx.$queryRaw<{affected:number}[]>`SELECT staff_delete_unused(${id}::uuid,${r.actor.schoolId},${b.version}::integer) AS affected`;
+  if(result.affected===-1)throw new SettingsError('Xodimda fan tarixi yoki sinf, reja, jadval, jurnal, imtihon, xabar, kirish akkauntiga bog‘lanish mavjud. Tarixni saqlash uchun holatini o‘zgartiring.',409);
+  if(result.affected!==1)throw new AcademicError('STALE',409);
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_DELETED',entityId:id,before:json(snapshot(old)),reason:b.reason});return {id,deleted:true};
+ })}
+ async export(r:AuthRequest,b:StaffExportBody){
+  if(exporting.has(r.actor.id)||exporting.size>=2)throw new SettingsError('Eksport tayyorlanmoqda. Biroz kuting.',429);exporting.add(r.actor.id);
+  try{return await this.academic.write(r,async tx=>{
+   const rows=await tx.staffProfile.findMany({where:this.where(r.actor.schoolId,b.scope==='ALL'?{}:b),take:10001,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields});
+   if(rows.length>10000)throw new SettingsError('Eksportda ko‘pi bilan 10000 xodim bo‘lishi mumkin. Filtrni aniqlashtiring.',413);
+   const headers=[...(b.includeContact?['Kod']:[]),'Ism','Familiya','Otasining ismi',...(b.includeContact?['Telefon']:[]),'Turi','Ish boshlash sanasi','Fan kodlari','Holati','Ketgan sanasi'];
+   const values=[headers,...rows.map(v=>[...(b.includeContact?[v.employeeNo]:[]),v.firstName,v.lastName,v.middleName||'Mavjud emas',...(b.includeContact?[v.phone]:[]),staffTypes[v.staffType as keyof typeof staffTypes],v.startDate.toISOString().slice(0,10),v.subjects.map(x=>x.subject.code).join('; '),staffStates[v.employmentStatus as keyof typeof staffStates],v.endDate?.toISOString().slice(0,10)||''])];
+   let bytes:Buffer;
+   if(b.format==='CSV')bytes=Buffer.from('\ufeff'+values.map(row=>row.map(cell=>'"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(cell)?"'"+cell:cell).replace(/"/g,'""')+'"').join(',')).join('\r\n'));
+   else try{bytes=await zipParts(workbookParts([{name:'Xodimlar',xml:worksheet(values,headers.map(h=>h==='Fan kodlari'?40:24),16*1024*1024)}]))}catch(error){if(error instanceof RangeError)throw new SettingsError('Eksport hajmi katta. Filtrni aniqlashtiring.',413);throw error}
+   if(bytes.length>16*1024*1024)throw new SettingsError('Eksport hajmi katta. Filtrni aniqlashtiring.',413);
+   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_EXPORTED',entityId:'staff',after:{count:rows.length,format:b.format,scope:b.scope,includeContact:b.includeContact}});return bytes;
+  })}finally{exporting.delete(r.actor.id)}
+ }
+}
+@Controller('staff') @Director()
+export class StaffDirectoryController{
+ constructor(private readonly service:StaffDirectoryService){}
+ @Get('directory') list(@Req()r:AuthRequest,@Query()q:StaffDirectoryQuery){return this.service.list(r,q)}
+ @Post('managed') create(@Req()r:AuthRequest,@Body()b:StaffDirectoryBody){return this.service.create(r,b)}
+ @Patch(':id/managed') update(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:StaffDirectoryUpdate){return this.service.update(r,id,b)}
+ @Delete(':id') remove(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:CatalogDelete){return this.service.remove(r,id,b)}
+ @Post('directory/export') async export(@Req()r:AuthRequest,@Body()b:StaffExportBody,@Res()res:Response){const bytes=await this.service.export(r,b);res.type(b.format==='CSV'?'text/csv; charset=utf-8':XLSX_MIME).setHeader('Content-Disposition','attachment; filename="xodimlar.'+(b.format==='CSV'?'csv':'xlsx')+'"');res.send(bytes)}
+}

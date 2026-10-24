@@ -29,7 +29,7 @@ beforeAll(async()=>{
  await migration.connect();await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app');
  for(const d of readdirSync('apps/api/prisma/migrations',{withFileTypes:true}).filter(d=>d.isDirectory()).sort((a,b)=>a.name.localeCompare(b.name)))await migration.query(readFileSync('apps/api/prisma/migrations/'+d.name+'/migration.sql','utf8'));
  hash=await argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
- for(const [m,n] of [['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']])app.get(require('../apps/api/dist/'+m)[n]).onModuleDestroy();
+ for(const [m,n] of [['staff-import','StaffImportService'],['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']])app.get(require('../apps/api/dist/'+m)[n]).onModuleDestroy();
 });
 beforeEach(async()=>{
  await migration.query('TRUNCATE "School" CASCADE');await migration.query('TRUNCATE "RateLimit"');await fixtures.school.create({data:{id:'school'}});
