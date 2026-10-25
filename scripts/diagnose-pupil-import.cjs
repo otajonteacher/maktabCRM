@@ -48,7 +48,10 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
  const localRequire=createRequire(path.join(root,'package.json'));
  localRequire('dotenv').config({path:path.join(root,'.env'),quiet:true});
  let url;try{url=new URL(process.env.DATABASE_URL)}catch{return {result:'CONFIG_INVALID'}}
- if(process.env.NODE_ENV==='production'||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username!=='maktabcrm_app')return {result:'LOCAL_ONLY'};
+ // Use the driver's effective settings: URL query parameters can override the
+ // hostname/user written before the slash.
+ let connection;try{connection=new(localRequire('pg').Client)({connectionString:url.href}).connectionParameters}catch{return {result:'CONFIG_INVALID'}}
+ if(process.env.NODE_ENV==='production'||!['localhost','127.0.0.1','::1','[::1]'].includes(connection.host)||connection.user!=='maktabcrm_app')return {result:'LOCAL_ONLY'};
  if(!localRequire('node:fs').existsSync(path.join(root,'apps/api/dist/pupil-import.js')))return {result:'API_BUILD_REQUIRED'};
  localRequire('reflect-metadata');
  const load=name=>localRequire(path.join(root,'apps/api/dist',name+'.js'));
