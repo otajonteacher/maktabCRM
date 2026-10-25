@@ -16,6 +16,8 @@ import { catalog, Pagination } from "./student-controls";
 import { Button } from "./button";
 import { GroupAction, GroupConfig } from "./group-forms";
 
+import {ClassGroupSubjectSettings} from "./class-group-workspace";
+
 export function PlanWorkspace({ year }: { year: SchoolYear }) {
   const [classes, setClasses] = useState<SchoolClass[]>([]),
     [subjects, setSubjects] = useState<Subject[]>([]),
@@ -127,6 +129,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
         <div className="card-heading">
           <div>
             <h2>Sinf va fan bo‘yicha o‘qitish rejasi</h2>
+            <ClassGroupSubjectSettings yearId={year.id}/>
             <p className="muted">
               Har bir qator bitta sinf va fan rejasidir. Davrning oxirgi kuni
               ham hisobga olinadi.
