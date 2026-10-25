@@ -3162,6 +3162,13 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('lets the protected database allocator assign imported numbers without sending explicit identities',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,30),manual=await newPupil(a,schoolClass.id,{firstName:'BeforeProtectedImport'}),job=(await pupilFile(a,Array.from({length:25},(_,i)=>pupilImportRow(schoolClass.code,{1:'AutoNumber_'+i})))).data;
+  // This guard observes inputs before the normal number allocator runs. It
+  // reproduces the owner-dependent rejection without weakening the real guard.
+  await migration.query(`CREATE FUNCTION block_supplied_pupil_number() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."importId" IS NOT NULL AND NEW."studentNo" IS NOT NULL THEN RAISE EXCEPTION 'Student number is server assigned'; END IF; RETURN NEW; END $$; CREATE TRIGGER a_pupil_number_input BEFORE INSERT ON "Student" FOR EACH ROW EXECUTE FUNCTION block_supplied_pupil_number()`);
+  try{const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(25);expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(25);const rows=await db.student.findMany({orderBy:{studentNo:'asc'}});expect(rows).toHaveLength(26);expect(rows[0].id).toBe(manual.id);expect(rows.map((r:any)=>r.studentNo)).toEqual(Array.from({length:26},(_,i)=>'stud'+String(i+1).padStart(4,'0')));expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(1)}finally{await migration.query('DROP TRIGGER a_pupil_number_input ON "Student"; DROP FUNCTION block_supplied_pupil_number()')}
+ });
  it('reports a missing pupil import migration safely and retries the same preview after repair',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   await migration.query('ALTER FUNCTION import_pupil_directory(uuid,uuid,uuid,jsonb) RENAME TO hidden_pupil_import');
