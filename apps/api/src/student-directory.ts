@@ -1,4 +1,4 @@
-import {Body,Controller,Delete,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
+import {Body,Controller,Delete,Get,HttpCode,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
 import {Response} from 'express';
 import {Prisma,StudentStatus} from '@prisma/client';
 import {Transform,Type} from 'class-transformer';
@@ -182,6 +182,7 @@ export class StudentDirectoryService {
 export class StudentDirectoryController {
  constructor(private readonly service:StudentDirectoryService,private readonly db:Database){}
  @Get() list(@Req()r:AuthRequest,@Query()q:DirectoryQuery){return this.service.list(r,q)}
+ @Post('search') @HttpCode(200) search(@Req()r:AuthRequest,@Body()q:DirectoryQuery){return this.service.list(r,q)}
  @Post() create(@Req()r:AuthRequest,@Body()b:PupilBody){return this.service.create(r,b)}
  @Patch(':id') update(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:PupilUpdate){return this.service.update(r,id,b)}
  @Delete(':id') remove(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:CatalogDelete){return this.service.remove(r,id,b)}

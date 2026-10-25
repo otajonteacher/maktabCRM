@@ -3102,6 +3102,15 @@ async function newPupil(a:Agent,classId:string,extra:Record<string,unknown>={}){
 async function pupilFile(a:Agent,rows:string[][],headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'pupils'))]),'pupils.xlsx');const res=await fetch(base+'/api/imports/pupils',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:res.status,data:await res.json()}}
 function pupilImportRow(code:string,extra:Record<number,string>={}){const row=['SyntheticPupil','Import','','o‘g‘il','15.01.2013',code,'ota','SyntheticGuardian','PrivateContact','','+998900001235','','','01.09.2026','faol','',''];for(const [i,v] of Object.entries(extra))row[Number(i)]=v;return row}
 describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
+ it('accepts private pupil search bodies with scoped filters and signed CSRF without writing records or audit',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),row=await newPupil(a,schoolClass.id,{firstName:'PrivateSearchName',middleName:'PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION'}),before=await db.auditEvent.count();
+  const query={scope:'ALL',q:'PrivateSearchName PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION',page:1};
+  const found=await a.send('/students/directory/search','POST',query);expect(found.status).toBe(200);expect(found.data.items.map((v:any)=>v.id)).toEqual([row.id]);expect(found.data.summary).toMatchObject({total:1,active:0,trial:1,trialBoys:1,trialGirls:0});
+  expect((await a.send('/students/directory/search','POST',query,{'x-csrf-token':''})).status).toBe(403);expect((await a.send('/students/directory/search','POST',query,{origin:'https://evil.invalid'})).status).toBe(403);
+  const invalid=await a.send('/students/directory/search','POST',{...query,schoolId:'other'});expect(invalid.status).toBe(400);expect(JSON.stringify(invalid.data)).not.toMatch(/PrivateSearchName|PrivateSearchPatronymic|2014-03-14|SELECT|Prisma/);
+  const anonymous=new Agent();await anonymous.prepare();expect((await anonymous.send('/students/directory/search','POST',query)).status).toBe(401);
+  expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count()).toBe(before);
+ });
  it('counts active and trial pupils together and separates trial genders independently of filters',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a,30);
   await newPupil(a,schoolClass.id,{firstName:'ActiveBoy',gender:'MALE'});await newPupil(a,schoolClass.id,{firstName:'ActiveGirl',gender:'FEMALE'});
@@ -3151,7 +3160,7 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
  });
  it('requires director, school scope and signed CSRF on the whole managed surface',async()=>{
   const anonymous=new Agent();await anonymous.prepare();const id=randomUUID(),reads=['/students/directory','/students/directory?scope=ALL&status=PROBATION&birthDate=2013-01-15&q=Synthetic','/students/directory/contacts?phone=%2B998900001234','/imports/pupils/current','/imports/pupils/template','/imports/pupils/'+id,'/imports/pupils/'+id+'/errors'];for(const path of reads)expect((await anonymous.send(path)).status).toBe(401);
-  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){const other=await otherRole(role);for(const path of reads)expect((await other.send(path)).status).toBe(403);for(const [path,method] of [['/students/directory','POST'],['/students/directory/'+id,'PATCH'],['/students/directory/'+id,'DELETE'],['/students/directory/'+id+'/return','POST'],['/students/directory/export','POST'],['/imports/pupils/'+id+'/confirm','POST'],['/imports/pupils/'+id+'/cancel','POST']])expect((await other.send(path,method,{})).status).toBe(403)}
+  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){const other=await otherRole(role);for(const path of reads)expect((await other.send(path)).status).toBe(403);for(const [path,method] of [['/students/directory/search','POST'],['/students/directory','POST'],['/students/directory/'+id,'PATCH'],['/students/directory/'+id,'DELETE'],['/students/directory/'+id+'/return','POST'],['/students/directory/export','POST'],['/imports/pupils/'+id+'/confirm','POST'],['/imports/pupils/'+id+'/cancel','POST']])expect((await other.send(path,method,{})).status).toBe(403)}
   const {a}=await enrolled();for(const path of ['/students/directory','/students/directory/export']){expect((await a.send(path,'POST',{}, {'x-csrf-token':''})).status).toBe(403);expect((await a.send(path,'POST',{}, {origin:'https://evil.invalid'})).status).toBe(403)}
   expect((await a.send('/students/directory?classId='+id)).status).toBe(400);
  });
