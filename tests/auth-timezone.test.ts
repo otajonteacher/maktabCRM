@@ -22,10 +22,27 @@ const migration = new Client({ connectionString: process.env.MIGRATION_DATABASE_
 const name = '202610180002_auth_utc', password = 'Synthetic-auth-timezone-password-2026!';
 const reason = 'Synthetic timezone security verification';
 let hash: string;
+let importMigrationPreserved=false;
 beforeAll(async () => {
     await migration.connect();
     await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app');
-    for (const d of readdirSync('apps/api/prisma/migrations', { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== name).sort((a, b) => a.name.localeCompare(b.name))) await migration.query(readFileSync('apps/api/prisma/migrations/' + d.name + '/migration.sql', 'utf8'));
+    for (const d of readdirSync('apps/api/prisma/migrations', { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== name).sort((a, b) => a.name.localeCompare(b.name))) {
+        let before:any;
+        if(d.name==='202610250003_pupil_import_utc'){
+            const actor=randomUUID();await migration.query('INSERT INTO "School"(id) VALUES ($1) ON CONFLICT DO NOTHING',['school']);
+            await migration.query('INSERT INTO "User"(id,login,name,role,"passwordHash") VALUES ($1,$2,$3,\'DIRECTOR\',$4)',[actor,'import_clock_fixture','Synthetic migrator','synthetic-unusable']);
+            for(const [status,version]of [['COMPLETED','maktabcrm:pupils:v1'],['READY','maktabcrm:pupils:v1'],['READY','maktabcrm:staff:v1']])await migration.query('INSERT INTO "TeacherImport"(id,"actorId","sessionId",status,"sourceHash","templateVersion",total,accepted,"encryptedPreview","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,2,$7,$8,$9,$10)',[randomUUID(),actor,randomUUID(),status,'0'.repeat(64),version,status==='COMPLETED'?2:0,status==='READY'?'synthetic-private-preview':null,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z']);
+            const payload={id:randomUUID(),actorId:null,actorName:'Synthetic migrator',actorRole:'DIRECTOR',action:'SYNTHETIC_IMPORT_CLOCK_MIGRATION',entityId:'synthetic-clock',before:null,after:null,reason:null,correlationId:randomUUID(),createdAt:'2026-01-01T00:00:00.000Z',previousHash:'GENESIS'};
+            await migration.query('INSERT INTO "AuditEvent"(id,"actorId","actorName","actorRole",action,"entityId","correlationId","createdAt","previousHash",hash) VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9)',[payload.id,payload.actorName,payload.actorRole,payload.action,payload.entityId,payload.correlationId,payload.createdAt,payload.previousHash,require('../apps/api/dist/crypto').auditHash(payload)]);
+            before={completed:(await migration.query(`SELECT to_jsonb(j)-'createdAt'-'expiresAt' data,extract(epoch FROM "createdAt") created,extract(epoch FROM "expiresAt") expires FROM "TeacherImport" j WHERE status='COMPLETED'`)).rows,audit:(await migration.query('SELECT to_jsonb(a) data FROM "AuditEvent" a')).rows};
+        }
+        await migration.query(readFileSync('apps/api/prisma/migrations/' + d.name + '/migration.sql', 'utf8'));
+        if(before){
+            const after={completed:(await migration.query(`SELECT to_jsonb(j)-'createdAt'-'expiresAt' data,extract(epoch FROM "createdAt" AT TIME ZONE 'UTC') created,extract(epoch FROM "expiresAt" AT TIME ZONE 'UTC') expires FROM "TeacherImport" j WHERE status='COMPLETED'`)).rows,audit:(await migration.query('SELECT to_jsonb(a) data FROM "AuditEvent" a')).rows};
+            importMigrationPreserved=JSON.stringify(before)===JSON.stringify(after)&&(await migration.query(`SELECT count(*)::int n FROM "TeacherImport" WHERE status='CANCELLED' AND "encryptedPreview" IS NULL`)).rows[0].n===2;
+            await migration.query('TRUNCATE "School" CASCADE');
+        }
+    }
     hash = await require('argon2').hash(password, { type: require('argon2').argon2id, memoryCost: 65536, timeCost: 3 });
 });
 afterAll(() => migration.end());
@@ -42,6 +59,7 @@ class Agent {
     async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
 }
 describe('UTC authentication state independent of PostgreSQL timezone', () => {
+    it('preserves completed import counts, instants and the signed audit while cancelling ambiguous previews',()=>{expect(importMigrationPreserved).toBe(true)});
     it('expires ambiguous old sessions/challenges while preserving users, MFA, recovery codes, profiles and audit exactly', async () => {
         const fixture = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.MIGRATION_DATABASE_URL, options: '-c TimeZone=UTC' }), errorFormat: 'minimal' });
         try {
@@ -110,6 +128,57 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
         } finally {
             vi.useRealTimers(); if (app) await app.close(); await fixture.$disconnect(); await db.$disconnect();
             if (previous === undefined) delete process.env.PGOPTIONS; else process.env.PGOPTIONS = previous;
+        }
+    });
+    it.each(['UTC','Asia/Tashkent','America/New_York'])('imports 800 pupils with real unexpired deadlines, audit and expiry denial in %s',async zone=>{
+        const {config}=require('../apps/api/dist/config'),{Database}=require('../apps/api/dist/database');
+        const previousOptions=process.env.PGOPTIONS,previousDatabase=config.database;
+        process.env.PGOPTIONS='-c TimeZone='+zone;
+        const url=new URL(config.database);url.searchParams.set('options','-c TimeZone='+zone+' -c application_name=synthetic_timezone');config.database=url.toString();
+        const ownerUrl=new URL(process.env.MIGRATION_DATABASE_URL!);ownerUrl.searchParams.set('options','-c TimeZone=UTC');
+        const fixture=new PrismaClient({adapter:new PrismaPg({connectionString:ownerUrl.toString()}),errorFormat:'minimal'});
+        const probe=new Client({connectionString:config.database});let app:any;
+        try{
+            await probe.connect();expect((await probe.query("SELECT current_setting('TimeZone') zone")).rows[0].zone).toBe(zone);
+            await migration.query('TRUNCATE "School" CASCADE; TRUNCATE "RateLimit"');
+            await fixture.school.create({data:{id:'school'}});
+            const director=await fixture.user.create({data:{login:'pupil_timezone_director',name:'Synthetic director',role:'DIRECTOR',passwordHash:hash}});
+            const year=await fixture.academicYear.create({data:{schoolId:'school',name:'Synthetic active year',startDate:new Date('2026-01-01'),endDate:new Date('2027-05-31'),status:'ACTIVE'}});
+            const classes=Array.from({length:40},(_,i)=>({id:randomUUID(),schoolId:'school',academicYearId:year.id,code:(Math.floor(i/4)+1)+String.fromCharCode(65+i%4),grade:Math.floor(i/4)+1,label:String.fromCharCode(65+i%4),capacity:24,shift:'FULL_DAY'}));
+            await fixture.schoolClass.createMany({data:classes});
+            app=await createApp();await app.listen(0,'127.0.0.1');
+            for(const [m,n]of [['pupil-import','PupilImportService'],['catalog-import','CatalogImportService'],['staff-import','StaffImportService'],['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']])app.get(require('../apps/api/dist/'+m)[n]).onModuleDestroy();
+            const runtime=app.get(Database);
+            const connections=await Promise.all(Array.from({length:20},()=>runtime.$queryRawUnsafe("SELECT current_setting('TimeZone') zone,current_setting('application_name') name")));
+            expect(connections.every(rows=>rows[0].zone===zone&&rows[0].name==='synthetic_timezone')).toBe(true);
+            const a=new Agent(await app.getUrl());await a.prepare();
+            expect((await a.send('/auth/login','POST',{login:director.login,password})).status).toBe(201);
+            const setup=await a.send('/auth/setup');expect((await a.send('/auth/mfa','POST',{code:totp(setup.data.secret).generate()})).status).toBe(201);
+            const xlsx=require('../apps/api/dist/teacher-xlsx');
+            const row=(i:number)=>['Synthetic','Pupil_'+i,'','o‘g‘il','2016-01-01',classes[i%40].code,'ota','Synthetic','Guardian','','+99890'+String(1000000+i),'','','','faol','',''];
+            const upload=async(rows:string[][])=>{
+                const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'pupils'))]),'synthetic.xlsx');
+                const res=await fetch(await app.getUrl()+'/api/imports/pupils',{method:'POST',headers:{origin:process.env.APP_ORIGIN!,cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),'x-csrf-token':a.csrf},body:form});
+                expect(res.status).toBe(201);return res.json();
+            };
+            const job=await upload(Array.from({length:800},(_,i)=>row(i)));expect(job.fresh).toBe(800);
+            const remaining=Number((await probe.query(`SELECT extract(epoch FROM ("expiresAt" AT TIME ZONE 'UTC'-clock_timestamp()))*1000 ms FROM "TeacherImport" WHERE id=$1`,[job.id])).rows[0].ms);
+            expect(remaining).toBeGreaterThan(1780000);expect(remaining).toBeLessThanOrEqual(1800000);
+            expect(Math.abs(new Date(job.expiresAt).getTime()-Date.now()-1800000)).toBeLessThan(20000);
+            expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(800);
+            expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(800);
+            expect(await runtime.student.count()).toBe(800);expect(await runtime.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(1);
+            const event=await runtime.auditEvent.findFirst({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}}),{sequence,hash:eventHash,createdAt,...signed}=event;
+            expect(require('../apps/api/dist/crypto').auditHash({...signed,createdAt:createdAt.toISOString()})).toBe(eventHash);
+            const expired=await upload([row(800)]);
+            await fixture.teacherImport.update({where:{id:expired.id},data:{createdAt:new Date(Date.now()-2400000),expiresAt:new Date(Date.now()-1000)}});
+            expect((await a.send('/imports/pupils/'+expired.id+'/confirm','POST',{version:1})).status).toBe(410);
+            const session=await fixture.session.findFirst({where:{userId:director.id}});
+            await expect(probe.query("SELECT import_pupil_directory($1::uuid,$2::uuid,$3::uuid,'[]'::jsonb)",[director.id,session.id,expired.id])).rejects.toMatchObject({code:'P0001',message:'Import unavailable'});
+            expect(await runtime.student.count()).toBe(800);expect(await runtime.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:expired.id}})).toBe(0);
+        }finally{
+            if(app)await app.close();await fixture.$disconnect();await probe.end();config.database=previousDatabase;
+            if(previousOptions===undefined)delete process.env.PGOPTIONS;else process.env.PGOPTIONS=previousOptions;
         }
     });
 });

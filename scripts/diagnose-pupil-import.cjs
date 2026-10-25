@@ -5,6 +5,28 @@
 const path=require('node:path');
 const {createRequire}=require('node:module');
 
+async function jobChecks(tx,req,id,root){
+ // Only booleans leave this helper. Inspect the same bound identity, session,
+ // actor school and job used by the failing function, before any writes.
+ const [row]=await tx.$queryRaw`SELECT "schoolId"=${req.actor.schoolId} AS "schoolMatches",
+  "schoolId"=(SELECT "schoolId" FROM public."User" WHERE id=${req.actor.id}::uuid) AS "actorSchoolMatches",
+  "actorId"=${req.actor.id}::uuid AS "actorMatches", "sessionId"=${req.sessionId}::uuid AS "sessionMatches",
+  status='READY' AS ready, "templateVersion"='maktabcrm:pupils:v1' AS "templateMatches",
+  CASE WHEN pg_typeof("expiresAt")='timestamp without time zone'::regtype
+   THEN "expiresAt">(clock_timestamp() AT TIME ZONE 'UTC') ELSE "expiresAt">clock_timestamp() END AS "notExpired",
+  "encryptedPreview" IS NOT NULL AS "hasPreview"
+  FROM public."TeacherImport" WHERE id=${id}::uuid`;
+ const [fn]=await tx.$queryRaw`SELECT p.prosrc AS source, n.nspname='public' AS "publicSchema"
+  FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+  WHERE p.oid=to_regprocedure('import_pupil_directory(uuid,uuid,uuid,jsonb)')`;
+ const fs=require('node:fs'),directory=path.join(root,'apps/api/prisma/migrations');
+ const latest=path.join(directory,'202610250003_pupil_import_utc/migration.sql');
+ const migration=fs.readFileSync(fs.existsSync(latest)?latest:path.join(directory,'202610250002_pupil_import_number_guard/migration.sql'),'utf8');
+ const expected=/AS \$\$([\s\S]*?)\$\$;/.exec(migration)?.[1];
+ const normalized=value=>typeof value==='string'?value.replace(/\r\n/g,'\n').trim():null;
+ return {found:!!row,...Object.fromEntries(Object.entries(row??{}).map(([key,value])=>[key,value===true])),publicFunction:fn?.publicSchema===true,functionMatches:!!expected&&normalized(fn?.source)===normalized(expected)};
+}
+
 function safeFailure(error){
  const meta=error?.meta,cause=meta?.driverAdapterError?.cause;
  const sql=meta?.code??cause?.originalCode??error?.code;
@@ -55,7 +77,7 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
  if(!localRequire('node:fs').existsSync(path.join(root,'apps/api/dist/pupil-import.js')))return {result:'API_BUILD_REQUIRED'};
  localRequire('reflect-metadata');
  const load=name=>localRequire(path.join(root,'apps/api/dist',name+'.js'));
- let db,service,phase='CONNECT',raw,rollbackReached=false;
+ let db,service,phase='CONNECT',raw,checks,rollbackReached=false;
  try{
   const {Database}=load('database'),{AcademicService}=load('academic'),{StudentService}=load('students'),{StudentDirectoryService}=load('student-directory'),{ImportUploadSlots}=load('import-upload'),{PupilImportService}=load('pupil-import');
   db=new Database();await db.onModuleInit();
@@ -75,7 +97,7 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
   service.onModuleDestroy(); // No timer or application/background worker runs.
   const snapshot=async()=>({job:await db.teacherImport.findUnique({where:{id:job.id},select:{status:true,accepted:true,encryptedPreview:true}}),students:await db.student.count({where:{schoolId:job.schoolId,importId:job.id}}),audits:await db.auditEvent.count({where:{entityId:job.id}})});
   const before=await snapshot(),write=academic.write.bind(academic),batch=service.createBatch.bind(service);
-  service.createBatch=async(...args)=>{phase='SAVE';const result=await batch(...args);phase='FINALIZE';return result};
+  service.createBatch=async(...args)=>{phase='SAVE';checks=await jobChecks(args[0],args[1],args[2],root);const result=await batch(...args);phase='FINALIZE';return result};
   academic.write=(req,work,timeout)=>write(req,async tx=>{
    try{
     // Bound lock waits and use the SAME authentication/school checks and work.
@@ -89,7 +111,7 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
   try{await service.confirm({actor,sessionId:job.sessionId},job.id)}catch(error){if(!rollbackReached&&!raw)raw=safeFailure(error)}
   const after=await snapshot(),unchanged=JSON.stringify(before)===JSON.stringify(after);
   if(!unchanged)return {result:'CONCURRENT_CHANGE_DETECTED'};
-  return rollbackReached?{result:'CONFIRMATION_VALID',clocksAligned,rolledBack:true}:{result:'FAILED',phase,...raw,clocksAligned,rolledBack:true};
+  return rollbackReached?{result:'CONFIRMATION_VALID',clocksAligned,rolledBack:true}:{result:'FAILED',phase,...raw,...(raw?.rule==='IMPORT_JOB'&&checks?{jobChecks:checks}:{}),clocksAligned,rolledBack:true};
  }catch(error){return {result:'DIAGNOSTIC_UNAVAILABLE',phase,...safeFailure(error)}}
  finally{service?.onModuleDestroy();if(db)await db.$disconnect().catch(()=>{})}
 }
