@@ -3162,6 +3162,43 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('distinguishes missing, completed and all-existing diagnostic previews using only status and counts',async()=>{
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'MISSING',clocksAligned:true});
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);
+  expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'COMPLETED',total:1,errors:0,accepted:1,expired:false,clocksAligned:true});
+  const repeat=await pupilFile(a,[pupilImportRow(schoolClass.code)]);expect(repeat.data).toMatchObject({fresh:0,existing:1});
+  expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'INVALID',total:1,errors:0,accepted:0,expired:false,clocksAligned:true});
+ });
+ it('diagnoses a valid pupil confirmation with forced rollback, retaining preview, counter and audit',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
+  expect(await diagnose({jobId:job.id})).toEqual({result:'CONFIRMATION_VALID',clocksAligned:true,rolledBack:true});
+  expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY');
+  const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect((await db.student.findFirst()).studentNo).toBe('stud0001');
+ });
+ it('reports the actual pupil database constraint without exposing rejected data and rolls all writes back',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code,{1:'PrivateDiagnosticPupil',10:'+998900005555'})])).data;
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
+  const original=(await migration.query(`SELECT pg_get_constraintdef(oid) definition FROM pg_constraint WHERE conrelid='"Student"'::regclass AND conname='Student_fields'`)).rows[0].definition;
+  await migration.query('ALTER TABLE "Student" DROP CONSTRAINT "Student_fields"; ALTER TABLE "Student" ADD CONSTRAINT "Student_fields" CHECK (false) NOT VALID');
+  try{const result=await diagnose({jobId:job.id});expect(result).toEqual({result:'FAILED',phase:'SAVE',clientCode:'P2010',sqlState:'23514',rule:'STUDENT_FIELDS',clocksAligned:true,rolledBack:true});expect(JSON.stringify(result)).not.toMatch(/PrivateDiagnostic|998900005555|SELECT|INSERT|Prisma/);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('ALTER TABLE "Student" DROP CONSTRAINT "Student_fields"; ALTER TABLE "Student" ADD CONSTRAINT "Student_fields" '+original)}
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);
+ });
+ it('forces deferred pupil checks before diagnostic rollback and retains the job, counter and mandatory audit',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
+  await migration.query(`CREATE FUNCTION diagnostic_deferred_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Enrollment dates invalid'; END $$; CREATE CONSTRAINT TRIGGER diagnostic_deferred_rule AFTER INSERT ON "Student" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION diagnostic_deferred_rule()`);
+  try{expect(await diagnose({jobId:job.id})).toEqual({result:'FAILED',phase:'DEFERRED_CHECKS',clientCode:'P2010',sqlState:'P0001',rule:'ENROLLMENT_DATES',clocksAligned:true,rolledBack:true});expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('DROP TRIGGER diagnostic_deferred_rule ON "Student"; DROP FUNCTION diagnostic_deferred_rule()')}
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect((await db.student.findFirst()).studentNo).toBe('stud0001');
+ });
+ it('lets the protected database allocator assign imported numbers without sending explicit identities',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,30),manual=await newPupil(a,schoolClass.id,{firstName:'BeforeProtectedImport'}),job=(await pupilFile(a,Array.from({length:25},(_,i)=>pupilImportRow(schoolClass.code,{1:'AutoNumber_'+i})))).data;
+  // This guard observes inputs before the normal number allocator runs. It
+  // reproduces the owner-dependent rejection without weakening the real guard.
+  await migration.query(`CREATE FUNCTION block_supplied_pupil_number() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."importId" IS NOT NULL AND NEW."studentNo" IS NOT NULL THEN RAISE EXCEPTION 'Student number is server assigned'; END IF; RETURN NEW; END $$; CREATE TRIGGER a_pupil_number_input BEFORE INSERT ON "Student" FOR EACH ROW EXECUTE FUNCTION block_supplied_pupil_number()`);
+  try{const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(25);expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(25);const rows=await db.student.findMany({orderBy:{studentNo:'asc'}});expect(rows).toHaveLength(26);expect(rows[0].id).toBe(manual.id);expect(rows.map((r:any)=>r.studentNo)).toEqual(Array.from({length:26},(_,i)=>'stud'+String(i+1).padStart(4,'0')));expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(1)}finally{await migration.query('DROP TRIGGER a_pupil_number_input ON "Student"; DROP FUNCTION block_supplied_pupil_number()')}
+ });
  it('reports a missing pupil import migration safely and retries the same preview after repair',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   await migration.query('ALTER FUNCTION import_pupil_directory(uuid,uuid,uuid,jsonb) RENAME TO hidden_pupil_import');
