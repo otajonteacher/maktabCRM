@@ -19,3 +19,5 @@
 @media(max-width:560px){.pd-stats{grid-template-columns:1fr}.pupil-directory .pd-filters{grid-template-columns:1fr}.pd-filters>.pd-search{grid-column:auto}}
 
 @media(max-width:1000px){.pd-table colgroup,.pd-table thead{display:none}.pd-table,.pd-table tbody,.pd-table tr,.pd-table td{display:block;width:100%}.pd-table tr{display:grid;grid-template-columns:1fr 1fr;border:1px solid #e1e8f3;border-radius:12px;padding:12px;margin:12px 0;gap:4px 12px}.pd-table td{border:0;padding:5px 0;min-width:0;font-size:12px}.pd-table td::before{content:attr(data-label);display:block;font-size:9px;text-transform:uppercase;color:#7a89a0;margin-bottom:5px}.pd-table td:first-child{display:none}.pd-table td:last-child{grid-column:1/-1}}
+
+.pd-table .pd-actions{width:72px}.pd-table .pd-state{width:72px}.pd-table .ss-status{max-width:100%;white-space:normal}@media(max-width:1100px){.pd-table .pd-actions{width:64px}}
