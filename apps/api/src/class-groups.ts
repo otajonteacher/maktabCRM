@@ -100,7 +100,7 @@ export class ClassGroupService {
         if (enrollments.length * b.subjectIds.length > 50000)
             throw new SettingsError('Bir amaldagi o‘quvchi biriktirishlari chegaradan oshdi.', 409);
         const scopes = classes.flatMap(c => subjects.map(s => { const sizes = balancedSizes(c.capacity, b.count), students = enrollments.filter(e => e.classId === c.id).map(e => ({ ...e.student, groupId: null }) as DistributionStudent), allocation = distribute(students, sizes.map((capacity, i) => ({ id: String(i), capacity })), b.method, seed, false); return { classId: c.id, classCode: c.code, subjectId: s.id, subjectCode: s.code, subjectName: s.name, capacities: sizes, students: students.length, allocation: [...allocation] }; }));
-        return { scopes, start, end, at, enrollments, fingerprint: hash({ year, classes, subjects, start, end, enrollments }) };
+        return { scopes, start, end, at, enrollments, fingerprint: hash({ year, classes, subjects, start, end, at, enrollments }) };
     }
     bulkPreview(req: AuthRequest, b: ClassGroupBulk) { return this.academic.write(req, async (tx) => { const seed = randomBytes(16).toString('hex'), p = await this.bulkPlan(tx, req, b, seed); return { token: this.ticket(req, { seed, fingerprint: p.fingerprint, bulk: b }), schemes: p.scopes.length, groups: p.scopes.length * b.count, pupils: b.method === 'NONE' ? 0 : p.scopes.reduce((n, s) => n + s.students, 0), scopes: p.scopes.map(({ allocation, ...s }) => s) }; }, 30000); }
     confirm(req: AuthRequest, b: ClassGroupConfirm) {
