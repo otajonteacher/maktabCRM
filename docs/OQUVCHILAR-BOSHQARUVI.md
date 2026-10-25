@@ -57,3 +57,26 @@ Baza funksiyasi `postgres` kabi boshqa ishonchli egadan yaratilganda, importning
 `202610250002_pupil_import_number_guard` migratsiyasi pupil importida oldindan raqam hisoblashni olib tashlaydi. `Student` INSERT kod ustunini yubormaydi; mavjud himoyalangan avtomatik trigger yagona ajratuvchi bo‘ladi. Hisoblagich qiymati, eski kodlar, funksiya egasi, grantlar va raqam himoyasi o‘zgarmaydi. Legacy 5000 qatorlik oqim shu o‘zgarishga kiritilmagan. 1000 qator limiti, 30 soniyalik import tranzaksiyasi va majburiy audit saqlanadi.
 
 Regressiya testi INSERT boshida berilgan raqamni rad etuvchi qo‘shimcha guard bilan importning kod yubormasligini tekshiradi. Oldingi qo‘lda yaratilgan karta, ketma-ket kodlar, takror tasdiq va yagona audit tekshiriladi. Real owner testi alohida test bazasida bajariladi; egasi yakunda tiklanadi, real maktab ma’lumotlari ishlatilmaydi. Yangilashda `npm run db:migrate` zarur; paketlar o‘zgarmagan.
+
+## Mahalliy PUPIL_IMPORT_RULE tashxisi — saqlamasdan tekshirish
+
+Funksiya egasi `maktabcrm_migrator` bo‘lsa, oldingi `postgres` egali reproduksiya aynan shu bazaning sababini tasdiqlamaydi. `scripts/diagnose-pupil-import.cjs` asl tasdiqlash kodini amaldagi direktor/sessiya/maktab himoyalari bilan bajaradi, kechiktirilgan constraintlarni majburan tekshiradi va COMMITdan avval doim xato bilan ROLLBACK qiladi. Import yozuvlari, hisoblagich, job va audit saqlanmaydi. Cleanup/SMS/background ilova ishga tushirilmaydi; pupil servisining timeri darhol to‘xtatiladi.
+
+Faqat lokal `maktabcrm_app` ulanishi va production bo‘lmagan muhit qabul qilinadi. Fayl, shaxsiy ma’lumot yoki maxfiy kalitni tashqariga yuborish yo‘q. Natijada faqat qat’iy ro‘yxatdagi `result`, `phase`, `clientCode`, `sqlState`, `rule`, `rolledBack` qiymatlari chiqariladi. Noma’lum SQL matni va constraint nomi chiqarilmaydi. Bir vaqtning o‘zida boshqa oynada ayni importni tasdiqlamang; parallel haqiqiy o‘zgarish aniqlansa `CONCURRENT_CHANGE_DETECTED` qaytadi.
+
+Loyiha papkasida, import oynasida yangi fayl tekshirilganidan keyin:
+
+```sh
+node scripts/diagnose-pupil-import.cjs
+```
+
+Natijadagi JSONni yuborish yetarli. `NO_ACTIVE_PREVIEW` — faylni qayta tekshiring va buyruqni qaytaring. `API_BUILD_REQUIRED` — `npm run build -w @maktabcrm/api`ni bajaring. `CONFIRMATION_VALID` — kod barcha tekshiruvdan o‘tdi, diagnostika baribir ROLLBACK qildi. `FAILED` — `phase` va `rule` haqiqiy rad etish joyini ko‘rsatadi.
+
+Diagnostikani PRni merge qilmasdan olish ham mumkin; ishchi fayllar o‘zgarmaydi:
+
+```sh
+git fetch origin fix/pupil-import-database-rule
+git show FETCH_HEAD:scripts/diagnose-pupil-import.cjs | node
+```
+
+Testlar muvaffaqiyatli, oddiy constraint xatosi va deferred xato holatlarida yozuv/audit/job/counter qaytishini, maxfiy qiymatlar chiqarilmasligini va pipe orqali ishlashni tekshiradi. Bu vosita haqiqiy foydalanuvchi bazasida ishga tushirilmaguncha uning import xatosi hal bo‘ldi deb hisoblanmaydi.
