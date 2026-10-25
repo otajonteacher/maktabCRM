@@ -10,6 +10,7 @@ import {
   Worker,
   workerData,
 } from "node:worker_threads";
+export const PUPIL_IMPORT_MAX_ROWS=1000;
 export const PUPIL_TEMPLATE_VERSION='maktabcrm:pupils:v1';
 export const PUPIL_HEADERS=['Familiya','Ism','Otasining ismi','Jinsi','Tug‘ilgan sana','Sinf','Qarindoshligi','Vasiy familiyasi','Vasiy ismi','Vasiy otasining ismi','Vasiy telefoni','Telegram','Email','Qabul sanasi','Holati','Ketgan sana','Izoh'];
 export const STAFF_TEMPLATE_VERSION='maktabcrm:staff:v1';
@@ -112,7 +113,7 @@ export function templateParts(
 ): Record<string, string> {
   const { headers, version } = schema(kind);
   if(kind==='pupils')return workbookParts([
-    {name:'Yoriqnoma',xml:worksheet([[version],['Faol yil sinflariga: familiya, ism, jinsi, tug‘ilgan sana, sinf kodi, qarindoshligi, vasiy familiyasi, ismi va telefoni majburiy.'],['Kod avtomatik stud0001…; qabul sanasi bo‘sh bo‘lsa bugun, holati bo‘sh bo‘lsa faol. Holatlar: faol / sinovda / ketgan. Ketgan sana majburiy; qatnashmaydigan birinchi kun.'],['Otasining ismi bo‘sh yoki yo‘q bo‘lsa mavjud emas. Sana YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Jinsi: o‘g‘il / qiz. Qarindoshligi: ota / ona / vasiy. Telegram: @username yoki https://t.me/username.'],['Ism, familiya, tug‘ilgan sana va vasiy telefoni mos bo‘lsa mavjud karta o‘tkaziladi. Noaniq moslik xato, avtomatik birlashtirilmaydi.'],['To‘g‘ri yangi qatorlar saqlanadi. Mavjudlar va xatolar o‘tkaziladi. 500 qatorgacha, faqat tekshirilgan XLSX, formulalar taqiqlangan.']],[120])},
+    {name:'Yoriqnoma',xml:worksheet([[version],['Faol yil sinflariga: familiya, ism, jinsi, tug‘ilgan sana, sinf kodi, qarindoshligi, vasiy familiyasi, ismi va telefoni majburiy.'],['Kod avtomatik stud0001…; qabul sanasi bo‘sh bo‘lsa bugun, holati bo‘sh bo‘lsa faol. Holatlar: faol / sinovda / ketgan. Ketgan sana majburiy; qatnashmaydigan birinchi kun.'],['Otasining ismi bo‘sh yoki yo‘q bo‘lsa mavjud emas. Sana YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Jinsi: o‘g‘il / qiz. Qarindoshligi: ota / ona / vasiy. Telegram: @username yoki https://t.me/username.'],['Ism, familiya, tug‘ilgan sana va vasiy telefoni mos bo‘lsa mavjud karta o‘tkaziladi. Noaniq moslik xato, avtomatik birlashtirilmaydi.'],['To‘g‘ri yangi qatorlar saqlanadi. Mavjudlar va xatolar o‘tkaziladi. 1000 qatorgacha, faqat tekshirilgan XLSX, formulalar taqiqlangan.']],[120])},
     {name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>25))},
     {name:'Namuna',xml:worksheet([headers,['Suniy','Namuna','','o‘g‘il','14.03.2016','1A','ota','Suniy','Vasiy','','+998900000001','','','','faol','',''],['Suniy','Namuna2','','qiz','20.02.2016','1A','ona','Suniy','Vasiy2','','+998900000002','','','','sinovda','','']],headers.map(()=>25))}
   ],1);
@@ -1110,7 +1111,7 @@ export async function parseTeacherXlsx(
     used.add(ref.target);
     const columns = name === "Yoriqnoma" ? 1 : headers.length;
     const maxRows =
-      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : (kind==="classes"||kind==="staff"||kind==="pupils") ? 501 : 5001) : 100;
+      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : kind==="pupils" ? PUPIL_IMPORT_MAX_ROWS+1 : (kind==="classes"||kind==="staff") ? 501 : 5001) : 100;
     const reader = rowCollector(shared, columns, maxRows);
     const bytes = parts.get(ref.target);
     if (!bytes) throw Error("Missing part");

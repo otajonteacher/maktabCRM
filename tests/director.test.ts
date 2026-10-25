@@ -3162,6 +3162,20 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('reports a missing pupil import migration safely and retries the same preview after repair',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  await migration.query('ALTER FUNCTION import_pupil_directory(uuid,uuid,uuid,jsonb) RENAME TO hidden_pupil_import');
+  try{const result=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(result.status).toBe(503);expect(result.data.code).toBe('PUPIL_IMPORT_SCHEMA');expect(JSON.stringify(result.data)).not.toMatch(/SELECT|42883|SyntheticPupil|import_pupil_directory|Prisma/);expect(await db.student.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('ALTER FUNCTION hidden_pupil_import(uuid,uuid,uuid,jsonb) RENAME TO import_pupil_directory')}
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);
+ });
+ it('imports 800 new pupils from a mixed 804-row file across forty classes without changing existing pupils',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,24,'1-A');await fixtures.schoolClass.update({where:{id:schoolClass.id},data:{grade:1}});const classes=[schoolClass];
+  for(let i=1;i<40;i++)classes.push(await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:schoolClass.academicYearId,code:Math.floor(i/4)+1+String.fromCharCode(65+i%4),grade:Math.floor(i/4)+1,label:String.fromCharCode(65+i%4),capacity:24,shift:'FULL_DAY'}}));
+  const before=await newPupil(a,schoolClass.id,{firstName:'ExistingBeforeLargeImport'}),rows=Array.from({length:804},(_,i)=>pupilImportRow(classes[i%40].code,{1:'Large_'+String(i).padStart(4,'0'),3:i%2?'qiz':'o‘g‘il',10:'+99890'+String(1000000+i),11:i%3?'':'https://t.me/synthetic_parent',13:'',14:i<4?'invalid':i%7?'faol':'sinovda'}));
+  const upload=await pupilFile(a,rows);expect(upload.status,JSON.stringify(upload.data)).toBe(201);expect(upload.data).toMatchObject({fresh:800,errors:4,existing:0});
+  const saved=await a.send('/imports/pupils/'+upload.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(800);expect(await db.student.count()).toBe(801);expect((await db.student.findUnique({where:{id:before.id}})).version).toBe(before.version);
+  const repeat=await pupilFile(a,rows);expect(repeat.status).toBe(201);expect(repeat.data).toMatchObject({fresh:0,existing:800,errors:4});expect(await db.student.count()).toBe(801);
+ });
  it('rolls a timed-out pupil import back and permits a safe idempotent retry without exposing errors',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   const service=app.get(require('../apps/api/dist/pupil-import.js').PupilImportService),original=service.createBatch.bind(service);
@@ -3222,8 +3236,12 @@ describe('managed pupil safeguards and private photos',()=>{
   await migration.query(`CREATE FUNCTION pupil_slow_storage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."firstName"='SlowStorageSynthetic' THEN PERFORM pg_sleep(10.1); END IF; RETURN NEW; END $$; CREATE TRIGGER pupil_slow_storage BEFORE INSERT ON "Student" FOR EACH ROW EXECUTE FUNCTION pupil_slow_storage()`);
   try{const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(1);expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(1)}finally{await migration.query('DROP TRIGGER pupil_slow_storage ON "Student"; DROP FUNCTION pupil_slow_storage()')}
  });
- it('imports all 500 bounded pupil rows atomically and rejects a 501-row workbook',async()=>{
-  const {a}=await enrolled(),{schoolClass}=await studentClass(a,500),rows=Array.from({length:500},(_,i)=>pupilImportRow(schoolClass.code,{1:'Bulk_'+String(i).padStart(4,'0')}));
-  expect((await pupilFile(a,[...rows,pupilImportRow(schoolClass.code,{1:'Overflow'})])).status).toBe(400);expect(await db.teacherImport.count()).toBe(0);const upload=await pupilFile(a,rows);expect(upload.status,JSON.stringify(upload.data)).toBe(201);expect(upload.data.fresh).toBe(500);const result=await a.send('/imports/pupils/'+upload.data.id+'/confirm','POST',{version:1});expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.accepted).toBe(500);expect(await db.student.count()).toBe(500);expect(await db.classEnrollment.count()).toBe(500);expect(await db.studentGuardian.count()).toBe(500);expect((await a.send('/students/directory?classId='+schoolClass.id)).data.items).toHaveLength(500);
+ it('imports 1000 pupils atomically, previews page 40 and rejects a 1001-row workbook',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,500),second=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:schoolClass.academicYearId,code:'8A',grade:8,label:'A',capacity:500,shift:'FULL_DAY'}}),rows=Array.from({length:1000},(_,i)=>pupilImportRow(i<500?schoolClass.code:second.code,{1:'Bulk_'+String(i).padStart(4,'0')}));
+  expect((await pupilFile(a,[...rows,pupilImportRow(schoolClass.code,{1:'Overflow'})])).status).toBe(400);expect(await db.teacherImport.count()).toBe(0);
+  const upload=await pupilFile(a,rows);expect(upload.status,JSON.stringify(upload.data)).toBe(201);expect(upload.data.fresh).toBe(1000);
+  const last=await a.send('/imports/pupils/'+upload.data.id+'?page=40');expect(last.status).toBe(200);expect(last.data.rows).toHaveLength(25);expect(last.data.rows[24].firstName).toBe('Bulk_0999');expect((await a.send('/imports/pupils/'+upload.data.id+'?page=41')).status).toBe(400);
+  const result=await a.send('/imports/pupils/'+upload.data.id+'/confirm','POST',{version:1});expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.data.accepted).toBe(1000);expect(await db.student.count()).toBe(1000);expect(await db.classEnrollment.count()).toBe(1000);expect(await db.studentGuardian.count()).toBe(1000);expect((await a.send('/students/directory?classId='+schoolClass.id)).data.items).toHaveLength(500);
+  expect((await a.send('/imports/pupils/'+upload.data.id+'/confirm','POST',{version:1})).data.accepted).toBe(1000);expect(await db.student.count()).toBe(1000);
  });
 });
