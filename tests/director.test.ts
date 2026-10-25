@@ -3102,6 +3102,55 @@ async function newPupil(a:Agent,classId:string,extra:Record<string,unknown>={}){
 async function pupilFile(a:Agent,rows:string[][],headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'pupils'))]),'pupils.xlsx');const res=await fetch(base+'/api/imports/pupils',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:res.status,data:await res.json()}}
 function pupilImportRow(code:string,extra:Record<number,string>={}){const row=['SyntheticPupil','Import','','o‘g‘il','15.01.2013',code,'ota','SyntheticGuardian','PrivateContact','','+998900001235','','','01.09.2026','faol','',''];for(const [i,v] of Object.entries(extra))row[Number(i)]=v;return row}
 describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
+ it('accepts private pupil search bodies with scoped filters and signed CSRF without writing records or audit',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),row=await newPupil(a,schoolClass.id,{firstName:'PrivateSearchName',middleName:'PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION'}),before=await db.auditEvent.count();
+  const query={scope:'ALL',q:'PrivateSearchName PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION',page:1};
+  const found=await a.send('/students/directory/search','POST',query);expect(found.status).toBe(200);expect(found.data.items.map((v:any)=>v.id)).toEqual([row.id]);expect(found.data.summary).toMatchObject({total:1,active:0,trial:1,trialBoys:1,trialGirls:0});
+  expect((await a.send('/students/directory/search','POST',query,{'x-csrf-token':''})).status).toBe(403);expect((await a.send('/students/directory/search','POST',query,{origin:'https://evil.invalid'})).status).toBe(403);
+  const invalid=await a.send('/students/directory/search','POST',{...query,schoolId:'other'});expect(invalid.status).toBe(400);expect(JSON.stringify(invalid.data)).not.toMatch(/PrivateSearchName|PrivateSearchPatronymic|2014-03-14|SELECT|Prisma/);
+  const anonymous=new Agent();await anonymous.prepare();expect((await anonymous.send('/students/directory/search','POST',query)).status).toBe(401);
+  expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count()).toBe(before);
+ });
+ it('counts active and trial pupils together and separates trial genders independently of filters',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,30);
+  await newPupil(a,schoolClass.id,{firstName:'ActiveBoy',gender:'MALE'});await newPupil(a,schoolClass.id,{firstName:'ActiveGirl',gender:'FEMALE'});
+  await newPupil(a,schoolClass.id,{firstName:'TrialBoy',gender:'MALE',status:'PROBATION'});
+  for(const firstName of ['TrialGirlOne','TrialGirlTwo'])await newPupil(a,schoolClass.id,{firstName,gender:'FEMALE',status:'PROBATION'});
+  const unknown=await newPupil(a,schoolClass.id,{firstName:'LegacyTrial',status:'PROBATION'});await fixtures.student.update({where:{id:unknown.id},data:{gender:'UNKNOWN'}});
+  const expected={total:6,active:2,trial:4,boys:1,girls:1,trialBoys:1,trialGirls:2,trialUnknown:1};
+  for(const suffix of ['', '?scope=ALL&status=PROBATION','?q=NotFound&birthDate=2015-02-01','?classId='+schoolClass.id+'&status=ACTIVE']){
+   const result=await a.send('/students/directory'+suffix);expect(result.status).toBe(200);expect(result.data.summary).toMatchObject(expected);
+  }
+  expect((await a.send('/students/directory?scope=ALL&status=PROBATION')).data.total).toBe(4);
+ });
+ it('combines pupil names, patronymic, both date formats, status and class without losing scope',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,30),second=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:schoolClass.academicYearId,code:'8A',grade:8,label:'A',capacity:30,shift:'FULL_DAY'}});
+  const trial=await newPupil(a,schoolClass.id,{lastName:'SearchFamily',firstName:'SearchName',middleName:'SearchPatronymic',birthDate:'2014-03-14',status:'PROBATION'});
+  const active=await newPupil(a,second.id,{lastName:'SearchFamily',firstName:'SearchName',middleName:'OtherPatronymic',birthDate:'2014-03-14'});
+  for(const q of ['SearchFamily SearchName SearchPatronymic','SearchPatronymic','14.03.2014 SearchPatronymic','2014-03-14 SearchPatronymic',trial.studentNo]){
+   const result=await a.send('/students/directory?q='+encodeURIComponent(q));expect(result.status).toBe(200);expect(result.data.items.map((v:any)=>v.id)).toEqual([trial.id]);
+  }
+  for(const date of ['14.03.2014','2014-03-14'])expect((await a.send('/students/directory?q='+date)).data.total).toBe(2);
+  expect((await a.send('/students/directory?q=31.02.2014')).data.total).toBe(0);
+  const filtered=await a.send('/students/directory?q=SearchName&classId='+schoolClass.id+'&status=PROBATION&birthDate=2014-03-14');expect(filtered.data.items.map((v:any)=>v.id)).toEqual([trial.id]);
+  expect((await a.send('/students/directory?q=SearchName&classId='+second.id+'&status=ACTIVE')).data.items.map((v:any)=>v.id)).toEqual([active.id]);
+  expect((await a.send('/students/directory?scope=ALL&status=ACTIVE&birthDate=2014-03-15')).data.total).toBe(0);
+  expect((await a.send('/students/directory?scope=ALL&status=PROBATION')).data.items.map((v:any)=>v.id)).toEqual([trial.id]);
+ });
+ it('paginates all-class searches while retaining a full class roster and accurate trial totals',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a,100),second=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:schoolClass.academicYearId,code:'8A',grade:8,label:'A',capacity:100,shift:'FULL_DAY'}});
+  await seedEnrolledStudents(schoolClass,Array.from({length:52},(_,i)=>'FilterRoster_'+String(i).padStart(3,'0')));await seedEnrolledStudents(second,['FilterRoster_Second']);
+  const first=await a.send('/students/directory?scope=ALL'),next=await a.send('/students/directory?scope=ALL&page=2');expect(first.data).toMatchObject({total:53,pages:2,classId:null});expect(first.data.items).toHaveLength(50);expect(next.data.items).toHaveLength(3);expect(new Set([...first.data.items,...next.data.items].map((v:any)=>v.id)).size).toBe(53);
+  expect((await a.send('/students/directory?classId='+schoolClass.id)).data.items).toHaveLength(52);
+  const search=await a.send('/students/directory?q=FilterRoster&classId='+schoolClass.id+'&page=2');expect(search.data).toMatchObject({total:52,pages:2});expect(search.data.items).toHaveLength(2);expect(search.data.items.every((v:any)=>v.enrollments[0].classId===schoolClass.id)).toBe(true);
+ });
+ it('rejects invalid pupil filters, conflicting views and out-of-year class references without exposing data',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a);
+  const year=await fixtures.academicYear.create({data:{schoolId:'school',name:'Out-of-year synthetic',startDate:new Date('2025-09-01'),endDate:new Date('2026-05-31')}}),foreign=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:year.id,code:'1A',grade:1,label:'A',capacity:24,shift:'FULL_DAY'}});
+  for(const suffix of ['?status=UNKNOWN','?status=WITHDRAWN','?view=WITHDRAWN&status=ACTIVE','?view=LEGACY&status=PROBATION','?scope=OTHER','?scope=ALL&classId='+schoolClass.id,'?birthDate=2014-02-31','?birthDate=14.03.2014','?scope=ALL&schoolId=filter_other','?q='+ 'x'.repeat(101),...['CURRENT','WITHDRAWN','LEGACY'].map(view=>'?view='+view+'&classId='+foreign.id)]){
+   const result=await a.send('/students/directory'+suffix);expect(result.status,suffix).toBe(400);expect(JSON.stringify(result.data)).not.toMatch(/Out-of-year synthetic|passwordHash|SELECT|Prisma/);
+  }
+ });
  it('counts withdrawn pupils and genders independently of active pupils, search and pagination',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a);await newPupil(a,schoolClass.id);
   await fixtures.student.createMany({data:Array.from({length:52},(_,i)=>({schoolId:'school',lastName:'WithdrawnSynthetic',firstName:'Pupil_'+String(i).padStart(2,'0'),gender:i<28?'MALE':i<48?'FEMALE':'UNKNOWN',status:'WITHDRAWN',departureDate:new Date('2026-10-01')}))});
@@ -3110,8 +3159,8 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
   expect((await a.send('/students/directory?view=WITHDRAWN&page=2')).data.items).toHaveLength(2);
  });
  it('requires director, school scope and signed CSRF on the whole managed surface',async()=>{
-  const anonymous=new Agent();await anonymous.prepare();const id=randomUUID(),reads=['/students/directory','/students/directory/contacts?phone=%2B998900001234','/imports/pupils/current','/imports/pupils/template','/imports/pupils/'+id,'/imports/pupils/'+id+'/errors'];for(const path of reads)expect((await anonymous.send(path)).status).toBe(401);
-  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){const other=await otherRole(role);for(const path of reads)expect((await other.send(path)).status).toBe(403);for(const [path,method] of [['/students/directory','POST'],['/students/directory/'+id,'PATCH'],['/students/directory/'+id,'DELETE'],['/students/directory/'+id+'/return','POST'],['/students/directory/export','POST'],['/imports/pupils/'+id+'/confirm','POST'],['/imports/pupils/'+id+'/cancel','POST']])expect((await other.send(path,method,{})).status).toBe(403)}
+  const anonymous=new Agent();await anonymous.prepare();const id=randomUUID(),reads=['/students/directory','/students/directory?scope=ALL&status=PROBATION&birthDate=2013-01-15&q=Synthetic','/students/directory/contacts?phone=%2B998900001234','/imports/pupils/current','/imports/pupils/template','/imports/pupils/'+id,'/imports/pupils/'+id+'/errors'];for(const path of reads)expect((await anonymous.send(path)).status).toBe(401);
+  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){const other=await otherRole(role);for(const path of reads)expect((await other.send(path)).status).toBe(403);for(const [path,method] of [['/students/directory/search','POST'],['/students/directory','POST'],['/students/directory/'+id,'PATCH'],['/students/directory/'+id,'DELETE'],['/students/directory/'+id+'/return','POST'],['/students/directory/export','POST'],['/imports/pupils/'+id+'/confirm','POST'],['/imports/pupils/'+id+'/cancel','POST']])expect((await other.send(path,method,{})).status).toBe(403)}
   const {a}=await enrolled();for(const path of ['/students/directory','/students/directory/export']){expect((await a.send(path,'POST',{}, {'x-csrf-token':''})).status).toBe(403);expect((await a.send(path,'POST',{}, {origin:'https://evil.invalid'})).status).toBe(403)}
   expect((await a.send('/students/directory?classId='+id)).status).toBe(400);
  });
