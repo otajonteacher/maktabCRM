@@ -56,6 +56,8 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
  try{
   const {Database}=load('database'),{AcademicService}=load('academic'),{StudentService}=load('students'),{StudentDirectoryService}=load('student-directory'),{ImportUploadSlots}=load('import-upload'),{PupilImportService}=load('pupil-import');
   db=new Database();await db.onModuleInit();
+  const [clock]=await db.$queryRawUnsafe('SELECT EXTRACT(EPOCH FROM clock_timestamp())::double precision * 1000 AS milliseconds');
+  const clocksAligned=Math.abs(clock.milliseconds-Date.now())<300000;
   const job=await db.teacherImport.findFirst({where:{...(jobId?{id:jobId}:{}),templateVersion:'maktabcrm:pupils:v1',status:'READY',expiresAt:{gt:new Date()}},orderBy:{createdAt:'desc'}});
   if(!job)return {result:'NO_ACTIVE_PREVIEW'};
   const actor=await db.user.findUnique({where:{id:job.actorId},select:{id:true,schoolId:true,name:true,role:true,securityVersion:true}});
@@ -79,7 +81,7 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
   try{await service.confirm({actor,sessionId:job.sessionId},job.id)}catch(error){if(!rollbackReached&&!raw)raw=safeFailure(error)}
   const after=await snapshot(),unchanged=JSON.stringify(before)===JSON.stringify(after);
   if(!unchanged)return {result:'CONCURRENT_CHANGE_DETECTED'};
-  return rollbackReached?{result:'CONFIRMATION_VALID',rolledBack:true}:{result:'FAILED',phase,...raw,rolledBack:true};
+  return rollbackReached?{result:'CONFIRMATION_VALID',clocksAligned,rolledBack:true}:{result:'FAILED',phase,...raw,clocksAligned,rolledBack:true};
  }catch(error){return {result:'DIAGNOSTIC_UNAVAILABLE',phase,...safeFailure(error)}}
  finally{service?.onModuleDestroy();if(db)await db.$disconnect().catch(()=>{})}
 }

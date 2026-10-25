@@ -3165,7 +3165,7 @@ describe('managed pupil safeguards and private photos',()=>{
  it('diagnoses a valid pupil confirmation with forced rollback, retaining preview, counter and audit',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
-  expect(await diagnose({jobId:job.id})).toEqual({result:'CONFIRMATION_VALID',rolledBack:true});
+  expect(await diagnose({jobId:job.id})).toEqual({result:'CONFIRMATION_VALID',clocksAligned:true,rolledBack:true});
   expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY');
   const saved=await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1});expect(saved.status).toBe(201);expect((await db.student.findFirst()).studentNo).toBe('stud0001');
  });
@@ -3174,14 +3174,14 @@ describe('managed pupil safeguards and private photos',()=>{
   const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
   const original=(await migration.query(`SELECT pg_get_constraintdef(oid) definition FROM pg_constraint WHERE conrelid='"Student"'::regclass AND conname='Student_fields'`)).rows[0].definition;
   await migration.query('ALTER TABLE "Student" DROP CONSTRAINT "Student_fields"; ALTER TABLE "Student" ADD CONSTRAINT "Student_fields" CHECK (false) NOT VALID');
-  try{const result=await diagnose({jobId:job.id});expect(result).toEqual({result:'FAILED',phase:'SAVE',clientCode:'P2010',sqlState:'23514',rule:'STUDENT_FIELDS',rolledBack:true});expect(JSON.stringify(result)).not.toMatch(/PrivateDiagnostic|998900005555|SELECT|INSERT|Prisma/);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('ALTER TABLE "Student" DROP CONSTRAINT "Student_fields"; ALTER TABLE "Student" ADD CONSTRAINT "Student_fields" '+original)}
+  try{const result=await diagnose({jobId:job.id});expect(result).toEqual({result:'FAILED',phase:'SAVE',clientCode:'P2010',sqlState:'23514',rule:'STUDENT_FIELDS',clocksAligned:true,rolledBack:true});expect(JSON.stringify(result)).not.toMatch(/PrivateDiagnostic|998900005555|SELECT|INSERT|Prisma/);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('ALTER TABLE "Student" DROP CONSTRAINT "Student_fields"; ALTER TABLE "Student" ADD CONSTRAINT "Student_fields" '+original)}
   expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);
  });
  it('forces deferred pupil checks before diagnostic rollback and retains the job, counter and mandatory audit',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
   await migration.query(`CREATE FUNCTION diagnostic_deferred_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Enrollment dates invalid'; END $$; CREATE CONSTRAINT TRIGGER diagnostic_deferred_rule AFTER INSERT ON "Student" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION diagnostic_deferred_rule()`);
-  try{expect(await diagnose({jobId:job.id})).toEqual({result:'FAILED',phase:'DEFERRED_CHECKS',clientCode:'P2010',sqlState:'P0001',rule:'ENROLLMENT_DATES',rolledBack:true});expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('DROP TRIGGER diagnostic_deferred_rule ON "Student"; DROP FUNCTION diagnostic_deferred_rule()')}
+  try{expect(await diagnose({jobId:job.id})).toEqual({result:'FAILED',phase:'DEFERRED_CHECKS',clientCode:'P2010',sqlState:'P0001',rule:'ENROLLMENT_DATES',clocksAligned:true,rolledBack:true});expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect(await db.auditEvent.count({where:{action:'PUPIL_IMPORT_COMPLETED',entityId:job.id}})).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query('DROP TRIGGER diagnostic_deferred_rule ON "Student"; DROP FUNCTION diagnostic_deferred_rule()')}
   expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);expect((await db.student.findFirst()).studentNo).toBe('stud0001');
  });
  it('lets the protected database allocator assign imported numbers without sending explicit identities',async()=>{
