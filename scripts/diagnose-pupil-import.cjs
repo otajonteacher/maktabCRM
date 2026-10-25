@@ -12,12 +12,16 @@ async function jobChecks(tx,req,id,root){
   "schoolId"=(SELECT "schoolId" FROM public."User" WHERE id=${req.actor.id}::uuid) AS "actorSchoolMatches",
   "actorId"=${req.actor.id}::uuid AS "actorMatches", "sessionId"=${req.sessionId}::uuid AS "sessionMatches",
   status='READY' AS ready, "templateVersion"='maktabcrm:pupils:v1' AS "templateMatches",
-  "expiresAt">clock_timestamp() AS "notExpired", "encryptedPreview" IS NOT NULL AS "hasPreview"
+  CASE WHEN pg_typeof("expiresAt")='timestamp without time zone'::regtype
+   THEN "expiresAt">(clock_timestamp() AT TIME ZONE 'UTC') ELSE "expiresAt">clock_timestamp() END AS "notExpired",
+  "encryptedPreview" IS NOT NULL AS "hasPreview"
   FROM public."TeacherImport" WHERE id=${id}::uuid`;
  const [fn]=await tx.$queryRaw`SELECT p.prosrc AS source, n.nspname='public' AS "publicSchema"
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
   WHERE p.oid=to_regprocedure('import_pupil_directory(uuid,uuid,uuid,jsonb)')`;
- const migration=require('node:fs').readFileSync(path.join(root,'apps/api/prisma/migrations/202610250002_pupil_import_number_guard/migration.sql'),'utf8');
+ const fs=require('node:fs'),directory=path.join(root,'apps/api/prisma/migrations');
+ const latest=path.join(directory,'202610250003_pupil_import_utc/migration.sql');
+ const migration=fs.readFileSync(fs.existsSync(latest)?latest:path.join(directory,'202610250002_pupil_import_number_guard/migration.sql'),'utf8');
  const expected=/AS \$\$([\s\S]*?)\$\$;/.exec(migration)?.[1];
  const normalized=value=>typeof value==='string'?value.replace(/\r\n/g,'\n').trim():null;
  return {found:!!row,...Object.fromEntries(Object.entries(row??{}).map(([key,value])=>[key,value===true])),publicFunction:fn?.publicSchema===true,functionMatches:!!expected&&normalized(fn?.source)===normalized(expected)};

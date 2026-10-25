@@ -597,8 +597,10 @@ model TeacherImport {
   errors Int @default(0)
   accepted Int @default(0)
   failureCode String?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+  // UTC instant; avoids offset-free Prisma pg parameters being interpreted in
+  // the PostgreSQL session timezone. SQL comparisons explicitly use UTC too.
+  expiresAt DateTime @db.Timestamp(3)
   @@index([expiresAt])
   @@index([actorId, status])
 }
