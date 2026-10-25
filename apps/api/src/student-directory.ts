@@ -28,6 +28,9 @@ export class PupilBody extends StudentBody {
 class PupilUpdate extends PupilBody {@IsInt() @Min(0) version!:number}
 class DirectoryQuery {
  @IsOptional() @IsUUID() classId?:string;
+ @IsOptional() @IsIn(['ALL']) scope?:'ALL';
+ @IsOptional() @IsIn(['ACTIVE','PROBATION','WITHDRAWN','READY','PAUSED','GRADUATED']) status?:StudentStatus;
+ @IsOptional() @Matches(/^(19|20)\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) birthDate?:string;
  @IsOptional() @IsIn(['CURRENT','WITHDRAWN','LEGACY']) view='CURRENT';
  @IsOptional() @Transform(({value})=>typeof value==='string'?value.trim():value) @IsString() @MaxLength(100) q?:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(10000) page=1;
@@ -133,10 +136,19 @@ export class StudentDirectoryService {
   const sid=r.actor.schoolId,day=dateOnly(schoolToday()),year=await this.year(tx,sid);
   const classes=year?await tx.schoolClass.findMany({where:{schoolId:sid,academicYearId:year.id,active:true},orderBy:[{grade:'asc'},{label:'asc'},{code:'asc'}],select:{id:true,code:true,grade:true,label:true,capacity:true,_count:{select:{enrollments:{where:{startDate:{lte:day},endDate:{gt:day}}}}}}}):[];
   const classId=q.classId||classes[0]?.id;
-  if(q.classId&&!classes.some(c=>c.id===q.classId)&&q.view==='CURRENT')throw new StudentError('STUDENT_CLASS');
+  if(q.classId&&!classes.some(c=>c.id===q.classId))throw new StudentError('STUDENT_CLASS');
+  const allowed:StudentStatus[]=q.view==='WITHDRAWN'?['WITHDRAWN']:q.view==='LEGACY'?['READY','PAUSED','GRADUATED']:['ACTIVE','PROBATION'];
+  if(q.status&&!allowed.includes(q.status)||q.classId&&q.scope==='ALL')throw new SettingsError('Sinf va holat filtrlarini tekshiring.');
   const current:Prisma.ClassEnrollmentWhereInput={schoolId:sid,startDate:{lte:day},endDate:{gt:day},schoolClass:{active:true,academicYearId:year?.id??'00000000-0000-0000-0000-000000000000'}};
-  const where:Prisma.StudentWhereInput={schoolId:sid,...(q.view==='WITHDRAWN'?{status:'WITHDRAWN' as const}:q.view==='LEGACY'?{status:{in:['READY','PAUSED','GRADUATED'] as StudentStatus[]}}:{status:{in:['ACTIVE','PROBATION'] as StudentStatus[]},enrollments:{some:{...current,...(!q.q?{classId:classId??'00000000-0000-0000-0000-000000000000'}:{})}}}),...(q.q?{OR:[...['firstName','lastName','middleName','studentNo'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{guardians:{some:{validTo:null,guardian:{phone:{contains:q.q}}}}}]}:{})};
-  const perClass=q.view==='CURRENT'&&!q.q;
+  const perClass=q.view==='CURRENT'&&!q.q&&!q.birthDate&&q.scope!=='ALL';
+  const search=(q.q?.split(/\s+/).filter(Boolean)||[]).map(term=>{
+   const local=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(term),iso=local?`${local[3]}-${local[2]}-${local[1]}`:term;
+   const date=/^(19|20)\d{2}-\d{2}-\d{2}$/.test(iso)?dateOnly(iso):null;
+   const validDate=date&&!Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===iso;
+   return {OR:[...['firstName','lastName','middleName','studentNo'].map(k=>({[k]:{contains:term,mode:'insensitive' as const}})),{guardians:{some:{validTo:null,guardian:{phone:{contains:term}}}}},...(validDate?[{birthDate:date}]:[])]} as Prisma.StudentWhereInput;
+  });
+  const enrollment=q.view==='CURRENT'?{some:{...current,...(q.classId||perClass?{classId:classId??'00000000-0000-0000-0000-000000000000'}:{})}}:q.classId?{some:{schoolId:sid,classId:q.classId}}:undefined;
+  const where:Prisma.StudentWhereInput={schoolId:sid,status:q.status??{in:allowed},...(enrollment?{enrollments:enrollment}:{}),...(q.birthDate?{birthDate:dateOnly(q.birthDate)}:{}),...(search.length?{AND:search}:{})};
   // Closed admissions must still count in the withdrawn view. Counters share
   // the view and school scope, independently of its current search/page.
   const statsWhere:Prisma.StudentWhereInput={schoolId:sid,...(q.view==='WITHDRAWN'?{status:'WITHDRAWN'}:q.view==='LEGACY'?{status:{in:['READY','PAUSED','GRADUATED']}}:{status:{in:['ACTIVE','PROBATION']},enrollments:{some:current}})};
@@ -144,7 +156,7 @@ export class StudentDirectoryService {
   if(perClass&&rows.length>500)throw new SettingsError('Sinf ro‘yxati ruxsat etilgan hajmdan katta.',409);
   const count=(status:string,gender?:string)=>stats.filter(v=>v.status===status&&(!gender||v.gender===gender)).reduce((s,v)=>s+v._count._all,0);
   const genderCount=(gender:string)=>stats.filter(v=>v.gender===gender&&(q.view!=='CURRENT'||v.status==='ACTIVE')).reduce((s,v)=>s+v._count._all,0);
-  return {year,classes:classes.map(c=>({...c,students:c._count.enrollments,_count:undefined})),classId:classId??null,items:rows,total,page:q.page,pages:perClass?1:Math.max(1,Math.ceil(total/50)),summary:{active:count('ACTIVE'),trial:count('PROBATION'),withdrawn:count('WITHDRAWN'),archived:count('READY')+count('PAUSED')+count('GRADUATED'),boys:genderCount('MALE'),girls:genderCount('FEMALE'),unknown:genderCount('UNKNOWN')}};
+  return {year,classes:classes.map(c=>({...c,students:c._count.enrollments,_count:undefined})),classId:perClass?classId??null:q.classId??null,items:rows,total,page:q.page,pages:perClass?1:Math.max(1,Math.ceil(total/50)),summary:{total:stats.reduce((sum,v)=>sum+v._count._all,0),active:count('ACTIVE'),trial:count('PROBATION'),trialBoys:count('PROBATION','MALE'),trialGirls:count('PROBATION','FEMALE'),trialUnknown:count('PROBATION','UNKNOWN'),withdrawn:count('WITHDRAWN'),archived:count('READY')+count('PAUSED')+count('GRADUATED'),boys:genderCount('MALE'),girls:genderCount('FEMALE'),unknown:genderCount('UNKNOWN')}};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
  async export(r:AuthRequest,b:DirectoryExport){
   if(b.scope==='CLASSES'&&!b.classIds.length||b.scope==='ALL'&&b.classIds.length)throw new SettingsError('Eksport uchun sinflarni tekshiring.');
