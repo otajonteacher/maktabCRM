@@ -24,7 +24,7 @@ Qo‘lda qo‘shish formasida rasm ism-familiya yonida, uning pastida qabul mayd
 
 ## Import va eksport
 
-Yangi boshqaruv importi: `/api/imports/pupils`. `.xlsx`, 5 MiB, 500 qatorgacha. Eski `/api/imports/students` CREATE/CONTACTS va 5000 qatorlik imkoniyati saqlangan.
+Yangi boshqaruv importi: `/api/imports/pupils`. `.xlsx`, 5 MiB, 1000 qatorgacha. Eski `/api/imports/students` CREATE/CONTACTS va 5000 qatorlik imkoniyati saqlangan.
 
 Import pastga ochiladi, shablon va namunalar bor. Majburiy: familiya, ism, jins, tug‘ilgan sana, faol yil sinf kodi, qarindoshlik turi, vasiy familiyasi, ismi va telefoni. Kod ustuni yo‘q. Qabul sanasi bo‘sh bo‘lsa tekshirish kunidagi Toshkent sanasi, holati bo‘sh bo‘lsa faol. Ketgan bo‘lsa ketgan sana talab qilinadi. Otasining ismlari, Telegram, email va izoh ixtiyoriy.
 
@@ -32,7 +32,7 @@ NEW — yashil, EXISTS — sariq, ERROR — qizil. Familiya/ism/tug‘ilgan sana
 
 XLSX qat’iy ZIP/XML tekshiruvi va cheklangan worker orqali ochiladi. Formulalar, makros, tashqi bog‘lanish va ortiqcha tuzilma rad etiladi. Asl fayl saqlanmaydi. Preview AES-GCM bilan shifrlangan, school/actor/session va versiyaga bog‘langan, 30 daqiqada tugaydi; tasdiqdan so‘ng mazmun tozalanadi. Tasdiq paytida sinflar, mosliklar va sig‘im qayta tekshiriladi. Takror tasdiq yangi karta yaratmaydi.
 
-500 qatorgacha importni tasdiqlash tranzaksiyasi uchun alohida 30 soniyalik chegara bor; oddiy yozuvlarning 10 soniyalik chegarasi saqlanadi. Vaqt tugasa xavfsiz 503 xabari qaytadi; ma’lumot, hisoblagich va import holati atomar qaytadi, muddati tugamagan preview qayta tasdiqlanishi mumkin. Bu chegara sekin muhitdagi katta import uchun ajratilgan; umumiy “Amal bajarilmadi” rasmi o‘zi ishlab turgan serverdagi xato sababini tasdiqlamaydi. 496 yangi / 4 xato qatorning 22 sinfga importi, audit xatosi va timeoutdan keyingi qayta urinish alohida sinov bilan qamrab olingan.
+1000 qatorgacha importni tasdiqlash tranzaksiyasi uchun alohida 30 soniyalik chegara bor; oddiy yozuvlarning 10 soniyalik chegarasi saqlanadi. Vaqt tugasa xavfsiz 503 xabari qaytadi; ma’lumot, hisoblagich va import holati atomar qaytadi, muddati tugamagan preview qayta tasdiqlanishi mumkin. Bu chegara sekin muhitdagi katta import uchun ajratilgan; umumiy “Amal bajarilmadi” rasmi o‘zi ishlab turgan serverdagi xato sababini tasdiqlamaydi. 496 yangi / 4 xato qatorning 22 sinfga importi, audit xatosi va timeoutdan keyingi qayta urinish alohida sinov bilan qamrab olingan.
 
 Eksport: `/api/students/directory/export`, XLSX yoki CSV, barcha yoki tanlangan faol yil sinflari, ota-ona ma’lumotlari va ketganlarni qo‘shish tanlovi. Ketganlar standartda chiqarilmaydi. Kamida bitta sinf tanlanishi, boshqa maktab sinfi yo‘qligi serverda tekshiriladi. Login, parol, sessiya va ichki ORM maydonlari eksport qilinmaydi. XLSX qiymatlari matn; CSV formula injection’dan himoyalangan. 50000 karta / 32 MiB, bir aktyorga bitta va jarayonda ikkita eksport, 15 daqiqada beshta so‘rov. Eksport ommaviy katalogga yozilmaydi; javob no-store, auditda sonlar/tanlovlar, kontakt qiymatlari yo‘q.
 
@@ -41,3 +41,11 @@ Barcha yangi endpointlar direktor, maktab va obyekt qamrovini tekshiradi. Yozish
 ## Ixtiyoriy rasm
 
 O‘quvchi rasmi PNG/JPEG/WebP, 1 MiBgacha. Server haqiqiy mazmunni tekshiradi va cheklangan workerda metama’lumotlarsiz 384×384 PNGga qayta kodlaydi; SVG bu oqimda qabul qilinmaydi. Rasm private bazada saqlanadi, ommaviy URL yoki public papkaga tushmaydi. Olish/yuklash/o‘chirish direktor va maktab bilan cheklangan; o‘zgartirishda versiya, CSRF va audit bor. Auditda rasm yoki uning base64 qiymati yo‘q. Kartani saqlash va ixtiyoriy rasmni saqlash alohida amallar: rasm rad etilsa karta saqlangani va rasm qayta yuklanishi kerakligi aniq ko‘rsatiladi, karta qayta yaratilmaydi.
+
+## 2026-10-25 — 1000 qator va saqlash xatosi
+
+Yangi importning parser, API sahifalash (40 × 25), shablon va DB funksiyasi bir xil 1000 qator chegarasiga moslangan. Sinf sig‘imi (ko‘pi bilan 500) oshirilmagan: katta fayl bir nechta sinfga bo‘linadi. Yangi `202610250001_pupil_import_limit` migratsiyasini bajarish kerak; oldingi ma’lumotlar va vakolatlar o‘zgarmaydi. Eski 500 qatorlik fayllar va muddati tugamagan previewlar mos qoladi.
+
+Saqlashda raw SQL/ORM xabarlari chiqmaydi. `PUPIL_IMPORT_SCHEMA`, `PERMISSION`, `CAPACITY`, `SESSION`, `RULE`, `AUDIT`, `TIMEOUT`, `SAVE_FAILED` kategoriyalari maxfiy ma’lumotsiz aniq kod beradi. Ular haqiqiy SQLSTATE va bajarilish bosqichidan faqat ruxsatli qat’iy ro‘yxat orqali olinadi. Xato mazmuni, SQL, katak qiymatlari va stack trace foydalanuvchiga yoki oddiy logga chiqarilmaydi. Qatorlar, hisoblagich, import holati va audit bir tranzaksiyada qoladi.
+
+Tekshiruv: mavjud kartadan keyin 40 sinfga 800 yangi / 4 xato import, qayta faylda 800 mavjud deb ajratish, 1000 yangi karta, previewning 40-sahifasi, 1001 qator va 41-sahifani rad etish. Funksiya yo‘q migratsiya holati safe 503 bilan tushuntiriladi; baza tuzatilgach ayni preview qayta tasdiqlanadi. Bular foydalanuvchining avvalgi umumiy 500 xatosi aynan qaysi sababdan chiqqanini o‘z-o‘zidan isbotlamaydi; yangi kod keyingi tashxisni ma’lumot sizdirmasdan bajarishga imkon beradi.

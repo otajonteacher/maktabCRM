@@ -176,3 +176,7 @@ va atomar audit saqlangan. Umumiy tekshiruv: 313/313 test.
 ## 10. Fan va xona kataloglari — 2026-10-21
 
 [Fan/xona importi](MAKTAB-SOZLAMALARI.md#fan-va-xona-excel-importi) yangi `maktabcrm:subjects:v1` va `maktabcrm:rooms:v1` shablonlarida ishlaydi. Kod kiritilmaydi. Xona sig‘imi bo‘sh bo‘lsa 24; sinf ixtiyoriy. Faqat direktor, qat’iy `.xlsx` parseri va umumiy resurs/vakolat/preview/atomar audit shartlari qo‘llanadi. Foydalanuvchining shu kataloglar uchun tasdiqlagan dizayniga muvofiq, yangi to‘g‘ri qatorlar alohida tasdiqlanadi, mavjud va xatoli qatorlar o‘tkaziladi. Boshqa importlarning hamma-qator-to‘g‘ri rejimi o‘zgarmaydi.
+
+## 11. Boshqariladigan o‘quvchilar — 2026-10-25
+
+`/imports/pupils` uchun 1000 qator / 5 MiB chegarasi. 17 ta ustunli `maktabcrm:pupils:v1` shabloni saqlanadi, mavjud 500 qatorlik fayllar ham mos. Parserning 5 soniya / 128 MiB, qat’iy ZIP/XML tekshiruvi hamda rol/sessiya/CSRF/preview/audit himoyalari saqlanadi. Faqat pupil turi 1000 qatorgacha kengayadi; xodimlar va sinflar 500, eski o‘quvchi/guruh importi 5000 bo‘lib qoladi. DB chegarasi alohida migratsiya bilan 1000 ga ko‘tariladi. Qo‘llanma va xavfsiz xato kodlari: [O‘quvchilar boshqaruvi](OQUVCHILAR-BOSHQARUVI.md).

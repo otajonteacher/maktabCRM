@@ -13,7 +13,7 @@ import {audit} from './audit';
 import {config} from './config';
 import {canonical} from './crypto';
 import {ImportUploadSlots} from './import-upload';
-import {PUPIL_HEADERS,PUPIL_TEMPLATE_VERSION,parseInWorker,templateParts,zipParts,XLSX_LIMIT} from './teacher-xlsx';
+import {PUPIL_HEADERS,PUPIL_TEMPLATE_VERSION,PUPIL_IMPORT_MAX_ROWS,parseInWorker,templateParts,zipParts,XLSX_LIMIT} from './teacher-xlsx';
 import {PupilBody,StudentDirectoryService} from './student-directory';
 import {PupilContact} from './student-directory';
 import {normalizeStaffPhone} from './staff-directory';
@@ -22,6 +22,7 @@ import {dateOnly,nextDate} from './student-rules';
 import {SettingsError} from './settings-rules';
 import {schoolToday} from './student-rules';
 import {workbookParts,worksheet,XLSX_MIME} from './xlsx-workbook';
+import {pupilImportFailure} from './pupil-import-error';
 type Result='NEW'|'EXISTS'|'ERROR';
 type InputRow={row:number;values:string[]};
 type PreviewRow=InputRow&{result:Result;issues:string[];body:PupilBody};
@@ -33,7 +34,7 @@ const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
 const clean=(v:string)=>v.trim().toLowerCase().replace(/[‘’ʻʼ`']/g,'').replace(/\s+/g,'');
 function mapped<T extends Record<string,string>>(value:string,labels:T){const v=clean(value)==='bugalter'?'buxgalter':clean(value);return Object.entries(labels).find(([key,label])=>clean(key)===v||clean(label)===v)?.[0]}
 function date(value:string,fallback=''){const v=value.trim();if(!v)return fallback;const m=/^(\d{2})\.(\d{2})\.((?:19|20)\d{2})$/.exec(v);return m?m[3]+'-'+m[2]+'-'+m[1]:v}
-class ImportPage{@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(20) page=1;@IsOptional() @IsIn(['NEW','EXISTS','ERROR']) result?:Result}
+class ImportPage{@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(Math.ceil(PUPIL_IMPORT_MAX_ROWS/25)) page=1;@IsOptional() @IsIn(['NEW','EXISTS','ERROR']) result?:Result}
 class Confirm{@IsInt() @Min(1) @Max(1) version!:number}
 const reportFields={id:true,status:true,total:true,errors:true,accepted:true,expiresAt:true} as const;
 @Injectable()
@@ -92,18 +93,18 @@ export class PupilImportService implements OnModuleDestroy{
  }
  async current(r:AuthRequest){const job=await this.db.teacherImport.findFirst({where:{schoolId:r.actor.schoolId,actorId:r.actor.id,sessionId:r.sessionId,templateVersion:PUPIL_TEMPLATE_VERSION,expiresAt:{gt:new Date()},status:{in:['READY','INVALID','COMPLETED']}},orderBy:{createdAt:'desc'},select:{id:true}});return {job:job?await this.preview(r,job.id,{page:1}):null}}
  async preview(r:AuthRequest,id:string,q:ImportPage){const job=await this.owned(this.db,r,id),p=job.encryptedPreview?unseal(id,job.encryptedPreview):null,all=p?.rows??[],rows=q.result?all.filter(v=>v.result===q.result):all;return {...Object.fromEntries(Object.keys(reportFields).map(k=>[k,job[k as keyof typeof job]])),...(p?this.counts(all):{fresh:job.accepted,existing:Math.max(0,job.total-job.accepted-job.errors),errors:job.errors}),version:1,page:q.page,pages:Math.max(1,Math.ceil(rows.length/25)),filteredTotal:rows.length,rows:rows.slice((q.page-1)*25,q.page*25).map(({body,...row})=>({...row,firstName:body.firstName,lastName:body.lastName,birthDate:body.birthDate,classId:body.classId,phone:body.contacts[0].phone,status:body.status}))}}
- async confirm(r:AuthRequest,id:string){try{return await this.academic.write(r,async tx=>{
+ async confirm(r:AuthRequest,id:string){let stage='RECHECK';try{return await this.academic.write(r,async tx=>{
   const job=await this.owned(tx,r,id);if(job.status==='COMPLETED')return {id,status:job.status,accepted:job.accepted};if(job.status!=='READY'||!job.encryptedPreview)throw new SettingsError('Importda yangi to‘g‘ri qator yo‘q.',409);
   const p=unseal(id,job.encryptedPreview);if(p.hash!==job.sourceHash||p.version!==PUPIL_TEMPLATE_VERSION)throw new SettingsError('Import o‘zgargan.',409);
   const checked=await this.rows(tx,r,p.rows,p.date);if(hash(checked.map(v=>({body:v.body,result:v.result})))!==p.normalizedHash)throw new SettingsError('Sinflar, sig‘im yoki kartalar o‘zgargan. Faylni qayta yuklang.',409);
-  const accepted=await this.createBatch(tx,r,id,checked.filter(v=>v.result==='NEW').map(v=>v.body));
+  stage='SAVE';const accepted=await this.createBatch(tx,r,id,checked.filter(v=>v.result==='NEW').map(v=>v.body));
+  stage='FINALIZE';
   await tx.teacherImport.update({where:{id},data:{status:'COMPLETED',accepted,encryptedPreview:null}});
-  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'PUPIL_IMPORT_COMPLETED',entityId:id,after:{accepted,existing:this.counts(checked).existing,errors:job.errors}});return {id,status:'COMPLETED',accepted};
- // This bounded 500-row operation includes revalidation, database guards and
+  stage='AUDIT';await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'PUPIL_IMPORT_COMPLETED',entityId:id,after:{accepted,existing:this.counts(checked).existing,errors:job.errors}});stage='COMMIT';return {id,status:'COMPLETED',accepted};
+ // This bounded 1000-row operation includes revalidation, database guards and
  // the mandatory audit. Keep the ordinary write budget unchanged elsewhere.
  },30000)}catch(error){
-  if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2028')throw new SettingsError('Importni saqlash vaqti tugadi. Hech qanday qator qisman saqlanmaydi. Tekshirilgan fayl muddati tugamagan bo‘lsa, import tugmasini qayta bosing.',503);
-  throw error;
+  throw pupilImportFailure(error,stage);
  }}
  async createBatch(tx:Prisma.TransactionClient,r:AuthRequest,jobId:string,bodies:PupilBody[]){
   const {randomUUID}=await import('node:crypto');
