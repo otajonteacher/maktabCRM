@@ -72,6 +72,8 @@ node scripts/diagnose-pupil-import.cjs
 
 Natijadagi JSONni yuborish yetarli. `NO_ACTIVE_PREVIEW` — `previewState`, `expired`, `total`, `errors`, `accepted` oxirgi import holatini ko‘rsatadi. `MISSING` bu ulanishda pupil importi topilmaganini, `COMPLETED` saqlanganini, `INVALID` yangi qator yo‘qligini bildiradi. Zarur bo‘lsa faylni qayta tekshiring va buyruqni qaytaring. `API_BUILD_REQUIRED` — `npm run build -w @maktabcrm/api`ni bajaring. `CONFIRMATION_VALID` — kod barcha tekshiruvdan o‘tdi, diagnostika baribir ROLLBACK qildi. `FAILED` — `phase` va `rule` haqiqiy rad etish joyini ko‘rsatadi. `clocksAligned:false` — ilova va baza soati orasida besh daqiqadan katta farq bor; aniq vaqt va boshqa ma’lumotlar chiqarilmaydi.
 
+`IMPORT_JOB` holatida `jobChecks` faqat mantiqiy qiymatlarni qaytaradi: yozuv mavjudligi, so‘rov va aktyor maktabi, aktyor/sessiya mosligi, READY holati, shablon, muddati va preview mavjudligi. `publicFunction` chaqiriladigan funksiya public sxemada ekanini, `functionMatches` uning tanasi 202610250002 migratsiyasidagi tanaga mosligini bildiradi (Windows CRLF/LF farqi hisobga olinmaydi). `functionMatches:false` bazadagi matn farqini ko‘rsatadi, bu o‘zi xatoning sababi ekanini isbotlamaydi. Funksiya tanasi, foydalanuvchi/sessiya identifikatorlari, ismlar va telefonlar natijaga chiqarilmaydi. Tekshiruv qo‘shimcha baza huquqi yoki migratsiya talab qilmaydi; aynan sabab aniqlanmaguncha himoyalar o‘zgartirilmaydi.
+
 Diagnostikani PRni merge qilmasdan olish ham mumkin; ishchi fayllar o‘zgarmaydi:
 
 ```sh

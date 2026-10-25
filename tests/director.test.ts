@@ -3162,6 +3162,16 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('isolates an import-job rejection using boolean checks without leaking identities or changing the preview',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');
+  const original=(await migration.query("SELECT pg_get_functiondef('import_pupil_directory(uuid,uuid,uuid,jsonb)'::regprocedure) definition")).rows[0].definition;
+  // Reproduce a local stored-function mismatch while retaining all real guards.
+  await migration.query(original.replace("j.\"templateVersion\"<>'maktabcrm:pupils:v1'","j.\"templateVersion\"<>'maktabcrm:wrong:v1'"));
+  try{const result=await diagnose({jobId:job.id});expect(result).toEqual({result:'FAILED',phase:'SAVE',clientCode:'P2010',sqlState:'P0001',rule:'IMPORT_JOB',jobChecks:{found:true,schoolMatches:true,actorSchoolMatches:true,actorMatches:true,sessionMatches:true,ready:true,templateMatches:true,notExpired:true,hasPreview:true,publicFunction:true,functionMatches:false},clocksAligned:true,rolledBack:true});expect(JSON.stringify(result)).not.toMatch(/SyntheticPupil|998900001235|SELECT|Prisma/);expect(await db.student.count()).toBe(0);expect(await db.guardian.count()).toBe(0);expect((await db.teacherImport.findUnique({where:{id:job.id}})).status).toBe('READY')}finally{await migration.query(original)}
+  expect(await diagnose({jobId:job.id})).toEqual({result:'CONFIRMATION_VALID',clocksAligned:true,rolledBack:true});
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).data.accepted).toBe(1);
+ });
  it('distinguishes missing, completed and all-existing diagnostic previews using only status and counts',async()=>{
   const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'MISSING',clocksAligned:true});
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
