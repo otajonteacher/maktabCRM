@@ -3162,6 +3162,14 @@ describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
 });
 
 describe('managed pupil safeguards and private photos',()=>{
+ it('distinguishes missing, completed and all-existing diagnostic previews using only status and counts',async()=>{
+  const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'MISSING',clocksAligned:true});
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
+  expect((await a.send('/imports/pupils/'+job.id+'/confirm','POST',{version:1})).status).toBe(201);
+  expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'COMPLETED',total:1,errors:0,accepted:1,expired:false,clocksAligned:true});
+  const repeat=await pupilFile(a,[pupilImportRow(schoolClass.code)]);expect(repeat.data).toMatchObject({fresh:0,existing:1});
+  expect(await diagnose()).toEqual({result:'NO_ACTIVE_PREVIEW',previewState:'INVALID',total:1,errors:0,accepted:0,expired:false,clocksAligned:true});
+ });
  it('diagnoses a valid pupil confirmation with forced rollback, retaining preview, counter and audit',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),job=(await pupilFile(a,[pupilImportRow(schoolClass.code)])).data;
   const {diagnose}=require('../scripts/diagnose-pupil-import.cjs');

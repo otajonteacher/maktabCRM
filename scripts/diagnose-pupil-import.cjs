@@ -62,7 +62,12 @@ async function diagnose({root=path.resolve(__dirname,'..'),jobId}={}){
   const [clock]=await db.$queryRawUnsafe('SELECT EXTRACT(EPOCH FROM clock_timestamp())::double precision * 1000 AS milliseconds');
   const clocksAligned=Math.abs(clock.milliseconds-Date.now())<300000;
   const job=await db.teacherImport.findFirst({where:{...(jobId?{id:jobId}:{}),templateVersion:'maktabcrm:pupils:v1',status:'READY',expiresAt:{gt:new Date()}},orderBy:{createdAt:'desc'}});
-  if(!job)return {result:'NO_ACTIVE_PREVIEW'};
+  if(!job){
+   const latest=await db.teacherImport.findFirst({where:{templateVersion:'maktabcrm:pupils:v1'},orderBy:{createdAt:'desc'},select:{status:true,total:true,errors:true,accepted:true,expiresAt:true}});
+   if(!latest)return {result:'NO_ACTIVE_PREVIEW',previewState:'MISSING',clocksAligned};
+   const previewState=['VALIDATING','READY','INVALID','COMPLETED','CANCELLED','FAILED'].includes(latest.status)?latest.status:'OTHER';
+   return {result:'NO_ACTIVE_PREVIEW',previewState,total:latest.total,errors:latest.errors,accepted:latest.accepted,expired:latest.expiresAt<=new Date(),clocksAligned};
+  }
   const actor=await db.user.findUnique({where:{id:job.actorId},select:{id:true,schoolId:true,name:true,role:true,securityVersion:true}});
   if(!actor||actor.role!=='DIRECTOR'||actor.schoolId!==job.schoolId)return {result:'SESSION_INVALID'};
   const academic=new AcademicService(db),students=new StudentService(db,academic),pupils=new StudentDirectoryService(db,academic,students);

@@ -62,7 +62,7 @@ Regressiya testi INSERT boshida berilgan raqamni rad etuvchi qo‘shimcha guard 
 
 Funksiya egasi `maktabcrm_migrator` bo‘lsa, oldingi `postgres` egali reproduksiya aynan shu bazaning sababini tasdiqlamaydi. `scripts/diagnose-pupil-import.cjs` asl tasdiqlash kodini amaldagi direktor/sessiya/maktab himoyalari bilan bajaradi, kechiktirilgan constraintlarni majburan tekshiradi va COMMITdan avval doim xato bilan ROLLBACK qiladi. Import yozuvlari, hisoblagich, job va audit saqlanmaydi. Cleanup/SMS/background ilova ishga tushirilmaydi; pupil servisining timeri darhol to‘xtatiladi.
 
-Faqat lokal `maktabcrm_app` ulanishi va production bo‘lmagan muhit qabul qilinadi. Fayl, shaxsiy ma’lumot yoki maxfiy kalitni tashqariga yuborish yo‘q. Natijada faqat qat’iy ro‘yxatdagi `result`, `phase`, `clientCode`, `sqlState`, `rule`, `clocksAligned`, `rolledBack` qiymatlari chiqariladi. Noma’lum SQL matni va constraint nomi chiqarilmaydi. Bir vaqtning o‘zida boshqa oynada ayni importni tasdiqlamang; parallel haqiqiy o‘zgarish aniqlansa `CONCURRENT_CHANGE_DETECTED` qaytadi.
+Faqat lokal `maktabcrm_app` ulanishi va production bo‘lmagan muhit qabul qilinadi. Fayl, shaxsiy ma’lumot yoki maxfiy kalitni tashqariga yuborish yo‘q. Natijada faqat qat’iy ro‘yxatdagi `result`, `phase`, `clientCode`, `sqlState`, `rule`, `clocksAligned`, `rolledBack` qiymatlari, shuningdek oxirgi import holati va qatorlar soni chiqariladi. Noma’lum SQL matni va constraint nomi chiqarilmaydi. Bir vaqtning o‘zida boshqa oynada ayni importni tasdiqlamang; parallel haqiqiy o‘zgarish aniqlansa `CONCURRENT_CHANGE_DETECTED` qaytadi.
 
 Loyiha papkasida, import oynasida yangi fayl tekshirilganidan keyin:
 
@@ -70,7 +70,7 @@ Loyiha papkasida, import oynasida yangi fayl tekshirilganidan keyin:
 node scripts/diagnose-pupil-import.cjs
 ```
 
-Natijadagi JSONni yuborish yetarli. `NO_ACTIVE_PREVIEW` — faylni qayta tekshiring va buyruqni qaytaring. `API_BUILD_REQUIRED` — `npm run build -w @maktabcrm/api`ni bajaring. `CONFIRMATION_VALID` — kod barcha tekshiruvdan o‘tdi, diagnostika baribir ROLLBACK qildi. `FAILED` — `phase` va `rule` haqiqiy rad etish joyini ko‘rsatadi. `clocksAligned:false` — ilova va baza soati orasida besh daqiqadan katta farq bor; aniq vaqt va boshqa ma’lumotlar chiqarilmaydi.
+Natijadagi JSONni yuborish yetarli. `NO_ACTIVE_PREVIEW` — `previewState`, `expired`, `total`, `errors`, `accepted` oxirgi import holatini ko‘rsatadi. `MISSING` bu ulanishda pupil importi topilmaganini, `COMPLETED` saqlanganini, `INVALID` yangi qator yo‘qligini bildiradi. Zarur bo‘lsa faylni qayta tekshiring va buyruqni qaytaring. `API_BUILD_REQUIRED` — `npm run build -w @maktabcrm/api`ni bajaring. `CONFIRMATION_VALID` — kod barcha tekshiruvdan o‘tdi, diagnostika baribir ROLLBACK qildi. `FAILED` — `phase` va `rule` haqiqiy rad etish joyini ko‘rsatadi. `clocksAligned:false` — ilova va baza soati orasida besh daqiqadan katta farq bor; aniq vaqt va boshqa ma’lumotlar chiqarilmaydi.
 
 Diagnostikani PRni merge qilmasdan olish ham mumkin; ishchi fayllar o‘zgarmaydi:
 
