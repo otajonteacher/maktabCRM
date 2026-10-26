@@ -54,25 +54,58 @@ catch (e) {
 export class ClassGroupService {
     constructor(private readonly db: Database, private readonly academic: AcademicService, private readonly groups: GroupService) { }
     private ticket(req: AuthRequest, data: Omit<Ticket, 'actor' | 'session' | 'expires'>) { return seal({ ...data, actor: req.actor.id, session: req.sessionId, expires: Date.now() + 10 * 60000 }); }
+    // Only usable, current/future groups reserve this setting. Empty schemes
+    // and ended teaching plans are retained as history, not counted as groups.
+    private subjectUsage(tx: Tx, sid: string) {
+        const today = dateOnly(schoolToday());
+        return tx.$queryRaw<{
+            subjectId: string;
+            activeGroups: number;
+        }[]> `
+          SELECT s."subjectId",COUNT(g.id)::int "activeGroups"
+          FROM "TeachingGroup" g JOIN "GroupScheme" s ON s.id=g."schemeId" AND s."schoolId"=g."schoolId"
+          JOIN "AcademicYear" y ON y.id=s."academicYearId" AND y."schoolId"=s."schoolId"
+          WHERE s."schoolId"=${sid} AND s.mode='INTERNAL_GROUP' AND s.active AND s."deletedAt" IS NULL
+            AND y.status IN ('ACTIVE','DRAFT') AND g.active AND g."deletedAt" IS NULL
+            AND g."endDate">GREATEST(g."startDate",${today}::date)
+            AND EXISTS(SELECT 1 FROM "ClassTeachingPlan" p WHERE p."schoolId"=s."schoolId" AND p."schemeId"=s.id
+              AND p."endDate">GREATEST(p."startDate",${today}::date) AND p."startDate"<g."endDate" AND p."endDate">g."startDate")
+          GROUP BY s."subjectId"`;
+    }
     async meta(req: AuthRequest, yearId: string) {
         const sid = req.actor.schoolId, year = await this.academic.year(this.db, sid, yearId), today = dateOnly(schoolToday()), at = maxDate(year.startDate, minDate(today, year.endDate));
-        const [classes, subjects, terms, plans] = await Promise.all([
+        const [classes, subjects, terms, plans, usage] = await Promise.all([
             this.db.schoolClass.findMany({ take: 1001, where: { schoolId: sid, academicYearId: yearId, active: true }, orderBy: [{ grade: 'asc' }, { label: 'asc' }], select: { id: true, code: true, grade: true, label: true, capacity: true, version: true, _count: { select: { enrollments: { where: { startDate: { lte: at }, endDate: { gt: at }, student: { status: { in: ['ACTIVE', 'PROBATION'] } } } } } } } }),
             this.db.subject.findMany({ take: 201, where: { schoolId: sid, active: true }, orderBy: { name: 'asc' }, select: { id: true, code: true, name: true, splitGroups: true, version: true } }),
             this.db.term.findMany({ where: { schoolId: sid, academicYearId: yearId }, orderBy: { order: 'asc' }, select: { id: true, name: true, order: true, startDate: true, endDate: true, status: true } }),
-            this.db.classTeachingPlan.findMany({ take: 20001, where: { schoolId: sid, schoolClass: { academicYearId: yearId }, startDate: { lt: nextDate(year.endDate) }, endDate: { gt: year.startDate } }, select: { id: true, classId: true, subjectId: true, startDate: true, endDate: true, mode: true, scheme: { select: { id: true, active: true, deletedAt: true, startDate: true, endDate: true, groups: { where: { active: true, deletedAt: null }, select: { ...groupSelect, _count: { select: { members: { where: { startDate: { lte: at }, endDate: { gt: at } } } } } } } } } } })
+            this.db.classTeachingPlan.findMany({ take: 20001, where: { schoolId: sid, schoolClass: { academicYearId: yearId }, startDate: { lt: nextDate(year.endDate) }, endDate: { gt: year.startDate } }, select: { id: true, classId: true, subjectId: true, startDate: true, endDate: true, mode: true, teacher: { select: { lastName: true, firstName: true } }, scheme: { select: { id: true, active: true, deletedAt: true, startDate: true, endDate: true, groups: { where: { active: true, deletedAt: null }, select: { ...groupSelect, _count: { select: { members: { where: { startDate: { lte: at }, endDate: { gt: at } } } } } } } } } } }),
+            this.subjectUsage(this.db, sid)
         ]);
         if (classes.length > 1000 || subjects.length > 200 || plans.length > 20000)
             throw new SettingsError('Ro‘yxat hajmi chegaradan oshdi.', 409);
-        const cells = plans.filter(p => p.startDate < p.endDate).map(p => {
-            const count = classes.find(c => c.id === p.classId)?._count.enrollments ?? 0, g = p.scheme?.groups ?? [], assigned = g.reduce((s, v) => s + v._count.members, 0), unassigned = Math.max(0, count - assigned), missing = g.some(v => !v.teachers.some(t => t.startDate <= at && t.endDate > at));
-            return { planId: p.id, classId: p.classId, subjectId: p.subjectId, schemeId: p.scheme?.active && !p.scheme.deletedAt ? p.scheme.id : null, mode: p.mode, startDate: day(p.startDate), endDate: day(new Date(p.endDate.getTime() - 86400000)), groups: g.length, assigned, unassigned, missingTeacher: missing, teachers: g.flatMap(v => v.teachers.filter(t => t.startDate <= at && t.endDate > at).map(t => t.teacher.lastName + ' ' + t.teacher.firstName.slice(0, 1) + '.')) };
+        const historical=year.endDate<today || !['ACTIVE','DRAFT'].includes(year.status);
+        const cells = plans.filter(p => p.startDate < p.endDate && (historical || p.endDate > at)).map(p => {
+            const point=maxDate(p.startDate,minDate(at,new Date(p.endDate.getTime()-86400000)));
+            const count = classes.find(c => c.id === p.classId)?._count.enrollments ?? 0, g = (p.scheme?.groups ?? []).filter(g => g.startDate < p.endDate && g.endDate > (historical?p.startDate:maxDate(p.startDate,at))), assigned = g.reduce((s, v) => s + v._count.members, 0), unassigned = Math.max(0, count - assigned), missing = g.some(v => !v.teachers.some(t => t.startDate <= point && t.endDate > point));
+            return { planId: p.id, classId: p.classId, subjectId: p.subjectId, schemeId: p.mode === 'INTERNAL_GROUP' && p.scheme?.active && !p.scheme.deletedAt ? p.scheme.id : null, sourceState: p.scheme?.deletedAt ? 'DELETED' : p.scheme && !p.scheme.active ? 'INACTIVE' : 'ACTIVE', teacherName: p.teacher ? p.teacher.lastName + ' ' + p.teacher.firstName : null, mode: p.mode, startDate: day(p.startDate), endDate: day(new Date(p.endDate.getTime() - 86400000)), groups: g.length, assigned, unassigned, missingTeacher: missing, teachers: g.flatMap(v => v.teachers.filter(t => t.startDate <= point && t.endDate > point).map(t => t.teacher.lastName + ' ' + t.teacher.firstName.slice(0, 1) + '.')) };
         });
-        return { year, terms, subjects, classes: classes.map(({ _count, ...c }) => ({ ...c, pupils: _count.enrollments })), cells };
+        return { year, terms, subjects: subjects.map(s => ({ ...s, activeGroups: usage.find(u => u.subjectId === s.id)?.activeGroups ?? 0 })), classes: classes.map(({ _count, ...c }) => ({ ...c, pupils: _count.enrollments })), cells };
     }
-    subject(req: AuthRequest, id: string, b: ClassGroupSubjectPatch) { return this.academic.write(req, async (tx) => { const s = await tx.subject.findFirst({ where: { id, schoolId: req.actor.schoolId, active: true }, select: { id: true, version: true, splitGroups: true } }); if (!s)
-        throw new NotFoundException(); this.academic.version(s, b.version); if (!b.splitGroups && await tx.groupScheme.count({ where: { schoolId: req.actor.schoolId, subjectId: id, mode: 'INTERNAL_GROUP', active: true, deletedAt: null, endDate: { gt: dateOnly(schoolToday()) } } }))
-        throw new SettingsError('Amaldagi guruhlar bor. Avval ularning davrini yakunlang.', 409); const result = await tx.subject.update({ where: { id, version: b.version }, data: { splitGroups: b.splitGroups, version: { increment: 1 } }, select: { id: true, version: true, splitGroups: true } }); return this.academic.record(tx, req, 'SUBJECT_GROUP_MODE_CHANGED', result, s); }); }
+    subject(req: AuthRequest, id: string, b: ClassGroupSubjectPatch) {
+        return this.academic.write(req, async (tx) => {
+            const sid = req.actor.schoolId, s = await tx.subject.findFirst({ where: { id, schoolId: sid, active: true }, select: { id: true, version: true, splitGroups: true } });
+            if (!s)
+                throw new NotFoundException();
+            this.academic.version(s, b.version);
+            if (!b.splitGroups) {
+                const count = (await this.subjectUsage(tx, sid)).find(u => u.subjectId === id)?.activeGroups ?? 0;
+                if (count)
+                    throw new SettingsError(`Bu fanda ${count} ta amaldagi guruh bor. Faqat jadvaldan yashirish uchun “Ko‘rinadigan fanlar” tanlovidan foydalaning.`, 409);
+            }
+            const result = await tx.subject.update({ where: { id, version: b.version }, data: { splitGroups: b.splitGroups, version: { increment: 1 } }, select: { id: true, version: true, splitGroups: true } });
+            return this.academic.record(tx, req, 'SUBJECT_GROUP_MODE_CHANGED', result, s);
+        });
+    }
     private async bulkPlan(tx: Tx, req: AuthRequest, b: ClassGroupBulk, seed: string) {
         if (b.classIds.length * b.subjectIds.length > 200)
             throw new SettingsError('Bir amalda 200 tagacha sinf va fan juftligi tanlanadi.', 400);
@@ -93,14 +126,17 @@ export class ClassGroupService {
             throw new SettingsError('Faol sinf va guruhlarga bo‘linadigan fanlarni tanlang.', 409);
         if (classes.some(c => c.capacity < b.count))
             throw new SettingsError('Sinf sig‘imi guruhlar sonidan kam.', 409);
-        const conflicts = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, classId: { in: b.classIds }, subjectId: { in: b.subjectIds }, startDate: { lt: end }, endDate: { gt: start }, NOT: { startDate: { equals: tx.classTeachingPlan.fields.endDate } } }, select: { id: true } });
-        if (conflicts.length)
+        const reservations = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, classId: { in: b.classIds }, subjectId: { in: b.subjectIds }, startDate: { lt: end }, endDate: { gt: start }, NOT: { startDate: { equals: tx.classTeachingPlan.fields.endDate } } }, orderBy: { id: 'asc' }, select: { id: true, classId: true, subjectId: true, startDate: true, endDate: true, version: true } });
+        const at = maxDate(start, dateOnly(schoolToday()));
+        // Past reservations stay untouched. A replacement begins today, so the
+        // database exclusion constraint continues to protect the old period.
+        if (reservations.some(p => p.endDate > at))
             throw new SettingsError('Tanlangan sinf va fanda shu davr uchun reja mavjud. Davrni yoki tanlovni o‘zgartiring.', 409);
-        const at = maxDate(start, dateOnly(schoolToday())), enrollments = await tx.classEnrollment.findMany({ where: { schoolId: sid, classId: { in: b.classIds }, startDate: { lte: at }, endDate: { gt: at }, student: { status: { in: ['ACTIVE', 'PROBATION'] } } }, orderBy: { id: 'asc' }, select: { id: true, classId: true, startDate: true, endDate: true, student: { select: pupilSelect } } });
+        const enrollments = await tx.classEnrollment.findMany({ where: { schoolId: sid, classId: { in: b.classIds }, startDate: { lte: at }, endDate: { gt: at }, student: { status: { in: ['ACTIVE', 'PROBATION'] } } }, orderBy: { id: 'asc' }, select: { id: true, classId: true, startDate: true, endDate: true, student: { select: pupilSelect } } });
         if (enrollments.length * b.subjectIds.length > 50000)
             throw new SettingsError('Bir amaldagi o‘quvchi biriktirishlari chegaradan oshdi.', 409);
-        const scopes = classes.flatMap(c => subjects.map(s => { const sizes = balancedSizes(c.capacity, b.count), students = enrollments.filter(e => e.classId === c.id).map(e => ({ ...e.student, groupId: null }) as DistributionStudent), allocation = distribute(students, sizes.map((capacity, i) => ({ id: String(i), capacity })), b.method, seed, false); return { classId: c.id, classCode: c.code, subjectId: s.id, subjectCode: s.code, subjectName: s.name, capacities: sizes, students: students.length, allocation: [...allocation] }; }));
-        return { scopes, start, end, at, enrollments, fingerprint: hash({ year, classes, subjects, start, end, at, enrollments }) };
+        const scopes = classes.flatMap(c => subjects.map(s => { const sizes = balancedSizes(c.capacity, b.count), students = enrollments.filter(e => e.classId === c.id).map(e => ({ ...e.student, groupId: null }) as DistributionStudent), allocation = distribute(students, sizes.map((capacity, i) => ({ id: String(i), capacity })), b.method, seed, false); const adjusted = reservations.some(p => p.classId === c.id && p.subjectId === s.id); return { startDate: day(adjusted ? at : start), endDate: day(new Date(end.getTime() - 86400000)), adjusted, classId: c.id, classCode: c.code, subjectId: s.id, subjectCode: s.code, subjectName: s.name, capacities: sizes, students: students.length, allocation: [...allocation] }; }));
+        return { scopes, start, end, at, enrollments, fingerprint: hash({ year, classes, subjects, start, end, at, enrollments, reservations }) };
     }
     bulkPreview(req: AuthRequest, b: ClassGroupBulk) { return this.academic.write(req, async (tx) => { const seed = randomBytes(16).toString('hex'), p = await this.bulkPlan(tx, req, b, seed); return { token: this.ticket(req, { seed, fingerprint: p.fingerprint, bulk: b }), schemes: p.scopes.length, groups: p.scopes.length * b.count, pupils: b.method === 'NONE' ? 0 : p.scopes.reduce((n, s) => n + s.students, 0), scopes: p.scopes.map(({ allocation, ...s }) => s) }; }, 30000); }
     confirm(req: AuthRequest, b: ClassGroupConfirm) {
@@ -116,13 +152,13 @@ export class ClassGroupService {
                     let code = (scope.subjectCode + '-' + scope.classCode).toUpperCase().slice(0, 32);
                     if (await tx.groupScheme.count({ where: { schoolId: req.actor.schoolId, academicYearId: t.bulk.yearId, code } }))
                         code = code.slice(0, 25) + '-' + randomBytes(3).toString('hex').toUpperCase();
-                    const scheme = await tx.groupScheme.create({ data: { schoolId: req.actor.schoolId, academicYearId: t.bulk.yearId, subjectId: scope.subjectId, mode: 'INTERNAL_GROUP', workspaceManaged: true, code, name: (scope.subjectName + ' · ' + scope.classCode).slice(0, 100), startDate: p.start, endDate: p.end }, select: { id: true } });
-                    const plan = await tx.classTeachingPlan.create({ data: { schoolId: req.actor.schoolId, classId: scope.classId, subjectId: scope.subjectId, schemeId: scheme.id, mode: 'INTERNAL_GROUP', startDate: p.start, endDate: p.end }, select: { id: true } }), groupIds = scope.capacities.map(() => randomUUID());
-                    await tx.teachingGroup.createMany({ data: scope.capacities.map((capacity, i) => ({ id: groupIds[i], schoolId: req.actor.schoolId, schemeId: scheme.id, code: code + '-' + (i + 1), name: (scope.subjectName + ' · ' + scope.classCode + ' · ' + (i + 1) + '-guruh').slice(0, 100), capacity, startDate: p.start, endDate: p.end })) });
+                    const scheme = await tx.groupScheme.create({ data: { schoolId: req.actor.schoolId, academicYearId: t.bulk.yearId, subjectId: scope.subjectId, mode: 'INTERNAL_GROUP', workspaceManaged: true, code, name: (scope.subjectName + ' · ' + scope.classCode).slice(0, 100), startDate: dateOnly(scope.startDate), endDate: p.end }, select: { id: true } });
+                    const plan = await tx.classTeachingPlan.create({ data: { schoolId: req.actor.schoolId, classId: scope.classId, subjectId: scope.subjectId, schemeId: scheme.id, mode: 'INTERNAL_GROUP', startDate: dateOnly(scope.startDate), endDate: p.end }, select: { id: true } }), groupIds = scope.capacities.map(() => randomUUID());
+                    await tx.teachingGroup.createMany({ data: scope.capacities.map((capacity, i) => ({ id: groupIds[i], schoolId: req.actor.schoolId, schemeId: scheme.id, code: code + '-' + (i + 1), name: (scope.subjectName + ' · ' + scope.classCode + ' · ' + (i + 1) + '-guruh').slice(0, 100), capacity, startDate: dateOnly(scope.startDate), endDate: p.end })) });
                     const rows = scope.allocation.filter(([, g]) => g !== null).map(([studentId, g]) => { const e = p.enrollments.find(e => e.student.id === studentId && e.classId === scope.classId)!; return { schoolId: req.actor.schoolId, schemeId: scheme.id, groupId: groupIds[Number(g)], planId: plan.id, studentId, enrollmentId: e.id, startDate: maxDate(p.at, e.startDate), endDate: minDate(e.endDate, p.end) }; });
                     if (rows.length)
                         await tx.groupMember.createMany({ data: rows });
-                    await this.groups.record(tx, req, 'CLASS_GROUP_CREATED', scheme.id, { groups: groupIds, students: rows.length, method: t.bulk.method, date: day(p.at), manual: false });
+                    await this.groups.record(tx, req, 'CLASS_GROUP_CREATED', scheme.id, { groups: groupIds, students: rows.length, method: t.bulk.method, date: day(p.at), startDate:scope.startDate, endDate:scope.endDate, manual: false });
                 }
             }
             else if (t.schemeId && t.operation) {
