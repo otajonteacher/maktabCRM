@@ -250,6 +250,7 @@ model AuditEvent {
   previousHash String
   hash String
   @@index([createdAt])
+  @@index([actorId, action, entityId])
 }
 
 enum AcademicYearStatus {
@@ -313,6 +314,7 @@ model Term {
   scheduleImports ScheduleImport[]
 }
 model Subject {
+  splitGroups Boolean @default(false)
   state String @default("ACTIVE")
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
@@ -611,6 +613,7 @@ enum TeachingMode {
   LEVEL_GROUP
 }
 model GroupScheme {
+  workspaceManaged Boolean @default(false)
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
@@ -711,6 +714,36 @@ model GroupMember {
   @@index([schoolId, schemeId, studentId, startDate, endDate])
   @@index([enrollmentId])
   @@index([planId])
+}
+// Private, append-only group history. SQL triggers enforce scoped foreign keys
+// and signed audit presence; the application role can only SELECT these rows.
+model GroupCapacityHistory {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  groupId String @db.Uuid
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  capacity Int
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+  @@index([schoolId, groupId, startDate, endDate])
+}
+model ClassGroupEvent {
+  id String @id @default(uuid()) @db.Uuid
+  sequence BigInt @unique @default(autoincrement())
+  schoolId String
+  schemeId String @db.Uuid
+  studentId String @db.Uuid
+  fromGroupId String? @db.Uuid
+  toGroupId String? @db.Uuid
+  date DateTime @db.Date
+  kind String
+  manual Boolean @default(false)
+  actorId String? @db.Uuid
+  actorName String
+  transactionKey BigInt
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+  @@index([schoolId, schemeId, date, sequence])
+  @@index([schoolId, schemeId, studentId, sequence])
 }
 model GroupImport {
   id String @id @default(uuid()) @db.Uuid

@@ -11,6 +11,7 @@ export function GroupExportButton({
   groupId,
   scope,
   disabled = false,
+  text = false,
 }: {
   onError: (message: string) => void;
   schemeId: string;
@@ -19,6 +20,7 @@ export function GroupExportButton({
   groupId?: string;
   scope: "ALL" | "UNASSIGNED" | "GROUP";
   disabled?: boolean;
+  text?: boolean;
 }) {
   const label =
     scope === "ALL"
@@ -110,7 +112,7 @@ export function GroupExportButton({
       title={label + " · Barcha sahifalar · Importga mos 5 ustun"}
       onClick={() => void download()}
     >
-      <FileSpreadsheet size={22} aria-hidden="true" />
+      {text ? "Eksport" : <FileSpreadsheet size={22} aria-hidden="true" />}
       {busy ? (
         <LoaderCircle className="export-spinner" size={16} aria-hidden="true" />
       ) : (

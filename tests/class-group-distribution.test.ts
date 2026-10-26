@@ -1,0 +1,12 @@
+import {describe,it,expect} from 'vitest';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {balancedSizes,distribute}=require('../apps/api/dist/class-group-distribution.js');
+const students=(n:number)=>Array.from({length:n},(_,i)=>({id:String(i),lastName:'Synthetic'+String(i).padStart(2,'0'),firstName:'Pupil',middleName:'',studentNo:String(i),groupId:i<11?'a':i<22?'b':null}));
+describe('class group distribution',()=>{
+ it('allocates every capacity remainder without exceeding the class total',()=>{expect(balancedSizes(25,4)).toEqual([7,6,6,6]);expect(balancedSizes(24,2)).toEqual([12,12])});
+ it('retains the maximum possible existing placements when adding a group',()=>{const rows=students(22),result=distribute(rows,[{id:'a',capacity:8},{id:'b',capacity:8},{id:'c',capacity:8}],'MINIMAL','seed',false);expect([...result.values()].filter(v=>v==='a')).toHaveLength(8);expect([...result.values()].filter(v=>v==='b')).toHaveLength(7);expect(rows.filter(v=>result.get(v.id)!==v.groupId)).toHaveLength(7)});
+ it('keeps random preview stable with one seed and respects manual unassigned pupils',()=>{const rows=students(22);rows[0]={...rows[0],groupId:null,pinned:true} as any;const groups=[{id:'a',capacity:12},{id:'b',capacity:12}],a=distribute(rows,groups,'RANDOM','seed',true),b=distribute(rows,groups,'RANDOM','seed',true);expect([...a]).toEqual([...b]);expect(a.get('0')).toBeNull();expect([...a.values()].filter(Boolean)).toHaveLength(21)});
+ it('fills unassigned pupils without moving existing pupils and rejects pinned overcapacity',()=>{const rows=students(24),g=[{id:'a',capacity:12},{id:'b',capacity:12}],r=distribute(rows,g,'FILL','seed',false);expect(rows.slice(0,22).every(s=>r.get(s.id)===s.groupId)).toBe(true);expect([...r.values()].filter(v=>v==='a')).toHaveLength(12);expect(()=>distribute(rows.map(s=>({...s,pinned:true})),[{id:'a',capacity:8},{id:'b',capacity:8},{id:'c',capacity:8}],'RANDOM','seed',true)).toThrow()});
+ it('balances grade totals while preserving equal pupil counts',()=>{const rows=students(8).map((s,i)=>({...s,groupId:null,average:100-i*10})),r=distribute(rows,[{id:'a',capacity:4},{id:'b',capacity:4}],'GRADES','seed',false),sum=(id:string)=>rows.filter(s=>r.get(s.id)===id).reduce((n,s)=>n+s.average,0);expect(Math.abs(sum('a')-sum('b'))).toBeLessThanOrEqual(10);expect([...r.values()].filter(v=>v==='a')).toHaveLength(4)});
+});
