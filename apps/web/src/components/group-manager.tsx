@@ -66,7 +66,7 @@ function LegacyGroupManager({
           setYearId((id) =>
             v.some((y) => y.id === id)
               ? id
-              : v.find((y) => y.status === "ACTIVE")?.id || v[0]?.id || "",
+              : v.find(y=>y.id===new URLSearchParams(window.location.search).get('yearId'))?.id || v.find((y) => y.status === "ACTIVE")?.id || v[0]?.id || "",
           );
           setError("");
         }

@@ -54,6 +54,9 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
             ),
           );
           setSubjects(sub);
+          const query=new URLSearchParams(window.location.search);
+          const initial={classId:cls.some(c=>c.id===query.get('classId'))?query.get('classId')!:'',subjectId:sub.some(s=>s.id===query.get('subjectId'))?query.get('subjectId')!:'',mode:''};
+          setDraft(initial);setFilter(initial);setCursors([null]);
         }
       })
       .catch((e) => {

@@ -46,3 +46,11 @@ npm run dev
 ```
 
 Paketlar o‘zgarmagan; ushbu o‘zgarish uchun `npm ci` talab qilinmaydi.
+
+## Ko‘rinish va eski rejalar
+
+- `Fanlarni sozlash` tepadagi asosiy amallar yonida turadi. Bu fanning guruhlarga bo‘linish sozlamasini o‘zgartiradi. Amaldagi guruhlar borida ularning sozlamasi o‘chirilmaydi; oynada guruhlar soni va sababi ko‘rinadi. Guruhsiz bo‘sh sxema yoki yakunlangan reja buni bloklamaydi.
+- `Ko‘rinadigan fanlar` faqat jadvaldagi ustunlarni tanlaydi. Barcha guruhlar, o‘quvchilar va tarix saqlanadi. Tanlov brauzer xotirasida, faqat ochiq sahifa davomida turadi; serverga o‘zgartirish yuborilmaydi va mahalliy doimiy saqlashga yozilmaydi.
+- Fanlar ko‘payganda jadval o‘z ichida gorizontal suriladi. Sinf ustuni chapda, fan nomlari tepada qotib turadi. Yuqoridagi strelkalar va klaviatura orqali ham surish mumkin.
+- Band katak reja turini aniq ko‘rsatadi. Bosilganda davr, o‘qituvchi (bor bo‘lsa) va ayni sinf/fan/yilga filtrlangan Fan rejasiga havola ochiladi. Butun sinf va daraja rejasi ichki guruh sifatida ochilmaydi.
+- Yakunlangan yoki o‘chirilgan eski sxemaning tugagan davri bugungi katakni band qilmaydi. Shu yil/chorakda oldingi davr bo‘lsa, qayta bo‘lish bugundan qolgan davrga yaratiladi. Tuzatilgan boshlanish sanasi oldindan ko‘rsatiladi va tasdiqlashda qayta hisoblanadi. Eski reja va yozuvlar qayta yozilmaydi; amaldagi yoki kelgusi band davr ustiga yangi reja tuzilmaydi.

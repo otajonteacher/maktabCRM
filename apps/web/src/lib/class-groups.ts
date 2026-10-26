@@ -1,14 +1,14 @@
 import {SchoolYear} from './students';
-export type CGSubject={id:string;code:string;name:string;splitGroups:boolean;version:number};
+export type CGSubject={id:string;code:string;name:string;splitGroups:boolean;version:number;activeGroups:number};
 export type CGClass={id:string;code:string;grade:number;label:string;capacity:number;version:number;pupils:number};
-export type CGCell={planId:string;classId:string;subjectId:string;schemeId:string|null;mode:string;startDate:string;endDate:string;groups:number;assigned:number;unassigned:number;missingTeacher:boolean;teachers:string[]};
+export type CGCell={planId:string;classId:string;subjectId:string;schemeId:string|null;mode:string;sourceState?:'ACTIVE'|'INACTIVE'|'DELETED';teacherName?:string|null;startDate:string;endDate:string;groups:number;assigned:number;unassigned:number;missingTeacher:boolean;teachers:string[]};
 export type CGMeta={year:SchoolYear;terms:{id:string;order:number;name:string;startDate:string;endDate:string;status:string}[];subjects:CGSubject[];classes:CGClass[];cells:CGCell[]};
 export type CGStudent={id:string;studentNo:string;lastName:string;firstName:string;middleName:string;status:string;groupId:string|null;manual:boolean};
 export type CGGroup={id:string;name:string;code:string;level:string;capacity:number;version:number;teacherId:string|null};
 export type CGBoard={id:string;name:string;year:string;periodName:string;readonly:boolean;subject:{name:string;code:string};class:{id:string;code:string;capacity:number};startDate:string;endDate:string;date:string;groups:CGGroup[];students:CGStudent[];teachers:{id:string;lastName:string;firstName:string}[]};
 export type CGOperation={kind:'ADD'|'REDISTRIBUTE'|'FILL'|'MOVE';method:'ALPHABETICAL'|'RANDOM'|'GRADES'|'MINIMAL'|'NONE'|'FILL';date:string;keepManual:boolean;studentId?:string;targetGroupId?:string|null;removal?:'UNASSIGNED'|'REMOVED';teacherId?:string|null;level?:string};
 export type CGPreview={token:string;changes:{studentId:string;studentNo:string;name:string;fromGroupId:string|null;toGroupId:string|null}[];groups:{id:string;name:string;capacity:number;oldCapacity:number|null;before:number;after:number}[];date:string};
-export type CGBulkPreview={token:string;schemes:number;groups:number;pupils:number;scopes:{classId:string;classCode:string;subjectName:string;capacities:number[];students:number}[]};
+export type CGBulkPreview={token:string;schemes:number;groups:number;pupils:number;scopes:{classId:string;classCode:string;subjectName:string;capacities:number[];students:number;startDate?:string;endDate?:string;adjusted?:boolean}[]};
 export const cgName=(s:{lastName:string;firstName:string})=>s.lastName+' '+s.firstName;
 export const cgKinds:Record<string,string>={ASSIGNED:'Biriktirildi',MOVED:'Ko‘chirildi',UNASSIGNED:'Biriktirilmagan',REMOVED:'Guruhdan chiqarildi',NEW_CLASS:'Yangi sinfga',DEPARTED:'Ketdi'};
 export const cgError=(e:unknown)=>e instanceof Error?e.message:'Amal bajarilmadi.';
