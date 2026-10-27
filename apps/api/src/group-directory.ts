@@ -7,7 +7,7 @@ import { AcademicService } from './academic';
 import { GroupService } from './groups';
 import { AuthRequest, Authenticated } from './security';
 import { dateOnly, schoolToday } from './student-rules';
-import { checkInternalTeacher, teacherFor } from './group-rules';
+import { checkInternalTeacher, teacherFor,groupPeak } from './group-rules';
 import { SettingsError } from './settings-rules';
 import { DirectoryChange, DirectoryExport, DirectoryHistory, DirectoryLoad, DirectoryQuery } from './group-directory-dto';
 import { workbookParts, worksheet, XLSX_MIME } from './xlsx-workbook';
@@ -217,12 +217,12 @@ export class GroupDirectoryService {
             return { year: snap.year, access: snap.access, items: items.slice((q.page - 1) * 25, q.page * 25), total: items.length, page: q.page, stats: { active: snap.rows.filter(g => g.active).length, missing: snap.rows.filter(g => g.active && !g.teacher).length, full: snap.rows.filter(g => g.active && g.full).length, unassigned: snap.unassigned }, missing: q.view === 'TEACHER' ? snap.rows.filter(g => g.active && !g.teacher).slice(0, 25).map(publicGroup) : [], missingTotal: snap.rows.filter(g => g.active && !g.teacher).length, load: { low: snap.low, high: snap.high, version: snap.loadVersion } };
         });
     }
-    detail(r: AuthRequest, id: string, q: DirectoryQuery) { return this.run(r, async (tx) => { const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId, deletedAt: null }, select: { scheme: { select: { academicYearId: true } } } }); if (!g)
+    detail(r: AuthRequest, id: string, q: DirectoryQuery) { return this.run(r, async (tx) => { await this.access(tx,r);const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId, deletedAt: null }, select: { scheme: { select: { academicYearId: true } } } }); if (!g)
         throw new NotFoundException(); const s = await this.snapshot(tx, r, { ...q, yearId: g.scheme.academicYearId }, id); return { ...s.rows[0], access: s.access }; }); }
-    schedule(r: AuthRequest, id: string) { return this.run(r, async (tx) => { const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { scheme: { select: { academicYearId: true } } } }); if (!g)
+    schedule(r: AuthRequest, id: string) { return this.run(r, async (tx) => { await this.access(tx,r);const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { scheme: { select: { academicYearId: true } } } }); if (!g)
         throw new NotFoundException(); const snapshot = await this.snapshot(tx, r, { yearId: g.scheme.academicYearId } as DirectoryQuery, id); const rows = await tx.scheduleLesson.findMany({ where: { schoolId: r.actor.schoolId, groupId: id, ...snapshot.access.staffId ? { teacherId: snapshot.access.staffId } : {} }, take: 1001, orderBy: [{ startDate: 'desc' }, { id: 'asc' }], select: { id: true, startDate: true, endDate: true, termId: true, slot: { select: { weekday: true, ordinal: true, startMinute: true, endMinute: true } }, teacher: { select: person }, room: { select: { code: true } } } }); if (rows.length > 1000)
         throw new SettingsError('Jadval hajmi chegaradan oshdi.', 413); return { items: rows, group: snapshot.rows[0].name, yearId: g.scheme.academicYearId }; }); }
-    board(r: AuthRequest, id: string) { return this.run(r, async (tx) => { const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { schemeId: true, scheme: { select: { academicYearId: true } } } }); if (!g)
+    board(r: AuthRequest, id: string) { return this.run(r, async (tx) => { await this.access(tx,r);const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { schemeId: true, scheme: { select: { academicYearId: true } } } }); if (!g)
         throw new NotFoundException(); const scope = await this.snapshot(tx, r, { yearId: g.scheme.academicYearId, status: 'ALL' } as DirectoryQuery); if (!scope.rows.some(row => row.id === id))
         throw new NotFoundException(); return { groups: scope.rows.filter(row => row.schemeId === g.schemeId), access: scope.access }; }); }
     change(r: AuthRequest, b: DirectoryChange) {
@@ -237,7 +237,7 @@ export class GroupDirectoryService {
             const sid = r.actor.schoolId, today = dateOnly(schoolToday());
             for (const input of [...b.groups].sort((a, b) => a.id.localeCompare(b.id))) {
                 const g = await tx.teachingGroup.findFirst({ where: { id: input.id, schoolId: sid, deletedAt: null }, include: { scheme: { include: { academicYear: true } } } });
-                if (!g)
+                if (!g||g.scheme.deletedAt)
                     throw new NotFoundException();
                 this.academic.version(g, input.version);
                 if (!g.active || !g.scheme.active)
@@ -251,7 +251,8 @@ export class GroupDirectoryService {
                 }
                 else if (at >= g.endDate)
                     throw new SettingsError('Guruh davri tugagan.', 409);
-                if (b.capacity !== undefined && g.scheme.mode === 'INTERNAL_GROUP') {
+                if(b.capacity!==undefined&&await groupPeak(tx,g.id,g.scheme.workspaceManaged?at:g.startDate,g.endDate)>b.capacity)throw new SettingsError('Sig‘im saqlangan yoki kelgusi a’zolik sonidan kam bo‘lmasin.',409);
+            if (b.capacity !== undefined && g.scheme.mode === 'INTERNAL_GROUP') {
                     const plans = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, schemeId: g.schemeId, startDate: { lt: g.endDate }, endDate: { gt: at } }, select: { schoolClass: { select: { capacity: true } } } });
                     const total = await tx.teachingGroup.aggregate({ where: { schoolId: sid, schemeId: g.schemeId, id: { not: g.id }, active: true, deletedAt: null, endDate: { gt: at }, startDate: { lt: g.endDate } }, _sum: { capacity: true } });
                     if (!plans.length || plans.some(p => (total._sum.capacity ?? 0) + b.capacity! > p.schoolClass.capacity))
@@ -286,7 +287,7 @@ export class GroupDirectoryService {
     }
     history(r: AuthRequest, id: string, q: DirectoryHistory) {
         return this.run(r, async (tx) => {
-            const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { scheme: { select: { academicYearId: true } } } });
+            await this.access(tx,r);const g = await tx.teachingGroup.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { scheme: { select: { academicYearId: true } } } });
             if (!g)
                 throw new NotFoundException();
             const s = await this.snapshot(tx, r, { yearId: g.scheme.academicYearId } as DirectoryQuery, id), row = s.rows[0], where: Prisma.ClassGroupEventWhereInput = { schoolId: r.actor.schoolId, schemeId: row.schemeId, OR: [{ fromGroupId: id }, { toGroupId: id }] };

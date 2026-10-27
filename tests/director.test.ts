@@ -3493,7 +3493,7 @@ describe('group directory: scoped everyday management, exports and privacy',()=>
  });
  it('denies anonymous, unrelated roles, generic assistants, forged scope, CSRF and stale sessions',async()=>{
   const f=await fixture(),anon=new Agent();await anon.prepare();expect((await anon.send('/group-directory/meta')).status).toBe(401);
-  for(const role of ['ACCOUNTANT','PARENT','STUDENT','ASSISTANT']){const a=await otherRole(role);expect((await a.send('/group-directory/meta')).status).toBe(403);expect((await a.send('/group-directory/search','POST',{})).status).toBe(403);expect((await a.send('/group-directory/export','POST',{format:'PRINT'})).status).toBe(403);}
+  for(const role of ['ACCOUNTANT','PARENT','STUDENT','ASSISTANT']){const a=await otherRole(role);expect((await a.send('/group-directory/meta')).status).toBe(403);expect((await a.send('/group-directory/search','POST',{})).status).toBe(403);for(const suffix of ['detail','history','schedule','board'])for(const id of [f.groups[0].id,randomUUID()])expect((await a.send('/group-directory/'+id+'/'+suffix,'POST',{})).status).toBe(403);expect((await a.send('/group-directory/export','POST',{format:'PRINT'})).status).toBe(403);}
   expect((await f.a.send('/group-directory/search','POST',{}, {'x-csrf-token':''})).status).toBe(403);expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),capacity:4,role:'DIRECTOR'})).status).toBe(400);
   expect((await f.a.send('/group-directory/'+randomUUID()+'/detail','POST',{})).status).toBe(404);expect((await f.a.send('/group-directory/search','POST',{yearId:randomUUID()})).status).toBe(404);
  });
@@ -3503,7 +3503,7 @@ describe('group directory: scoped everyday management, exports and privacy',()=>
  });
  it('applies bulk edits atomically, rejects stale versions, incompatible teachers, class overflow and unavailable rooms',async()=>{
   const f=await fixture(),before=await db.teachingGroup.findMany({orderBy:{id:'asc'}});const sorted=[...f.groups].sort((a,b)=>a.id.localeCompare(b.id));const r=await f.a.send('/group-directory/change','POST',{groups:versions(sorted).map((v,i)=>({...v,version:v.version+(i===1?1:0)})),teacherId:f.teacher.id});expect(r.status).toBe(409);expect(await db.groupTeacherAssignment.count()).toBe(0);expect(await db.teachingGroup.findMany({orderBy:{id:'asc'}})).toEqual(before);
-  expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),capacity:5})).status).toBe(409);
+  expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),capacity:5})).status).toBe(409);expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),capacity:2})).status).toBe(409);
   const room=(await f.a.send('/academic/rooms','POST',{code:'GD_SMALL',name:'Synthetic small',capacity:2,type:'GENERAL'})).data;expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),roomId:room.id})).status).toBe(409);
   const bigger=(await f.a.send('/academic/rooms','POST',{code:'GD_ROOM',name:'Synthetic room',capacity:8,type:'GENERAL'})).data;const good=await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),roomId:bigger.id});expect(good.status,JSON.stringify(good.data)).toBe(200);expect((await f.a.send('/group-directory/'+f.groups[0].id+'/detail','POST',{})).data.room.code).toBe('GD_ROOM');
   expect((await f.a.send('/group-directory/change','POST',{groups:versions([f.groups[0]]),teacherId:f.teacher.id})).status).toBe(409);
