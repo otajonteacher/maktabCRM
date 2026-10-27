@@ -1,7 +1,7 @@
 import {SchoolYear} from './students';
 export type CGSubject={id:string;code:string;name:string;splitGroups:boolean;version:number;activeGroups:number};
 export type CGClass={id:string;code:string;grade:number;label:string;capacity:number;version:number;pupils:number};
-export type CGCell={planId:string;classId:string;subjectId:string;schemeId:string|null;mode:string;sourceState?:'ACTIVE'|'INACTIVE'|'DELETED';teacherName?:string|null;startDate:string;endDate:string;groups:number;assigned:number;unassigned:number;missingTeacher:boolean;teachers:string[]};
+export type CGCell={planId:string;version?:number;classId:string;subjectId:string;schemeId:string|null;mode:string;sourceState?:'ACTIVE'|'INACTIVE'|'DELETED';teacherName?:string|null;startDate:string;endDate:string;groups:number;assigned:number;unassigned:number;missingTeacher:boolean;teachers:string[]};
 export type CGMeta={year:SchoolYear;terms:{id:string;order:number;name:string;startDate:string;endDate:string;status:string}[];subjects:CGSubject[];classes:CGClass[];cells:CGCell[]};
 export type CGStudent={id:string;studentNo:string;lastName:string;firstName:string;middleName:string;status:string;groupId:string|null;manual:boolean};
 export type CGGroup={id:string;name:string;code:string;level:string;capacity:number;version:number;teacherId:string|null};

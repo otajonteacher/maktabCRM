@@ -14,10 +14,11 @@ function planTitle(c:CGCell){
  if(c.sourceState==='INACTIVE')return 'Faol bo‘lmagan sxema rejasi';
  return c.mode==='WHOLE_CLASS'?'Butun sinf rejasi':c.mode==='LEVEL_GROUP'?'Daraja guruhi rejasi':'Sinf guruhi rejasi';
 }
-function planHref(yearId:string,c:CGCell){return '/dashboard/groups/plans?'+new URLSearchParams({yearId,classId:c.classId,subjectId:c.subjectId})}
+function planHref(yearId:string,c:CGCell){return '/dashboard/groups/list?'+new URLSearchParams({yearId,classId:c.classId,subjectId:c.subjectId})}
 export function ClassGroupWorkspace(){
  const [years,setYears]=useState<SchoolYear[]>([]),[yearId,setYearId]=useState(''),[meta,setMeta]=useState<CGMeta|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[filter,setFilter]=useState('ALL'),[grade,setGrade]=useState('');
- const [bulk,setBulk]=useState<{classId?:string;subjectId?:string}|null>(null),[schemeId,setSchemeId]=useState(''),[subjects,setSubjects]=useState(false),[columns,setColumns]=useState(false),[visibleIds,setVisibleIds]=useState<string[]|null>(null),[reservation,setReservation]=useState<CGCell|null>(null);
+ const [bulk,setBulk]=useState<{classId?:string;subjectId?:string}|null>(null),[schemeId,setSchemeId]=useState(''),[subjects,setSubjects]=useState(false),[columns,setColumns]=useState(false),[visibleIds,setVisibleIds]=useState<string[]|null>(null),[reservation,setReservation]=useState<CGCell|null>(null),[endReason,setEndReason]=useState(''),[ending,setEnding]=useState(false);
+ useEffect(()=>{const p=new URLSearchParams(window.location.search),id=p.get('schemeId');if(id&&/^[0-9a-f-]{36}$/i.test(id))setSchemeId(id)},[]);
  const scroll=useRef<HTMLDivElement>(null),[edges,setEdges]=useState({left:false,right:false});
  const split=useMemo(()=>meta?.subjects.filter(s=>s.splitGroups)??[],[meta]);
  const shown=useMemo(()=>split.filter(s=>visibleIds===null||visibleIds.includes(s.id)),[split,visibleIds]);
@@ -39,7 +40,7 @@ export function ClassGroupWorkspace(){
  const counts={READY:0,UNASSIGNED:0,UNSPLIT:0};meta?.classes.forEach(c=>split.forEach(s=>counts[state(cell(c.id,s.id))]++));
  const locked=!meta||historical;
  return <div className="school-settings settings-design cg-workspace">
-  <header className="cg-header"><div><p className="ss-help">Sinflar va Guruhlar › Sinf guruhlari</p><h1>Sinf guruhlari</h1><p className="ss-help">Fan rejasi, guruhlar va a’zolik tarixi</p></div>
+  <header className="cg-header"><div><p className="ss-help">Sinflar va Guruhlar › Sinf guruhlari</p><h1>Sinf guruhlari</h1><p className="ss-help">Guruhlar va a’zolik tarixi</p></div>
    <div className="cg-actions"><select aria-label="O‘quv yili" value={yearId} onChange={e=>{setYearId(e.target.value);setMeta(null)}}>{years.map(y=><option key={y.id} value={y.id}>O‘quv yili: {y.name} · {y.status==='ACTIVE'?'Faol':y.status==='DRAFT'?'Reja':'Yopilgan'}</option>)}</select>
     <button className="ss-secondary" disabled={!meta||loading} onClick={()=>setSubjects(true)}><Settings2 size={16}/> Fanlarni sozlash</button>
     <button className="ss-primary" disabled={locked||loading||!split.length} onClick={()=>setBulk({})}><Plus size={17}/> Guruhlarga bo‘lish</button>
@@ -73,9 +74,10 @@ export function ClassGroupWorkspace(){
   {columns&&<Dialog title="Ko‘rinadigan fanlar" className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={()=>setColumns(false)}><p className="ss-help">Bu tanlov faqat jadval ustunlariga ta’sir qiladi. Guruhlarni bo‘lish sozlamasi va saqlangan ma’lumotlar o‘zgarmaydi.</p><div className="cg-actions"><button className="cg-link" onClick={()=>setVisibleIds(null)}>Hammasi</button><button className="cg-link" onClick={()=>setVisibleIds([])}>Tozalash</button></div><div className="cg-subject-list">{split.map(s=><label key={s.id}><input type="checkbox" checked={visibleIds===null||visibleIds.includes(s.id)} onChange={()=>setVisibleIds(ids=>{const current=ids??split.map(s=>s.id);return current.includes(s.id)?current.filter(id=>id!==s.id):[...current,s.id]})}/><span>{s.name}</span></label>)}</div><footer><button className="ss-primary" onClick={()=>setColumns(false)}>Tayyor</button></footer></Dialog>}
   {reservation&&meta&&<Dialog title={(meta.classes.find(c=>c.id===reservation.classId)?.code??'Sinf')+' · '+(meta.subjects.find(s=>s.id===reservation.subjectId)?.name??'Fan')} className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={()=>setReservation(null)}>
    <div className="cg-result"><strong>{planTitle(reservation)}</strong><p>{formatDate(reservation.startDate)} — {formatDate(reservation.endDate)}</p>{reservation.teacherName&&<p>O‘qituvchi: {reservation.teacherName}</p>}</div>
-   <p className="ss-help">Shu davrda fan uchun reja mavjud. Ustiga ikkinchi reja yaratilmaydi. Rejaning davri va holatini fan rejasida ko‘rish mumkin.</p>
+   <p className="ss-help">Shu davrda fan uchun reja mavjud. Ustiga ikkinchi reja yaratilmaydi. Guruhlar ro‘yxatida ushbu sinf va fan bo‘yicha mavjud guruhlar ko‘rinadi.</p>
    <p className="ss-help">Oldingi reja yakunlansa, guruhlarga bo‘lish uning tarixiga tegmasdan bugundan yoki tanlangan kelgusi chorakdan boshlanadi.</p>
-   <footer><button className="ss-secondary" onClick={()=>setReservation(null)}>Yopish</button><Link className="ss-primary" href={planHref(meta.year.id,reservation)}>Fan rejasida ko‘rish →</Link></footer>
+   {!locked&&reservation.mode==='WHOLE_CLASS'&&reservation.version!==undefined&&<form onSubmit={async e=>{e.preventDefault();setEnding(true);try{await api('/groups/plans/'+reservation.planId+'/end',{method:'POST',body:JSON.stringify({version:reservation.version,date:today(),reason:endReason})});setReservation(null);setEndReason('');refresh()}catch(e){setError(cgError(e))}finally{setEnding(false)}}}><label>Butun sinf biriktiruvini yakunlash sababi<input required minLength={5} maxLength={300} value={endReason} disabled={ending} onChange={e=>setEndReason(e.target.value)}/></label><button className="ss-secondary" disabled={ending||endReason.trim().length<5}>Biriktiruvni bugundan yakunlash</button></form>}
+   <footer><button className="ss-secondary" onClick={()=>setReservation(null)}>Yopish</button><Link className="ss-primary" href={planHref(meta.year.id,reservation)}>Guruhlar ro‘yxatida ko‘rish →</Link></footer>
   </Dialog>}
  </div>
 }
