@@ -632,6 +632,7 @@ export class GroupService {
       );
       if (old.deletedAt) throw new NotFoundException();
       this.academic.version(old, b.version);
+      if(old.active&&!b.active){const [minimum]=await tx.$queryRaw<{blocked:boolean}[]>`SELECT public.group_deletion_leaves_one(${old.schemeId}::uuid,${req.actor.schoolId},${old.startDate}::date,${old.endDate}::date,ARRAY[${id}::uuid]) AS blocked`;if(minimum.blocked)throw new GroupError("GROUP_MINIMUM_TWO");}
       if (
         scheme.mode === "INTERNAL_GROUP" &&
         b.active &&
@@ -897,6 +898,8 @@ export class GroupService {
       const s = await this.scheme(tx, req.actor.schoolId, g.schemeId, true);
       if (g.deletedAt) throw new NotFoundException();
       this.academic.version(g, b.version);
+      const [minimum]=await tx.$queryRaw<{blocked:boolean}[]>`SELECT public.group_deletion_leaves_one(${g.schemeId}::uuid,${req.actor.schoolId},${g.startDate}::date,${g.endDate}::date,ARRAY[${id}::uuid]) AS blocked`;
+      if(minimum.blocked)throw new GroupError("GROUP_MINIMUM_TWO");
       const date = dateOnly(schoolToday());
       if (
         (

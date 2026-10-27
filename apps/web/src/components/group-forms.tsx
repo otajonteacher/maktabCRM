@@ -1,4 +1,5 @@
 "use client";
+import {UnusedGroupDelete} from "./unused-group-delete";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 import { Dialog, Reason, useAction } from "./student-controls";
@@ -949,94 +950,7 @@ export function GroupHistory({
   );
 }
 
-export function DeleteGroup({
-  group,
-  onSaved,
-  onClose,
-}: {
-  group: Group;
-  onSaved: () => void;
-  onClose: () => void;
-}) {
-  const action = useAction(),
-    [reason, setReason] = useState(""),
-    [detail, setDetail] = useState<GroupDetail | null>(null),
-    [loadingError, setLoadingError] = useState("");
-  useEffect(() => {
-    const c = new AbortController();
-    api<GroupDetail>("/groups/" + group.id, { signal: c.signal })
-      .then((v) => {
-        if (!c.signal.aborted) setDetail(v);
-      })
-      .catch((e) => {
-        if (!c.signal.aborted)
-          setLoadingError(
-            e instanceof Error ? e.message : "Guruh holati yuklanmadi.",
-          );
-      });
-    return () => c.abort();
-  }, [group.id]);
-  return (
-    <Dialog title="Guruhni o‘chirish" onClose={onClose}>
-      <form
-        aria-busy={action.busy}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void action.run(async () => {
-            await api("/groups/" + group.id + "/delete", {
-              method: "POST",
-              body: JSON.stringify({ version: group.version, reason }),
-            });
-            onSaved();
-          });
-        }}
-      >
-        <p>
-          <strong>
-            {group.code} · {group.name}
-          </strong>
-        </p>
-        <p className="muted">
-          Guruh bo‘sh bo‘lsa, sabab yozib o‘chirishingiz mumkin. Guruh
-          ro‘yxatdan olinadi va sig‘imi bo‘shaydi; oldingi o‘quvchi, o‘qituvchi
-          hamda o‘zgarishlar tarixi saqlanadi.
-        </p>
-        {!detail && !loadingError && (
-          <p role="status">Guruh holati tekshirilmoqda…</p>
-        )}
-        {loadingError && (
-          <p role="alert" className="alert error">
-            {loadingError}
-          </p>
-        )}
-        {!!detail?.blockingMembers && (
-          <p role="alert" className="alert error">
-            Guruhda {detail.blockingMembers} ta amaldagi yoki kelgusi a’zolik
-            bor. Avval o‘quvchilarni taqsimlash jadvalida boshqa guruhga
-            ko‘chiring yoki a’zoliklarini yakunlang. Keyin guruhni
-            o‘chirishingiz mumkin.
-          </p>
-        )}
-        {action.error && (
-          <p className="alert error" role="alert">
-            {action.error}
-          </p>
-        )}
-        <fieldset className="student-fields" disabled={action.busy}>
-          <Reason value={reason} onChange={setReason} />
-          <div className="form-actions">
-            <Button secondary type="button" onClick={onClose}>
-              Bekor qilish
-            </Button>
-            <Button disabled={!detail || !!detail.blockingMembers}>
-              {action.busy ? "O‘chirilmoqda…" : "O‘chirishni tasdiqlash"}
-            </Button>
-          </div>
-        </fieldset>
-      </form>
-    </Dialog>
-  );
-}
+export function DeleteGroup({group,onSaved,onClose}:{group:Group;onSaved:()=>void;onClose:()=>void}){return <UnusedGroupDelete id={group.id} version={group.version} onClose={onClose} onSaved={()=>onSaved()}/>;}
 
 function TeacherReuseNotice({
   teacherId,
