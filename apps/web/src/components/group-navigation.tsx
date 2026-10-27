@@ -5,7 +5,7 @@ import type { GroupMode } from "@/lib/groups";
 const choices = [
   ["INTERNAL_GROUP", "Sinf guruhlari", "internal"],
   ["LEVEL_GROUP", "Daraja guruhlari", "level"],
-  ["PLANS", "Fan rejasi", "plans"],
+  ["PLANS", "Guruhlar ro‘yxati", "list"],
 ] as const;
 export function GroupNavigation({
   active,

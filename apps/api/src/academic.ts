@@ -20,7 +20,7 @@ const messages = {
   TERM_OPEN: 'Chorakni ochish uchun yil faol bo‘lsin va oldingi ochiq chorak yopilsin.',
   CLOSE_TERMS: 'O‘quv yilini yopishdan oldin barcha choraklarni yoping.',
   ROOM_UNSUITABLE: 'Xona faol bo‘lishi va sig‘imi sinf sig‘imidan kam bo‘lmasligi kerak.',
-  ROOM_IN_USE: 'Bu xona faol sinfga biriktirilgan. Avval biriktirishni yoki sinf sig‘imini o‘zgartiring.',
+  ROOM_IN_USE: 'Bu xona faol sinf yoki guruhga biriktirilgan. Avval biriktirishni yoki sinf sig‘imini o‘zgartiring.',
   CLASS_IN_USE: 'Sinfda o‘quvchilar bor. Avval ularni o‘tkazing; sig‘im o‘quvchilar sonidan kam bo‘lmasin.',
   YEAR_ENROLLMENTS: 'O‘quv yili sanalari o‘quvchilarning saqlangan sinf tarixini qamrab olishi kerak.',
   DUPLICATE: 'Shu nom, kod yoki tartibdagi yozuv mavjud. Boshqa qiymat tanlang.',
@@ -123,6 +123,7 @@ export class AcademicService {
     } catch(error) {
       const scheduleError=scheduleDbError(error);if(scheduleError)throw scheduleError;
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if(JSON.stringify(error.meta||{}).includes('Room has active group'))throw new AcademicError('ROOM_IN_USE',409);
         if (error.code==='P2002') throw new AcademicError('DUPLICATE',409);
         if (error.code==='P2003') throw new AcademicError('REFERENCE');
         if (error.code==='P2034') throw new AcademicError('STALE',409);

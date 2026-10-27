@@ -57,7 +57,7 @@ function entries(p: Props): Section[] {
         link('classes', 'Sinflar', 'classes', p.page === 'classes'),
         link('internal', 'Sinf guruhlari', 'groups/internal', p.page === 'groups' && p.groupMode === 'INTERNAL_GROUP'),
         link('level', 'Daraja guruhlari', 'groups/level', p.page === 'groups' && p.groupMode === 'LEVEL_GROUP'),
-        link('plans', 'Fan rejasi', 'groups/plans', p.page === 'plans'),
+        link('group-list', 'Guruhlar ro‘yxati', 'groups/list', p.page === 'group-list'),
       ] },
       link('schedule', 'Dars jadvali', 'schedule', p.page === 'schedule', CalendarDays),
       link('attendance', 'Davomat', 'attendance', p.page === 'attendance', CheckCircle2),

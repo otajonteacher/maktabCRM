@@ -152,6 +152,9 @@ model School {
   menuActiveColor String @default("#fca311")
   buttonColor String @default("#7049df")
   logoBackground String @default("#7049df")
+  groupLoadLow Int @default(2)
+  groupLoadHigh Int @default(5)
+  groupLoadVersion Int @default(0)
   brandingConfigured Boolean @default(false)
   logoSquare Bytes?
   logoWide Bytes?
@@ -343,6 +346,7 @@ model Room {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   classes SchoolClass[]
+  teachingGroups TeachingGroup[]
   @@unique([id, schoolId])
   @@unique([schoolId, code])
   scheduleLessons ScheduleLesson[]
@@ -660,6 +664,9 @@ model ClassTeachingPlan {
   @@unique([id, schoolId])
 }
 model TeachingGroup {
+  @@index([roomId])
+  roomId String? @db.Uuid
+  room Room? @relation(fields: [roomId, schoolId], references: [id, schoolId], onDelete: Restrict)
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   schemeId String @db.Uuid
