@@ -61,6 +61,7 @@ type Row = {
     version: number;
     full: boolean;
     canEdit: boolean;
+    canDelete:boolean;
 };
 type Snapshot = {
     access: {
@@ -136,7 +137,7 @@ export class GroupDirectoryService {
         }
         const rows = mapped.map(({ g, at, teacher, plans, active }) => {
             const students = (byGroup.get(g.id) ?? []).filter(m => m.startDate <= at && m.endDate > at && (active ? ['ACTIVE', 'PROBATION'].includes(m.student.status) : true)).map(m => ({ ...m.student, classId: m.enrollment.classId, classCode: m.enrollment.schoolClass.code })).sort((a, b) => name(a).localeCompare(name(b), 'uz'));
-            return { id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: plans.map(p => p.schoolClass), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: students.length >= g.capacity, canEdit: access.manage && active && g.startDate <= today };
+            return { id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: plans.map(p => p.schoolClass), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: students.length >= g.capacity, canDelete:access.manage&&active&&g.teachers.length===0&&!(byGroup.get(g.id)?.length),canEdit: access.manage && active && g.startDate <= today };
         });
         let unassigned = 0;
         if (access.manage) {
@@ -245,6 +246,7 @@ export class GroupDirectoryService {
                 if (b.archive !== true)
                     this.academic.editable(g.scheme.academicYear.status);
                 const at = new Date(Math.max(today.getTime(), g.startDate.getTime()));
+                if(b.archive){const excluded=b.groups.map(g=>g.id);const [minimum]=await tx.$queryRaw<{blocked:boolean}[]>`SELECT public.group_deletion_leaves_one(${g.schemeId}::uuid,${sid},${g.startDate}::date,${g.endDate}::date,${excluded}::uuid[]) AS blocked`;if(minimum.blocked)throw new SettingsError('Sinf guruhidan bittasini qoldirib bo‘lmaydi. Ikkala guruh foydalanilmagan bo‘lsa, o‘chirish oynasidan foydalaning.',409);}
                 if (b.archive) {
                     if (await tx.groupMember.count({ where: { schoolId: sid, groupId: g.id, startDate: { lt: g.endDate }, endDate: { gt: today } } }) || await tx.scheduleLesson.count({ where: { schoolId: sid, groupId: g.id, endDate: { gt: today } } }))
                         throw new SettingsError('Guruhda amaldagi a’zolik yoki kelgusi dars bor. Avval davrni yakunlang.', 409);

@@ -42,6 +42,7 @@ export type DirGroup = {
     version: number;
     full: boolean;
     canEdit: boolean;
+    canDelete:boolean;
     students?: DirStudent[];
 };
 export type DirMeta = {

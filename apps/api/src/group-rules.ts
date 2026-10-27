@@ -23,6 +23,7 @@ const messages = {
     "Bu o‘qituvchi shu sinf/fan sxemasining boshqa guruhiga tanlangan davrda biriktirilgan. Boshqa o‘qituvchini tanlang.",
   GROUP_CLASS_CAPACITY:
     "Guruhlarning jami sig‘imi sinfdagi faol o‘quvchilar sonidan oshmasin. Qolgan sig‘imni tekshiring.",
+  GROUP_MINIMUM_TWO: "Sinf guruhlaridan bittasini qoldirib bo‘lmaydi. Ikkalasini o‘chirish uchun foydalanilmagan guruhni o‘chirish oynasini oching.",
   GROUP_DELETE_USED:
     "Guruhda amaldagi yoki kelgusi a’zoliklar bor. Avval o‘quvchilarni boshqa guruhga ko‘chiring yoki a’zoliklarini yakunlang, keyin o‘chiring.",
   SCHEME_DELETE_USED:
