@@ -1,0 +1,18 @@
+export type ParentAccess={manage:boolean;finance:boolean;contactOnly:boolean;classIds:string[]|null};
+export type ParentMeta={access:ParentAccess;classes:{id:string;code:string}[];smsReady:boolean};
+export type ParentChild={id:string;linkId:string;studentNo:string;firstName:string;lastName:string;middleName:string;status:string;class:{id:string;code:string;grade:number}|null;relationship:'FATHER'|'MOTHER'|'GUARDIAN';contractOwner:boolean;notifications:boolean;current:boolean;linked?:boolean;scheduled?:boolean;attendance?:number|null;average?:number|null};
+export type ParentFinance={debt:string;nextPayment:{date:string;amount:string}|null;discounts:{kind:string;value:string}[]};
+export type ParentRow={id:string;guardianNo:string;firstName:string;lastName:string;middleName:string;phone:string;secondaryPhone:string;email:string;telegram:string;language:'UZ'|'RU';version:number;active:boolean;cabinet:'ACTIVE'|'NEVER'|'BLOCKED';hasCabinet:boolean;lastLoginAt:string|null;count:number;duplicate:boolean;childrenMore?:number;children:ParentChild[];preferences:{attendance:boolean;grades:boolean;payments:boolean;announcements:boolean;marketing:boolean};finance?:ParentFinance;activity?:{id:string;action:string;actorName:string;createdAt:string}[]};
+export type ParentLimited={id:string;name:string;phone?:string;guardianNo?:string;finance?:ParentFinance};
+export type ParentFilters={q:string;classId?:string;status:string;cabinet:string;children:string;quick:string};
+export type ParentResult={items:(ParentRow|ParentLimited)[];total:number;page:number;limit:number;hasNext:boolean;stats?:{total:number;active:number;multiple:number;never:number;duplicates:number;blocked:number}};
+export type ParentPick={id:string;studentNo:string;firstName:string;lastName:string;middleName:string;status:string;enrollments:{schoolClass:{code:string}}[]};
+export type ChildDraft={student:ParentPick;relationship:'FATHER'|'MOTHER'|'GUARDIAN';contractOwner:boolean};
+export const parentName=(p:{firstName:string;lastName:string;middleName?:string})=>[p.lastName,p.firstName,p.middleName].filter(Boolean).join(' ');
+export const parentRelation={FATHER:'Ota',MOTHER:'Ona',GUARDIAN:'Vasiy'};
+export const parentCabinet={ACTIVE:'Faol',NEVER:'Kirmagan',BLOCKED:'Bloklangan'};
+export const parentPost=(body:unknown)=>({method:'POST',body:JSON.stringify(body)});
+export const parentPhone=(text:string)=>text.replace(/[\s()-]/g,'');
+export const displayPhone=(phone:string)=>/^\+998\d{9}$/.test(phone)?phone.replace(/^(\+998)(\d{2})(\d{3})(\d{2})(\d{2})$/,'$1 $2 $3 $4 $5'):phone;
+export const displayMoney=(amount:string)=>{const [whole,fraction]=amount.split('.');return whole.replace(/\B(?=(\d{3})+(?!\d))/g,' ')+(fraction&&Number(fraction)?','+fraction.replace(/0+$/,''):'')+' so‘m';};
+export const parentChildStatus=(c:ParentChild)=>c.scheduled?'Rejalashtirilgan':c.status==='WITHDRAWN'?'Ketgan':c.status==='GRADUATED'?'Bitirgan':c.status==='READY'?'Qabulga tayyor':c.status==='PAUSED'?'To‘xtatilgan':c.linked===false||!c.current&&c.linked!==true?'Bog‘lanish yopilgan':c.status==='PROBATION'?'Sinovda':'Faol';

@@ -39,7 +39,7 @@ export class CommunicationsService {
    if(pupils.length>10000)fail('Bir yuborishda 10 000 o‘quvchidan oshmasin.',413);
    if(selected&&a.profileKind==='STUDENT'&&pupils.length!==a.ids.length)throw new NotFoundException();
    if(a.type!=='PARENTS'&&!(selected&&a.profileKind==='GUARDIAN'))for(const p of pupils)put({key:'STUDENT:'+p.id,profileKind:'STUDENT',profileId:p.id,userId:p.user?.active?p.userId:null,name:nameOf(p),phone:'',studentIds:[p.id]});
-   const links=await tx.studentGuardian.findMany({where:{schoolId:sid,notifications:true,validFrom:{lte:now},OR:[{validTo:null},{validTo:{gt:now}}],student:{status:'ACTIVE'},...(studentIds||selected&&a.profileKind==='STUDENT'?{studentId:{in:studentIds||a.ids}}:{}),guardian:{active:true,...(selected&&a.profileKind==='GUARDIAN'?{id:{in:a.ids}}:{})}},select:{studentId:true,guardian:{select:{...personSelect,userId:true,phone:true,user:{select:{active:true}}}}},take:20001});
+   const links=await tx.studentGuardian.findMany({where:{schoolId:sid,notifications:true,validFrom:{lte:now},OR:[{validTo:null},{validTo:{gt:now}}],student:{status:{in:['ACTIVE','PROBATION']}},...(studentIds||selected&&a.profileKind==='STUDENT'?{studentId:{in:studentIds||a.ids}}:{}),guardian:{active:true,deletedAt:null,mergedIntoId:null,notifyAnnouncements:true,...(selected&&a.profileKind==='GUARDIAN'?{id:{in:a.ids}}:{})}},select:{studentId:true,guardian:{select:{...personSelect,userId:true,phone:true,user:{select:{active:true}}}}},take:20001});
    if(links.length>20000)fail('Qabul qiluvchilar soni chegaradan oshdi.',413);
    if(selected&&a.profileKind==='GUARDIAN'&&new Set(links.map(l=>l.guardian.id)).size!==a.ids.length)throw new NotFoundException();
    for(const {guardian:p,studentId} of links)put({key:'GUARDIAN:'+p.id,profileKind:'GUARDIAN',profileId:p.id,userId:p.user?.active?p.userId:null,name:nameOf(p),phone:phoneOf(p.phone),studentIds:[studentId]});
@@ -55,7 +55,7 @@ export class CommunicationsService {
   await this.sender(tx,r);const sid=r.actor.schoolId,where={schoolId:sid,...(q.q?{OR:[{firstName:{contains:q.q,mode:'insensitive' as const}},{lastName:{contains:q.q,mode:'insensitive' as const}}]}:{})};
   const [staff,guardians,students,classes,groups,budget]=await Promise.all([
    tx.staffProfile.findMany({where:{...where,active:true},select:personSelect,orderBy:{lastName:'asc'},take:50,skip:(q.page-1)*50}),
-   tx.guardian.findMany({where:{...where,active:true},select:personSelect,orderBy:{lastName:'asc'},take:50,skip:(q.page-1)*50}),
+   tx.guardian.findMany({where:{...where,active:true,deletedAt:null,mergedIntoId:null},select:personSelect,orderBy:{lastName:'asc'},take:50,skip:(q.page-1)*50}),
    tx.student.findMany({where:{...where,status:'ACTIVE'},select:{...personSelect,studentNo:true},orderBy:{lastName:'asc'},take:50,skip:(q.page-1)*50}),
    tx.schoolClass.findMany({where:{schoolId:sid,active:true,academicYear:{status:'ACTIVE'}},select:{id:true,code:true},orderBy:{code:'asc'},take:1000}),
    tx.teachingGroup.findMany({where:{schoolId:sid,active:true,deletedAt:null},select:{id:true,name:true},orderBy:{name:'asc'},take:1000}),
@@ -120,7 +120,7 @@ export class CommunicationsService {
   if(p.profileKind==='STAFF'){const x=await tx.staffProfile.findFirst({where:{id:p.profileId,schoolId:sid,active:true,startDate:{lte:day}},select:{phone:true}});return x?phoneOf(x.phone):''}
   if(p.profileKind!=='GUARDIAN')return '';
   const scope:Prisma.StudentWhereInput=a.type==='CLASS'?{enrollments:{some:{schoolId:sid,classId:a.ids[0],startDate:{lte:day},endDate:{gt:day}}}}:a.type==='GROUP'?{groupMemberships:{some:{schoolId:sid,groupId:a.ids[0],startDate:{lte:day},endDate:{gt:day},enrollment:{startDate:{lte:day},endDate:{gt:day}}}}}:{};
-  const x=await tx.guardian.findFirst({where:{id:p.profileId,schoolId:sid,active:true,students:{some:{schoolId:sid,studentId:{in:p.studentIds},notifications:true,validFrom:{lte:now},OR:[{validTo:null},{validTo:{gt:now}}],student:{status:'ACTIVE',...scope}}}},select:{phone:true}});return x?phoneOf(x.phone):'';
+  const x=await tx.guardian.findFirst({where:{id:p.profileId,schoolId:sid,active:true,deletedAt:null,mergedIntoId:null,notifyAnnouncements:true,students:{some:{schoolId:sid,studentId:{in:p.studentIds},notifications:true,validFrom:{lte:now},OR:[{validTo:null},{validTo:{gt:now}}],student:{status:{in:['ACTIVE','PROBATION']},...scope}}}},select:{phone:true}});return x?phoneOf(x.phone):'';
  }
  dispatch(r:AuthRequest,id:string){return this.core.journal.transaction(r,async tx=>{
   if(!this.sms.ready())fail('SMS provayderi hali sozlanmagan.',503);

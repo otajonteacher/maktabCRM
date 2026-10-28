@@ -52,6 +52,7 @@ export class PupilImportService implements OnModuleDestroy{
   const history=await tx.classEnrollment.findMany({where:{schoolId:r.actor.schoolId,classId:{in:classes.map(c=>c.id)},startDate:{lt:nextDate(year.endDate)},endDate:{gt:year.startDate}},select:{classId:true,startDate:true,endDate:true},take:50001});
   if(history.length>50000)throw new SettingsError('Sinf tarixi hajmi katta. Importni toraytiring.',413);
   const ranges=new Map<string,{start:number;end:number}[]>();for(const e of history){const list=ranges.get(e.classId)||[];list.push({start:e.startDate.getTime(),end:e.endDate.getTime()});ranges.set(e.classId,list)}
+  const normalizedPhones=input.map(v=>normalizeStaffPhone(v.values[10]?.trim()??'')).filter((phone):phone is string=>typeof phone==='string');const phones=[...new Set(normalizedPhones)];const contacts=await tx.guardian.findMany({where:{schoolId:r.actor.schoolId,phone:{in:phones},mergedIntoId:null,deletedAt:null},select:{phone:true,active:true},take:10001});if(contacts.length>10000)throw new SettingsError('Vasiylar tekshiruvi hajmi katta.',413);const phoneCounts=new Map<string,number>();for(const g of contacts)phoneCounts.set(g.phone,(phoneCounts.get(g.phone)??0)+1);const inactivePhones=new Set(contacts.filter(g=>!g.active).map(g=>g.phone));
   const seen=new Set<string>(),rows:PreviewRow[]=[];
   for(const row of input){
    const [lastName,firstName,middle,sex,born,code,relation,gLast,gFirst,gMiddle,phone,telegram,email,start,state,end,note]=row.values.map(v=>v.trim()),issues:string[]=[];
@@ -61,6 +62,7 @@ export class PupilImportService implements OnModuleDestroy{
    const relationship=({'ota':'FATHER','ona':'MOTHER','vasiy':'GUARDIAN','father':'FATHER','mother':'MOTHER','guardian':'GUARDIAN'} as Record<string,string>)[clean(relation)];
    const target=byCode.get(code.toUpperCase());
    const contact=plainToInstance(PupilContact,{lastName:gLast,firstName:gFirst,middleName:missing(gMiddle)?'':gMiddle,phone:normalizeStaffPhone(phone),relationship,email,telegram});
+   if((phoneCounts.get(contact.phone)??0)>1)issues.push('Bu telefonli ota-onalar takrorlangan. Avval Ota-onalar sahifasida birlashtiring.');if(inactivePhones.has(contact.phone))issues.push('Bu telefonli ota-ona faol emas. Avval uning kartasini tekshiring.');
    const body=plainToInstance(PupilBody,{lastName,firstName,middleName:missing(middle)?'':middle,birthDate:date(born),gender,classId:target?.id||'',admissionDate:date(start,today),status,departureDate:date(end)||null,departureNote:note,contacts:[contact]});
    const errors=await validate(body,{whitelist:true,forbidNonWhitelisted:true,validationError:{target:false,value:false}});
    const labels:Record<string,string>={lastName:'Familiya',firstName:'Ism',birthDate:'Tug‘ilgan sana',gender:'Jinsi',classId:'Sinf',admissionDate:'Qabul sanasi',status:'Holati',departureDate:'Ketgan sana',contacts:'Vasiy ma’lumotlari'};

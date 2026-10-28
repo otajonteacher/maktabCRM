@@ -37,8 +37,9 @@ export class SecurityGuard implements CanActivate {
     }
     // Role authorization still runs first. A withdrawn pupil cannot use any
     // authenticated endpoint even if a stale or newly issued cookie exists.
+    if(session.user.role==='PARENT'){const [parent]=await this.db.$queryRaw<{id:string}[]>`SELECT g.id FROM "Guardian" g WHERE g."schoolId"=${session.user.schoolId} AND g."userId"=${session.user.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND g."mergedIntoId" IS NULL AND parent_has_current_child(g.id,g."schoolId",${now}::timestamp)`;if(!parent)throw new UnauthorizedException();}
     if(session.user.role==='STUDENT'&&await this.db.student.count({where:{schoolId:session.user.schoolId,userId:session.user.id,status:{in:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
-    if(session.user.mustChangePassword&&!this.reflector.getAllAndOverride<boolean>('passwordSetup',[context.getHandler(),context.getClass()]))throw new UserError('PASSWORD_CHANGE_REQUIRED',403);
+    if(session.user.role!=='PARENT'&&session.user.mustChangePassword&&!this.reflector.getAllAndOverride<boolean>('passwordSetup',[context.getHandler(),context.getClass()]))throw new UserError('PASSWORD_CHANGE_REQUIRED',403);
     // Update only if the same session remains valid; revocation/deletion cannot be bypassed.
     if (req.get('x-background-refresh') !== '1') {
       const touched = await this.db.session.updateMany({where: {id: session.id, expiresAt: {gt: now}, lastSeenAt: {gt: new Date(now.getTime() - 30 * 60_000)}}, data: {lastSeenAt: now}});

@@ -1,3 +1,5 @@
+import {SettingsError} from './settings-rules';
+import {guardianByPhone} from './guardian-identity';
 import {
   Body,
   BadRequestException,
@@ -302,7 +304,7 @@ export class StudentService {
       })
     )
       throw new StudentError("GUARDIAN_LINK", 409);
-    const guardian = await tx.guardian.create({
+    const guardian = await guardianByPhone(tx,req.actor.schoolId,body.phone) ?? await tx.guardian.create({
       data: { schoolId: req.actor.schoolId, ...this.contactData(body) },
       select: { id: true },
     });
@@ -596,6 +598,7 @@ export class StudentService {
   }
   createGuardian(req: AuthRequest, body: GuardianBody) {
     return this.academic.write(req, async (tx) => {
+      if(await guardianByPhone(tx,req.actor.schoolId,body.phone)) throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);
       const row = await tx.guardian.create({
         data: {
           schoolId: req.actor.schoolId,
@@ -618,6 +621,7 @@ export class StudentService {
     return this.academic.write(req, async (tx) => {
       const old = await this.guardian(tx, req.actor.schoolId, id);
       this.academic.version(old, body.version);
+      if(body.phone!==old.phone){const existing=await guardianByPhone(tx,req.actor.schoolId,body.phone);if(existing&&existing.id!==id)throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);}
       const linked = await tx.studentGuardian.count({
         where: { guardianId: id, schoolId: req.actor.schoolId, validTo: null },
       });

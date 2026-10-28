@@ -470,6 +470,20 @@ model Guardian {
   secondaryPhone String @default("")
   email String @default("")
   telegram String @default("")
+  guardianNo String @default(dbgenerated("NULL::text"))
+  // Legacy duplicate contacts remain visible for an explicit, audited merge.
+  // New/changed telephone identities are reserved by a protected trigger.
+  phoneKey String?
+  language String @default("UZ")
+  cabinetBlocked Boolean @default(false)
+  lastLoginAt DateTime? @db.Timestamp(3)
+  notifyAttendance Boolean @default(true)
+  notifyGrades Boolean @default(true)
+  notifyPayments Boolean @default(true)
+  notifyAnnouncements Boolean @default(true)
+  notifyMarketing Boolean @default(true)
+  mergedIntoId String? @db.Uuid
+  deletedAt DateTime? @db.Timestamptz(3)
   active Boolean @default(true)
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -477,6 +491,35 @@ model Guardian {
   @@unique([id, schoolId])
   @@index([schoolId, active, createdAt, id])
   @@unique([userId, schoolId])
+  @@unique([schoolId, guardianNo])
+  @@unique([schoolId, phoneKey])
+}
+model GuardianNumberCounter {
+  schoolId String @id
+  nextValue BigInt @default(1)
+}
+model ParentOtp {
+  id String @id @default(uuid()) @db.Uuid
+  guardianId String @db.Uuid
+  schoolId String
+  phoneHash String
+  codeHash String
+  securityVersion Int
+  attempts Int @default(0)
+  expiresAt DateTime @db.Timestamp(3)
+  consumedAt DateTime? @db.Timestamp(3)
+  createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+  @@index([phoneHash, createdAt])
+  @@index([guardianId, createdAt])
+}
+model ParentActivity {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  guardianId String @db.Uuid
+  action String
+  actorName String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, guardianId, createdAt])
 }
 model StudentGuardian {
   id String @id @default(uuid()) @db.Uuid
@@ -490,6 +533,7 @@ model StudentGuardian {
   primaryContact Boolean @default(false)
   financialAccess Boolean @default(false)
   notifications Boolean @default(false)
+  contractOwner Boolean @default(false)
   confirmedById String @db.Uuid
   confirmedBy User @relation(fields: [confirmedById, schoolId], references: [id, schoolId], onDelete: Restrict)
   validFrom DateTime @default(now()) @db.Timestamptz(3)

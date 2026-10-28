@@ -105,7 +105,7 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
   const audits=await db.auditEvent.findMany({where:{action:'USER_CREATED'}});expect(audits).toHaveLength(5);expect(JSON.stringify(audits,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain(initialPassword);expect(JSON.stringify(audits,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain('$argon2');
  });
  it('requires first-login MFA and password replacement before private APIs, then rejects the old password and sessions',async()=>{
-  const {user}=await newUser();const n=new Agent();await n.prepare();expect((await n.send('/auth/login','POST',{login:user.login,password:initialPassword})).data.next).toBe('enroll');expect(await db.session.count({where:{userId:user.id}})).toBe(0);
+  const {user}=await newUser('STUDENT');const n=new Agent();await n.prepare();expect((await n.send('/auth/login','POST',{login:user.login,password:initialPassword})).data.next).toBe('enroll');expect(await db.session.count({where:{userId:user.id}})).toBe(0);
   const setup=await n.send('/auth/setup');expect(setup.status).toBe(200);const mfa=await n.send('/auth/mfa','POST',{code:totp(setup.data.secret).generate()});expect(mfa.status).toBe(201);expect((await n.send('/auth/me')).data.mustChangePassword).toBe(true);
   const denied=await n.send('/journal/mine');expect(denied.status).toBe(403);expect(denied.data.code).toBe('PASSWORD_CHANGE_REQUIRED');
   expect((await n.send('/auth/password','POST',{currentPassword:initialPassword,password:initialPassword})).status).toBe(400);
@@ -228,7 +228,7 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
    expect((await db.user.findUnique({where:{id:u.id}})).active).toBe(true);expect(await db.session.count({where:{id:s.id}})).toBe(1);
   }finally{
    await migration.query('DELETE FROM "Session" WHERE "userId" IN(SELECT "id" FROM "User" WHERE "schoolId"=$1)',['synthetic-user-other-school']);
-   await migration.query('DELETE FROM "Guardian" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "School" WHERE "id"=$1',['synthetic-user-other-school']);
+   await migration.query('DELETE FROM "Guardian" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "GuardianNumberCounter" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "School" WHERE "id"=$1',['synthetic-user-other-school']);
    await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
   }
  });

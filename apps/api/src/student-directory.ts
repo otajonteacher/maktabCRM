@@ -1,3 +1,4 @@
+import {guardianByPhone} from './guardian-identity';
 import {Body,Controller,Delete,Get,HttpCode,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
 import {Response} from 'express';
 import {Prisma,StudentStatus} from '@prisma/client';
@@ -71,6 +72,7 @@ export class StudentDirectoryService {
    const old=await tx.guardian.findFirst({where:{id:b.guardianId,schoolId:r.actor.schoolId,active:true},select:{...contactFields,secondaryPhone:true}});
    if(!old)throw new NotFoundException();if(b.version===undefined||old.version!==b.version)throw new AcademicError('STALE',409);
    // Reuse is explicit and never grants account, financial or notification access.
+   if(b.phone!==old.phone){const existing=await guardianByPhone(tx,r.actor.schoolId,b.phone);if(existing&&existing.id!==old.id)throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);}
    const data=this.students.contactData(b);
    if(Object.keys(data).some(k=>data[k as keyof typeof data]!==old[k as keyof typeof old])){
     await tx.guardian.update({where:{id:old.id,schoolId:r.actor.schoolId,version:b.version},data:{...data,version:{increment:1}}});
@@ -78,6 +80,7 @@ export class StudentDirectoryService {
    }
    return old.id;
   }
+  const existing=await guardianByPhone(tx,r.actor.schoolId,b.phone);if(existing)return existing.id;
   return (await tx.guardian.create({data:{schoolId:r.actor.schoolId,...this.students.contactData(b)},select:{id:true}})).id;
  }
  async contacts(tx:Prisma.TransactionClient,r:AuthRequest,id:string,b:PupilContact[]){

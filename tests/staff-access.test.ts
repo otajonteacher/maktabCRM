@@ -59,8 +59,8 @@ describe('staff account cards and teacher password authentication',()=>{
  it('limits passwordless-current setup to authenticated mandatory teachers and rolls back on audit failure or stale proof',async()=>{
   const body={password:'Synthetic-first-setup-new-2026!'},anonymous=new Agent();await anonymous.prepare();
   expect((await anonymous.send('/auth/password','POST',body)).status).toBe(401);
-  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','TEACHER','PARENT','STUDENT'])expect((await f[role].send('/auth/password','POST',body)).status).toBe(403);
-  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:true}});expect((await f[role].send('/auth/password','POST',body)).status).toBe(403);await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:false}})}
+  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','TEACHER','PARENT','STUDENT'])expect((await f[role].send('/auth/password','POST',body)).status).toBe(role==='PARENT'?401:403);
+  for(const role of ['DIRECTOR','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:true}});expect((await f[role].send('/auth/password','POST',body)).status).toBe(role==='PARENT'?401:403);await fixtures.user.update({where:{id:f.users[role].id},data:{mustChangePassword:false}})}
   await fixtures.user.update({where:{id:f.users.TEACHER.id},data:{mustChangePassword:true}});
   expect((await f.TEACHER.send('/auth/password','POST',body,{'x-csrf-token':'invalid'})).status).toBe(403);
   const service=app.get(UsersService);vi.spyOn(service,'record').mockRejectedValueOnce(Error('Synthetic audit unavailable'));
@@ -117,7 +117,7 @@ describe('staff account cards and teacher password authentication',()=>{
  });
  it('rejects anonymous, every non-director creation, overposted roles, duplicate/oversized IDs, archived and missing profiles',async()=>{
   const p=await profile(),body={profileIds:[p.id],reason},anon=new Agent();await anon.prepare();expect((await anon.send('/staff-access')).status).toBe(401);
-  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){expect((await f[role].send('/staff-access')).status).toBe(403);expect((await f[role].send('/staff-access/teachers','POST',body)).status).toBe(403);expect((await f[role].send('/staff-access/'+f.users.TEACHER.id+'/temporary-password','POST',{version:0,reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(403)}
+  for(const role of ['TEACHER','ASSISTANT','ACCOUNTANT','PARENT','STUDENT']){expect((await f[role].send('/staff-access')).status).toBe(role==='PARENT'?401:403);expect((await f[role].send('/staff-access/teachers','POST',body)).status).toBe(403);expect((await f[role].send('/staff-access/'+f.users.TEACHER.id+'/temporary-password','POST',{version:0,reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(403)}
   for(const extra of [{profileIds:[p.id,p.id]},{profileIds:[]},{profileIds:Array.from({length:26},()=>randomUUID())},{role:'DIRECTOR'},{password:'malicious'}])expect((await f.a.send('/staff-access/teachers','POST',{...body,...extra})).status).toBe(400);
   expect((await f.a.send('/staff-access/teachers','POST',body,{'x-csrf-token':'invalid'})).status).toBe(403);await fixtures.staffProfile.update({where:{id:p.id},data:{active:false,endDate:new Date('2026-10-18')}});expect((await f.a.send('/staff-access/teachers','POST',body)).status).toBe(409);expect((await f.a.send('/staff-access/teachers','POST',{profileIds:[randomUUID()],reason})).status).toBe(409);
  });
