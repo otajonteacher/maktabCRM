@@ -8,6 +8,7 @@ import {CGMeta,CGCell,cgError} from '@/lib/class-groups';
 import {catalog,Dialog} from './student-controls';
 import {ClassGroupBulkDialog} from './class-group-bulk';
 import {ClassGroupBoard} from './class-group-board';
+import {GroupSubjectSettingsDialog} from './group-subject-settings-dialog';
 const formatDate=(v:string)=>v.slice(0,10).split('-').reverse().join('.');
 function planTitle(c:CGCell){
  if(c.sourceState==='DELETED')return 'Eski sxemaga bog‘langan reja';
@@ -84,7 +85,7 @@ export function ClassGroupWorkspace(){
 export function ClassGroupSubjects({meta,onClose,onSaved}:{meta:CGMeta;onClose:()=>void;onSaved:()=>void}){
  const [rows,setRows]=useState(meta.subjects),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function toggle(id:string){if(busy)return;const s=rows.find(s=>s.id===id)!;setBusy(true);setError('');try{const result=await api<{id:string;splitGroups:boolean;version:number}>('/class-groups/subjects/'+id,{method:'PATCH',body:JSON.stringify({splitGroups:!s.splitGroups,version:s.version})});setRows(r=>r.map(v=>v.id===id?{...v,...result}:v));onSaved()}catch(e){setError(cgError(e))}finally{setBusy(false)}}
- return <Dialog title="Guruhlarga bo‘linadigan fanlar" className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={onClose}><p className="ss-help">Bu yerda fanning guruhlarga bo‘linishi sozlanadi. Faqat ustunini yashirish uchun “Ko‘rinadigan fanlar” tanlovidan foydalaning.</p>{error&&<p className="alert error" role="alert">{error}</p>}<div className="cg-subject-list" aria-busy={busy}>{rows.map(s=><label key={s.id}><input type="checkbox" checked={s.splitGroups} disabled={busy||s.splitGroups&&(s.activeGroups??0)>0} onChange={()=>void toggle(s.id)}/><span>{s.name}<small>{(s.activeGroups??0)>0?s.activeGroups+' ta amaldagi guruh bor · guruhlarni saqlash uchun belgi olinmaydi':s.code}</small></span></label>)}</div><footer><button className="ss-secondary" disabled={busy} onClick={onClose}>Yopish</button></footer></Dialog>
+ return <GroupSubjectSettingsDialog title="Guruhlarga bo‘linadigan fanlar" description="Bu yerda fanning guruhlarga bo‘linishi sozlanadi. Faqat ustunini yashirish uchun “Ko‘rinadigan fanlar” tanlovidan foydalaning." rows={rows.map(s=>({id:s.id,name:s.name,code:s.code,checked:s.splitGroups,activeGroups:s.activeGroups}))} busy={busy} error={error} onToggle={id=>void toggle(id)} onClose={onClose}/>;
 }
 export function ClassGroupSubjectSettings({yearId}:{yearId:string}){
  const [meta,setMeta]=useState<CGMeta|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');

@@ -9,6 +9,7 @@ import { cgError } from '@/lib/class-groups';
 import { staffDownload } from '@/lib/staff-directory';
 import { catalog, Dialog } from './student-controls';
 import { UnusedGroupDelete } from './unused-group-delete';
+import { GroupSubjectSettingsDialog } from './group-subject-settings-dialog';
 const post = (b: unknown) => ({ method: 'POST', body: JSON.stringify(b) });
 const name = (s: {
     lastName: string;
@@ -33,14 +34,15 @@ export function LevelGroupWorkspace() {
  {data?.cards.map(s => <section className="lg-card" key={s.id}><header><div><h2>{s.subject.name} <code>{s.code}</code></h2><p>{s.gradeFrom}–{s.gradeTo}-sinflar · {s.classes} sinf ({s.classCodes?.join(', ')}) · {s.period.toLocaleLowerCase('uz')} · {s.levels.length} daraja · {s.groups} guruh</p></div><div className="lg-card-total"><span className={'lg-badge ' + (s.assigned < s.total ? 'warning' : 'success')}>{s.total - s.assigned ? `${s.total - s.assigned} ta biriktirilmagan` : '✓ Tayyor'}</span><p><strong>{s.assigned}</strong> / {s.total} biriktirilgan</p></div></header><div className={'lg-progress ' + (s.assigned < s.total ? 'warning' : 'success')}><i style={{ width: (s.total ? s.assigned / s.total * 100 : 0) + '%' }}/></div><footer><div className="lg-level-chips">{s.levels.map(l => <span key={l.id}><strong>{l.name}</strong> {l.count} · {l.groups} guruh</span>)}</div>{s.managed && <button className="cg-link" onClick={() => { setInitialEdit(true); setBoard(s.id); }}>Tahrirlash</button>}<button className={s.assigned < s.total ? 'ss-primary' : 'ss-secondary'} onClick={() => setBoard(s.id)}>{s.assigned < s.total ? 'Taqsimlash' : 'Ochish'} →</button></footer>{!s.managed && <p className="ss-help">Avvalgi sxema. Tarix va mavjud guruhlar saqlangan. <Link href="/dashboard/groups/list">Guruhlar ro‘yxatidan boshqaring →</Link></p>}</section>)}
  <p className="lg-note">Daraja guruhi fani sxemadagi hamma sinflarning jadvalida <strong>bir vaqtda</strong> qo‘yiladi. Barcha guruhlar <Link href="/dashboard/groups/list">“Guruhlar ro‘yxati”</Link>da “Daraja” turi bilan ko‘rinadi.</p>
  {create && data && <LevelCreateDialog meta={data} close={() => setCreate(false)} saved={id => { setCreate(false); setBoard(id); refresh(); }}/>}
- {settings && data && <LevelSubjects subjects={data.subjects} close={() => {setSettings(false);refresh();}}/>}
+ {settings && data && <LevelSubjects meta={data} close={() => {setSettings(false);refresh();}}/>}
 
  </div>;
 }
-function LevelSubjects({subjects,close}:{subjects:LGMeta['subjects'];close:()=>void}){
- const [items,setItems]=useState(subjects),[busy,setBusy]=useState(''),[error,setError]=useState(''),[q,setQ]=useState('');
- async function toggle(id:string,checked:boolean){const s=items.find(s=>s.id===id)!;setBusy(id);setError('');try{const v=await api<{version:number}>('/level-groups/subjects/'+id,{method:'PATCH',body:JSON.stringify({version:s.version,levelGroups:checked})});setItems(items.map(x=>x.id===id?{...x,levelGroups:checked,version:v.version}:x));}catch(e){setError(cgError(e));}finally{setBusy('');}}
- return <Dialog title="Daraja bo‘yicha bo‘linadigan fanlar" onClose={()=>!busy&&close()} className="lg-dialog lg-subject-dialog school-settings settings-design"><p>Faqat belgilangan fanlar daraja sxemasi yaratishda ko‘rinadi.</p><input aria-label="Fan qidirish" placeholder="Fan qidirish…" value={q} onChange={e=>setQ(e.target.value)}/>{error&&<p role="alert" className="alert error">{error}</p>}<div className="lg-subject-list">{items.filter(s=>s.name.toLocaleLowerCase('uz').includes(q.toLocaleLowerCase('uz'))).map(s=><label className="lg-subject-check" key={s.id}><input type="checkbox" disabled={!!busy} checked={s.levelGroups} onChange={e=>void toggle(s.id,e.target.checked)}/><span>{s.name}{busy===s.id?' · Saqlanmoqda…':''}</span></label>)}</div><footer><span className="ss-help">{items.filter(s=>s.levelGroups).length} ta fan tanlangan · avtomatik saqlanadi</span><button className="ss-secondary" disabled={!!busy} onClick={close}>Tayyor</button></footer></Dialog>;
+function LevelSubjects({meta,close}:{meta:LGMeta;close:()=>void}){
+ const [items,setItems]=useState(meta.subjects),[busy,setBusy]=useState(''),[error,setError]=useState('');
+ async function toggle(id:string){if(busy)return;const s=items.find(s=>s.id===id)!;setBusy(id);setError('');try{const v=await api<{version:number}>('/level-groups/subjects/'+id,{method:'PATCH',body:JSON.stringify({version:s.version,levelGroups:!s.levelGroups})});setItems(rows=>rows.map(x=>x.id===id?{...x,levelGroups:!s.levelGroups,version:v.version}:x));}catch(e){setError(cgError(e));}finally{setBusy('');}}
+ const rows=items.map(s=>({id:s.id,name:s.name,code:s.code,checked:s.levelGroups,activeGroups:['ACTIVE','DRAFT'].includes(meta.year.status)?meta.cards.filter(c=>c.subject.id===s.id).reduce((n,c)=>n+c.groups,0):0}));
+ return <GroupSubjectSettingsDialog title="Daraja bo‘yicha bo‘linadigan fanlar" description="Bu yerda fanning daraja bo‘yicha bo‘linishi sozlanadi. Belgilangan fanlar daraja sxemasi yaratishda ko‘rinadi." rows={rows} busy={!!busy} error={error} onToggle={id=>void toggle(id)} onClose={()=>!busy&&close()}/>;
 }
 function LevelCreateDialog({ meta, close, saved }: {
     meta: LGMeta;
