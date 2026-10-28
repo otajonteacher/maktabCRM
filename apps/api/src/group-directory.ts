@@ -14,6 +14,7 @@ import { workbookParts, worksheet, XLSX_MIME } from './xlsx-workbook';
 import { zipParts } from './teacher-xlsx';
 import {scheduleDbError} from './schedule-rules';
 import { digest } from './crypto';
+import {sortedGroupClasses,compareDirectoryGroups} from './group-directory-order';
 type Tx = Prisma.TransactionClient;
 type Person = {
     id: string;
@@ -138,8 +139,8 @@ export class GroupDirectoryService {
         }
         const rows = mapped.map(({ g, at, teacher, plans, active }) => {
             const students = (byGroup.get(g.id) ?? []).filter(m => m.startDate <= at && m.endDate > at && (active ? ['ACTIVE', 'PROBATION'].includes(m.student.status) : true)).map(m => ({ ...m.student, classId: m.enrollment.classId, classCode: m.enrollment.schoolClass.code })).sort((a, b) => name(a).localeCompare(name(b), 'uz'));
-            return { capacityManaged:g.scheme.levelManaged, cancelledAt:g.cancelledAt?.toISOString()??null, id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: (plans.length?plans:g.scheme.plans).map(p => p.schoolClass), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: g.capacity>0 && students.length >= g.capacity, canDelete:access.manage&&active&&g.teachers.length===0&&!(byGroup.get(g.id)?.length),canEdit: access.manage && active && g.startDate <= today };
-        });
+            return { capacityManaged:g.scheme.levelManaged, cancelledAt:g.cancelledAt?.toISOString()??null, id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: sortedGroupClasses((plans.length?plans:g.scheme.plans).map(p => p.schoolClass)), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: g.capacity>0 && students.length >= g.capacity, canDelete:access.manage&&active&&g.teachers.length===0&&!(byGroup.get(g.id)?.length),canEdit: access.manage && active && g.startDate <= today };
+        }).sort(compareDirectoryGroups);
         let unassigned = 0;
         if (access.manage) {
             const schemeIds = [...new Set(rows.filter(g => g.active).map(g => g.schemeId))];

@@ -1,4 +1,5 @@
 "use client";
+import { NumberInput } from './number-input';
 import { FormEvent, useEffect, useState } from "react";
 import { Plus, Trash2, Clock3, ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
@@ -360,8 +361,7 @@ export function BellForm({
           <div className="schedule-generator-fields">
             <label>
               Darslar soni
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={30}
                 value={count}
@@ -378,8 +378,7 @@ export function BellForm({
             </label>
             <label>
               Dars (daqiqa)
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={180}
                 value={duration}
@@ -388,8 +387,7 @@ export function BellForm({
             </label>
             <label>
               Tanaffus (daqiqa)
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={120}
                 value={gap}

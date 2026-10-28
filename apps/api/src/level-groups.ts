@@ -112,8 +112,23 @@ export class LevelGroupService implements OnModuleDestroy {
             return { year, subjects, recommendations: recommendationCount ? { count: recommendationCount, days, schemeId: recommendationScheme } : null, classes: classes.map(c => ({ ...c, pupils: c._count.enrollments })), terms, cards, stats: { schemes: cards.length, groups: totalGroups, assigned, unassigned } };
         });
     }
+    private codeBase(subject:string,classes:{code:string;grade:number}[],tail=''){
+        const sorted=[...new Map(classes.map(c=>[c.code,c])).values()].sort((a,b)=>a.grade-b.grade||a.code.localeCompare(b.code,'uz',{numeric:true}));
+        const joined=sorted.map(c=>c.code).join('_'),grades=sorted.map(c=>c.grade),range=Math.min(...grades)+'-'+Math.max(...grades);
+        const scope=(joined.length<=12?joined:range)||'DARAJA';
+        return subject.toUpperCase().slice(0,Math.max(1,32-scope.length-tail.length-1))+'-'+scope+tail;
+    }
     private async unusedGroupCode(tx:Tx,sid:string,base:string){
-        let code=base;while(await tx.teachingGroup.count({where:{schoolId:sid,code}}))code=base.slice(0,30)+'-'+randomBytes(4).toString('hex').toUpperCase();return code;
+        const reserved=await tx.teachingGroup.findMany({where:{schoolId:sid,OR:[{code:base},{code:{startsWith:base+'-'}}]},select:{code:true},take:10001});
+        if(reserved.length>10000)throw error('Guruh kodi chegaradan oshdi. Boshqa fan kodi bilan sxema yarating.');
+        const used=new Set(reserved.map(g=>g.code));let code=base,n=2;while(used.has(code))code=base+'-'+n++;
+        return code;
+    }
+    private async unusedSchemeCode(tx:Tx,yearId:string,base:string){
+        const reserved=await tx.groupScheme.findMany({where:{academicYearId:yearId,OR:[{code:base},{code:{startsWith:base+'-'}}]},select:{code:true},take:10001});
+        if(reserved.length>10000)throw error('Sxema kodi chegaradan oshdi.');
+        const used=new Set(reserved.map(s=>s.code));let code=base,n=2;while(used.has(code))code=base+'-'+n++;
+        return code;
     }
     private period(s: {
         startDate: Date;
@@ -279,7 +294,7 @@ export class LevelGroupService implements OnModuleDestroy {
             n=Math.max(1,n);
             for(let i=gs.length;i<n;i++){
                 const number=s.groups.filter(g=>g.levelId===l.id).length+(i-gs.length)+1;
-                const g={id:'NEW-'+l.ordinal+'-'+i,levelId:l.id,capacity:0,name:l.name+' · '+number+'-guruh',code:s.subject.code.toUpperCase().slice(0,24)+'-D'+l.ordinal+'-G'+number};
+                const g={id:'NEW-'+l.ordinal+'-'+i,levelId:l.id,capacity:0,name:l.name+' · '+number+'-guruh',code:this.codeBase(s.subject.code,state.plans.map(p=>p.schoolClass),'-D'+l.ordinal+'-G'+number)};
                 newGroups.push(g);
             }
             const all=[...gs,...newGroups.filter(g=>g.levelId===l.id)];
@@ -383,9 +398,7 @@ export class LevelGroupService implements OnModuleDestroy {
                 const b = i.create, p = await this.createPlan(tx, r, b);
                 if (p.fingerprint !== fingerprint)
                     throw error('Ma’lumotlar o‘zgargan. Natijani qayta tekshiring.');
-                let code = (p.subject.code.toUpperCase().slice(0, 20) + '-' + b.gradeFrom + '-' + b.gradeTo).slice(0, 32);
-                if (await tx.groupScheme.count({ where: { academicYearId: b.yearId, code } }))
-                    code += '-' + randomBytes(3).toString('hex').toUpperCase();
+                const code=await this.unusedSchemeCode(tx,b.yearId,this.codeBase(p.subject.code,p.classes));
                 const s = await tx.groupScheme.create({ data: { schoolId: r.actor.schoolId, academicYearId: b.yearId, subjectId: b.subjectId, mode: 'LEVEL_GROUP', workspaceManaged: true, levelManaged: true, levelBudgetManaged:true, levelClassIds:p.classes.map(c=>c.id).sort(), levelPool:p.enrollments.length, gradeFrom: b.gradeFrom, gradeTo: b.gradeTo, levelCapacity: b.capacity, code, name: (p.subject.name + ' · ' + b.gradeFrom + '–' + b.gradeTo + ' · daraja guruhlari').slice(0, 100), startDate: p.start, endDate: p.end } });
                 resultId = s.id;
                 const plans = await Promise.all(p.classes.map(c => tx.classTeachingPlan.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, classId: c.id, subjectId: b.subjectId, mode: 'LEVEL_GROUP', startDate: p.start, endDate: p.end } })));
@@ -393,7 +406,7 @@ export class LevelGroupService implements OnModuleDestroy {
                 for (let index = 0; index < b.levels.length; index++) {
                     const l = b.levels[index], level = await tx.groupLevel.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, seats:p.quotas[index], ordinal: index + 1, code: p.subject.code.toUpperCase().slice(0, 24) + '-D' + (index + 1), name: l.name.trim(), minimum: l.minimum, maximum: l.maximum } }), ids: string[] = [];
                     for (let n = 1; n <= p.groupCounts[index]; n++) {
-                        const g = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, levelId: level.id, level: level.name, code: await this.unusedGroupCode(tx,r.actor.schoolId,p.subject.code.toUpperCase().slice(0,24)+'-D'+(index+1)+'-G'+n), name: level.name + ' · ' + n + '-guruh', capacity: p.capacities[index][n-1], startDate: p.start, endDate: p.end } });
+                        const g = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, levelId: level.id, level: level.name, code: await this.unusedGroupCode(tx,r.actor.schoolId,this.codeBase(p.subject.code,p.classes,'-D'+(index+1)+'-G'+n)), name: level.name + ' · ' + n + '-guruh', capacity: p.capacities[index][n-1], startDate: p.start, endDate: p.end } });
                         ids.push(g.id);
                     }
                     groupIds.set(String(index), ids);
