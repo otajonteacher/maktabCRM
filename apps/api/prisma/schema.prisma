@@ -695,6 +695,7 @@ model GroupScheme {
   @@index([schoolId, academicYearId, active, createdAt, id])
 }
 model ClassTeachingPlan {
+  weeklyHours Int @default(0)
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
   classId String @db.Uuid
@@ -912,6 +913,40 @@ model ScheduleLesson {
   @@index([groupId])
   @@index([teacherId])
   @@index([roomId])
+}
+
+model TimetableDraft {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  academicYearId String @db.Uuid
+  periodKey String
+  version Int @default(0)
+  entries Json @default("[]")
+  baseHash String
+  status String @default("DRAFT")
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId, academicYearId, periodKey])
+  @@unique([id, schoolId])
+}
+model TimetablePublication {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  draftId String @db.Uuid
+  draftVersion Int
+  classIds String[] @db.Uuid
+  effectiveDate DateTime @db.Date
+  entries Json
+  actorId String @db.Uuid
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([draftId, draftVersion])
+  @@index([schoolId, createdAt])
+}
+model TimetablePolicy {
+  academicYearId String @id @db.Uuid
+  schoolId String
+  version Int @default(0)
+  rules Json @default("{\"daysOff\":[],\"roomTypes\":[]}")
 }
 
 model JournalLesson {

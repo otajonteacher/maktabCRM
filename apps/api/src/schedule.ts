@@ -544,7 +544,7 @@ export class ScheduleService {
           schoolClass: {
             active: true,
             academicYearId: year.id,
-            shift: slot.schedule.shift,
+            shift: {in:slot.schedule.shift==='AFTERNOON'?['AFTERNOON']:['MORNING','FULL_DAY']},
           },
           subject: { active: true },
         },
@@ -579,7 +579,7 @@ export class ScheduleService {
                   : {}),
               },
               every: {
-                schoolClass: { active: true, shift: slot.schedule.shift },
+                schoolClass: { active: true, shift:{in:slot.schedule.shift==='AFTERNOON'?['AFTERNOON']:['MORNING','FULL_DAY']} },
               },
             },
           },

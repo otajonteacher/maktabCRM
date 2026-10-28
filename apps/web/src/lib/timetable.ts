@@ -1,0 +1,15 @@
+export type TTPeriod={yearId:string;termId?:string};
+export type TTClass={id:string;code:string;grade:number;shift:string;capacity:number;count:number;mainRoomId:string|null;homeroom:string};
+export type TTSlot={id:string;weekday:number;ordinal:number;startMinute:number;endMinute:number};
+export type TTEntry={id:string;sourceId:string;weekday:number;ordinal:number;rooms:{memberId:string;roomId:string}[];manual:boolean};
+export type TTSource={id:string;mode:string;subject:{id:string;name:string;code:string};classIds:string[];planIds:string[];hours:number;members:{name?:string;id:string;teacherId:string|null;teacher:string;capacity:number;roomId:string|null}[];slots:TTSlot[];problems:string[];requiredRoomType:string|null};
+export type TTIssue={kind:'ERROR'|'WARNING';code:string;message:string;sourceId?:string;entryId?:string};
+export type TTPolicy={daysOff:{teacherId:string;days:number[]}[];roomTypes:{subjectId:string;type:string}[]};
+export type TTBoard={year:{id:string;name:string;status:string;startDate:string;endDate:string};term:{id:string;name:string}|null;startDate:string;endDate:string;editable:boolean;classes:TTClass[];rooms:{id:string;code:string;name:string;capacity:number;type:string}[];teachers:{id:string;firstName:string;lastName:string}[];sources:TTSource[];profiles:{classId:string;bell:{id:string;version:number;weekDays:number;slots:TTSlot[]}|null}[];policy:TTPolicy;policyVersion:number;planVersions:{id:string;version:number}[];entries:TTEntry[];issues:TTIssue[];version:number;baseHash:string;fingerprint:string;stale:boolean;status:string;timesFingerprint:string};
+export type TTMeta={years:TTBoard['year'][];year:TTBoard['year']|null;terms:{id:string;name:string;order:number;status:string;startDate:string;endDate:string}[]};
+export const ttPost=(body:unknown)=>({method:'POST',body:JSON.stringify(body)});
+export const ttName=(v:{firstName:string;lastName:string})=>v.lastName+' '+v.firstName.slice(0,1)+'.';
+export const ttTime=(n:number)=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+export const ttMode=(s:TTSource)=>s.mode==='LEVEL_GROUP'?'Daraja guruhi':s.mode==='INTERNAL_GROUP'?'Sinf guruhi':'Oddiy dars';
+export const ttDays=['Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba'];
+export function ttConflicts(b:TTBoard,entries:TTEntry[]){const result=new Set<string>();for(let i=0;i<entries.length;i++){const a=entries[i],sa=b.sources.find(s=>s.id===a.sourceId),ta=sa?.slots.find(s=>s.weekday===a.weekday&&s.ordinal===a.ordinal);if(!sa||!ta){result.add(a.id);continue;}for(const c of entries.slice(0,i)){const sc=b.sources.find(s=>s.id===c.sourceId),tc=sc?.slots.find(s=>s.weekday===c.weekday&&s.ordinal===c.ordinal);if(!sc||!tc||ta.weekday!==tc.weekday||ta.startMinute>=tc.endMinute||tc.startMinute>=ta.endMinute)continue;if(sa.classIds.some(id=>sc.classIds.includes(id))||sa.members.some(m=>m.teacherId&&sc.members.some(n=>n.teacherId===m.teacherId))||a.rooms.some(r=>c.rooms.some(t=>t.roomId===r.roomId))){result.add(a.id);result.add(c.id)}}}return result}

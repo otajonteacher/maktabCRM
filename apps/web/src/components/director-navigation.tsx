@@ -59,7 +59,7 @@ function entries(p: Props): Section[] {
         link('level', 'Daraja guruhlari', 'groups/level', p.page === 'groups' && p.groupMode === 'LEVEL_GROUP'),
         link('group-list', 'Guruhlar ro‘yxati', 'groups/list', p.page === 'group-list'),
       ] },
-      link('schedule', 'Dars jadvali', 'schedule', p.page === 'schedule', CalendarDays),
+      {id:'schedule',label:'Dars jadvali',icon:CalendarDays,children:[link('schedule-main','Asosiy dars jadvali','schedule',p.page==='schedule'),{id:'schedule-substitutions',label:'Dars almashtirish (Zamena)',unavailable:'Keyingi bosqichda tayyorlanadi'}]},
       link('attendance', 'Davomat', 'attendance', p.page === 'attendance', CheckCircle2),
       { id: 'journal', label: 'Elektron jurnal', icon: BookOpen, children: [
         link('journal-list', 'Jurnal', 'journal', p.page === 'journal'),
