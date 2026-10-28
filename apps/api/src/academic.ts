@@ -1,3 +1,4 @@
+import {normalizeLevelBudgets} from './level-budget';
 import {calendarStatus,SettingsError} from './settings-rules';
 import {Body, Controller, Delete, Get, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req} from '@nestjs/common';
 import {AcademicYearStatus, ClassShift, Prisma, RoomType, TermStatus} from '@prisma/client';
@@ -118,7 +119,10 @@ export class AcademicService {
         const session=await tx.session.findUnique({where:{id:req.sessionId}}); const now=new Date();
         if (!actor?.active || actor.role!=='DIRECTOR' || actor.schoolId!==req.actor.schoolId || actor.securityVersion!==req.actor.securityVersion || !session || session.userId!==req.actor.id || session.securityVersion!==actor.securityVersion || session.expiresAt<=now || now.getTime()-session.lastSeenAt.getTime()>=30*60_000) throw new HttpException('Forbidden',403);
         await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${req.actor.schoolId} FOR UPDATE`;
-        return work(tx);
+        await normalizeLevelBudgets(tx,req);
+        const result=await work(tx);
+        await normalizeLevelBudgets(tx,req);
+        return result;
       },{maxWait:5000,timeout});
     } catch(error) {
       const scheduleError=scheduleDbError(error);if(scheduleError)throw scheduleError;

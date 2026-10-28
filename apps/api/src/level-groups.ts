@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { AuthRequest, Authenticated } from './security';
 import { Database } from './database';
+import { equalSeats, seatTargets, schemePool } from './level-budget';
 import { JournalService } from './journal';
 import { GroupDirectoryService } from './group-directory';
 import { GroupService } from './groups';
@@ -58,7 +59,7 @@ export class LevelGroupService implements OnModuleDestroy {
     private run<T>(r: AuthRequest, f: (tx: Tx) => Promise<T>, read = true) { return this.journal.transaction(r, async (tx) => { if (!(await this.directory.access(tx, r)).manage)
         throw new ForbiddenException(); return f(tx); }, read); }
     private async source(tx: Tx, r: AuthRequest, id: string, date?: string, editable = false) {
-        const sid = r.actor.schoolId, s = await tx.groupScheme.findFirst({ where: { id, schoolId: sid, mode: 'LEVEL_GROUP', deletedAt: null }, include: { academicYear: true, subject: { select: { id: true, code: true, name: true, active: true } }, levels: { orderBy: { ordinal: 'asc' } }, plans: { orderBy: { id: 'asc' }, include: { schoolClass: { select: { id: true, code: true, grade: true, active: true } } } }, groups: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { teachers: { orderBy: { id: 'asc' }, select: { id: true, teacherId: true, startDate: true, endDate: true, teacher: { select: { id: true, firstName: true, lastName: true } } } } } } } });
+        const sid = r.actor.schoolId, s = await tx.groupScheme.findFirst({ where: { id, schoolId: sid, mode: 'LEVEL_GROUP', deletedAt: null }, include: { academicYear: true, subject: { select: { id: true, code: true, name: true, active: true } }, levels: { where:{active:true}, orderBy: { ordinal: 'asc' } }, plans: { orderBy: { id: 'asc' }, include: { schoolClass: { select: { id: true, code: true, grade: true, active: true } } } }, groups: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { teachers: { orderBy: { id: 'asc' }, select: { id: true, teacherId: true, startDate: true, endDate: true, teacher: { select: { id: true, firstName: true, lastName: true } } } } } } } });
         if (!s)
             throw new NotFoundException();
         const at = date ? dateOnly(date) : max(s.startDate, min(dateOnly(schoolToday()), new Date(s.endDate.getTime() - 86400000)));
@@ -106,7 +107,7 @@ export class LevelGroupService implements OnModuleDestroy {
                 assigned += count;
                 unassigned += b.students.length - count;
                 totalGroups += b.groups.length;
-                cards.push({ id, code: b.s.code, name: b.s.name, subject: b.s.subject, gradeFrom: b.s.gradeFrom ?? Math.min(...b.s.plans.map(p => p.schoolClass.grade)), gradeTo: b.s.gradeTo ?? Math.max(...b.s.plans.map(p => p.schoolClass.grade)), classes: b.plans.length, period: this.period(b.s), managed: b.s.levelManaged, version: b.s.version, assigned: count, total: b.students.length, groups: b.groups.length, levels: b.s.levels.map(l => ({ id: l.id, name: l.name, ordinal: l.ordinal, count: b.students.filter(p => p.levelId === l.id).length, groups: b.groups.filter(g => g.levelId === l.id).length })) });
+                cards.push({ id, code: b.s.code, name: b.s.name, subject: b.s.subject, gradeFrom: b.s.gradeFrom ?? Math.min(...b.s.plans.map(p => p.schoolClass.grade)), gradeTo: b.s.gradeTo ?? Math.max(...b.s.plans.map(p => p.schoolClass.grade)), classes: b.plans.length, classCodes:b.plans.map(p=>p.schoolClass.code), period: this.period(b.s), managed: b.s.levelManaged, version: b.s.version, assigned: count, total: b.students.length, groups: b.groups.length, levels: b.s.levels.map(l => ({ id: l.id, name: l.name, ordinal: l.ordinal, count: b.students.filter(p => p.levelId === l.id).length, groups: b.groups.filter(g => g.levelId === l.id).length })) });
             }
             return { year, subjects, recommendations: recommendationCount ? { count: recommendationCount, days, schemeId: recommendationScheme } : null, classes: classes.map(c => ({ ...c, pupils: c._count.enrollments })), terms, cards, stats: { schemes: cards.length, groups: totalGroups, assigned, unassigned } };
         });
@@ -124,10 +125,11 @@ export class LevelGroupService implements OnModuleDestroy {
     }) { return +s.startDate === +s.academicYear.startDate && +s.endDate === +nextDate(s.academicYear.endDate) ? 'Butun yil' : day(s.startDate) + ' — ' + day(new Date(+s.endDate - 86400000)); }
     subject(r: AuthRequest, id: string, b: LevelSubject) { return this.run(r, async (tx) => { const s = await tx.subject.findFirst({ where: { id, schoolId: r.actor.schoolId, active: true } }); if (!s)
         throw new NotFoundException(); this.academic.version(s, b.version); if (!b.levelGroups && await tx.groupScheme.count({ where: { schoolId: r.actor.schoolId, subjectId: id, mode: 'LEVEL_GROUP', active: true, deletedAt: null, endDate: { gt: dateOnly(schoolToday()) }, groups: { some: { active: true, deletedAt: null } } } }))
-        throw error('Fanning faol daraja guruhlari bor. Avval sxemalarni yakunlang.'); await tx.subject.update({ where: { id }, data: { levelGroups: b.levelGroups, version: { increment: 1 } } }); await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', id, { levelGroups: b.levelGroups }); return { saved: true }; }, false); }
-    board(r: AuthRequest, id: string) { return this.run(r, async (tx) => { const b = await this.source(tx, r, id), teachers = await tx.staffProfile.findMany({ where: { schoolId: r.actor.schoolId, active: true, kind: 'TEACHER', subjects: { some: { subjectId: b.s.subjectId, active: true } }, startDate: { lte: b.at }, OR: [{ endDate: null }, { endDate: { gte: new Date(+b.s.endDate - 86400000) } }] }, orderBy: { lastName: 'asc' }, take: 501, select: { id: true, lastName: true, firstName: true } }); return { id, name: b.s.name, code: b.s.code, year: b.s.academicYear.name, subject: b.s.subject, version: b.s.version, gradeFrom: b.s.gradeFrom, gradeTo: b.s.gradeTo, capacity: b.s.levelCapacity, managed: b.s.levelManaged, readonly: !b.s.active || !b.s.levelManaged || !['ACTIVE', 'DRAFT'].includes(b.s.academicYear.status) || b.s.endDate <= dateOnly(schoolToday()), date: day(b.at), period: this.period(b.s), classes: b.plans.map(p => p.schoolClass).sort((a, b) => a.grade - b.grade || a.code.localeCompare(b.code, 'uz', { numeric: true })), levels: b.s.levels.map(({ id, ordinal, name, minimum, maximum, version }) => ({ id, ordinal, name, minimum, maximum, version })), groups: b.groups.map(g => ({ id: g.id, code: g.code, name: g.name, levelId: g.levelId, capacity: g.capacity, roomId: g.roomId, version: g.version, teacher: g.teachers.find(t => t.startDate <= b.at && t.endDate > b.at)?.teacher ?? null })), students: b.students, teachers }; }); }
+        throw error('Fanning faol daraja guruhlari bor. Avval sxemalarni yakunlang.'); await tx.subject.update({ where: { id }, data: { levelGroups: b.levelGroups, version: { increment: 1 } } }); await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', id, { levelGroups: b.levelGroups }); return { saved: true, version:s.version+1 }; }, false); }
+    board(r: AuthRequest, id: string) { return this.run(r, async (tx) => { const b = await this.source(tx, r, id), teachers = await tx.staffProfile.findMany({ where: { schoolId: r.actor.schoolId, active: true, kind: 'TEACHER', subjects: { some: { subjectId: b.s.subjectId, active: true } }, startDate: { lte: b.at }, OR: [{ endDate: null }, { endDate: { gte: new Date(+b.s.endDate - 86400000) } }] }, orderBy: { lastName: 'asc' }, take: 501, select: { id: true, lastName: true, firstName: true } }); return { id, name: b.s.name, code: b.s.code, year: b.s.academicYear.name, subject: b.s.subject, version: b.s.version, gradeFrom: b.s.gradeFrom, gradeTo: b.s.gradeTo, capacity: b.s.levelCapacity, managed: b.s.levelManaged, readonly: !b.s.active || !b.s.levelManaged || !['ACTIVE', 'DRAFT'].includes(b.s.academicYear.status) || b.s.endDate <= dateOnly(schoolToday()), date: day(b.at), period: this.period(b.s), classes: b.plans.map(p => p.schoolClass).sort((a, b) => a.grade - b.grade || a.code.localeCompare(b.code, 'uz', { numeric: true })), budgetManaged:b.s.levelBudgetManaged, pool:b.students.length, levels: b.s.levels.map(({ id, ordinal, name, minimum, maximum, version, seats }) => ({ id, ordinal, name, minimum, maximum, version, seats })), groups: b.groups.map(g => ({ id: g.id, code: g.code, name: g.name, levelId: g.levelId, capacity: g.capacity, roomId: g.roomId, version: g.version, teacher: g.teachers.find(t => t.startDate <= b.at && t.endDate > b.at)?.teacher ?? null })), students: b.students, teachers }; }); }
     private async createPlan(tx: Tx, r: AuthRequest, b: LevelCreate) {
         checkLevels(b.levels);
+        if(!Array.isArray(b.classIds)||!b.classIds.length||b.classIds.length>100||new Set(b.classIds).size!==b.classIds.length)throw error('Kamida bitta sinfni alohida tanlang.');
         if (b.gradeFrom > b.gradeTo)
             throw error('Boshlang‘ich bosqich oxirgi bosqichdan katta bo‘lmasin.');
         const sid = r.actor.schoolId, year = await this.academic.year(tx, sid, b.yearId);
@@ -148,9 +150,9 @@ export class LevelGroupService implements OnModuleDestroy {
         const at = max(start, dateOnly(schoolToday()));
         if (at >= end)
             throw error('Davr tugagan.');
-        const classes = await tx.schoolClass.findMany({ where: { schoolId: sid, academicYearId: year.id, active: true, grade: { gte: b.gradeFrom, lte: b.gradeTo } }, orderBy: [{ grade: 'asc' }, { label: 'asc' }], take: 101, select: { id: true, code: true, grade: true, version: true } });
-        if (!classes.length || classes.length > 100)
-            throw error('Tanlangan bosqichlarda 1–100 ta faol sinf bo‘lsin.');
+        const classes = await tx.schoolClass.findMany({ where: { schoolId: sid, academicYearId: year.id, active: true, id:{in:b.classIds}, grade: { gte: b.gradeFrom, lte: b.gradeTo } }, orderBy: [{ grade: 'asc' }, { label: 'asc' }], take: 101, select: { id: true, code: true, grade: true, version: true } });
+        if (classes.length !== b.classIds.length)
+            throw error('Tanlangan sinflar shu maktab, faol yil va bosqich oralig‘iga tegishli bo‘lsin.');
         const reservations = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, classId: { in: classes.map(c => c.id) }, subjectId: subject.id, startDate: { lt: end }, endDate: { gt: start }, NOT: { startDate: { equals: tx.classTeachingPlan.fields.endDate } } }, orderBy: { id: 'asc' } });
         if (reservations.some(p => p.endDate > at))
             throw error('Tanlangan sinf va fanda shu davrga boshqa o‘qitish tartibi mavjud. Avval mavjud rejani yakunlang.');
@@ -160,10 +162,13 @@ export class LevelGroupService implements OnModuleDestroy {
         if (enrollments.length > 5000)
             throw error('5000 tagacha o‘quvchi tanlang.');
         const desired = await this.desired(tx, r, subject.id, enrollments.map(e => e.student), b.levels.map((l, i) => ({ ...l, id: String(i), ordinal: i + 1 })), b.method, year.startDate, at);
-        const counts = b.levels.map((_, i) => [...desired.values()].filter(x => x === String(i)).length), groupCounts = counts.map(n => Math.max(1, Math.ceil(n / b.capacity)));
-        if (groupCounts.reduce((a, n) => a + n, 0) > 200)
-            throw error('Sxemada 200 tagacha guruh bo‘lsin. Sig‘imni oshiring yoki bosqichlarni qisqartiring.');
-        return { year, subject, classes, start, end, at, enrollments, desired, counts, groupCounts, fingerprint: hash({ year, subject, classes, start, end, at, enrollments, reservations, desired: [...desired] }) };
+        const counts = b.levels.map((_, i) => [...desired.values()].filter(x => x === String(i)).length);
+        const automatic=['GRADES','PREVIOUS'].includes(b.method), defaults=equalSeats(enrollments.length,b.levels.length);
+        const quotas=b.levels.map((l,i)=>automatic?counts[i]:l.seats??Math.min(defaults[i],b.capacity));
+        if(quotas.some((n,i)=>!Number.isInteger(n)||n<counts[i]||n<0)||quotas.reduce((a,n)=>a+n,0)>enrollments.length)throw error('Darajalarga ajratilgan o‘rinlar yig‘indisi tanlangan sinflardagi o‘quvchilar sonidan oshmasin.');
+        const groupCounts=quotas.map(n=>Math.max(1,Math.ceil(n/b.capacity))), capacities=quotas.map((n,i)=>equalSeats(n,groupCounts[i]));
+        if(groupCounts.reduce((a,n)=>a+n,0)>200)throw error('Sxemada 200 tagacha guruh bo‘lsin.');
+        return {year,subject,classes,start,end,at,enrollments,desired,counts,quotas,capacities,groupCounts,fingerprint:hash({year,subject,classes,start,end,at,enrollments,reservations,desired:[...desired],quotas,capacities})};
     }
     private async desired(tx: Tx, r: AuthRequest, subjectId: string, students: {
         id: string;
@@ -237,60 +242,70 @@ export class LevelGroupService implements OnModuleDestroy {
     }[]) { const byName = row.level ? levels.find(l => l.name.toLocaleLowerCase('uz') === row.level.toLocaleLowerCase('uz') || String(l.ordinal) === row.level) : null; const score = row.score !== '' && /^\d{1,3}(?:[.,]\d{1,2})?$/.test(row.score) ? Number(row.score.replace(',', '.')) : NaN; const byScore = Number.isFinite(score) && score >= 0 && score <= 100 ? levels.find(l => Math.round(score) >= l.minimum && Math.round(score) <= l.maximum) : null; if (row.level && !byName || row.score !== '' && !byScore || byName && byScore && byName.id !== byScore.id)
         return null; return byName ?? byScore; }
     private async allocationPlan(tx: Tx, r: AuthRequest, id: string, b: LevelAllocate, rows?: TestRow[]) {
-        const state = await this.source(tx, r, id, b.date, true), { s, at, students } = state;
-        if (b.method === 'MANUAL')
-            throw error('Qo‘lda taqsimlash uchun o‘quvchi va guruhni tanlang.');
-        const desired = b.method === 'MOVE' ? new Map<string, string>() : await this.desired(tx, r, s.subjectId, students, s.levels, b.method, s.academicYear.startDate, at, rows);
-        if (b.method === 'MOVE') {
-            if (!b.studentId || !students.some(p => p.id === b.studentId))
-                throw error('O‘quvchi tanlangan bosqich va sxemaga tegishli emas.');
-            const target = b.groupId ? state.groups.find(g => g.id === b.groupId) : null;
-            if (b.groupId && !target)
-                throw error('Maqsad guruh faol emas yoki boshqa sxemaga tegishli.');
-            const levelId = target?.levelId ?? b.levelId;
-            if (levelId && !s.levels.some(l => l.id === levelId))
-                throw error('Daraja topilmadi.');
-            if (levelId)
-                desired.set(b.studentId, levelId);
+        const state=await this.source(tx,r,id,b.date,true),{s,at,students}=state;
+        if(b.method==='MANUAL'||b.method==='TEST'&&!rows)throw error('Taqsimlash usulini yoki tekshirilgan test faylini tanlang.');
+        if(b.quotas&&b.method!=='BUDGET')throw error('O‘rinlarni alohida taqsimlash oynasidan foydalaning.');
+        const desired=await this.desired(tx,r,s.subjectId,students,s.levels,b.method,s.academicYear.startDate,at,rows);
+        const wanted=new Map(students.map(p=>[p.id,p.levelId]));
+        for(const [id,level]of desired)wanted.set(id,level);
+        if(b.method==='MOVE'){
+            if(!b.studentId||!wanted.has(b.studentId))throw error('O‘quvchi tanlangan sinflarga tegishli emas.');
+            const g=b.groupId?state.groups.find(g=>g.id===b.groupId):null;
+            if(b.groupId&&!g||g&&b.levelId&&g.levelId!==b.levelId)throw error('Maqsad guruh yoki daraja mos emas.');
+            const level=g?.levelId??b.levelId??null;
+            if(level&&!s.levels.some(l=>l.id===level))throw error('Daraja topilmadi.');
+            wanted.set(b.studentId,level);
         }
-        const targetIds = b.method === 'MOVE' ? [b.studentId!] : [...desired.keys()];
-        if (state.members.some(m => targetIds.includes(m.studentId) && m.startDate > at))
-            throw error('O‘quvchida keyingi sanaga biriktirish bor. Avval uni yakunlang.');
-        const placements = new Map(students.map(p => [p.id, p.groupId])), newGroups: {
-            id: string;
-            levelId: string;
-            capacity: number;
-            name: string;
-            code: string;
-        }[] = [];
-        // Existing students stay in the same group when their selected level is unchanged.
-        for (const p of students)
-            if (targetIds.includes(p.id)) {
-                const wanted = desired.get(p.id), current = state.groups.find(g => g.id === p.groupId);
-                if (!wanted || current?.levelId !== wanted || b.groupId && p.groupId !== b.groupId)
-                    placements.set(p.id, null);
-            }
-        for (const p of students.filter(p => targetIds.includes(p.id))) {
-            const wanted = desired.get(p.id);
-            if (!wanted || placements.get(p.id))
-                continue;
-            let choices = [...state.groups.filter(g => g.levelId === wanted), ...newGroups.filter(g => g.levelId === wanted)].filter(g => !b.groupId || g.id === b.groupId);
-            const count = (id: string) => [...placements.values()].filter(x => x === id).length;
-            let g = choices.sort((a, b) => count(a.id) - count(b.id) || a.code.localeCompare(b.code)).find(g => count(g.id) < g.capacity);
-            if (!g) {
-                if (b.method === 'MOVE')
-                    throw error('Darajadagi guruhlar to‘lgan. Avval yangi guruh qo‘shing.');
-                const l = s.levels.find(l => l.id === wanted)!;
-                const n = s.groups.filter(g => g.levelId === wanted).length + newGroups.filter(g => g.levelId === wanted).length + 1;
-                g = { id: 'NEW-' + l.ordinal + '-' + n, levelId: l.id, capacity: s.levelCapacity, name: l.name + ' · ' + n + '-guruh', code: (s.subject.code.toUpperCase().slice(0, 24) + '-D' + l.ordinal + '-G' + n).slice(0, 40) };
+        const pool=await schemePool(tx,r.actor.schoolId,id);
+        const count=(l:string)=>[...wanted.values()].filter(v=>v===l).length;
+        const currentCounts=new Map(s.levels.map(l=>[l.id,students.filter(p=>p.levelId===l.id).length]));
+        const oldQuotas=s.levels.map(l=>({id:l.id,minimum:currentCounts.get(l.id)!,maximum:s.levelBudgetManaged?l.seats:state.groups.filter(g=>g.levelId===l.id).reduce((n,g)=>n+g.capacity,0)}));
+        let quotas=seatTargets(Math.min(pool,oldQuotas.reduce((n,l)=>n+l.maximum,0)),oldQuotas);
+        if(['TEST','GRADES','PREVIOUS'].includes(b.method))quotas=new Map(s.levels.map(l=>[l.id,count(l.id)]));
+        if(b.method==='BUDGET'){
+            if(!b.quotas||b.quotas.length!==s.levels.length||new Set(b.quotas.map(v=>v.levelId)).size!==s.levels.length||b.quotas.some(v=>!s.levels.some(l=>l.id===v.levelId)))throw error('Har bir faol daraja uchun o‘rin sonini kiriting.');
+            quotas=new Map(b.quotas.map(v=>[v.levelId,v.seats]));
+        }
+        if([...quotas.values()].reduce((a,n)=>a+n,0)>pool)throw error('Darajalar o‘rinlari tanlangan sinflardagi o‘quvchilar sonidan oshdi.');
+        for(const l of s.levels)if((quotas.get(l.id)??0)<count(l.id))throw error('Darajada bo‘sh o‘rin yetmaydi. Avval “O‘rinlarni taqsimlash”dan daraja uchun o‘rin ajrating.');
+        if(b.method==='ADD_GROUP'&&!s.levels.some(l=>l.id===b.levelId))throw error('Daraja topilmadi.');
+        const newGroups:{id:string;levelId:string;capacity:number;name:string;code:string}[]=[],capacities:{id:string;name:string;before:number;capacity:number}[]=[],placements=new Map<string,string|null>(students.map(p=>[p.id,null]));
+        for(const l of s.levels){
+            const gs=state.groups.filter(g=>g.levelId===l.id).map(g=>({id:g.id,code:g.code,name:g.name,capacity:g.capacity}));
+            const quota=quotas.get(l.id)??0;
+            let n=gs.length;
+            if(b.method==='ADD_GROUP'&&l.id===b.levelId){n++;if(quota<n)throw error('Ichki guruhlar uchun o‘rin yetmaydi. Avval darajaga ko‘proq o‘rin ajrating.');}
+            if(['TEST','GRADES','PREVIOUS','BUDGET'].includes(b.method))n=Math.max(n,Math.ceil(quota/s.levelCapacity));
+            n=Math.max(1,n);
+            for(let i=gs.length;i<n;i++){
+                const number=s.groups.filter(g=>g.levelId===l.id).length+(i-gs.length)+1;
+                const g={id:'NEW-'+l.ordinal+'-'+i,levelId:l.id,capacity:0,name:l.name+' · '+number+'-guruh',code:s.subject.code.toUpperCase().slice(0,24)+'-D'+l.ordinal+'-G'+number};
                 newGroups.push(g);
             }
-            placements.set(p.id, g.id);
+            const all=[...gs,...newGroups.filter(g=>g.levelId===l.id)];
+            const balanced=equalSeats(quota,all.length);
+            // Manual moves preserve capacity and everyone else's position. Other
+            // operations keep as many existing memberships as balanced seats allow.
+            const preserve=s.levelBudgetManaged&&(b.method==='MOVE'||b.method==='ADD_GROUP'&&l.id!==b.levelId||b.method==='BUDGET'&&quota===l.seats);
+            const caps=all.map((g,i)=>preserve?g.capacity:balanced[i]);
+            all.forEach((g,i)=>capacities.push({id:g.id,name:g.name,before:state.groups.find(x=>x.id===g.id)?.capacity??0,capacity:caps[i]}));
+            const pupils=students.filter(p=>wanted.get(p.id)===l.id),taken=new Map(all.map(g=>[g.id,0]));
+            const forced=b.method==='MOVE'&&b.groupId?pupils.find(p=>p.id===b.studentId):null;
+            if(forced){const index=all.findIndex(g=>g.id===b.groupId);if(index<0||caps[index]<1)throw error('Maqsad guruh to‘lgan.');placements.set(forced.id,b.groupId!);taken.set(b.groupId!,1);}
+            for(const p of pupils){if(placements.get(p.id))continue;const index=all.findIndex(g=>g.id===p.groupId);if(index>=0&&taken.get(all[index].id)!<caps[index]){placements.set(p.id,all[index].id);taken.set(all[index].id,taken.get(all[index].id)!+1);}}
+            for(const p of pupils){if(placements.get(p.id))continue;const choices=all.map((g,i)=>({g,cap:caps[i]})).filter(v=>taken.get(v.g.id)!<v.cap).sort((a,b)=>taken.get(a.g.id)!-taken.get(b.g.id)!);const g=choices[0]?.g;if(!g)throw error('Maqsad guruh to‘lgan.');placements.set(p.id,g.id);taken.set(g.id,taken.get(g.id)!+1);}
         }
-        if (state.groups.length + newGroups.length > 200)
-            throw error('Sxemada 200 tagacha guruh bo‘lsin.');
-        const changes = students.filter(p => p.groupId !== placements.get(p.id)).map(p => ({ studentId: p.id, studentNo: p.studentNo, name: p.lastName + ' ' + p.firstName, fromGroupId: p.groupId, toGroupId: placements.get(p.id) ?? null }));
-        return { ...state, desired, placements, newGroups, changes, fingerprint: hash({ s, at, enrollments: state.enrollments, members: state.members, placements: [...placements], newGroups }) };
+        if(state.groups.length+newGroups.length>200)throw error('Sxemada 200 tagacha guruh bo‘lsin.');
+        if(b.method==='MOVE'&&b.groupId){const g=state.groups.find(g=>g.id===b.groupId)!;const before=students.filter(p=>p.groupId===g.id&&p.id!==b.studentId).length;if(before>=g.capacity)throw error('Maqsad guruh to‘lgan.');}
+        const changes=students.filter(p=>p.groupId!==placements.get(p.id)).map(p=>({studentId:p.id,studentNo:p.studentNo,name:p.lastName+' '+p.firstName,fromGroupId:p.groupId,toGroupId:placements.get(p.id)??null}));
+        if(b.method==='MOVE'&&changes.some(c=>c.studentId!==b.studentId))throw error('Guruh sig‘imi yetmaydi. Avval o‘rinlarni qayta taqsimlang.');
+        if(state.members.some(m=>changes.some(c=>c.studentId===m.studentId)&&m.startDate>at))throw error('O‘quvchida kelgusi biriktirish bor. Avval uni yakunlang.');
+        const capacityChanges=capacities.filter(c=>c.before!==c.capacity||c.id.startsWith('NEW-'));
+        if(capacityChanges.length&&+at!==+max(s.startDate,dateOnly(schoolToday())))throw error('O‘rinlarni o‘zgartirish uchun bugungi sanani tanlang. Oldingi sig‘im tarixi saqlanadi.');
+        const rooms=await tx.teachingGroup.findMany({where:{schoolId:r.actor.schoolId,id:{in:capacityChanges.map(c=>c.id).filter(id=>!id.startsWith('NEW-'))},roomId:{not:null}},select:{id:true,room:{select:{capacity:true}}}});
+        if(rooms.some(g=>(g.room?.capacity??0)<capacities.find(c=>c.id===g.id)!.capacity))throw error('Yangi sig‘im uchun xona yetmaydi. Avval kattaroq xona tanlang.');
+        for(const g of newGroups)g.capacity=capacities.find(c=>c.id===g.id)!.capacity;
+        return {...state,desired,placements,newGroups,changes,quotas,pool,capacities,capacityChanges,fingerprint:hash({s,at,enrollments:state.enrollments,members:state.members,placements:[...placements],newGroups,quotas:[...quotas],pool,capacities,rooms})};
     }
     private async savePreview(tx: Tx, r: AuthRequest, instruction: Instruction, fingerprint: string) {
         await tx.levelGroupPreview.updateMany({ where: { schoolId: r.actor.schoolId, expiresAt: { lte: new Date() }, encryptedPayload: { not: null } }, data: { encryptedPayload: null } });
@@ -301,9 +316,9 @@ export class LevelGroupService implements OnModuleDestroy {
         await tx.levelGroupPreview.create({ data: { id, schoolId: r.actor.schoolId, actorId: r.actor.id, sessionId: r.sessionId, encryptedPayload: seal(id, { instruction, fingerprint }), expiresAt: new Date(Date.now() + 15 * 60000) } });
         return id;
     }
-    createPreview(r: AuthRequest, b: LevelCreate) { return this.run(r, async (tx) => { const p = await this.createPlan(tx, r, b), previewId = await this.savePreview(tx, r, { create: b }, p.fingerprint); return { previewId, classes: p.classes.map(c => c.code), total: p.enrollments.length, assigned: [...p.desired].length, groups: p.groupCounts.reduce((a, n) => a + n, 0), levels: b.levels.map((l, i) => ({ name: l.name, count: p.counts[i], groups: p.groupCounts[i] })), adjusted: +p.start !== +p.year.startDate }; }, false); }
+    createPreview(r: AuthRequest, b: LevelCreate) { return this.run(r, async (tx) => { const p = await this.createPlan(tx, r, b), previewId = await this.savePreview(tx, r, { create: b }, p.fingerprint); return { previewId, classes: p.classes.map(c => c.code), total: p.enrollments.length, assigned: [...p.desired].length, groups: p.groupCounts.reduce((a, n) => a + n, 0), levels: b.levels.map((l, i) => ({ name: l.name, count: p.counts[i], groups: p.groupCounts[i], seats:p.quotas[i], capacities:p.capacities[i] })), adjusted: +p.start !== +p.year.startDate }; }, false); }
     allocationPreview(r: AuthRequest, id: string, b: LevelAllocate) { return this.run(r, async (tx) => { const p = await this.allocationPlan(tx, r, id, b), previewId = await this.savePreview(tx, r, { schemeId: id, allocation: b }, p.fingerprint); return this.summary(p, previewId); }, false); }
-    private summary(p: Awaited<ReturnType<LevelGroupService['allocationPlan']>>, previewId: string) { return { previewId, total: p.students.length, changes: p.changes, newGroups: p.newGroups, levels: p.s.levels.map(l => ({ id: l.id, name: l.name, count: [...p.placements.values()].filter(g => p.groups.find(v => v.id === g)?.levelId === l.id || p.newGroups.find(v => v.id === g)?.levelId === l.id).length })) }; }
+    private summary(p:Awaited<ReturnType<LevelGroupService['allocationPlan']>>,previewId:string){return {previewId,total:p.students.length,pool:p.pool,capacityChanges:p.capacityChanges,changes:p.changes,newGroups:p.newGroups,levels:p.s.levels.map(l=>({id:l.id,name:l.name,seats:p.quotas.get(l.id),count:[...p.placements.values()].filter(g=>p.groups.find(v=>v.id===g)?.levelId===l.id||p.newGroups.find(v=>v.id===g)?.levelId===l.id).length}))};}
     async importPreview(r: AuthRequest, id: string, file: {
         originalname: string;
         size: number;
@@ -371,20 +386,20 @@ export class LevelGroupService implements OnModuleDestroy {
                 let code = (p.subject.code.toUpperCase().slice(0, 20) + '-' + b.gradeFrom + '-' + b.gradeTo).slice(0, 32);
                 if (await tx.groupScheme.count({ where: { academicYearId: b.yearId, code } }))
                     code += '-' + randomBytes(3).toString('hex').toUpperCase();
-                const s = await tx.groupScheme.create({ data: { schoolId: r.actor.schoolId, academicYearId: b.yearId, subjectId: b.subjectId, mode: 'LEVEL_GROUP', workspaceManaged: true, levelManaged: true, gradeFrom: b.gradeFrom, gradeTo: b.gradeTo, levelCapacity: b.capacity, code, name: (p.subject.name + ' · ' + b.gradeFrom + '–' + b.gradeTo + ' · daraja guruhlari').slice(0, 100), startDate: p.start, endDate: p.end } });
+                const s = await tx.groupScheme.create({ data: { schoolId: r.actor.schoolId, academicYearId: b.yearId, subjectId: b.subjectId, mode: 'LEVEL_GROUP', workspaceManaged: true, levelManaged: true, levelBudgetManaged:true, levelClassIds:p.classes.map(c=>c.id).sort(), levelPool:p.enrollments.length, gradeFrom: b.gradeFrom, gradeTo: b.gradeTo, levelCapacity: b.capacity, code, name: (p.subject.name + ' · ' + b.gradeFrom + '–' + b.gradeTo + ' · daraja guruhlari').slice(0, 100), startDate: p.start, endDate: p.end } });
                 resultId = s.id;
                 const plans = await Promise.all(p.classes.map(c => tx.classTeachingPlan.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, classId: c.id, subjectId: b.subjectId, mode: 'LEVEL_GROUP', startDate: p.start, endDate: p.end } })));
                 const groupIds = new Map<string, string[]>();
                 for (let index = 0; index < b.levels.length; index++) {
-                    const l = b.levels[index], level = await tx.groupLevel.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, ordinal: index + 1, code: p.subject.code.toUpperCase().slice(0, 24) + '-D' + (index + 1), name: l.name.trim(), minimum: l.minimum, maximum: l.maximum } }), ids: string[] = [];
+                    const l = b.levels[index], level = await tx.groupLevel.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, seats:p.quotas[index], ordinal: index + 1, code: p.subject.code.toUpperCase().slice(0, 24) + '-D' + (index + 1), name: l.name.trim(), minimum: l.minimum, maximum: l.maximum } }), ids: string[] = [];
                     for (let n = 1; n <= p.groupCounts[index]; n++) {
-                        const g = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, levelId: level.id, level: level.name, code: await this.unusedGroupCode(tx,r.actor.schoolId,p.subject.code.toUpperCase().slice(0,24)+'-D'+(index+1)+'-G'+n), name: level.name + ' · ' + n + '-guruh', capacity: b.capacity, startDate: p.start, endDate: p.end } });
+                        const g = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: s.id, levelId: level.id, level: level.name, code: await this.unusedGroupCode(tx,r.actor.schoolId,p.subject.code.toUpperCase().slice(0,24)+'-D'+(index+1)+'-G'+n), name: level.name + ' · ' + n + '-guruh', capacity: p.capacities[index][n-1], startDate: p.start, endDate: p.end } });
                         ids.push(g.id);
                     }
                     groupIds.set(String(index), ids);
                 }
                 const used = new Map<string, number>();
-                const members = [...p.desired].map(([studentId, l]) => { const ids = groupIds.get(l)!, n = used.get(l) ?? 0; used.set(l, n + 1); const e = p.enrollments.find(e => e.student.id === studentId)!; return { schoolId: r.actor.schoolId, schemeId: s.id, groupId: ids[Math.floor(n / b.capacity)], studentId, enrollmentId: e.id, planId: plans.find(v => v.classId === e.classId)!.id, startDate: p.at, endDate: min(e.endDate, p.end) }; });
+                const members = [...p.desired].map(([studentId, l]) => { const ids = groupIds.get(l)!, n = used.get(l) ?? 0; used.set(l, n + 1); let position=0,offset=n;while(offset>=p.capacities[Number(l)][position]){offset-=p.capacities[Number(l)][position];position++;} const e = p.enrollments.find(e => e.student.id === studentId)!; return { schoolId: r.actor.schoolId, schemeId: s.id, groupId: ids[position], studentId, enrollmentId: e.id, planId: plans.find(v => v.classId === e.classId)!.id, startDate: p.at, endDate: min(e.endDate, p.end) }; });
                 if (members.length)
                     await tx.groupMember.createMany({ data: members });
                 await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', s.id, { levelCreated: true, groups: [...groupIds.values()].flat(), method: b.method, students: members.length, manual: false });
@@ -396,6 +411,9 @@ export class LevelGroupService implements OnModuleDestroy {
                 resultId = p.s.id;
                 for (const m of p.members.filter(m => m.startDate <= p.at && p.changes.some(c => c.studentId === m.studentId)))
                     await tx.groupMember.update({ where: { id: m.id }, data: { endDate: p.at } });
+                await tx.groupScheme.update({where:{id:p.s.id},data:{levelBudgetManaged:true,levelClassIds:p.s.levelClassIds.length?p.s.levelClassIds:[...new Set(p.s.plans.map(p=>p.classId))].sort(),levelPool:p.pool,version:{increment:1}}});
+                for(const l of p.s.levels)if(l.seats!==p.quotas.get(l.id))await tx.groupLevel.update({where:{id:l.id},data:{seats:p.quotas.get(l.id),version:{increment:1}}});
+                for(const c of p.capacityChanges.filter(c=>!c.id.startsWith('NEW-')).sort((a,b)=>(a.capacity-a.before)-(b.capacity-b.before)))await tx.teachingGroup.update({where:{id:c.id},data:{capacity:c.capacity,version:{increment:1}}});
                 const newIds = new Map<string, string>();
                 for (const g of p.newGroups) {
                     const created = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: p.s.id, levelId: g.levelId, level: p.s.levels.find(l => l.id === g.levelId)!.name, code: await this.unusedGroupCode(tx,r.actor.schoolId,g.code), name: g.name, capacity: g.capacity, startDate: p.at, endDate: p.s.endDate } });
@@ -404,7 +422,7 @@ export class LevelGroupService implements OnModuleDestroy {
                 const members = p.changes.filter(c => c.toGroupId).map(c => { const e = p.enrollments.find(e => e.student.id === c.studentId)!, plan = p.plans.find(v => v.classId === e.classId)!, g = p.groups.find(g => g.id === c.toGroupId); return { schoolId: r.actor.schoolId, schemeId: p.s.id, groupId: newIds.get(c.toGroupId!) ?? c.toGroupId!, studentId: c.studentId, enrollmentId: e.id, planId: plan.id, startDate: p.at, endDate: min(e.endDate, plan.endDate, g?.endDate ?? p.s.endDate) }; });
                 if (members.length)
                     await tx.groupMember.createMany({ data: members });
-                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', p.s.id, { levelAllocated: true, method: i.allocation.method, date: day(p.at), manual: i.allocation.method === 'MOVE', students: p.changes.map(c => c.studentId), newGroups: [...newIds.values()] });
+                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', p.s.id, { levelAllocated: true, method: i.allocation.method, date: day(p.at), manual: i.allocation.method === 'MOVE', students: p.changes.map(c => c.studentId), newGroups: [...newIds.values()], capacityChanges:p.capacityChanges, quotas:[...p.quotas] });
             }
             else
                 throw error('Tekshiruv yaroqsiz.');
@@ -419,10 +437,7 @@ export class LevelGroupService implements OnModuleDestroy {
         for (const g of p.s.groups.filter(g => g.levelId === p.s.levels[n].id && !g.cancelledAt && !g.deletedAt))
             await tx.teachingGroup.update({ where: { id: g.id }, data: { level: v.name.trim(), name: v.name.trim() + ' · ' + g.name.split(' · ').at(-1), version: { increment: 1 } } });
     } await tx.groupScheme.update({ where: { id }, data: { version: { increment: 1 } } }); await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', id, { levelNames: b.levels }); return { saved: true }; }, false); }
-    add(r: AuthRequest, id: string, b: LevelAddGroup) { return this.run(r, async (tx) => { const p = await this.source(tx, r, id, undefined, true), l = p.s.levels.find(l => l.id === b.levelId); if (!l)
-        throw new NotFoundException(); if (p.groups.length >= 200)
-        throw error('Sxemada 200 tagacha guruh bo‘lsin.'); let n = p.s.groups.filter(g => g.levelId === l.id).length + 1, code = p.s.subject.code.toUpperCase().slice(0, 24) + '-D' + l.ordinal + '-G' + n; while (await tx.teachingGroup.count({ where: { schemeId: id, code } }))
-        code = p.s.subject.code.toUpperCase().slice(0, 24) + '-D' + l.ordinal + '-G' + (++n); const g = await tx.teachingGroup.create({ data: { schoolId: r.actor.schoolId, schemeId: id, levelId: l.id, level: l.name, code:await this.unusedGroupCode(tx,r.actor.schoolId,code), name: l.name + ' · ' + n + '-guruh', capacity: b.capacity, startDate: p.at, endDate: p.s.endDate } }); await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', id, { levelGroupAdded: g.id }); return { id: g.id }; }, false); }
+    add(r:AuthRequest,id:string,b:LevelAddGroup){return this.run(r,async tx=>{const state=await this.source(tx,r,id,undefined,true),allocation:LevelAllocate={method:'ADD_GROUP',date:day(state.at),levelId:b.levelId},p=await this.allocationPlan(tx,r,id,allocation),previewId=await this.savePreview(tx,r,{schemeId:id,allocation},p.fingerprint);return this.summary(p,previewId);},false);}
     recommendations(r: AuthRequest, id: string) { return this.run(r, async (tx) => { const p = await this.source(tx, r, id); const term = await tx.term.findFirst({ where: { schoolId: r.actor.schoolId, academicYearId: p.s.academicYearId, startDate: { lte: p.at }, endDate: { gte: p.at } }, orderBy: { order: 'asc' }, select: { startDate: true, endDate: true } }); const desired = await this.desired(tx, r, p.s.subjectId, p.students, p.s.levels, 'GRADES', term?.startDate ?? p.s.academicYear.startDate, p.at); return { days: term ? Math.max(0, Math.ceil((+term.endDate - +p.at) / 86400000)) : null, items: p.students.flatMap(s => { const current = p.s.levels.find(l => l.id === s.levelId), next = p.s.levels.find(l => l.id === desired.get(s.id)); return current && next && next.ordinal > current.ordinal ? [{ id: s.id, name: s.lastName + ' ' + s.firstName, classCode: s.classCode, from: current.name, to: next.name, levelId: next.id }] : []; }) }; }); }
     async export(r: AuthRequest, id: string) { if (this.exporting.has(r.actor.id) || this.exporting.size >= 2)
         throw new HttpException('Busy', 429); this.exporting.add(r.actor.id); try {

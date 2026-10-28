@@ -10,6 +10,7 @@ export type DirStudent = DirPerson & {
     status?: string;
 };
 export type DirGroup = {
+    capacityManaged?:boolean;
     id: string;
     schemeId: string;
     code: string;

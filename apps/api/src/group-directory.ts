@@ -117,7 +117,7 @@ export class GroupDirectoryService {
             where: { schoolId: sid, deletedAt: null, ...onlyId ? { id: onlyId } : {}, scheme: { schoolId: sid, academicYearId: year.id, deletedAt: null }, ...access.staffId ? { teachers: { some: { schoolId: sid, teacherId: access.staffId } } } : {} },
             take: 5001, orderBy: [{ code: 'asc' }, { id: 'asc' }], select: {
                 cancelledAt:true, id: true, schemeId: true, code: true, name: true, level: true, capacity: true, version: true, roomId: true, room: { select: { id: true, code: true, name: true } }, active: true, startDate: true, endDate: true,
-                scheme: { select: { active: true, mode: true, subject: { select: { id: true, name: true } }, plans: { where: { schoolId: sid }, select: { id: true, startDate: true, endDate: true, schoolClass: { select: { id: true, code: true, grade: true, capacity: true } } } } } },
+                scheme: { select: { levelManaged:true, active: true, mode: true, subject: { select: { id: true, name: true } }, plans: { where: { schoolId: sid }, select: { id: true, startDate: true, endDate: true, schoolClass: { select: { id: true, code: true, grade: true, capacity: true } } } } } },
                 teachers: { where: { schoolId: sid }, select: { teacherId: true, startDate: true, endDate: true, teacher: { select: person } } }
             }
         });
@@ -138,7 +138,7 @@ export class GroupDirectoryService {
         }
         const rows = mapped.map(({ g, at, teacher, plans, active }) => {
             const students = (byGroup.get(g.id) ?? []).filter(m => m.startDate <= at && m.endDate > at && (active ? ['ACTIVE', 'PROBATION'].includes(m.student.status) : true)).map(m => ({ ...m.student, classId: m.enrollment.classId, classCode: m.enrollment.schoolClass.code })).sort((a, b) => name(a).localeCompare(name(b), 'uz'));
-            return { cancelledAt:g.cancelledAt?.toISOString()??null, id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: (plans.length?plans:g.scheme.plans).map(p => p.schoolClass), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: students.length >= g.capacity, canDelete:access.manage&&active&&g.teachers.length===0&&!(byGroup.get(g.id)?.length),canEdit: access.manage && active && g.startDate <= today };
+            return { capacityManaged:g.scheme.levelManaged, cancelledAt:g.cancelledAt?.toISOString()??null, id: g.id, schemeId: g.schemeId, code: g.code, name: g.name, level: g.level, type: g.scheme.mode, subject: g.scheme.subject, classes: (plans.length?plans:g.scheme.plans).map(p => p.schoolClass), teacher: teacher?.teacher ?? null, students, count: students.length, capacity: g.capacity, room: g.room, roomId: g.roomId, startDate: day(g.startDate), endDate: day(new Date(g.endDate.getTime() - 86400000)), at: day(at), active, version: g.version, full: g.capacity>0 && students.length >= g.capacity, canDelete:access.manage&&active&&g.teachers.length===0&&!(byGroup.get(g.id)?.length),canEdit: access.manage && active && g.startDate <= today };
         });
         let unassigned = 0;
         if (access.manage) {
@@ -242,6 +242,8 @@ export class GroupDirectoryService {
                 if (!g||g.scheme.deletedAt)
                     throw new NotFoundException();
                 this.academic.version(g, input.version);
+                if(b.capacity!==undefined&&g.scheme.levelManaged)throw new SettingsError('Daraja guruhi sig‘imi avtomatik hisoblanadi. Daraja sahifasida o‘rinlarni taqsimlang.',409);
+                if(b.archive&&g.scheme.levelManaged&&g.scheme.endDate>today)throw new SettingsError('Davri tugamagan daraja guruhini alohida arxivlab bo‘lmaydi. Xato guruh uchun bekor qilish oynasidan foydalaning; tarixli guruh davri tugagach arxivlanadi.',409);
                 if (!g.active || !g.scheme.active)
                     throw new SettingsError('Arxiv guruhini tahrirlash mumkin emas.', 409);
                 if (b.archive !== true)
