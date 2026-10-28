@@ -37,6 +37,7 @@ type Ticket = {
     version: number;
     hash: string;
     expires: number;
+    cancel?: boolean;
 };
 function seal(t: Ticket) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv); c.setAAD(Buffer.from('unused-group-delete:v1')); const bytes = Buffer.concat([c.update(JSON.stringify(t)), c.final()]); return Buffer.concat([iv, c.getAuthTag(), bytes]).toString('base64url'); }
 function open(token: string, r: AuthRequest, id: string) { try {
@@ -58,11 +59,11 @@ catch (e) {
 @Injectable()
 export class GroupDeletionService {
     constructor(private journal: JournalService, private directory: GroupDirectoryService, private academic: AcademicService, private groups: GroupService) { }
-    private async plan(tx: Tx, r: AuthRequest, id: string, version: number) {
+    private async plan(tx: Tx, r: AuthRequest, id: string, version: number, cancel = false) {
         if (!(await this.directory.access(tx, r)).manage)
             throw new ForbiddenException();
         const sid = r.actor.schoolId, today = dateOnly(schoolToday());
-        const target = await tx.teachingGroup.findFirst({ where: { id, schoolId: sid, deletedAt: null, active: true }, include: { scheme: { include: { academicYear: true } } } });
+        const target = await tx.teachingGroup.findFirst({ where: { id, schoolId: sid, deletedAt: null, active: true }, include: { scheme: { include: { academicYear: true, subject:{select:{name:true}}, plans:{orderBy:{id:'asc'},select:{schoolClass:{select:{code:true}}}} } } } });
         if (!target || target.scheme.deletedAt || !target.scheme.active)
             throw new NotFoundException();
         this.academic.editable(target.scheme.academicYear.status);
@@ -74,12 +75,15 @@ export class GroupDeletionService {
             throw new SettingsError('Guruhlar qamrovi chegaradan oshdi.', 409);
         const cancelScheme = target.scheme.mode === 'INTERNAL_GROUP' && all.length <= 2;
         const scope = cancelScheme ? all : all.filter(g => g.id === id);
-        if (cancelScheme && await tx.teachingGroup.count({ where: { schoolId: sid, schemeId: target.schemeId, deletedAt: null, id: { notIn: scope.map(g => g.id) } } }))
+        if (!cancel && cancelScheme && await tx.teachingGroup.count({ where: { schoolId: sid, schemeId: target.schemeId, deletedAt: null, id: { notIn: scope.map(g => g.id) } } }))
             throw new SettingsError('Sxemada boshqa davr yoki arxiv guruhlari bor. Tarixni saqlash uchun sxemani yakunlang.', 409);
+        if(cancel&&cancelScheme&&await tx.teachingGroup.count({where:{schoolId:sid,schemeId:target.schemeId,active:true,deletedAt:null,id:{notIn:scope.map(g=>g.id)},endDate:{gt:today}}}))throw new SettingsError('Sxemada boshqa davrning faol guruhlari bor. Ularni saqlash uchun davrlarni alohida yakunlang.',409);
         const ids = scope.map(g => g.id);
         const [members, teachers, lessons, journal, exams] = await Promise.all([
-            tx.groupMember.count({ where: { schoolId: sid, groupId: { in: ids } } }), tx.groupTeacherAssignment.count({ where: { schoolId: sid, groupId: { in: ids } } }), tx.scheduleLesson.count({ where: { schoolId: sid, groupId: { in: ids } } }), tx.journalLesson.count({ where: { schoolId: sid, scopeId: { in: ids } } }), tx.examScope.count({ where: { schoolId: sid, sourceId: { in: ids } } })
+            tx.groupMember.count({ where: { schoolId: sid, groupId: { in: ids }, ...(cancel ? {endDate:{gt:today},NOT:{startDate:{equals:tx.groupMember.fields.endDate}}} : {}) } }), tx.groupTeacherAssignment.count({ where: { schoolId: sid, groupId: { in: ids }, ...(cancel ? {endDate:{gt:today},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}} : {}) } }), tx.scheduleLesson.count({ where: { schoolId: sid, groupId: { in: ids }, ...(cancel ? {endDate:{gt:today},NOT:{startDate:{equals:tx.scheduleLesson.fields.endDate}}} : {}) } }), tx.journalLesson.count({ where: { schoolId: sid, scopeId: { in: ids } } }), tx.examScope.count({ where: { schoolId: sid, sourceId: { in: ids } } })
         ]);
+        const payments = cancel ? await tx.financeOperation.count({where:{schoolId:sid,sourceId:{in:ids}}}) : 0;
+        if (cancel && (members || teachers || lessons || journal || exams || payments)) throw new SettingsError(members ? 'Guruhda amaldagi yoki kelgusi o‘quvchi biriktirishi bor. Avval biriktirishni yakunlang.' : teachers ? 'Guruhda amaldagi yoki kelgusi o‘qituvchi biriktirishi bor. Avval biriktirishni yakunlang.' : lessons ? 'Guruhga kelgusi darslar biriktirilgan. Avval jadvaldan chiqaring.' : 'Guruhda jurnal, imtihon yoki to‘lov yozuvi bor. Faqat arxivlash mumkin.',409);
         if (members || teachers || lessons || journal || exams)
             throw new SettingsError(cancelScheme ? 'Ikki guruhdan birortasiga o‘qituvchi, o‘quvchi yoki dars biriktirilgan. Ikkalasi ham saqlanadi; bitta sinf guruhi qoldirib bo‘lmaydi.' : 'Guruhga oldin yoki hozir o‘qituvchi, o‘quvchi yoki dars biriktirilgan. O‘chirish o‘rniga arxivlash/yakunlashdan foydalaning.', 409);
         const [remaining] = await tx.$queryRaw<{
@@ -90,21 +94,23 @@ export class GroupDeletionService {
         const plans = await tx.classTeachingPlan.findMany({ where: { schoolId: sid, schemeId: target.schemeId }, select: { id: true, version: true, startDate: true, endDate: true }, orderBy: { id: 'asc' } });
         return { target, scope, all, plans, cancelScheme, date: schoolToday() };
     }
-    preview(r: AuthRequest, id: string, b: DeletionPreview) { return this.journal.read(r, async (tx) => { const p = await this.plan(tx, r, id, b.version); const fingerprint = hash(p); return { groups: p.scope.map(g => ({ id: g.id, code: g.code, name: g.name })), cancelScheme: p.cancelScheme, remaining: p.cancelScheme ? 0 : p.all.length - p.scope.length, token: seal({ actor: r.actor.id, session: r.sessionId, school: r.actor.schoolId, id, version: b.version, hash: fingerprint, expires: Date.now() + 10 * 60000 }) }; }); }
-    confirm(r: AuthRequest, id: string, b: DeletionConfirm) {
+    preview(r: AuthRequest, id: string, b: DeletionPreview) { return this.journal.read(r, async (tx) => { const p = await this.plan(tx, r, id, b.version); const fingerprint = hash(p); return { context:p.target.scheme.subject.name+' · '+[...new Set(p.target.scheme.plans.map(v=>v.schoolClass.code))].sort((a,b)=>a.localeCompare(b,'uz',{numeric:true})).join(', '), groups: p.scope.map(g => ({ id: g.id, code: g.code, name: g.name })), cancelScheme: p.cancelScheme, remaining: p.cancelScheme ? 0 : p.all.length - p.scope.length, token: seal({ actor: r.actor.id, session: r.sessionId, school: r.actor.schoolId, id, version: b.version, hash: fingerprint, expires: Date.now() + 10 * 60000 }) }; }); }
+    cancelPreview(r:AuthRequest,id:string,b:DeletionPreview){return this.journal.read(r,async tx=>{const p=await this.plan(tx,r,id,b.version,true);return {context:p.target.scheme.subject.name+' · '+[...new Set(p.target.scheme.plans.map(v=>v.schoolClass.code))].sort((a,b)=>a.localeCompare(b,'uz',{numeric:true})).join(', '),groups:p.scope.map(g=>({id:g.id,code:g.code,name:g.name})),subject:p.target.scheme.subjectId,cancelScheme:p.cancelScheme,remaining:p.cancelScheme?0:p.all.length-p.scope.length,token:seal({actor:r.actor.id,session:r.sessionId,school:r.actor.schoolId,id,version:b.version,hash:hash(p),expires:Date.now()+10*60000,cancel:true})};});}
+    confirm(r: AuthRequest, id: string, b: DeletionConfirm, cancel = false) {
         const t = open(b.token, r, id);
+        if (!!t.cancel !== cancel) throw new SettingsError('Tasdiq boshqa amalga tegishli.',403);
         if (b.reason.trim().length < 5)
-            throw new SettingsError('O‘chirish sababini kiriting.', 400);
+            throw new SettingsError(cancel?'Bekor qilish sababini kiriting.':'O‘chirish sababini kiriting.',400);
         return this.journal.transaction(r, async (tx) => {
             if (t.expires < Date.now())
                 throw new SettingsError('Tasdiq muddati tugadi. O‘chirish oynasini qayta oching.', 410);
-            const p = await this.plan(tx, r, id, t.version);
+            const p = await this.plan(tx, r, id, t.version, cancel);
             if (t.hash !== hash(p))
                 throw new SettingsError('Guruhlar o‘zgargan. O‘chirish oynasini qayta oching.', 409);
             const date = dateOnly(schoolToday()), ids = p.scope.map(g => g.id);
             for (const g of p.scope) {
-                await tx.teachingGroup.update({ where: { id: g.id }, data: { active: false, deletedAt: new Date(), version: { increment: 1 } } });
-                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', g.id, { deleted: true, groupIds: ids, cancelScheme: p.cancelScheme, date: p.date }, { code: g.code, name: g.name, version: g.version }, b.reason.trim());
+                await tx.teachingGroup.update({ where: { id: g.id }, data: { active: false, ...(cancel ? {cancelledAt:new Date(),cancellationReason:b.reason.trim()} : {deletedAt:new Date()}), version: { increment: 1 } } });
+                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', g.id, { deleted: !cancel, cancelled:cancel, groupIds: ids, cancelScheme: p.cancelScheme, date: p.date }, { code: g.code, name: g.name, version: g.version }, b.reason.trim());
             }
             if (p.cancelScheme) {
                 for (const plan of p.plans) {
@@ -113,8 +119,8 @@ export class GroupDeletionService {
                         await tx.classTeachingPlan.update({ where: { id: plan.id }, data: { endDate, version: { increment: 1 } } });
                 }
                 await tx.groupImport.updateMany({ where: { schoolId: r.actor.schoolId, schemeId: p.target.schemeId, status: { notIn: ['COMPLETED', 'CANCELLED'] } }, data: { status: 'CANCELLED', encryptedPreview: null } });
-                await tx.groupScheme.update({ where: { id: p.target.schemeId }, data: { active: false, deletedAt: new Date(), version: { increment: 1 } } });
-                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', p.target.schemeId, { deleted: true, groupIds: ids, plansEnded: true }, { version: p.target.scheme.version }, b.reason.trim());
+                await tx.groupScheme.update({ where: { id: p.target.schemeId }, data: { active: false, ...(!cancel ? {deletedAt:new Date()} : {}), version: { increment: 1 } } });
+                await this.groups.record(tx, r, 'GROUP_DIRECTORY_CHANGED', p.target.schemeId, { deleted: !cancel, cancelled:cancel, groupIds: ids, plansEnded: true }, { version: p.target.scheme.version }, b.reason.trim());
             }
             return { deletedIds: ids, schemeDeleted: p.cancelScheme, remaining: p.cancelScheme ? 0 : p.all.length - p.scope.length };
         });
@@ -124,6 +130,10 @@ export class GroupDeletionService {
 @Authenticated()
 export class GroupDeletionController {
     constructor(private service: GroupDeletionService) { }
+    @Post(':id/cancel-preview') @HttpCode(200)
+    cancelPreview(@Req() r:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() b:DeletionPreview){return this.service.cancelPreview(r,id,b);}
+    @Post(':id/cancel-confirm') @HttpCode(200)
+    cancelConfirm(@Req() r:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() b:DeletionConfirm){return this.service.confirm(r,id,b,true);}
     @Post(':id/preview')
     @HttpCode(200)
     preview(

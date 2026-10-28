@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 export class DirectoryQuery {
+    @IsOptional() @IsIn([25,50,75,100]) limit = 25;
     @IsOptional()
     @IsUUID()
     yearId?: string;

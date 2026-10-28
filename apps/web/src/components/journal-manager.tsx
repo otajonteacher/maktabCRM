@@ -1,4 +1,5 @@
 'use client';
+import {ClassLevelJournal} from './class-level-journal';
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, Download, LockKeyhole, Plus, RefreshCw, ShieldCheck, Calculator, CheckCircle2, Clock3, ArrowUpRight } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -172,7 +173,7 @@ export function JournalManager({ attendanceOnly = false }: {
         }
     }
     const tabs = attendanceOnly ? [['JOURNAL', 'Dars davomati']] : [['JOURNAL', 'Jurnal'], ['RESULTS', 'Chorak va yil'], ...(!catalog?.access.staffId ? [['REVIEW', 'To‘ldirish nazorati']] : [])];
-    return <div className="journal-manager">
+    return <div className="journal-manager">{term&&<ClassLevelJournal termId={term}/>}
   {error && <p className="alert error" role="alert">{error}<button type="button" className="text-button" disabled={blocked} onClick={() => { if (!quick.pending) setRevision(x => x + 1); }}>Qayta urinish</button></p>}{notice && <p className="alert success" role="status">{notice}</p>}
   <div className="journal-tabs" aria-label="Jurnal bo‘limlari">{tabs.map(([key, label]) => <button type="button" key={key} disabled={blocked} aria-pressed={tab === key} className={tab === key ? 'selected' : ''} onClick={() => { setTab(key); setPage(1); }}>{label}</button>)}</div>
   <section className="card journal-toolbar"><div className="journal-filters">

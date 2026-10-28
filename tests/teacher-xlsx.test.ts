@@ -298,4 +298,11 @@ describe("bounded XLSX OOXML/ZIP worker", () => {
       row,
     ]);
   });
+  it('keeps level-result templates bounded and rejects formula content with the shared isolated parser',async()=>{
+    const rows=[['stud0001','Boshlang‘ich',''],['stud0002','','75']],parts=templateParts(rows,'level-results');
+    expect(await parseInWorker(await zipParts(parts),'level-results')).toEqual(rows);
+    parts['xl/worksheets/sheet2.xml']=parts['xl/worksheets/sheet2.xml'].replace('<is><t xml:space="preserve">75</t></is>','<f>1+1</f><v>2</v>');
+    await expect(parseInWorker(await zipParts(parts),'level-results')).rejects.toThrow();
+  });
+
 });

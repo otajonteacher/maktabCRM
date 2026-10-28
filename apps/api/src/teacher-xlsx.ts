@@ -65,6 +65,7 @@ export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
 export const CATALOG_HEADERS = {classes:["Sinf bosqichi","Sinf belgisi","Sig‘imi (24)","Smena","Xona kodi","O‘qituvchi kodi","Ta’lim tili","Holati"],subjects:["Fan nomi","Holati"],rooms:["Xona nomi","Xona sig‘imi","Xona turi","Biriktirilgan sinf","Holati"]};
 export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+kind+":v1";
 type ImportKind =
+  | "level-results"
   | "staff"
   | "pupils"
   | "classes"
@@ -76,6 +77,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==="level-results")return {headers:["O‘quvchi kodi","Daraja","Ball"],version:"maktabcrm:level-results:v1"};
   if(kind==="pupils")return {headers:PUPIL_HEADERS,version:PUPIL_TEMPLATE_VERSION};
   if(kind==="staff")return {headers:STAFF_HEADERS,version:STAFF_TEMPLATE_VERSION};
   if(kind==="subjects"||kind==="rooms"||kind==="classes")return {headers:CATALOG_HEADERS[kind],version:catalogVersion(kind)};
@@ -112,6 +114,11 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='level-results')return workbookParts([
+    {name:'Yoriqnoma',xml:worksheet([[version],['O‘quvchi kodi va daraja (nomi yoki tartib raqami) YOKI 0–100 ball kiriting. Ikkalasi kiritilsa mos bo‘lishi shart.'],['Faqat Malumotlar varag‘i import qilinadi. 5000 qatorgacha. Formulalar va tashqi bog‘lanishlar taqiqlangan.']],[110])},
+    {name:'Malumotlar',xml:worksheet([headers,...rows],[26,32,16])},
+    {name:'Namuna',xml:worksheet([headers,['stud0001','1',''],['stud0002','','75']],[26,32,16])}
+  ],1);
   if(kind==='pupils')return workbookParts([
     {name:'Yoriqnoma',xml:worksheet([[version],['Faol yil sinflariga: familiya, ism, jinsi, tug‘ilgan sana, sinf kodi, qarindoshligi, vasiy familiyasi, ismi va telefoni majburiy.'],['Kod avtomatik stud0001…; qabul sanasi bo‘sh bo‘lsa bugun, holati bo‘sh bo‘lsa faol. Holatlar: faol / sinovda / ketgan. Ketgan sana majburiy; qatnashmaydigan birinchi kun.'],['Otasining ismi bo‘sh yoki yo‘q bo‘lsa mavjud emas. Sana YYYY-MM-DD yoki DD.MM.YYYY matn.'],['Jinsi: o‘g‘il / qiz. Qarindoshligi: ota / ona / vasiy. Telegram: @username yoki https://t.me/username.'],['Ism, familiya, tug‘ilgan sana va vasiy telefoni mos bo‘lsa mavjud karta o‘tkaziladi. Noaniq moslik xato, avtomatik birlashtirilmaydi.'],['To‘g‘ri yangi qatorlar saqlanadi. Mavjudlar va xatolar o‘tkaziladi. 1000 qatorgacha, faqat tekshirilgan XLSX, formulalar taqiqlangan.']],[120])},
     {name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>25))},

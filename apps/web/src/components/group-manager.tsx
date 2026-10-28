@@ -43,7 +43,8 @@ import { PlanWorkspace } from "./group-plan-workspace";
 import { DeleteScheme } from "./delete-scheme";
 import { GroupSchemeCards } from "./group-scheme-cards";
 import {ClassGroupWorkspace} from "./class-group-workspace";
-export function GroupManager(props:{mode?:GroupMode;plansOnly?:boolean}){return !props.plansOnly&&(!props.mode||props.mode==="INTERNAL_GROUP")?<ClassGroupWorkspace/>:<LegacyGroupManager {...props}/>;}
+import {LevelGroupWorkspace} from "./level-group-workspace";
+export function GroupManager(props:{mode?:GroupMode;plansOnly?:boolean}){const [legacy,setLegacy]=useState(false);useEffect(()=>setLegacy(new URLSearchParams(window.location.search).get("legacy")==="1"),[]);return !props.plansOnly&&props.mode==="LEVEL_GROUP"&&!legacy?<LevelGroupWorkspace/>:!props.plansOnly&&(!props.mode||props.mode==="INTERNAL_GROUP")?<ClassGroupWorkspace/>:<LegacyGroupManager {...props}/>;}
 function LegacyGroupManager({
   mode = "INTERNAL_GROUP",
   plansOnly = false,
