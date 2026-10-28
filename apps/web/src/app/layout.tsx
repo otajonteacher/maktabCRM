@@ -1,3 +1,4 @@
+import './level-groups.css';
 import type { Metadata } from 'next';
 import {BrandControls} from '@/components/brand-controls';
 import '@fontsource-variable/inter/index.css';

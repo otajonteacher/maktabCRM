@@ -43,6 +43,7 @@ export type DirGroup = {
     full: boolean;
     canEdit: boolean;
     canDelete:boolean;
+    cancelledAt:string|null;
     students?: DirStudent[];
 };
 export type DirMeta = {
@@ -126,4 +127,4 @@ export type DirFilter = {
 };
 export const dirName = (p: DirPerson) => p.lastName + ' ' + p.firstName;
 export const dirShort = (p: DirPerson) => p.lastName + ' ' + p.firstName[0] + '.';
-export const dirBody = (f: DirFilter, page: number) => ({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), ...f.grade ? { grade: Number(f.grade) } : {}, page });
+export const dirBody = (f: DirFilter, page: number, limit = 25) => ({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), ...f.grade ? { grade: Number(f.grade) } : {}, page, limit });

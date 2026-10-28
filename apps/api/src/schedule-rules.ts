@@ -1,6 +1,7 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SCHEDULE_LEVEL_SYNC: "Daraja guruhlari barcha sinflarda bir vaqtda o‘tilishi shart. Guruhlar uchun bir xil hafta kuni va dars vaqtini tanlang.",
   SCHEDULE_TIMES_IN_USE:
     "Bu vaqt tartibiga kelgusi darslar bog‘langan. Avval ularni yangi vaqt tartibiga o‘tkazing yoki yakunlang. Tarix saqlanadi.",
   SCHEDULE_TERM:
@@ -37,6 +38,9 @@ export class ScheduleError extends HttpException {
   }
 }
 export function scheduleDbError(error: unknown): ScheduleError | null {
+  const visited=new Set<object>();
+  function sync(v:unknown,depth=0):boolean {if(!v||typeof v!=='object'||depth>4||visited.has(v))return false;visited.add(v);const r=v as Record<string,unknown>;return r.originalMessage==='SCHEDULE_LEVEL_SYNC'||r.message==='SCHEDULE_LEVEL_SYNC'||['cause','meta','driverAdapterError','error'].some(k=>sync(r[k],depth+1));}
+  if(sync(error))return new ScheduleError('SCHEDULE_LEVEL_SYNC');
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return null;
   // Inspect PostgreSQL/adapter diagnostics only. Prisma's formatted message can
   // contain caller-supplied audit reasons or action names, not a DB guard code.
