@@ -120,7 +120,7 @@ describe('finance: real API, immutable money and authorization', () => {
         expect((await f.PARENT.send('/finance/accounts/' + f.students[1].id)).status).toBe(404);
         expect((await f.PARENT.send('/finance/catalog')).status).toBe(403);
         await fixtures.studentGuardian.update({ where: { id: f.link.id }, data: { validTo: new Date() } });
-        expect((await f.PARENT.send('/finance/accounts/' + f.students[0].id)).status).toBe(404);
+        expect((await f.PARENT.send('/finance/accounts/' + f.students[0].id)).status).toBe(401);
     });
     it('replays concurrent identical requests once and rejects a reused key with changed money', async () => {
         const { f, invoice } = await issued(false), body = payment(f.students[0].id, '500000', invoice.id);

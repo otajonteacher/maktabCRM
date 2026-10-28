@@ -41,7 +41,7 @@ export class AuthService {
     const valid = await argon2.verify(user?.passwordHash || await this.dummy, body.password);
     const linked = valid && user && (user.role === Role.TEACHER
       ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
-      : user.role === Role.PARENT ? await this.db.guardian.count({where:{schoolId:user.schoolId,userId:user.id,active:true}})
+      : user.role === Role.PARENT ? false // Parent cabinets use one-time SMS codes, never a reusable password.
       : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id,status:{notIn:['WITHDRAWN','GRADUATED']}}})
       : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}))
       : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
@@ -88,7 +88,7 @@ export class AuthService {
     const raw = req.cookies?.[cookieName('challenge')];
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw new UnauthorizedException();
     const value = await this.db.challenge.findUnique({where: {tokenHash: digest(raw)}, include: {user: true}});
-    if (!value || value.user.role===Role.TEACHER || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
+    if (!value || (value.user.role===Role.TEACHER||value.user.role===Role.PARENT) || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
     return value;
   }
   async setup(req: Request) {
@@ -154,7 +154,7 @@ export class AuthController {
   @Post('mfa') @Public()
   mfa(@Body() body: MfaBody, @Req() req: Request, @Res({passthrough: true}) res: Response) {return this.auth.mfa(body, req, res);}
   @Get('me') @Authenticated() @PasswordSetup()
-  async me(@Req() req: AuthRequest) {const u=await this.db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{mustChangePassword:true}});return {id: req.actor.id, name: req.actor.name, login: req.actor.login, role: req.actor.role,mustChangePassword:u.mustChangePassword};}
+  async me(@Req() req: AuthRequest) {const u=await this.db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{mustChangePassword:true}});return {id: req.actor.id, name: req.actor.name, login: req.actor.login, role: req.actor.role,mustChangePassword:req.actor.role==='PARENT'?false:u.mustChangePassword};}
   @Post('logout') @Authenticated() @PasswordSetup()
   async logout(@Req() req: AuthRequest, @Res({passthrough: true}) res: Response) {
     await this.db.$transaction(async tx => {await tx.session.deleteMany({where: {id: req.sessionId, userId: req.actor.id}}); await audit(tx, {actorId: req.actor.id, actorName: req.actor.name, actorRole: req.actor.role, action: 'LOGOUT', entityId: req.actor.id});});

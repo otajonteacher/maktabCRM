@@ -49,7 +49,7 @@ function entries(p: Props): Section[] {
     { id: 'education', label: 'O‘QUV JARAYONI', entries: [
       { id: 'students', label: 'O‘quvchilar', icon: GraduationCap, children: [
         link('student-list', 'Ro‘yxat', 'students', p.page === 'students' && !archived),
-        { id: 'parents', label: 'Ota-onalar', unavailable: 'Alohida ota-onalar ro‘yxati keyin qo‘shiladi. Hozir ota-ona o‘quvchi kartasida boshqariladi.' },
+        link('parents', 'Ota-onalar', 'parents', p.page === 'parents'),
         link('student-withdrawn', 'Ketganlar', 'students?status=WITHDRAWN', p.page === 'students' && p.studentStatus === 'WITHDRAWN'),
         link('student-archive', 'Arxiv / Bitiruvchilar', 'students?status=GRADUATED', p.page === 'students' && p.studentStatus === 'GRADUATED'),
       ] },

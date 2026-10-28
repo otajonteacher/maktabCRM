@@ -20,9 +20,15 @@ async function jobChecks(tx,req,id,root){
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
   WHERE p.oid=to_regprocedure('import_pupil_directory(uuid,uuid,uuid,jsonb)')`;
  const fs=require('node:fs'),directory=path.join(root,'apps/api/prisma/migrations');
- const latest=path.join(directory,'202610250003_pupil_import_utc/migration.sql');
- const migration=fs.readFileSync(fs.existsSync(latest)?latest:path.join(directory,'202610250002_pupil_import_number_guard/migration.sql'),'utf8');
- const expected=/AS \$\$([\s\S]*?)\$\$;/.exec(migration)?.[1];
+ let expected;
+ // A later migration can replace this function alongside unrelated helpers.
+ // Compare the named function, never the first SQL body in that migration.
+ const migrations=fs.readdirSync(directory,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().reverse();
+ for(const name of migrations){
+  const file=path.join(directory,name,'migration.sql');if(!fs.existsSync(file))continue;
+  expected=/CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?import_pupil_directory\([^;]*?\bAS \$\$([\s\S]*?)\$\$;/i.exec(fs.readFileSync(file,'utf8'))?.[1];
+  if(expected)break;
+ }
  const normalized=value=>typeof value==='string'?value.replace(/\r\n/g,'\n').trim():null;
  return {found:!!row,...Object.fromEntries(Object.entries(row??{}).map(([key,value])=>[key,value===true])),publicFunction:fn?.publicSchema===true,functionMatches:!!expected&&normalized(fn?.source)===normalized(expected)};
 }

@@ -900,10 +900,12 @@ export class StudentImportService implements OnModuleDestroy {
         const batchSize = job.mode === "CREATE" ? 5000 : 1000;
         for (let start = 0; start < additions.length; start += batchSize) {
           const batch = additions.slice(start, start + batchSize);
-          const contacts = batch.map((a) => ({
-            id: a.id,
-            ...this.students.contactData(a.body.guardian),
-          }));
+          const phones=[...new Set(batch.map(a=>a.body.guardian.phone))];
+          const existingContacts=await tx.guardian.findMany({where:{schoolId:req.actor.schoolId,phone:{in:phones},mergedIntoId:null,deletedAt:null},select:{id:true,phone:true,active:true},take:10001});
+          const reserved=new Map<string,string>();
+          for(const g of existingContacts){if(!g.active||reserved.has(g.phone))throw new StudentImportError('IMPORT_CHANGED',409);reserved.set(g.phone,g.id);}
+          const contacts:({id:string}&ReturnType<StudentService['contactData']>)[]=[];
+          for(const a of batch)if(!reserved.has(a.body.guardian.phone)){reserved.set(a.body.guardian.phone,a.id);contacts.push({id:a.id,...this.students.contactData(a.body.guardian)});}
           // Two bounded JSON parameters avoid thousands of duplicate SQL
           // placeholders. Ordinary runtime INSERT privileges and every DB
           // profile/guardian/foreign-key guard remain in force.
@@ -914,7 +916,7 @@ export class StudentImportService implements OnModuleDestroy {
             AS x(id uuid,"lastName" text,"firstName" text,"middleName" text,phone text,"secondaryPhone" text,email text,telegram text)`;
           const links = batch.map((a) => ({
             studentId: a.studentId,
-            guardianId: a.id,
+            guardianId: reserved.get(a.body.guardian.phone)!,
             relationship: a.body.guardian.relationship,
           }));
           await tx.$executeRaw`

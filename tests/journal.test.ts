@@ -454,7 +454,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
             expect((await a.send('/journal/mine?studentId=' + f.students[1].id)).status).toBe(400);
         }
         await fixtures.studentGuardian.updateMany({ where: { guardianId: f.guardian.id }, data: { validTo: new Date() } });
-        expect((await f.parent.send('/journal/mine')).data.students).toHaveLength(0);
+        expect((await f.parent.send('/journal/mine')).status).toBe(401);
     });
     it('fails closed for assistants until granted; permissions take effect in active sessions', async () => {
         const f = fixture, d = await open();
