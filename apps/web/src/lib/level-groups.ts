@@ -1,4 +1,5 @@
 export type Level = {
+    seats:number;
     id: string;
     ordinal: number;
     name: string;
@@ -32,6 +33,7 @@ export type LGGroup = {
     } | null;
 };
 export type LGBoard = {
+    budgetManaged:boolean; pool:number;
     id: string;
     name: string;
     code: string;
@@ -64,6 +66,7 @@ export type LGBoard = {
     }[];
 };
 export type LGCard = {
+    classCodes:string[];
     id: string;
     code: string;
     name: string;
@@ -127,6 +130,8 @@ export type LGMeta = {
     };
 };
 export type LGPreview = {
+    pool?:number;
+    capacityChanges?:{id:string;name:string;before:number;capacity:number}[];
     previewId: string;
     total: number;
     assigned?: number;
@@ -137,6 +142,7 @@ export type LGPreview = {
         name: string;
         count: number;
         groups?: number;
+        seats?:number; capacities?:number[];
     }[];
     changes?: {
         studentId: string;

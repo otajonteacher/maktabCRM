@@ -1,3 +1,4 @@
+import {normalizeLevelBudgets} from './level-budget';
 import {effectiveTerm,termLocked,SettingsError} from './settings-rules';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException,HttpException } from '@nestjs/common';
 import { Prisma, JournalLesson } from '@prisma/client';
@@ -58,7 +59,10 @@ export class JournalService {
                     throw new ForbiddenException();
                 if(readOnly) await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR SHARE`;
                 else await tx.$queryRaw `SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR UPDATE`;
-                return work(tx);
+                if(!readOnly)await normalizeLevelBudgets(tx,r);
+                const result=await work(tx);
+                if(!readOnly)await normalizeLevelBudgets(tx,r);
+                return result;
             }, { maxWait: 5000, timeout: 10000 });
         }
         catch (e) {

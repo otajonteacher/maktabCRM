@@ -618,6 +618,9 @@ enum TeachingMode {
   LEVEL_GROUP
 }
 model GroupScheme {
+  levelBudgetManaged Boolean @default(false)
+  levelClassIds String[] @default([]) @db.Uuid
+  levelPool Int @default(0)
   levelManaged Boolean @default(false)
   gradeFrom Int?
   gradeTo Int?
@@ -1395,6 +1398,10 @@ model CatalogImport {
 }
 
 model GroupLevel {
+  active Boolean @default(true)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+  seats Int @default(0)
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   schemeId String @db.Uuid

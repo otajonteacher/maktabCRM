@@ -1,3 +1,4 @@
+import {SettingsError} from './settings-rules';
 import {
   Body,
   Controller,
@@ -116,7 +117,7 @@ export class GroupService {
   ) {
     const row = await tx.groupScheme.findFirst({
       where: { id, schoolId, ...(!includeDeleted ? { deletedAt: null } : {}) },
-      select: { ...schemeSelect, academicYear: { select: { status: true } } },
+      select: { ...schemeSelect, levelManaged:true, academicYear: { select: { status: true } } },
     });
     if (!row) throw new NotFoundException();
     if (editable) {
@@ -631,6 +632,7 @@ export class GroupService {
         true,
       );
       if (old.deletedAt) throw new NotFoundException();
+      if(scheme.levelManaged)throw new SettingsError('Daraja guruhini yangi daraja sahifasidan boshqaring.',409);
       this.academic.version(old, b.version);
       if(old.active&&!b.active){const [minimum]=await tx.$queryRaw<{blocked:boolean}[]>`SELECT public.group_deletion_leaves_one(${old.schemeId}::uuid,${req.actor.schoolId},${old.startDate}::date,${old.endDate}::date,ARRAY[${id}::uuid]) AS blocked`;if(minimum.blocked)throw new GroupError("GROUP_MINIMUM_TWO");}
       if (
@@ -897,6 +899,7 @@ export class GroupService {
       const g = await this.group(tx, req.actor.schoolId, id);
       const s = await this.scheme(tx, req.actor.schoolId, g.schemeId, true);
       if (g.deletedAt) throw new NotFoundException();
+      if(s.levelManaged)throw new SettingsError('Daraja guruhini bekor qilish oynasidan foydalaning.',409);
       this.academic.version(g, b.version);
       const [minimum]=await tx.$queryRaw<{blocked:boolean}[]>`SELECT public.group_deletion_leaves_one(${g.schemeId}::uuid,${req.actor.schoolId},${g.startDate}::date,${g.endDate}::date,ARRAY[${id}::uuid]) AS blocked`;
       if(minimum.blocked)throw new GroupError("GROUP_MINIMUM_TWO");
