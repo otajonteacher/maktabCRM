@@ -1428,3 +1428,17 @@ model LevelGroupPreview {
   resultId String? @db.Uuid
   @@index([expiresAt])
 }
+
+// Immutable migration receipts; no runtime write grant. Entity IDs intentionally
+// remain historical references rather than cascading foreign keys.
+model LevelGroupRepair {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ schemeId String @db.Uuid
+ levelId String @db.Uuid
+ groupId String @unique @db.Uuid
+ migration String
+ actor String @default(dbgenerated("CURRENT_USER"))
+ reason String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
