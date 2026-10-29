@@ -1,92 +1,100 @@
-# Asosiy dars jadvali
+# Dars jadvali: qo‘lda joylashtirish va Excel importi
 
-`Dars jadvali → Asosiy dars jadvali` sahifasi haftalik shablonni boshqaradi.
-Sinf, o‘qituvchi, xona va butun maktabning bir kunlik ko‘rinishi bitta qoralamani
-ko‘rsatadi. Namunaviy rasmlardagi hisoblagichlar haqiqiy maktab qiymatlari bilan
-almashtiriladi; ko‘rsatilgan sinf va fanlar bazadan olinadi.
+`Dars jadvali → Asosiy dars jadvali` haftalik qoralamani ko‘rsatadi. Jadvalni
+kompyuterdagi boshqa dastur yoki Excelda tayyorlab yuklash mumkin. Maktab
+ma’lumotlari tashqi xizmatga yuborilmaydi. Avtomatik tuzish tugmasi olib tashlangan.
 
-## Tayyorlash va ishlash
+## Fan va o‘qituvchi biriktirish
 
-1. Faol yil, choraklar, sinflar, fan rejasi, malakali o‘qituvchi va xonalarni tayyorlang.
-2. **Dars vaqtlari** sahifasida ikki smena vaqtlarini hisoblang yoki qo‘lda kiriting.
-   Birinchi smena va to‘liq kun sinflari bir xil vaqtlarni ishlatadi. Tanaffus
-   keyingi dars boshlanishidan hisoblanadi; katta tanaffus sariq bilan ajratiladi.
-   Saqlashda kuchga kirish sanasi, sabab va barcha kunlarga bir xil qo‘llash tasdig‘i kerak.
-3. O‘ngdagi **Fan rejasi (haftalik soat)** panelida fan nomini bosib, soatini belgilang.
-   Avvalgi bazada bu maydon bo‘lmagan: migratsiya **0 = belgilanmagan** saqlaydi,
-   taxminiy 3/5 soat yoki namunadagi raqamlarni bazaga kiritmaydi. Guruh bloki
-   uchun barcha manba sinflarning haftalik soati birga belgilanadi.
-4. Bo‘sh katakdagi **+**, fan blokini yoki darsni sudrash, yoxud kartani ochish
-   orqali dars joylashtiring. Dialogda kun/dars raqami va har bir guruh xonasi bor.
-   O‘qituvchi fan rejasi yoki guruhdagi amaldagi biriktiruvdan olinadi.
-5. **Saqlash** qoralamani saqlaydi. Saqlanmagan o‘zgarishlar alohida sanaladi;
-   sahifani tark etishda yo‘qolishdan ogohlantirish bor. Qoralama kabinetlarga chiqmaydi.
-6. **Nashr etish** joriy sinf yoki butun maktab uchun ishlaydi. Daraja guruhi
-   orqali bog‘langan sinflar avtomatik birga qamrab olinadi. Kuchga kirish sanasi
-   va sabab majburiy. Kerakli soat to‘liq bo‘lmasa yoki konflikt bo‘lsa, nashr to‘xtaydi.
-7. **Chop etish** orqali brauzerda chop eting yoki PDF sifatida saqlang.
-   **Excel eksport** saqlangan qoralama/nashrni holat belgisi bilan chiqaradi.
+Yangi menyuda o‘quv yili, sinf, fan, o‘qituvchi, haftalik soat va davr belgilanadi.
+O‘qituvchilar mavjud xodimlar bazasidan olinadi; shu fan bo‘yicha amaldagi malakasi,
+ish holati va butun davrda ishlashi serverda tekshiriladi. Alohida xodim yaratilmaydi.
+Bir sinf/fanda davrlar ustma-ust kela olmaydi. Guruh rejasi mavjud bo‘lsa,
+o‘qituvchilar `Guruhlar ro‘yxati` yoki guruh sozlamalarida belgilanadi.
 
-**Batafsil vositalar** eski import, kunlar/sinflar uchun alohida tanaffus profillari,
-chorakdan nusxa olish va tarixiy qoidalarni ko‘rish uchun saqlangan. Umumiy ikki
-smenali tahrir alohida sinf profilini yashirin almashtirmaydi: shunday profil
-bo‘lsa, avval uni batafsil vositalarda moslash talab qilinadi.
+Oddiy sinf o‘qituvchisi almashtirilganda eski reja va kelgusi darslar kuchga kirish
+sanasida yopiladi, yangi reja va kelgusi dars nusxalari yaratiladi. Series/jurnal
+bog‘lanishi va oldingi tarix saqlanadi. To‘qnashuv yoki audit xatosida butun amal
+ortga qaytadi. Soatni o‘zgartirish va parallel tahrirlar versiya bilan tekshiriladi.
 
-## Avtomatik tuzish
+## Dars vaqtlari va hafta
 
-- Butun maktab, tanlangan sinflar yoki faqat bo‘sh joylar tanlanadi.
-- Chorak yoki butun yil tanlanadi. Butun yil nashri mavjud choraklarga bo‘linadi;
-  yangi darslar choraksiz qoida sifatida yaratilmaydi.
-- Kunlik limit, bir fan kuniga ko‘pi bilan ikki marta va qo‘lda joylanganlarni
-  saqlash tanlanadi. Guruhlarni bir vaqtda o‘qitish, xona turi/sig‘imi va belgilangan
-  dam kunlari yumshatilmaydi. Oynalarni kamaytirish va murakkab fanlarni 2–4-darsga
-  qo‘yish afzallik sifatida hisoblanadi.
-- Qidiruv cheklangan bir necha urinish bilan ishlaydi; matematik eng yaxshi
-  yechimni kafolatlamaydi. Joy topilmagan darsning sababi ko‘rsatiladi; soat yoki
-  konflikt ko‘rsatkichlari muvaffaqiyat uchun soxtalashtirilmaydi.
-- Natija oldindan ko‘riladi va **Qoralamaga qo‘llash** bilan qabul qilinadi.
-  Avtomatik hisoblashning o‘zi nashr yoki amaldagi jadvalni o‘zgartirmaydi.
+`Dars vaqtlari`da 5 yoki 6 kunlik hafta tanlanadi. Har ikki smenada mustaqil:
 
-## Qoidalar va tarix
+- birinchi dars boshlanishi;
+- dars davomiyligi;
+- odatiy tanaffus;
+- darslar soni belgilanib, `Jadvalni hisoblash` bosiladi.
 
-Sinf guruhi va daraja guruhi bitta blok: har ichki guruhda o‘z o‘qituvchisi va
-xonasi bor, barcha manba sinflarda haqiqiy vaqt bir xil. Bir o‘qituvchi yoki xona
-blokning ikki guruhida takrorlanmaydi. Informatika/dasturlash uchun kompyuter
-xonasi, jismoniy tarbiya uchun sport xonasi talab qilinadi. Boshqa fanlarga ham
-xona turi va o‘qituvchiga dam kunlari sozlanadi.
+Har bir qatorning boshlanishi, tugashi va tanaffusi tahrirlanadi. Uzun tanaffus
+kiritilsa, undan keyingi darslar mavjud davomiyliklarini saqlab siljiydi. Bo‘sh
+son maydoni tahrir paytida bo‘sh qoladi. Kun chegarasi, manfiy tanaffus va darslar
+to‘qnashuvi tekshiriladi. To‘liq kun sinflari birinchi smena vaqtlaridan foydalanadi.
 
-Saqlashda darslar, soatlar, manbalar, o‘qituvchi, xona va kesishadigan haqiqiy
-daqiqalar serverda tekshiriladi. Nashr paytida barchasi qayta tekshiriladi;
-tanlovdan tashqarida qoladigan amaldagi darslar bilan konflikt ham rad etiladi.
-PostgreSQLning mavjud FK/tarix/to‘qnashuv cheklovlari saqlangan. Yangi xona,
-dam kuni va belgilangan haftalik soatning yuqori chegarasi eski import/qo‘lda
-dars qo‘shish yo‘llarida ham tekshiriladi.
+Saqlashda kuchga kirish sanasi, sabab va barcha kunlarga umumiy qo‘llash tasdig‘i
+so‘raladi. Avvalgi alohida sinf/kun profillari bo‘lsa, ular ham shu sanada yopilib,
+yangi umumiy vaqtga o‘tkaziladi; tarix o‘chirilmaydi. Eski alohida tartiblar sahifasi
+endi asosiy jadvalga yo‘naltiradi va menyuda ko‘rinmaydi.
 
-Nashrda oldingi qoidalar tanlangan sanadan yakunlanadi, yangi qoidalar qo‘shiladi.
-Oldingi `ScheduleLesson`, jurnal yozuvlari va nashr nusxasi o‘chirilmaydi.
-Qoralama versiyasi va amaldagi jadval izi solishtiriladi: boshqa xodim o‘zgartirgan
-bo‘lsa, ko‘r-ko‘rona ustiga yozish o‘rniga yangilash talab qilinadi.
+Kun/soat soni kamayganda qoralamadagi dars yashirinib qolsa, saqlash to‘xtaydi: avval o‘sha darsni boshqa kunga/soatga ko‘chirish yoki qoralamadan olish kerak.
 
-Nashr, eski davrni yopish va audit bitta tranzaksiyada. Audit yoki boshqa
-tekshiruv xatosida hammasi ortga qaytadi. Takroriy/parallel nashr yangi dublikat
-yaratmaydi. Saqlangan nashr tarixini runtime foydalanuvchisi o‘zgartira/o‘chira olmaydi.
+5 kunlik tartibda shanba ustuni chiqmaydi. Qatorlar haqiqiy smena darslari sonidan
+olinadi. Smena filtri va sinf tanlovi mavjud. Jadval kompyuterda ixcham; kichik
+ekranlarda matnni o‘qish uchun faqat to‘rning ichida gorizontal aylantirish qoladi.
 
-## Vakolat va maxfiylik
+## Sinf fanlarini tanlash va sudrash
 
-| Rol | Ruxsat |
-| --- | --- |
-| Direktor / administrator | Qoralama, soat, qoida, avtomatik tuzish, vaqtlar, nashr, eksport |
-| Amaldagi vakolatli zavuch | `ASSISTANT` akkaunti amaldagi `OIBDO` yoki `MMIBDO` profiliga bog‘langan bo‘lsa shu boshqaruv |
-| O‘qituvchi | Faqat o‘zining nashr etilgan darslari; boshqaruv qoralamasi yo‘q |
-| Ota-ona | Faqat amaldagi bog‘langan farzand sinfi va uning guruh darslari |
-| O‘quvchi | Faqat o‘z sinfi va biriktirilgan guruh darslari |
-| Buxgalter / boshqa yordamchi | Jadval boshqaruvi berilmaydi |
+Sinfni tanlab `Fanlarni tanlash`ni bosing. Tanlov yil/sinf bo‘yicha bazada saqlanadi.
+Har bir fan yonidagi × uni sudrash ro‘yxatidan oladi; fan rejasini, joylangan darsni
+yoki tarixni o‘chirmaydi. Yangi fan tanlash o‘qituvchi tayinlamaydi — yangi menyuda
+biriktirishni tugatish kerak. Bu amal uchun erkin izoh so‘ralmaydi.
 
-Huquq DTO va hisoblashdan oldin tekshiriladi, tranzaksiyada joriy sessiya,
-maktab va vakolat yana tekshiriladi. Zavuch ta’tilga chiqsa huquqi darhol yopiladi.
-Qoralama, qidiruv yoki dars ma’lumotlari `localStorage`ga yozilmaydi. Calendar
-javoblari telefon, tug‘ilgan sana, parol yoki sessiya qiymatlarini qaytarmaydi.
-Ota-ona boshqa farzand IDsi bilan o‘z qamrovini kengaytira olmaydi.
+Tayyor biriktirishga ega fanni katakka sudrasangiz shu vaqtga, kun sarlavhasiga
+sudrasangiz o‘sha kundagi birinchi mos bo‘sh vaqtga tushadi. Mavjud dars kartasini
+ham ko‘chirish mumkin. Bu joylashtirishda dialog yoki sabab maydoni ochilmaydi.
+Xona tanlovi mavjud guruh/asosiy xonani afzal ko‘radi; sig‘im, turi, bandligi va
+parallel guruhlar uchun alohida xona tekshiriladi. Qo‘lda/kaviatura orqali katakni
+ochib xona tanlash imkoniyati saqlangan. Qoralama saqlashda server barcha qoidalarni
+qayta tekshiradi; brauzerdagi tekshiruv vakolat nazorati o‘rnini bosmaydi.
+
+## Excel importi
+
+`Import` bosilsa sahifa jadval ostidagi import paneliga siljiydi. Avval saqlanmagan
+qoralamani saqlang, so‘ng joriy sinf va davr uchun namunani oling:
+
+- `Yoriqnoma`, `Malumotlar`, `Namuna` varaqlari; faqat `Malumotlar` o‘qiladi;
+- birinchi ustun dars raqami, qolganlari 5 yoki 6 hafta kuni;
+- katakda amaldagi fanning nomi yoki kodi yoziladi;
+- bo‘sh katak avvalgi darsni o‘chirmaydi, aynan mavjud dars takrorlanmaydi;
+- sinf/daraja guruhlari yagona blok bo‘lib, barcha manba sinflarda bir vaqtda o‘tiladi;
+- guruhlarning xonalarini oldindan ko‘rishda o‘zgartirib, qayta tekshirish mumkin.
+
+Fayl faqat `.xlsx`, 5 MiBgacha. Umumiy qat’iy ZIP/OOXML parser, 5 soniya/128 MiB
+worker, formula/makros/tashqi bog‘lanish/yashirin ma’lumotlarni rad etish ishlaydi.
+Barcha import turlari bilan umumiy parallel parser va actor tezlik limitlari bor.
+Original fayl saqlanmaydi va interceptor tugaganda buffer nolga tozalanadi.
+
+`Yuklash va tekshirish` jadval yaratmaydi: server joriy biriktirishlar asosida
+qoralama taklifini qaytaradi. Xato bo‘lsa katak/satr sababi ko‘rsatiladi. Noto‘g‘ri
+fan kabi xatoda fayl tuzatiladi; xona tanlovi o‘zgarsa `Qayta tekshirish` bosiladi.
+Keyin `Qoralamaga saqlash` mavjud `/timetable/save` orqali joriy huquq, IDlar,
+resurslar, soat, vaqt va versiyani qayta tekshiradi. Mijoz taklifni o‘zgartirsa ham
+ayni qo‘lda tahrirlash vakolati va cheklovlaridan tashqariga chiqa olmaydi.
+Takroriy/eskirgan saqlash versiya konflikti bilan rad etiladi.
+
+## Qoralama, nashr va maxfiylik
+
+Qoralama o‘qituvchi/ota-onaga ko‘rinmaydi. Nashr uchun kerakli haftalik soatlar
+aniq va to‘liq bo‘lishi shart. Avvalgi bazada soat `0 = belgilanmagan`; namunaviy
+soatlar taxmin qilib yozilmaydi. Nashr sanasi va sababi alohida so‘raladi.
+Nashr vaqtidagi konflikt tekshiruvi, o‘zgarmas nashr tarixi, audit, eski jurnal
+va darslarni saqlash mexanizmi saqlangan. Eksport va brauzerdan chop/PDF mavjud.
+
+Boshqaruv direktor va amaldagi OIBDO/MMIBDO profiliga bog‘langan zavuchga ochiq.
+Har bir yangi shablon, fayl, preview, tekshirish, biriktirish va saqlash endpointi
+sessiya/maktab/rol tekshiradi. O‘qituvchi faqat o‘z nashr etilgan jadvalini,
+ota-ona/o‘quvchi esa faqat tegishli farzand/sinf/guruh darslarini ko‘radi.
+`localStorage`, ommaviy fayl katalogi yoki tashqi Excel/AI xizmatiga ma’lumot yozilmaydi.
 
 ## Yangilash
 
@@ -99,10 +107,20 @@ npm run db:migrate
 npm run dev
 ```
 
-Dependency o‘zgarmagan; `npm ci` talab qilinmaydi. Migratsiya yangi qoralama,
-nashr tarixi, qoida jadvallari va haftalik soat maydonini yaratadi. Haqiqiy maktab
-bazasida bu muhitdan migratsiya bajarilmaydi.
+Yangi migratsiya polymorphic qoida triggerining jadvalga tegishli identity
+maydonlarini tekshiradi; versiya va audit talablarini yumshatmaydi.
+Dependency o‘zgarmagan. `Dars almashtirish (Zamena)` keyingi bosqichda qoladi.
 
-**Dars almashtirish (Zamena)** bu bosqichda yaratilmagan: menyuda keyingi bosqich
-sifatida belgilangan. Bir kunlik almashtirishni asosiy haftalik qoidani o‘zgartirish
-bilan aralashtirmang.
+## Tekshiruv qaydi — 2026-10-29
+
+815 ta turli test ketma-ket bosqichlarda muvaffaqiyatli bajarildi; bajarilmagan
+holat qolmadi. Dastlab katta katalog va eski o‘quvchi importining hajm testlari
+umumiy ishda server xatosi qaytardi. Ayni testlar o‘z vaqt/parser/tranzaksiya
+chegaralarida alohida jarayonda o‘tdi; hech bir limit yumshatilmadi.
+
+Oxirgi import tranzaksiyasi va dars raqamlari farqli parallel blok yana alohida
+tekshirildi (2 test). API build va Next.js production build/TypeScript o‘tdi.
+Chromiumda sun’iy API javoblari bilan kompyuter/telefon, fan tanlovi, izohsiz
+sudrash, import paneliga siljish, qoralamaga saqlash, mustaqil smenalar, uzun
+tanaffus, 5 kunlik to‘r, biriktirish va ortga havolalari tekshirildi. Haqiqiy API,
+PostgreSQL, XLSX parseri va ruxsatlar alohida integratsion testlarda tekshirildi.

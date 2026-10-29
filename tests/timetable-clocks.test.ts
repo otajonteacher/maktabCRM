@@ -1,0 +1,7 @@
+import {describe,it,expect} from 'vitest';
+import {clockRows,changeClock,clockMinutes} from '../apps/web/src/lib/timetable-clocks';
+describe('timetable shift clocks and cascading breaks',()=>{
+ it('calculates independent morning and afternoon clocks without counting breaks as lessons',()=>{expect(clockRows(3,'08:00','45','10').map(r=>[r.start,r.end])).toEqual([['08:00','08:45'],['08:55','09:40'],['09:50','10:35']]);expect(clockRows(2,'14:00','40','5')[1]).toMatchObject({start:'14:45',end:'15:25',pause:''});});
+ it('cascades a long break and individual start/end edits while retaining later lesson durations and breaks',()=>{const original=clockRows(5,'08:00','45','10'),long=changeClock(original,1,'pause','30');expect(long[2]).toMatchObject({start:'10:10',end:'10:55'});expect(long[4]).toMatchObject({start:'12:00',end:'12:45'});const start=changeClock(long,2,'start','10:20');expect(start[2].end).toBe('11:05');expect(start[3].start).toBe('11:15');expect(changeClock(start,2,'end','11:15')[3].start).toBe('11:25');expect(original[2].start).toBe('09:50');});
+ it('permits empty editing values and refuses invalid times, bounds and overflowing cascades',()=>{const r=clockRows(2,'08:00','45','10');expect(changeClock(r,0,'pause','')[0].pause).toBe('');for(const args of [[2,'25:00','45','10'],[2,'08:00','','10'],[2,'08:00','45',''],[31,'08:00','45','10'],[9,'20:00','45','10']] as const)expect(()=>clockRows(...args)).toThrow();expect(clockMinutes('08:99')).toBeNaN();expect(()=>changeClock(clockRows(2,'21:00','45','10'),0,'pause','180')).toThrow();});
+});

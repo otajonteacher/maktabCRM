@@ -1,5 +1,8 @@
 # Dars jadvali — batafsil va tarixiy vositalar
 
+> Amaldagi interfeys va qoralamaga import: [Dars jadvali workspace](DARS-JADVALI-WORKSPACE.md). Quyidagi hujjat eski batafsil API/import vositalarining texnik ma’lumotnomasidir; alohida tartiblar sahifasi menyudan olib tashlangan.
+
+
 Yangi asosiy sahifa, qoralama/nashr, avtomatik tuzish va ikki smena vaqtlari:
 [Asosiy dars jadvali qo‘llanmasi](DARS-JADVALI-WORKSPACE.md).
 Quyidagi hujjat `/dashboard/schedule/legacy` orqali ochiladigan saqlangan
