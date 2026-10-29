@@ -1,6 +1,9 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SCHEDULE_ROOM_REQUIREMENT:'Xonaning turi yoki sig‘imi darsga mos emas. Informatika kompyuter xonasida, sport esa sport zalida o‘tilsin.',
+  SCHEDULE_DAY_OFF:'O‘qituvchining dam kuniga dars joylashtirilgan. Boshqa kunni tanlang.',
+  SCHEDULE_WEEKLY_HOURS:'Darslar soni fan rejasidagi haftalik soatdan oshgan.',
   SCHEDULE_LEVEL_SYNC: "Daraja guruhlari barcha sinflarda bir vaqtda o‘tilishi shart. Guruhlar uchun bir xil hafta kuni va dars vaqtini tanlang.",
   SCHEDULE_TIMES_IN_USE:
     "Bu vaqt tartibiga kelgusi darslar bog‘langan. Avval ularni yangi vaqt tartibiga o‘tkazing yoki yakunlang. Tarix saqlanadi.",
@@ -39,8 +42,14 @@ export class ScheduleError extends HttpException {
 }
 export function scheduleDbError(error: unknown): ScheduleError | null {
   const visited=new Set<object>();
-  function sync(v:unknown,depth=0):boolean {if(!v||typeof v!=='object'||depth>4||visited.has(v))return false;visited.add(v);const r=v as Record<string,unknown>;return r.originalMessage==='SCHEDULE_LEVEL_SYNC'||r.message==='SCHEDULE_LEVEL_SYNC'||['cause','meta','driverAdapterError','error'].some(k=>sync(r[k],depth+1));}
-  if(sync(error))return new ScheduleError('SCHEDULE_LEVEL_SYNC');
+  function diagnostic(v:unknown,depth=0):keyof typeof scheduleMessages|null {
+    if(!v||typeof v!=='object'||depth>5||visited.has(v))return null;
+    visited.add(v);const r=v as Record<string,unknown>;
+    for(const text of [r.originalMessage,r.message])if(typeof text==='string'&&Object.hasOwn(scheduleMessages,text))return text as keyof typeof scheduleMessages;
+    for(const key of ['cause','meta','driverAdapterError','error']){const result=diagnostic(r[key],depth+1);if(result)return result;}
+    return null;
+  }
+  const guard=diagnostic(error);if(guard)return new ScheduleError(guard);
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return null;
   // Inspect PostgreSQL/adapter diagnostics only. Prisma's formatted message can
   // contain caller-supplied audit reasons or action names, not a DB guard code.

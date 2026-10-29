@@ -1,8 +1,9 @@
-# Dars jadvali — 22 band bo‘yicha implementatsiya
+# Dars jadvali — batafsil va tarixiy vositalar
 
-Dars jadvali direktorning `/dashboard/schedule` sahifasida. Hozir bitta maktab
-bazasi ishlaydi; kelajakdagi filiallar alohida baza/nusxa bo‘ladi.
-Davomat va baholash jurnali keyingi bosqich: ular uchun hozir soxta havola yo‘q.
+Yangi asosiy sahifa, qoralama/nashr, avtomatik tuzish va ikki smena vaqtlari:
+[Asosiy dars jadvali qo‘llanmasi](DARS-JADVALI-WORKSPACE.md).
+Quyidagi hujjat `/dashboard/schedule/legacy` orqali ochiladigan saqlangan
+batafsil vositalarni tushuntiradi. Nashr etilgan darslar amaldagi jurnal bilan bog‘langan.
 
 ## Foydalanish
 
