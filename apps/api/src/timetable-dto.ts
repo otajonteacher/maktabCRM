@@ -24,3 +24,19 @@ class TimeRow {@IsInt() @Min(1) @Max(30) ordinal!:number;@IsInt() @Min(0) @Max(1
 class ShiftTimes {@IsIn(['MORNING','AFTERNOON']) shift!:'MORNING'|'AFTERNOON';@IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({each:true}) @Type(()=>TimeRow) rows!:TimeRow[];}
 export class TimetableTimes extends TimetableReason {@IsBoolean() synchronizeDays!:boolean;@Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) effectiveDate!:string;@IsIn([5,6]) weekDays!:5|6;@IsArray() @ArrayMinSize(2) @ArrayMaxSize(2) @ArrayUnique((s:ShiftTimes)=>s.shift) @ValidateNested({each:true}) @Type(()=>ShiftTimes) shifts!:ShiftTimes[];@Matches(/^[a-f0-9]{64}$/) fingerprint!:string;}
 export class TimetableMine {@Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) date!:string;@IsOptional() @IsUUID() studentId?:string;}
+export class TimetableSubjects extends TimetablePeriod {
+ @IsUUID() classId!:string; @IsInt() @Min(0) version!:number;
+ @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID(undefined,{each:true}) subjectIds!:string[];
+}
+export class TimetableAssignment extends TimetablePeriod {
+ @IsOptional() @IsUUID() id?:string; @IsInt() @Min(0) version=0;
+ @IsUUID() classId!:string; @IsUUID() subjectId!:string; @IsUUID() teacherId!:string;
+ @IsInt() @Min(0) @Max(30) hours!:number;
+ @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) startDate!:string;
+ @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) endDate!:string;
+}
+export class TimetableImportScope extends TimetablePeriod {
+ @IsUUID() classId!:string;
+ @Type(()=>Number) @IsInt() @Min(0) version!:number;
+ @Matches(/^[a-f0-9]{64}$/) baseHash!:string;
+}

@@ -180,3 +180,7 @@ va atomar audit saqlangan. Umumiy tekshiruv: 313/313 test.
 ## 11. Boshqariladigan o‘quvchilar — 2026-10-25
 
 `/imports/pupils` uchun 1000 qator / 5 MiB chegarasi. 17 ta ustunli `maktabcrm:pupils:v1` shabloni saqlanadi, mavjud 500 qatorlik fayllar ham mos. Parserning 5 soniya / 128 MiB, qat’iy ZIP/XML tekshiruvi hamda rol/sessiya/CSRF/preview/audit himoyalari saqlanadi. Faqat pupil turi 1000 qatorgacha kengayadi; xodimlar va sinflar 500, eski o‘quvchi/guruh importi 5000 bo‘lib qoladi. DB chegarasi alohida migratsiya bilan 1000 ga ko‘tariladi. Qo‘llanma va xavfsiz xato kodlari: [O‘quvchilar boshqaruvi](OQUVCHILAR-BOSHQARUVI.md).
+
+## 12. Jadvalning yangi qoralama importi — 2026-10-29
+
+`/timetable/import/template`, `/preview`, `/review` mavjud schedule5/6 shabloni va qat’iy parserdan foydalanadi. UI jadval ostida ochiladi. Oldindan ko‘rish biznes jadvalini o‘zgartirmaydi; qaytgan taklif `/timetable/save` orqali oddiy qo‘lda tahrirlash vakolati, joriy manbalar va versiyaga qarshi qayta tekshirilib faqat private qoralamaga saqlanadi. Nashr alohida. Original XLSX bufferi nolga tozalanadi, tashqi xizmatga yuborilmaydi. Mazmun/ID/maktab/rol/CSRF/audit va parallel parser limitlari saqlangan. To‘liq oqim: [workspace](DARS-JADVALI-WORKSPACE.md).
