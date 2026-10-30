@@ -162,7 +162,7 @@ export class SubstitutionService {
             return { date: b.date, stats: { absent: new Set(absences.map(a=>a.teacherId)).size, total, resolved, unresolved: total - resolved }, groups, reminder: { date: tomorrowDate, count: reminder } };
         });
     }
-    async source(tx: Tx, r: AuthRequest, b: D.SubSource) { const a = await this.absence(tx, r, b.absenceId), day = dateOnly(b.date); if (a.status !== 'ACTIVE' || a.startDate > day || a.endDate < day)
+    async source(tx: Tx, r: AuthRequest, b: D.SubSource) { if(await tx.schoolClosure.count({where:{schoolId:r.actor.schoolId,startDate:{lte:dateOnly(b.date)},endDate:{gte:dateOnly(b.date)},cancelledAt:null}}))fail('Bayram yoki dars bo‘lmagan kunda zamena tayinlanmaydi.',409); const a = await this.absence(tx, r, b.absenceId), day = dateOnly(b.date); if (a.status !== 'ACTIVE' || a.startDate > day || a.endDate < day)
         fail('Bu kun uchun faol yo‘qlik yo‘q.', 409); if (b.date < schoolToday() && r.actor.role !== 'DIRECTOR')
         throw new ForbiddenException(); const s = await tx.scheduleLesson.findFirst({ where: { id: b.sourceId, schoolId: r.actor.schoolId, teacherId: a.teacherId, startDate: { lte: day }, endDate: { gt: day }, slot: { weekday: day.getUTCDay() || 7 } }, select: datedSourceSelect }); if (!s || a.ordinals.length && !a.ordinals.includes(s.slot.ordinal))
         throw new NotFoundException();
@@ -186,6 +186,7 @@ export class SubstitutionService {
             if(!first||profiles.some(p=>!p?.slots.some(x=>x.weekday===weekday&&x.startMinute===first!.startMinute&&x.endMinute===first!.endMinute)))fail('Barcha tanlangan sinflar uchun shu vaqtda mos qo‘ng‘iroq jadvali yo‘q.');
             slot=first!;
         }
+        if(await tx.schoolClosure.count({where:{schoolId:r.actor.schoolId,startDate:{lte:dateOnly(day)},endDate:{gte:dateOnly(day)},cancelledAt:null}}))fail('Bayram yoki dars bo‘lmagan kunga dars ko‘chirilmaydi.',409);
         return { date: day, ordinal: slot.ordinal, startMinute: slot.startMinute, endMinute: slot.endMinute };
     }
     async availability(tx: Tx, r: AuthRequest, s: DatedSource, target: {

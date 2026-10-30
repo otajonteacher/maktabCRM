@@ -73,13 +73,14 @@ export async function affectedLessons(tx: Prisma.TransactionClient, sid: string,
     const sources = await tx.scheduleLesson.findMany({ where: { schoolId: sid, teacherId: a.teacherId, startDate: { lte: a.endDate }, endDate: { gt: a.startDate } }, select: datedSourceSelect, take: 5001 });
     if (sources.length > 5000)
         throw new SettingsError('Davrni qisqartiring.', 413);
+    const closures=await tx.schoolClosure.findMany({where:{schoolId:sid,startDate:{lte:a.endDate},endDate:{gte:a.startDate},cancelledAt:null},select:{startDate:true,endDate:true},take:100});
     const rows: {
         date: string;
         source: DatedSource;
     }[] = [];
     for (let day = new Date(a.startDate); day <= a.endDate; day = nextDate(day))
         for (const source of sources)
-            if (source.startDate <= day && source.endDate > day && source.slot.weekday === (day.getUTCDay() || 7) && (!a.ordinals.length || a.ordinals.includes(source.slot.ordinal))) {
+            if (!closures.some(c=>c.startDate<=day&&c.endDate>=day) && source.startDate <= day && source.endDate > day && source.slot.weekday === (day.getUTCDay() || 7) && (!a.ordinals.length || a.ordinals.includes(source.slot.ordinal))) {
                 rows.push({ date: iso(day), source });
                 if (rows.length > 2000)
                     throw new SettingsError('Ta’sirlangan darslar 2000 tadan oshdi. Davrni qisqartiring.', 413);
