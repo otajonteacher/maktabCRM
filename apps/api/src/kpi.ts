@@ -38,7 +38,7 @@ export class KpiService {
    const year=await tx.academicYear.findFirst({where:{schoolId:sid,startDate:{lte:dateOnly(last)},endDate:{gte:dateOnly(first)}},select:{id:true},orderBy:{startDate:'desc'}});
    if(year){const q=new ReportQuery();q.teacherId=staff.id;
     [journal]=await tx.$queryRaw<{total:number;timely:number}[]>(Prisma.sql`${this.reports.lessonCte(r,q,access,{year,from,to:last})}
-      SELECT count(*)::int AS total,count(*) FILTER(WHERE c."completedAt"<=((l.date+time '20:00') AT TIME ZONE 'Asia/Tashkent') AND btrim(COALESCE(l.topic,''))<>'' AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l.id) AND NOT EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l.id AND p.attendance='UNKNOWN'))::int AS timely
+      SELECT count(*)::int AS total,count(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM "AttendanceSeal" ats WHERE ats."lessonId"=l.id AND ats."schoolId"=${sid} AND (ats."finalizedAt" IS NULL OR ats."firstFinalizedAt">((l.date+time '23:59:59') AT TIME ZONE 'Asia/Tashkent'))) AND c."completedAt"<=((l.date+time '20:00') AT TIME ZONE 'Asia/Tashkent') AND btrim(COALESCE(l.topic,''))<>'' AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l.id) AND NOT EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l.id AND p.attendance='UNKNOWN'))::int AS timely
       FROM lessons l LEFT JOIN "JournalCompletion" c ON c."lessonId"=l.id AND c."schoolId"=${sid} AND c."teacherId"=${staff.id}::uuid
       WHERE NOT l.cancelled AND ((l.date+time '20:00') AT TIME ZONE 'Asia/Tashkent')>=${policy.createdAt}
       AND (l.date<${clock.date}::date OR l.date=${clock.date}::date AND ${clock.minute}>=1200)`);

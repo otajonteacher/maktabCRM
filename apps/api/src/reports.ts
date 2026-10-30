@@ -245,7 +245,7 @@ export class ReportsService {
       SELECT l."id",l."seriesId",l."termId",l."teacherId",l."groupId",l."subjectId",l."date",l."ordinal",l."startMinute",l."endMinute",l."roomName",l."mode",l."scopeName",l."subjectName",l."teacherName",l."cancelled",l."topic"
       FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."academicYearId"=${c.year.id}::uuid AND l."date" BETWEEN ${c.from}::date AND ${c.to}::date ${f('l')}
       ${q.classId ? Prisma.sql `AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l."id" AND p."classId"=${q.classId}::uuid)` : Prisma.empty}
-    ), lessons AS(SELECT * FROM planned UNION ALL SELECT * FROM saved)`;
+    ) , combined_lessons AS(SELECT * FROM planned UNION ALL SELECT * FROM saved), lessons AS(SELECT l.* FROM combined_lessons l WHERE NOT EXISTS(SELECT 1 FROM "SchoolClosure" sc WHERE sc."schoolId"=${sid} AND sc."startDate"<=l.date AND sc."endDate">=l.date AND sc."cancelledAt" IS NULL))`;
     }
     table(key: string, title: string, columns: ReportColumn[], rows: ReportRow[], page: number, all: boolean, paginated = true): ReportTable {
         limit(rows);
@@ -293,7 +293,7 @@ export class ReportsService {
       count(*) FILTER(WHERE p."attendance"='ABSENT')::int AS absent,count(*) FILTER(WHERE p."attendance"='EXCUSED')::int AS excused,
       count(*) FILTER(WHERE p."attendance"='UNKNOWN')::int AS unknown,count(*)::int AS total
       FROM lessons l JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."schoolId"=${r.actor.schoolId}
-      JOIN "Student" s ON s."id"=p."studentId" AND s."schoolId"=p."schoolId" WHERE NOT l.cancelled AND l.date<=${schoolToday()}::date
+      JOIN "Student" s ON s."id"=p."studentId" AND s."schoolId"=p."schoolId" WHERE NOT l.cancelled AND l.date<=${schoolToday()}::date AND NOT EXISTS(SELECT 1 FROM "AttendanceSeal" ats WHERE ats."lessonId"=l.id AND ats."schoolId"=p."schoolId" AND ats."finalizedAt" IS NULL)
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
       GROUP BY p."studentId",s."id" ORDER BY s."lastName",s."firstName",s."id" LIMIT 10001`);
         limit(rows);

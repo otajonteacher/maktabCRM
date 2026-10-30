@@ -1633,3 +1633,59 @@ model TeachingAssignmentJob {
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@index([schoolId,actorId,createdAt])
 }
+
+model AttendanceSeal {
+ lessonId String @id @db.Uuid
+ schoolId String
+ finalizedAt DateTime? @db.Timestamptz(3)
+ finalizedById String? @db.Uuid
+ firstFinalizedAt DateTime? @db.Timestamptz(3)
+ updatedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model StudentExcuse {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ studentId String @db.Uuid
+ startDate DateTime @db.Date
+ endDate DateTime @db.Date
+ reason String
+ note String @default("")
+ application Boolean @default(false)
+ createdById String @db.Uuid
+ cancelledAt DateTime? @db.Timestamptz(3)
+ version Int @default(0)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@index([schoolId,studentId,startDate])
+}
+model AttendanceNotice {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ sourceId String @db.Uuid
+ date DateTime @db.Date
+ studentId String? @db.Uuid
+ event String
+ profileId String @db.Uuid
+ profileKind String
+ userId String? @db.Uuid
+ createdById String? @db.Uuid
+ securityVersion Int?
+ title String
+ body String
+ phoneHash String?
+ smsState String @default("NONE")
+ readAt DateTime? @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ dedupe String @unique
+ @@index([schoolId,userId,readAt])
+}
+model SchoolClosure {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ startDate DateTime @db.Date
+ endDate DateTime @db.Date
+ reason String
+ createdById String @db.Uuid
+ cancelledAt DateTime? @db.Timestamptz(3)
+ version Int @default(0)
+ @@index([schoolId,startDate,endDate])
+}
