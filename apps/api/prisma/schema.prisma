@@ -695,6 +695,7 @@ model GroupScheme {
   @@index([schoolId, academicYearId, active, createdAt, id])
 }
 model ClassTeachingPlan {
+  splitKey String? @db.Uuid
   weeklyHours Int @default(0)
   id String @id @default(uuid()) @db.Uuid
   schoolId String @default("school")
@@ -1609,4 +1610,26 @@ model SubstitutionNotice {
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@unique([substitutionId, profileKind, profileId, event])
  @@index([schoolId, userId, readAt])
+}
+
+model TeachingRequirement {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ classId String @db.Uuid
+ subjectId String @db.Uuid
+ weeklyHours Int
+ version Int @default(0)
+ @@unique([schoolId,classId,subjectId])
+}
+model TeachingAssignmentJob {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ actorId String @db.Uuid
+ academicYearId String @db.Uuid
+ fingerprint String
+ payload Json
+ result Json?
+ expiresAt DateTime @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@index([schoolId,actorId,createdAt])
 }

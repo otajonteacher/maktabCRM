@@ -99,7 +99,7 @@ export class JournalService {
         if (!a.staffId)
             return;
         const t = await this.term(tx, r, termId);
-        const count = await tx.scheduleLesson.count({ where: { schoolId: r.actor.schoolId, termId, teacherId: a.staffId, OR: [{ planId: scopeId }, { groupId: scopeId }] } });
+        const count = await tx.scheduleLesson.count({ where: { schoolId: r.actor.schoolId, termId, endDate:{gt:tx.scheduleLesson.fields.startDate}, teacherId: a.staffId, OR: [{ planId: scopeId }, { groupId: scopeId }] } });
         const saved = await tx.journalLesson.count({ where: { schoolId: r.actor.schoolId, termId, scopeId, teacherId: a.staffId } });
         const substituted = await tx.lessonSubstitution.count({where:{schoolId:r.actor.schoolId,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']},sourceId:{in:(await tx.scheduleLesson.findMany({where:{schoolId:r.actor.schoolId,termId,OR:[{planId:scopeId},{groupId:scopeId}]},select:{id:true},take:1001})).map(s=>s.id)}}});
         if (!count && !saved && !substituted)
@@ -147,13 +147,13 @@ export class JournalService {
             const yearId = q.academicYearId || years.find(y => y.status === 'ACTIVE')?.id || years[0]?.id;
             const rawTerms = yearId ? await tx.term.findMany({ where: { schoolId: sid, academicYearId: yearId }, select: { id: true, name: true, startDate: true, endDate: true, status: true, autoCalendar:true, version: true }, orderBy: { order: 'asc' } }) : [];
             const terms=rawTerms.map(t=>effectiveTerm(t,schoolToday()));
-            const scopeTerm=!q.termId&&q.scopeId&&yearId?await tx.scheduleLesson.findFirst({where:{schoolId:sid,OR:[{planId:q.scopeId},{groupId:q.scopeId}],slot:{schedule:{academicYearId:yearId}},...(a.staffId?{teacherId:a.staffId}:{})},select:{termId:true},orderBy:{startDate:'desc'}}):null;
+            const scopeTerm=!q.termId&&q.scopeId&&yearId?await tx.scheduleLesson.findFirst({where:{schoolId:sid,endDate:{gt:tx.scheduleLesson.fields.startDate},OR:[{planId:q.scopeId},{groupId:q.scopeId}],slot:{schedule:{academicYearId:yearId}},...(a.staffId?{teacherId:a.staffId}:{})},select:{termId:true},orderBy:{startDate:'desc'}}):null;
             const termId = q.termId || scopeTerm?.termId || terms.find(t => t.status === 'OPEN')?.id || terms[0]?.id;
             if (q.termId && !terms.some(t => t.id === q.termId))
                 throw new NotFoundException();
             // Count course scopes, not repeated weekly periods or historical revisions.
             const subIds=a.staffId?(await tx.lessonSubstitution.findMany({where:{schoolId:sid,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']}},select:{sourceId:true},take:1001})).map(s=>s.sourceId):[];
-            const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { OR:[{teacherId:a.staffId},{id:{in:subIds}}] } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
+            const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, endDate:{gt:tx.scheduleLesson.fields.startDate}, ...(a.staffId ? { OR:[{teacherId:a.staffId},{id:{in:subIds}}] } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
             const saved = termId ? await tx.journalLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: { scopeId: true, scopeName: true, subjectId: true, subjectName: true, mode: true }, distinct: ['scopeId'], take: 1001 }) : [];
             if (sources.length > 1000 || saved.length > 1000)
                 throw new JournalError('JOURNAL_LIMIT', 400);

@@ -184,3 +184,5 @@ va atomar audit saqlangan. Umumiy tekshiruv: 313/313 test.
 ## 12. Jadvalning yangi qoralama importi — 2026-10-29
 
 `/timetable/import/template`, `/preview`, `/review` mavjud schedule5/6 shabloni va qat’iy parserdan foydalanadi. UI jadval ostida ochiladi. Oldindan ko‘rish biznes jadvalini o‘zgartirmaydi; qaytgan taklif `/timetable/save` orqali oddiy qo‘lda tahrirlash vakolati, joriy manbalar va versiyaga qarshi qayta tekshirilib faqat private qoralamaga saqlanadi. Nashr alohida. Original XLSX bufferi nolga tozalanadi, tashqi xizmatga yuborilmaydi. Mazmun/ID/maktab/rol/CSRF/audit va parallel parser limitlari saqlangan. To‘liq oqim: [workspace](DARS-JADVALI-WORKSPACE.md).
+
+Fan–o‘qituvchi biriktirish uchun alohida, tekshirilgan XLSX namuna va 200 qatorlik oldindan ko‘rish/tasdiqlash oqimi: [Fan va o‘qituvchi biriktirish](FAN-OQITUVCHI-BIRIKTIRISH.md).

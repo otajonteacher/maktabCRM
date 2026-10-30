@@ -64,7 +64,9 @@ export const SCHEDULE_HEADERS = [
 export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
 export const CATALOG_HEADERS = {classes:["Sinf bosqichi","Sinf belgisi","Sig‘imi (24)","Smena","Xona kodi","O‘qituvchi kodi","Ta’lim tili","Holati"],subjects:["Fan nomi","Holati"],rooms:["Xona nomi","Xona sig‘imi","Xona turi","Biriktirilgan sinf","Holati"]};
 export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+kind+":v1";
+export const ASSIGNMENT_HEADERS=["Sinf kodi","Fan kodi","O‘qituvchi kodi","Haftalik soat","Boshlanish sanasi","Tugash sanasi","Ikkinchi o‘qituvchi kodi","Ikkinchi o‘qituvchi soati"];
 type ImportKind =
+  | "assignments"
   | "level-results"
   | "staff"
   | "pupils"
@@ -77,6 +79,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==='assignments')return {headers:ASSIGNMENT_HEADERS,version:"maktabcrm:assignments:v1"};
   if(kind==="level-results")return {headers:["O‘quvchi kodi","Daraja","Ball"],version:"maktabcrm:level-results:v1"};
   if(kind==="pupils")return {headers:PUPIL_HEADERS,version:PUPIL_TEMPLATE_VERSION};
   if(kind==="staff")return {headers:STAFF_HEADERS,version:STAFF_TEMPLATE_VERSION};
@@ -114,6 +117,11 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='assignments')return workbookParts([
+ {name:'Yoriqnoma',xml:worksheet([[version],['Faqat Malumotlar varag‘i. 200 qatorgacha; barcha kataklar matn. Formula, makros va tashqi bog‘lanishlar taqiqlangan.'],['Mavjud sinf, fan va xodim kodlari. Sana YYYY-MM-DD. Haftalik soat birinchi o‘qituvchining soati; ikkinchi ixtiyoriy. Jami 1–30.'],['Amaldagi biriktirishlar almashtirilishidan oldin natijani ko‘rib, alohida tasdiqlang. Guruhlar o‘z bo‘limida boshqariladi.']],[110])},
+ {name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>26))},
+ {name:'Namuna',xml:worksheet([headers,['5A','matem','ustoz001','3','2026-11-01','2027-05-30','ustoz002','2']],headers.map(()=>26))}
+ ],1);
   if(kind==='level-results')return workbookParts([
     {name:'Yoriqnoma',xml:worksheet([[version],['O‘quvchi kodi va daraja (nomi yoki tartib raqami) YOKI 0–100 ball kiriting. Ikkalasi kiritilsa mos bo‘lishi shart.'],['Faqat Malumotlar varag‘i import qilinadi. 5000 qatorgacha. Formulalar va tashqi bog‘lanishlar taqiqlangan.']],[110])},
     {name:'Malumotlar',xml:worksheet([headers,...rows],[26,32,16])},
