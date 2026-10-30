@@ -1,5 +1,5 @@
 import {Body,Controller,Delete,Get,Post,Patch,Param,ParseUUIDPipe,Query,Req,NotFoundException} from '@nestjs/common';
-import {IsIn,IsString,IsInt,IsOptional,IsUUID,IsDateString,Matches,Min,Max,MaxLength,MinLength} from 'class-validator';
+import {IsBoolean,IsIn,IsString,IsInt,IsOptional,IsUUID,IsDateString,Matches,Min,Max,MaxLength,MinLength} from 'class-validator';
 import {Transform,Type} from 'class-transformer';
 import {Prisma,RoomType} from '@prisma/client';
 import {IsEnum} from 'class-validator';
@@ -16,7 +16,7 @@ class CatalogFields{
  @Trim() @IsString() @MinLength(1) @MaxLength(100) name!:string;
  @IsIn(['ACTIVE','PLANNED','ARCHIVED']) state='ACTIVE';
 }
-class SubjectEdit extends CatalogFields{@IsInt() @Min(0) version!:number}
+class SubjectEdit extends CatalogFields{@IsOptional() @IsBoolean() graded?:boolean;@IsInt() @Min(0) version!:number}
 class RoomFields{
  @Trim() @IsString() @MinLength(1) @MaxLength(100) name!:string;
  @IsIn(['ACTIVE','REPAIR','PLANNED','ARCHIVED']) state='ACTIVE';
@@ -49,8 +49,8 @@ class TermEdit extends TermFields{@IsInt() @Min(0) version!:number}
 class EmptyClose{@IsInt() @Min(0) version!:number;@Trim() @IsString() @MinLength(5) @MaxLength(300) reason!:string}
 class CalendarDelete extends EmptyClose{@Trim() @IsString() @MinLength(1) @MaxLength(100) confirmation!:string}
 class CodePreview{@Trim() @IsString() @MinLength(1) @MaxLength(100) name!:string;@IsIn(['subjects','rooms']) kind!:'subjects'|'rooms'}
-const subject={id:true,name:true,code:true,state:true,active:true,version:true} as const;
-const room={...subject,capacity:true,type:true} as const;
+const subject={id:true,name:true,code:true,state:true,active:true,version:true,graded:true} as const;
+const room={id:true,name:true,code:true,state:true,active:true,version:true,capacity:true,type:true} as const;
 const term={id:true,name:true,academicYearId:true,startDate:true,endDate:true,order:true,status:true,autoCalendar:true,version:true} as const;
 function dates(b:{name:string;startDate:string;endDate:string}){if(b.startDate>=b.endDate)throw new SettingsError('Tugash sanasi boshlanish sanasidan keyin bo‘lsin.');return {name:b.name,startDate:dateOnly(b.startDate),endDate:dateOnly(b.endDate)}}
 @Controller('settings') @Director()
@@ -81,7 +81,7 @@ export class SchoolSettingsController{
   const old=await tx.subject.findFirst({where:{id,schoolId:r.actor.schoolId},select:subject});if(!old)throw new NotFoundException();this.academic.version(old,b.version);
   // Reuse the existing teaching/schedule dependency checks before changing availability.
   await this.academic.validateSubjectAvailability(tx,r,id,b.state==='ACTIVE');
-  return this.academic.record(tx,r,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{name:b.name,state:b.state,active:b.state==='ACTIVE',version:{increment:1}},select:subject}),old);
+  return this.academic.record(tx,r,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{name:b.name,state:b.state,active:b.state==='ACTIVE',...(b.graded!==undefined?{graded:b.graded}:{}),version:{increment:1}},select:subject}),old);
  })}
  private async assignment(tx:Prisma.TransactionClient,r:AuthRequest,id:string,b:RoomFields){
   if(b.classId===undefined)return;

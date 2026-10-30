@@ -225,12 +225,12 @@ export class ExamsService {
                         examFail('Imtihon o‘quvchisi jurnal darsi ro‘yxatida yo‘q.');
                     if (policies.has(row.classId))
                         continue;
-                    const policy = await tx.gradingPolicy.findFirst({ where: { schoolId: r.actor.schoolId, academicYearId: e.academicYearId, subjectId: e.subjectId, effectiveFrom: { lte: l.date }, OR: [{ classId: row.classId }, { classId: null }] }, orderBy: [{ classId: { sort: 'asc', nulls: 'last' } }, { effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] });
+                    const policy = await this.core.journal.policyFor(tx,r.actor.schoolId,e.academicYearId,e.subjectId,row.classId,(await this.core.journal.term(tx,r,e.termId!)).startDate);
                     if (!policy || policy.retake !== e.retakeRule)
                         examFail('Baholash siyosati mavjud bo‘lsin va qayta topshirish qoidasi imtihon bilan mos tushsin.');
                     policies.add(row.classId);
                 }
-            const assessment = s.assessmentId ? await tx.journalAssessment.findFirst({ where: { id: s.assessmentId, schoolId: r.actor.schoolId, lessonId: l.id } }) : await tx.journalAssessment.create({ data: { schoolId: r.actor.schoolId, lessonId: l.id, kind: e.assessmentKind, name: 'Imtihon: ' + e.name } });
+            const assessment = s.assessmentId ? await tx.journalAssessment.findFirst({ where: { id: s.assessmentId, schoolId: r.actor.schoolId, lessonId: l.id } }) : await tx.journalAssessment.create({ data: { schoolId: r.actor.schoolId, lessonId: l.id, kind: e.kind==='QUARTER'?'FINAL':e.assessmentKind,typeCode:e.kind==='QUARTER'?'CI':e.assessmentKind==='CONTROL'?'NI':'KN', name: 'Imtihon: ' + e.name } });
             if (!assessment)
                 throw new NotFoundException();
             if (!s.assessmentId)

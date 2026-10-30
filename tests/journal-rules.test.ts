@@ -10,3 +10,18 @@ describe('journal grading and Tashkent cutoff', () => {
         expect(calculate([...sources,{...sources[1],id:'newest',score:20,attemptAt:'2026-10-15T12:00Z'}],{minimumCount:1,retake:'BEST',rounding:'INTEGER'}).value).toBe(90);
     });
 });
+
+describe('weighted journal policy',()=>{
+ const policy={minimumCount:5,retake:'LAST',rounding:'INTEGER',settings:{currentWeight:40,controlWeight:35,finalWeight:25}};
+ const mark=(id:string,kind:string,score:number,rootId:string|null=null)=>({id,assessmentId:id,rootId,score,date:'2026-10-29',updatedAt:id,kind,name:'Synthetic grade'});
+ it('weights groups instead of the number of works and marks insufficient daily grades provisional',()=>{
+  const r=calculate([mark('a','CURRENT',78),mark('b','CONTROL',72),mark('c','FINAL',80)],policy);
+  expect(r.value).toBe(76);expect(r.status).toBe('INSUFFICIENT');
+  const enough=calculate([...Array.from({length:5},(_,i)=>mark('c'+i,'CURRENT',78)),mark('n','CONTROL',72),mark('z','FINAL',80)],policy);expect(enough.value).toBe(76);expect(enough.status).toBe('READY');
+ });
+ it('does not invent a missing exam, counts real zero and replaces a retaken control',()=>{
+  expect(calculate([mark('a','CURRENT',80),mark('b','CONTROL',70)],{...policy,minimumCount:1}).value).toBeNull();
+  expect(calculate([mark('a','CURRENT',0),mark('b','CONTROL',0),mark('c','FINAL',0)],{...policy,minimumCount:1}).value).toBe(0);
+  const r=calculate([mark('a','CURRENT',80),mark('b','CONTROL',20),mark('c','CONTROL',100,'b'),mark('z','FINAL',80)],{...policy,minimumCount:1});expect(r.value).toBe(87);expect(r.count).toBe(3);
+ });
+});

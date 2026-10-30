@@ -63,6 +63,7 @@ class SubjectBody {
   @Trim() @IsString() @MinLength(1) @MaxLength(100) name!: string;
 }
 class SubjectUpdate extends SubjectBody {
+  @IsOptional() @IsBoolean() graded?:boolean;
   @IsBoolean() active!: boolean;
   @IsInt() @Min(0) version!: number;
 }
@@ -94,8 +95,8 @@ class ClassUpdate extends ClassFields {
 }
 const yearSelect = {id:true, name:true, startDate:true, endDate:true, status:true, version:true} as const;
 const termSelect = {...yearSelect, academicYearId:true, order:true, autoCalendar:true} as const;
-const subjectSelect = {id:true, code:true, name:true, active:true, version:true} as const;
-const roomSelect = {...subjectSelect, capacity:true, type:true} as const;
+const subjectSelect = {id:true, code:true, name:true, active:true, version:true,graded:true} as const;
+const roomSelect = {id:true,code:true,name:true,active:true,version:true,capacity:true,type:true} as const;
 const classSelect = {id:true, academicYearId:true, code:true, grade:true, label:true, shift:true, capacity:true, mainRoomId:true, active:true, version:true} as const;
 const classListSelect = {id:true, academicYearId:true, code:true, grade:true, label:true, shift:true, capacity:true, mainRoomId:true, homeroomTeacherId:true, language:true, homeroomTeacher:{select:{id:true,employeeNo:true,lastName:true,firstName:true,middleName:true}}, active:true, version:true} as const;
 function range(body: YearBody) {
@@ -248,7 +249,7 @@ export class AcademicController {
   createSubject(@Req() req:AuthRequest,@Body() body:SubjectBody) {return this.service.write(req,async tx=>this.service.record(tx,req,'SUBJECT_CREATED',await tx.subject.create({data:{schoolId:req.actor.schoolId,code:body.code,name:body.name},select:subjectSelect})));}
   @Patch('subjects/:id')
   updateSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:SubjectUpdate) {
-    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(body.code!==old.code.toUpperCase())throw new HttpException('Kod o‘zgartirilmaydi.',409);if(!body.active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{name:body.name,active:body.active,version:{increment:1}},select:subjectSelect}),old);});
+    return this.service.write(req,async tx=>{const old=await tx.subject.findFirst({where:{id,schoolId:req.actor.schoolId},select:subjectSelect});if(!old)throw new NotFoundException();this.service.version(old,body.version);if(body.code!==old.code.toUpperCase())throw new HttpException('Kod o‘zgartirilmaydi.',409);if(!body.active&&(await tx.classTeachingPlan.count({where:{schoolId:req.actor.schoolId,subjectId:id,endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.classTeachingPlan.fields.endDate}}}})||await tx.groupTeacherAssignment.count({where:{schoolId:req.actor.schoolId,group:{active:true,scheme:{subjectId:id}},endDate:{gt:dateOnly(schoolToday())},NOT:{startDate:{equals:tx.groupTeacherAssignment.fields.endDate}}}})))throw new AcademicError('TEACHING_IN_USE',409);return this.service.record(tx,req,'SUBJECT_UPDATED',await tx.subject.update({where:{id},data:{name:body.name,active:body.active,...(body.graded!==undefined?{graded:body.graded}:{}),version:{increment:1}},select:subjectSelect}),old);});
   }
   @Delete('subjects/:id')
   deleteSubject(@Req() req:AuthRequest,@Param('id',new ParseUUIDPipe()) id:string,@Body() body:CatalogDelete) {return this.service.deleteCatalog(req,'subject',id,body);}

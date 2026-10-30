@@ -804,3 +804,6 @@ a.metric small{padding-right:18px}
 .dh-audit-table thead{background:transparent}
 
 .dashboard-back{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#355494;text-decoration:none;margin-bottom:14px}.dashboard-back:hover{text-decoration:underline}
+
+.content.electronic-journal-content{max-width:none;padding:28px 32px;background:#f4f6fa;min-height:calc(100vh - 70px)}
+@media(max-width:600px){.content.electronic-journal-content{padding:20px 12px}}

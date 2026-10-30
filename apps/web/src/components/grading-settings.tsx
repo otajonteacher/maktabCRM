@@ -1,82 +1,674 @@
-'use client';
-import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Calculator, Pencil, ShieldCheck, X } from 'lucide-react';
-import { api } from '@/lib/api';
-import { AcademicRecord, civilDate } from '@/lib/academic';
-import { GradingPolicy, JournalCatalog } from '@/lib/journal';
-import { Button } from './button';
-import { catalog as readCatalog } from './student-controls';
-const sameScope = (a: GradingPolicy, b: GradingPolicy) => a.academicYearId === b.academicYearId && a.subjectId === b.subjectId && a.classId === b.classId && a.effectiveFrom === b.effectiveFrom;
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { Dialog } from "./student-controls";
+import s from "./electronic-journal.module.css";
+type GradeType = { code: string; name: string; group: string };
+type Settings = {
+  currentWeight: number;
+  controlWeight: number;
+  finalWeight: number;
+  passingScore: number;
+  correctionDays: number;
+  notifyParents: boolean;
+  blockAbsent: boolean;
+  types: GradeType[];
+};
+type Policy = {
+  id: string;
+  effectiveFrom: string;
+  minimumCount: number;
+  settings: Settings;
+  createdAt: string;
+};
+type Config = {
+  years: { id: string; name: string; status: string }[];
+  yearId?: string;
+  terms: {
+    id: string;
+    name: string;
+    startDate: string;
+    endDate: string;
+    status: string;
+  }[];
+  items: Policy[];
+  initial: boolean;
+  defaults: Settings & { minimumCount: number };
+  serverDate: string;
+};
+const groups: Record<string, string> = {
+  CURRENT: "Joriy",
+  CONTROL: "Nazorat",
+  FINAL: "Yakuniy",
+};
+const color: Record<string, string> = {
+  CURRENT: s.blue,
+  CONTROL: s.yellow,
+  FINAL: s.green,
+};
 export function GradingSettings() {
-    const form = useRef<HTMLFormElement>(null);
-    const [data, setData] = useState<JournalCatalog | null>(null), [year, setYear] = useState(''), [subject, setSubject] = useState(''), [classes, setClasses] = useState<AcademicRecord[]>([]), [subjects, setSubjects] = useState<AcademicRecord[]>([]), [classId, setClassId] = useState(''), [term, setTerm] = useState(''), [minimum, setMinimum] = useState(''), [rounding, setRounding] = useState('INTEGER'), [precision, setPrecision] = useState('EXACT'), [retake, setRetake] = useState('LAST'), [reason, setReason] = useState(''), [policies, setPolicies] = useState<GradingPolicy[]>([]), [editing, setEditing] = useState<GradingPolicy | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [revision, setRevision] = useState(0);
-    useEffect(() => {
-        const c = new AbortController(); setError('');
-        Promise.all([api<JournalCatalog>('/journal/catalog' + (year ? '?academicYearId=' + year : ''), { signal: c.signal }), readCatalog<AcademicRecord>('/academic/subjects', c.signal)]).then(([d, s]) => {
-            if (c.signal.aborted) return;
-            setData(d); setSubjects(s); if (!year && d.yearId) setYear(d.yearId);
-            setTerm(previous => d.terms.some(x => x.id === previous) ? previous : d.terms.find(t => t.status === 'OPEN')?.id || d.terms[0]?.id || '');
-            if (!subject) setSubject(s[0]?.id || '');
-        }).catch(e => { if (!c.signal.aborted) setError(e instanceof Error ? e.message : 'Sozlamalar ochilmadi.'); });
-        return () => c.abort();
-    }, [year]);
-    useEffect(() => {
-        if (!year) return;
-        const c = new AbortController(); setPolicies([]);
-        Promise.all([readCatalog<AcademicRecord>('/academic/classes?yearId=' + year, c.signal), api<{ items: GradingPolicy[] }>('/journal/policies?academicYearId=' + year, { signal: c.signal })]).then(([candidates, p]) => {
-            if (c.signal.aborted) return; setClasses(candidates); setPolicies(p.items);
-        }).catch(e => { if (!c.signal.aborted) setError(e instanceof Error ? e.message : 'Yuklanmadi.'); });
-        return () => c.abort();
-    }, [year, revision]);
-    function edit(p: GradingPolicy) {
-        const selected = data?.terms.find(t => t.startDate.slice(0, 10) === p.effectiveFrom.slice(0, 10));
-        if (!selected) { setError('Siyosatning amal qilish choragi topilmadi. Ma’lumotni yangilang.'); return; }
-        setEditing(p); setSubject(p.subjectId); setClassId(p.classId || ''); setTerm(selected.id);
-        setMinimum(String(p.minimumCount)); setRounding(p.rounding); setPrecision(p.annualPrecision); setRetake(p.retake); setReason(''); setError(''); setNotice('');
-        form.current?.scrollIntoView({ block: 'start' });
-        form.current?.querySelector<HTMLInputElement>('input[name="minimumCount"]')?.focus({ preventScroll: true });
+  const [data, setData] = useState<Config | null>(null),
+    [year, setYear] = useState(""),
+    [term, setTerm] = useState(""),
+    [settings, setSettings] = useState<Settings | null>(null),
+    [minimum, setMinimum] = useState(5),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [revision, setRevision] = useState(0),
+    [reason, setReason] = useState(""),
+    [confirm, setConfirm] = useState(false),
+    [typeEdit, setTypeEdit] = useState<{
+      index: number;
+      type: GradeType;
+    } | null>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    setData(null);
+    setSettings(null);
+    setError("");
+    api<Config>(
+      "/journal-workspace/policy" + (year ? "?academicYearId=" + year : ""),
+      { signal: c.signal },
+    )
+      .then((d) => {
+        if (c.signal.aborted) return;
+        setData(d);
+        if (!year) setYear(d.yearId || "");
+        setTerm((x) =>
+          d.terms.some((t) => t.id === x)
+            ? x
+            : d.terms.find((t) => t.startDate.slice(0, 10) > d.serverDate)
+                ?.id ||
+              (d.initial
+                ? d.terms.find((t) => t.status !== "CLOSED")?.id
+                : d.terms.at(-1)?.id) ||
+              "",
+        );
+      })
+      .catch(
+        (e) =>
+          !c.signal.aborted &&
+          setError(e instanceof Error ? e.message : "Siyosat yuklanmadi."),
+      );
+    return () => c.abort();
+  }, [year, revision]);
+  useEffect(() => {
+    if (!data) return;
+    const t = data.terms.find((t) => t.id === term),
+      p =
+        data.items.find(
+          (p) => p.effectiveFrom.slice(0, 10) === t?.startDate.slice(0, 10),
+        ) ||
+        data.items.find(
+          (p) =>
+            p.effectiveFrom.slice(0, 10) <= (t?.startDate.slice(0, 10) || ""),
+        );
+    setSettings(structuredClone(p?.settings || data.defaults));
+    setMinimum(p?.minimumCount ?? data.defaults.minimumCount);
+  }, [data, term]);
+  const selected = data?.terms.find((t) => t.id === term),
+    existing = data?.items.find(
+      (p) => p.effectiveFrom.slice(0, 10) === selected?.startDate.slice(0, 10),
+    ),
+    sum = settings
+      ? settings.currentWeight + settings.controlWeight + settings.finalWeight
+      : 0,
+    editable =
+      !!selected &&
+      selected.status !== "CLOSED" &&
+      !!data?.years.some(
+        (y) => y.id === year && !["CLOSED", "ARCHIVED"].includes(y.status),
+      ) &&
+      (data.initial || selected.startDate.slice(0, 10) > data.serverDate);
+  function change<K extends keyof Settings>(key: K, value: Settings[K]) {
+    setSettings((x) => (x ? { ...x, [key]: value } : x));
+    setNotice("");
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!settings || busy || !editable) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api("/journal-workspace/policy", {
+        method: "POST",
+        body: JSON.stringify({
+          academicYearId: year,
+          termId: term,
+          ...(existing ? { baseId: existing.id } : {}),
+          minimumCount: minimum,
+          ...settings,
+          reason: reason.trim(),
+        }),
+      });
+      setConfirm(false);
+      setReason("");
+      setNotice(
+        "Baholash siyosati saqlandi. Tanlangan chorak boshidan amal qiladi.",
+      );
+      setRevision((v) => v + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Saqlanmadi.");
+    } finally {
+      setBusy(false);
     }
-    function cancelEdit() { setEditing(null); setReason(''); setMinimum(''); setError(''); }
-    async function save(e: React.FormEvent) {
-        e.preventDefault(); if (busy) return; setBusy(true); setError(''); setNotice('');
-        try {
-            const date = data?.terms.find(t => t.id === term)?.startDate.slice(0, 10);
-            if (!date) throw Error('Chorakni tanlang.');
-            await api('/journal/policies', { method: 'POST', body: JSON.stringify({ academicYearId: year, subjectId: subject, ...(classId ? { classId } : {}), effectiveFrom: date, minimumCount: Number(minimum), rounding, annualPrecision: precision, retake, reason, ...(editing ? { replacesId: editing.id } : {}) }) });
-            setNotice(editing ? 'Tahrir yangi versiya sifatida saqlandi. Oldingi siyosat va yopilgan chorak natijalari saqlandi.' : 'Baholash siyosatining yangi versiyasi tasdiqlandi.');
-            setEditing(null); setReason(''); setMinimum(''); setRevision(x => x + 1);
-        } catch (e) { setError(e instanceof Error ? e.message : 'Saqlanmadi.'); }
-        finally { setBusy(false); }
+  }
+  function applyType(e: React.FormEvent) {
+    e.preventDefault();
+    if (!typeEdit || !settings) return;
+    if (
+      settings.types.some(
+        (t, i) => i !== typeEdit.index && t.code === typeEdit.type.code,
+      )
+    ) {
+      setError("Bu kod bilan baho turi mavjud.");
+      return;
     }
-    return <>
-        <section className="card grading-settings">
-            <div className="card-heading"><div><h2>Baholash siyosati</h2><p className="muted">100 ballik tizim · sozlash va tahrirlash faqat direktor uchun</p></div><Button asChild secondary><a href="/api/journal/policies/guide" target="_blank" rel="noopener noreferrer"><BookOpen size={17}/>Qo‘llanma · PDF</a></Button></div>
-            <p className="journal-hint">Avval qo‘llanmadagi misollarni ko‘rib chiqing. Har bir fan uchun barcha sinflarga umumiy qoida yaratishingiz mumkin; tanlangan sinfning alohida qoidasi ustun turadi.</p>
-            {error && <p className="alert error" role="alert">{error}</p>}{notice && <p className="alert success" role="status">{notice}</p>}
-            <form ref={form} id="grading-policy-form" onSubmit={save} aria-busy={busy}>
-                {editing && <div className="grading-edit-banner" role="status"><Pencil size={17}/><span><strong>Siyosatni tahrirlash · {editing.id.slice(0, 8)}</strong><small>O‘quv yili, fan va sinf qamrovi saqlanadi. Tasdiqlaganda yangi versiya yaratiladi.</small></span><button type="button" className="icon-button" disabled={busy} onClick={cancelEdit} aria-label="Siyosat tahririni bekor qilish"><X size={17}/></button></div>}
-                <fieldset className="journal-fieldset" disabled={busy || !data?.access.manage}>
-                    <div className="journal-policy-grid">
-                        <label>O‘quv yili<select value={year} disabled={!!editing} onChange={e => { setYear(e.target.value); setClassId(''); }} required>{data?.years.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}</select></label>
-                        <label>Fan<select value={subject} disabled={!!editing} onChange={e => setSubject(e.target.value)} required>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-                        <label>Sinf bo‘yicha qoida<select value={classId} disabled={!!editing} onChange={e => setClassId(e.target.value)}><option value="">Shu fandagi barcha sinflar</option>{classes.map(c => <option key={c.id} value={c.id}>{c.code}</option>)}</select></label>
-                        <label>Qaysi chorakdan amal qiladi?<select required value={term} onChange={e => setTerm(e.target.value)}>{data?.terms.map(t => <option key={t.id} value={t.id}>{t.name} · {civilDate(t.startDate)}{t.status === 'CLOSED' ? ' · yopilgan' : ''}</option>)}</select></label>
-                        <label>Chorakdagi minimal baholar soni<input name="minimumCount" required min={1} max={100} step={1} type="number" value={minimum} onChange={e => setMinimum(e.target.value)} placeholder="Maktab qoidasiga ko‘ra kiriting"/></label>
-                        <label>Yakuniy ballni yaxlitlash<select value={rounding} onChange={e => setRounding(e.target.value)}><option value="INTEGER">Butun songa · 87.5 → 88</option><option value="ONE_DECIMAL">1 kasrgacha · 87.55 → 87.6</option></select></label>
-                        <label>Yillik hisoblash manbasi<select value={precision} onChange={e => setPrecision(e.target.value)}><option value="EXACT">Choraklarning aniq qiymatlari</option><option value="ROUNDED">Choraklarning yaxlitlangan baholari</option></select></label>
-                        <label>Qayta topshirishda<select value={retake} onChange={e => setRetake(e.target.value)}><option value="LAST">Oxirgi faol urinish</option><option value="BEST">Eng yaxshi faol urinish</option></select></label>
-                    </div>
-                    <label>Tasdiqlash / o‘zgartirish sababi<textarea required minLength={5} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="Maktab tasdiqlagan baholash qoidasini qayd eting"/></label>
-                    <div className="journal-actions">{editing && <Button secondary type="button" onClick={cancelEdit}>Bekor qilish</Button>}<Button disabled={!subject || !year || !term}><ShieldCheck size={16}/>{busy ? 'Saqlanmoqda…' : editing ? 'Tahrirni yangi versiya sifatida saqlash' : 'Formulani tasdiqlash va saqlash'}</Button></div>
-                    <small>Ochiq chorak natijalari yangi qoida asosida hisoblanadi. Yopilgan chorak natijalari qayta ochilmaguncha o‘zgarmaydi.</small>
-                </fieldset>
-            </form>
-        </section>
-        <section className="card"><div className="card-heading"><div><h2>Saqlangan formula versiyalari</h2><p className="muted">Qalam belgisini bosib sozlamalarni formaga oling. Oldingi versiyalar tarixda qoladi.</p></div><Calculator size={23}/></div>
-            <div className="journal-policy-list">{policies.map((p, index) => {
-                const older = policies.slice(0, index).some(newer => sameScope(newer, p));
-                return <div key={p.id} className="grading-policy-version"><div><strong>{subjects.find(s => s.id === p.subjectId)?.name || 'Fan'} · {p.classId ? classes.find(c => c.id === p.classId)?.code : 'Barcha sinflar'}</strong><small>{civilDate(p.effectiveFrom)} dan · kamida {p.minimumCount} baho · {p.retake === 'LAST' ? 'oxirgi urinish' : 'eng yaxshi urinish'} · {p.rounding === 'INTEGER' ? 'butun son' : '1 kasr'}</small><small>Versiya: {p.id.slice(0, 8)}{older ? ' · oldingi versiya' : ''}</small></div><button type="button" className="icon-button" disabled={busy || older || !data?.access.manage} onClick={() => edit(p)} title={older ? 'Tarixiy versiya; shu sananing so‘nggi versiyasini tahrirlang' : 'Siyosatni tahrirlash'} aria-label={'Siyosatni tahrirlash · ' + p.id.slice(0, 8)}><Pencil size={17}/></button></div>;
-            })}{!policies.length && <p className="muted">Formula hali tasdiqlanmagan. Yakuniy natijalar shakllantirilmaydi.</p>}</div>
-        </section>
-    </>;
+    change(
+      "types",
+      typeEdit.index < 0
+        ? [...settings.types, typeEdit.type]
+        : settings.types.map((t, i) =>
+            i === typeEdit.index ? typeEdit.type : t,
+          ),
+    );
+    setTypeEdit(null);
+    setError("");
+  }
+  return (
+    <div className={s.workspace}>
+      <a href="/dashboard/journal" className={s.back}>
+        ‹ Jurnalga qaytish
+      </a>
+      <header className={s.header}>
+        <div>
+          <p className={s.breadcrumb}>Elektron jurnal › Baholash siyosati</p>
+          <h1>Baholash siyosati</h1>
+        </div>
+        <button
+          className={s.primary}
+          disabled={!settings || busy || !editable || sum !== 100}
+          onClick={() => {
+            setReason("");
+            setConfirm(true);
+          }}
+        >
+          Saqlash
+        </button>
+      </header>
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className={s.success} role="status">
+          {notice}
+        </p>
+      )}
+      <div className={s.policyMeta}>
+        <label>
+          O‘quv yili
+          <select
+            aria-label="O‘quv yili"
+            value={year}
+            onChange={(e) => {
+              setYear(e.target.value);
+              setTerm("");
+            }}
+            disabled={busy}
+          >
+            {data?.years.map((y) => (
+              <option key={y.id} value={y.id}>
+                {y.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Amal qilish choragi
+          <select
+            aria-label="Amal qilish choragi"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            disabled={busy}
+          >
+            {!data?.terms.length && <option value="">Chorak yo‘q</option>}
+            {data?.terms.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} · {t.startDate.slice(0, 10)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className={s.muted}>
+          {editable
+            ? `Saqlansa ${selected?.name} boshidan amal qiladi. O‘tgan choraklar saqlanadi.`
+            : "Bu chorak siyosati faqat ko‘rish uchun. O‘zgartirish uchun kelgusi chorakni tanlang."}
+        </p>
+      </div>
+      {!settings && !error && (
+        <p role="status">Baholash qoidalari yuklanmoqda…</p>
+      )}
+      {settings && (
+        <div className={s.policyColumns}>
+          <div>
+            <section className={s.card}>
+              <div className={s.cardTitle}>
+                <h2>Shkala va o‘tish bali</h2>
+                <span className={s.pill + " " + s.green}>100 ballik</span>
+              </div>
+              <div className={s.twoFields}>
+                <label>
+                  Eng yuqori ball
+                  <input
+                    type="number"
+                    value={100}
+                    readOnly
+                    aria-label="Eng yuqori ball"
+                  />
+                </label>
+                <label>
+                  O‘tish bali
+                  <input
+                    type="number"
+                    value={56}
+                    readOnly
+                    aria-label="O‘tish bali"
+                  />
+                </label>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ball</th>
+                    <th>Daraja</th>
+                    <th>5 ballik</th>
+                    <th>Rang</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["86 – 100", "A’lo", "5", "yashil", s.green],
+                    ["71 – 85", "Yaxshi", "4", "ko‘k", s.blue],
+                    ["56 – 70", "Qoniqarli", "3", "sariq", s.yellow],
+                    ["0 – 55", "Qoniqarsiz", "2", "qizil", s.red],
+                  ].map(([range, name, n, label, c]) => (
+                    <tr key={n}>
+                      <td>{range}</td>
+                      <td>{name}</td>
+                      <td>{n}</td>
+                      <td>
+                        <span className={s.pill + " " + c}>{label}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className={s.muted}>
+                5 ballik qiymat faqat hujjatlar va hisobotlar uchun (ixtiyoriy).
+              </p>
+            </section>
+            <section className={s.card}>
+              <div className={s.cardTitle}>
+                <h2>Baho turlari</h2>
+                <button
+                  disabled={!editable || settings.types.length >= 20}
+                  onClick={() =>
+                    setTypeEdit({
+                      index: -1,
+                      type: { code: "", name: "", group: "CURRENT" },
+                    })
+                  }
+                >
+                  + Yangi tur
+                </button>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Kod</th>
+                    <th>Nomi</th>
+                    <th>Guruh</th>
+                    <th>Eng ko‘p</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {settings.types.map((t, i) => (
+                    <tr key={t.code}>
+                      <td>
+                        <span className={s.pill}>{t.code}</span>
+                      </td>
+                      <td>
+                        <button
+                          className={s.textButton}
+                          disabled={!editable}
+                          onClick={() =>
+                            setTypeEdit({ index: i, type: { ...t } })
+                          }
+                        >
+                          {t.name}
+                        </button>
+                      </td>
+                      <td>
+                        <span className={s.pill + " " + color[t.group]}>
+                          {groups[t.group]}
+                        </span>
+                      </td>
+                      <td>100</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          </div>
+          <div>
+            <section className={s.card}>
+              <div className={s.cardTitle}>
+                <h2>Chorak bahosi qanday hisoblanadi</h2>
+                <span
+                  className={s.pill + " " + (sum === 100 ? s.green : s.red)}
+                >
+                  Yig‘indi {sum}% {sum === 100 ? "✓" : ""}
+                </span>
+              </div>
+              <div className={s.weightBar}>
+                <span style={{ width: settings.currentWeight + "%" }}>
+                  Joriy {settings.currentWeight}%
+                </span>
+                <span style={{ width: settings.controlWeight + "%" }}>
+                  Nazorat {settings.controlWeight}%
+                </span>
+                <span style={{ width: settings.finalWeight + "%" }}>
+                  Yakuniy {settings.finalWeight}%
+                </span>
+              </div>
+              <details>
+                <summary className={s.muted}>Vaznlarni sozlash</summary>
+                <div className={s.weightsInputs}>
+                  {[
+                    ["currentWeight", "Joriy"],
+                    ["controlWeight", "Nazorat"],
+                    ["finalWeight", "Yakuniy"],
+                  ].map(([key, name]) => (
+                    <label key={key}>
+                      {name}
+                      <input
+                        type="number"
+                        aria-label={name + " vazni"}
+                        min={0}
+                        max={100}
+                        disabled={!editable}
+                        value={settings[key as "currentWeight"]}
+                        onChange={(e) =>
+                          change(key as "currentWeight", Number(e.target.value))
+                        }
+                      />
+                      %
+                    </label>
+                  ))}
+                </div>
+              </details>
+              <div className={s.formula}>
+                <strong>Chorak bahosi = </strong>Joriy o‘rtacha ×{" "}
+                {(settings.currentWeight / 100).toFixed(2)} + Nazorat o‘rtacha ×{" "}
+                {(settings.controlWeight / 100).toFixed(2)} + Imtihon ×{" "}
+                {(settings.finalWeight / 100).toFixed(2)}
+                <p className={s.muted}>
+                  Misol: 78 × {settings.currentWeight / 100} + 72 ×{" "}
+                  {settings.controlWeight / 100} + 80 ×{" "}
+                  {settings.finalWeight / 100} ={" "}
+                  {(
+                    (78 * settings.currentWeight) / 100 +
+                    (72 * settings.controlWeight) / 100 +
+                    (80 * settings.finalWeight) / 100
+                  ).toFixed(1)}{" "}
+                  →{" "}
+                  <strong>
+                    {Math.round(
+                      (78 * settings.currentWeight) / 100 +
+                        (72 * settings.controlWeight) / 100 +
+                        (80 * settings.finalWeight) / 100,
+                    )}
+                  </strong>
+                </p>
+              </div>
+              <div className={s.rule}>
+                <span>
+                  Yaxlitlash<small>Eng yaqin butun songa</small>
+                </span>
+                <span className={s.pill}>Butun son</span>
+              </div>
+              <div className={s.rule}>
+                <span>
+                  Yillik baho<small>To‘rtta chorak ballining o‘rtachasi</small>
+                </span>
+                <span className={s.pill}>O‘rtacha</span>
+              </div>
+            </section>
+            <section className={s.card}>
+              <h2>Qoidalar</h2>
+              <div className={s.rule}>
+                <span>
+                  Chorak bahosi uchun joriy baholarning minimal soni
+                  <small>Kamroq bo‘lsa, baho “taxminiy” deb belgilanadi</small>
+                </span>
+                <input
+                  aria-label="Minimal joriy baholar soni"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={minimum}
+                  disabled={!editable}
+                  onChange={(e) => setMinimum(Number(e.target.value))}
+                />
+              </div>
+              <div className={s.rule}>
+                <span>
+                  “Qatnashmadi” (A) nazorat ishida
+                  <small>Hisobga olinmaydi, qayta topshirish belgilanadi</small>
+                </span>
+                <span className={s.pill}>Hisobga olinmaydi</span>
+              </div>
+              <div className={s.rule}>
+                <span>
+                  Qayta topshirish
+                  <small>Yangi baho eskisini almashtiradi</small>
+                </span>
+                <span className={s.pill}>Almashtiradi</span>
+              </div>
+              <div className={s.rule}>
+                <span>
+                  Bahoni o‘qituvchi tuzatish muddati
+                  <small>Keyin zavuch tasdig‘i bilan, sabab yozib</small>
+                </span>
+                <label>
+                  <input
+                    aria-label="Bahoni tuzatish muddati"
+                    type="number"
+                    min={0}
+                    max={3}
+                    value={settings.correctionDays}
+                    disabled={!editable}
+                    onChange={(e) =>
+                      change("correctionDays", Number(e.target.value))
+                    }
+                  />{" "}
+                  kun
+                </label>
+              </div>
+              <div className={s.rule}>
+                <span>Yangi baho haqida ota-onaga xabar</span>
+                <Switch
+                  checked={settings.notifyParents}
+                  disabled={!editable}
+                  label="Ota-onaga baho xabari"
+                  onChange={(v) => change("notifyParents", v)}
+                />
+              </div>
+              <div className={s.rule}>
+                <span>Kelmagan o‘quvchiga kundalik baho qo‘yishni to‘sish</span>
+                <Switch
+                  checked={settings.blockAbsent}
+                  disabled={!editable}
+                  label="Kelmaganga baho qo‘yishni to‘sish"
+                  onChange={(v) => change("blockAbsent", v)}
+                />
+              </div>
+              <div className={s.rule}>
+                <span>
+                  Yopilgan chorakda baho o‘zgartirish
+                  <small>Faqat bosh admin qayta ochadi</small>
+                </span>
+                <Switch
+                  checked={false}
+                  disabled
+                  label="Yopilgan chorakni tahrirlash"
+                  onChange={() => {}}
+                />
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+      <footer>
+        Baholanmaydigan fanlar “Fan rejasi”da belgilanadi. Siyosat o‘zgarsa,
+        faqat yangi choraklarga qo‘llanadi; o‘tgan choraklar ballari
+        o‘zgarmaydi. Bu sahifa faqat ruxsati bor rollarga ochiq.
+      </footer>
+      {confirm && settings && (
+        <Dialog
+          title="Baholash siyosatini saqlash"
+          onClose={() => !busy && setConfirm(false)}
+          className={s.dialog}
+        >
+          <form onSubmit={save} aria-busy={busy}>
+            <p>
+              {selected?.name} · {selected?.startDate.slice(0, 10)} dan. Joriy{" "}
+              {settings.currentWeight}%, nazorat {settings.controlWeight}%,
+              yakuniy {settings.finalWeight}%.
+            </p>
+            <label>
+              O‘zgarish sababi
+              <textarea
+                autoFocus
+                required
+                minLength={5}
+                maxLength={300}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            {error && (
+              <p className={s.error} role="alert">
+                {error}
+              </p>
+            )}
+            <div className={s.actions}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirm(false)}
+              >
+                Bekor qilish
+              </button>
+              <button className={s.primary} disabled={busy}>
+                Saqlash
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+      {typeEdit && (
+        <Dialog
+          title={
+            typeEdit.index < 0 ? "Yangi baho turi" : "Baho turini tahrirlash"
+          }
+          onClose={() => setTypeEdit(null)}
+          className={s.dialog}
+        >
+          <form onSubmit={applyType}>
+            <label>
+              Kod
+              <input
+                autoFocus
+                required
+                pattern="[A-Z][A-Z0-9]{0,7}"
+                maxLength={8}
+                value={typeEdit.type.code}
+                onChange={(e) =>
+                  setTypeEdit({
+                    ...typeEdit,
+                    type: {
+                      ...typeEdit.type,
+                      code: e.target.value.toUpperCase(),
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Nomi
+              <input
+                required
+                maxLength={60}
+                value={typeEdit.type.name}
+                onChange={(e) =>
+                  setTypeEdit({
+                    ...typeEdit,
+                    type: { ...typeEdit.type, name: e.target.value },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Guruh
+              <select
+                value={typeEdit.type.group}
+                onChange={(e) =>
+                  setTypeEdit({
+                    ...typeEdit,
+                    type: { ...typeEdit.type, group: e.target.value },
+                  })
+                }
+              >
+                {Object.entries(groups).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className={s.primary}>Qo‘llash</button>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+function Switch({
+  checked,
+  disabled,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      disabled={disabled}
+      className={s.switch}
+      onClick={() => onChange(!checked)}
+    />
+  );
 }
