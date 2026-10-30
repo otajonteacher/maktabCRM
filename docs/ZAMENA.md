@@ -12,7 +12,7 @@
 
 Nomzodlar avval shu fan malakasi, keyin sinf bilan tanishligi, keyin oydagi zamena soniga ko‘ra saralanadi. Haqiqiy daqiqalar bo‘yicha bandlik, yo‘qlik va dam kuni qat’iy to‘siq. Kuniga 2 zamena va jami 6 darsdan oshish sariq ogohlantirish; avtomatik tanlash oshirmaydi, qo‘lda tayinlash alohida tasdiq talab qiladi. Boshqa fan tanlansa, o‘qituvchi aynan shu fan uchun malakali bo‘lishi shart. Oddiy zamena boshqa fan o‘qituvchisi tomonidan ham aniq qaror bilan o‘tilishi mumkin.
 
-Ko‘chirish bir haftalik manbaning bir sanada takrorlanishiga yo‘l qo‘ymaydi; u kunda haftalik yozuv yoki shu manbadan boshqa ko‘chirish bo‘lsa, boshqa kun tanlanadi. Asl manba ko‘chirilgan darsning kelgusi sanasigacha himoyalanadi. Ko‘chirish joriy chorakdagi, barcha tegishli sinflarda vaqtlar mos keladigan qo‘ng‘iroq katagiga bajariladi. Sinf/guruhning o‘qituvchi yoki o‘quvchi tarkibi o‘zgartirilmaydi.
+Ko‘chirish bir haftalik manbaning bir sanada takrorlanishiga yo‘l qo‘ymaydi; u kunda haftalik yozuv yoki shu manbadan boshqa ko‘chirish bo‘lsa, boshqa kun tanlanadi. Asl manba ko‘chirilgan darsning kelgusi sanasigacha himoyalanadi. Ko‘chirish joriy chorakdagi, barcha tegishli sinflarda vaqtlar mos keladigan qo‘ng‘iroq katagiga bajariladi. Sinf/guruhning o‘qituvchi yoki o‘quvchi tarkibi o‘zgartirilmaydi. Daraja guruhida sinflarning dars raqamlari farq qilsa ham, boshlanish va tugash daqiqalari bo‘yicha moslik tekshiriladi; olib tashlangan qo‘ng‘iroq tartibi tanlanmaydi.
 
 ## Tarix va jurnal
 

@@ -13,7 +13,7 @@ export const shortName = (p: {
     firstName: string;
     lastName: string;
 }) => p.lastName + ' ' + p.firstName.slice(0, 1) + '.';
-export const subClasses = (s: DatedSource) => s.plan ? [s.plan.schoolClass] : s.group!.scheme.plans.map(p => p.schoolClass);
+export const subClasses = (s:DatedSource)=>[...new Map((s.plan?[s.plan.schoolClass]:s.group!.scheme.plans.map(p=>p.schoolClass)).map(c=>[c.id,c])).values()].sort((a,b)=>a.grade-b.grade||a.code.localeCompare(b.code)||a.id.localeCompare(b.id));
 export const subSubject = (s: DatedSource) => s.plan?.subjectId ?? s.group!.scheme.subjectId;
 export const subSubjectName = (s: DatedSource) => s.plan?.subject.name ?? s.group!.scheme.subject.name;
 export const subScope = (s: DatedSource) => subClasses(s).map(c => c.code).join(', ') + (s.group ? ' · ' + s.group.name : '');

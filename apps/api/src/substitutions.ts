@@ -179,11 +179,12 @@ export class SubstitutionService {
             if (!term || dateOnly(day) < term.startDate || dateOnly(day) > term.endDate || day < schoolToday())
                 fail('Yangi sana joriy chorak ichida va o‘tib ketmagan bo‘lsin.');
             const classes = subClasses(s);
-            const schedules = await tx.bellSchedule.findMany({ where: { schoolId: r.actor.schoolId, academicYearId: term!.academicYearId, startDate: { lte: dateOnly(day) }, endDate: { gt: dateOnly(day) } }, include: { slots: true, classes: true }, take: 1001 });
-            const slots = classes.map(c => schedules.filter(x => x.shift === (c.shift === 'FULL_DAY' ? 'MORNING' : c.shift) && (x.allClasses || x.classes.some(k => k.classId === c.id))).sort((a, b) => Number(a.allClasses) - Number(b.allClasses))[0]?.slots.find(x => x.weekday === (dateOnly(day).getUTCDay() || 7) && x.ordinal === b.ordinal));
-            if (slots.some(x => !x) || new Set(slots.map(x => x!.startMinute + ':' + x!.endMinute)).size !== 1)
-                fail('Barcha tanlangan sinflar uchun shu vaqtda mos qo‘ng‘iroq jadvali yo‘q.');
-            slot = slots[0]!;
+            const schedules=await tx.bellSchedule.findMany({where:{schoolId:r.actor.schoolId,academicYearId:term!.academicYearId,startDate:{lte:dateOnly(day)},endDate:{gt:dateOnly(day)},removal:null},include:{slots:true,classes:true},take:1001});
+            if(schedules.length>1000)fail('Dars vaqtlari soni chegaradan oshdi.',413);
+            const weekday=dateOnly(day).getUTCDay()||7,profiles=classes.map(c=>schedules.filter(x=>x.shift===(c.shift==='FULL_DAY'?'MORNING':c.shift)&&(x.allClasses||x.classes.some(k=>k.classId===c.id))).sort((a,b)=>Number(a.allClasses)-Number(b.allClasses))[0]);
+            const first=profiles[0]?.slots.find(x=>x.weekday===weekday&&x.ordinal===b.ordinal);
+            if(!first||profiles.some(p=>!p?.slots.some(x=>x.weekday===weekday&&x.startMinute===first!.startMinute&&x.endMinute===first!.endMinute)))fail('Barcha tanlangan sinflar uchun shu vaqtda mos qo‘ng‘iroq jadvali yo‘q.');
+            slot=first!;
         }
         return { date: day, ordinal: slot.ordinal, startMinute: slot.startMinute, endMinute: slot.endMinute };
     }
