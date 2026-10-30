@@ -1,3 +1,4 @@
+import {AttendanceService} from './attendance';
 import {Controller,ForbiddenException,Get,Injectable,NotFoundException,Query,Req} from '@nestjs/common';
 import {IsOptional,IsUUID,IsIn,IsInt,Min,Max} from 'class-validator';
 import {Type} from 'class-transformer';
@@ -23,7 +24,7 @@ const access={academic:true,academicExport:true,finance:true,financeExport:true,
 const money=(n:Prisma.Decimal|null|undefined)=>new Prisma.Decimal(n??0).toFixed(2);
 @Injectable()
 export class DirectorHomeService{
- constructor(private readonly journal:JournalService,private readonly reports:ReportsService){}
+ constructor(private readonly journal:JournalService,private readonly reports:ReportsService,private readonly attendanceService:AttendanceService){}
  async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();return this.journal.read(r,work)}
  async setup(tx:Tx,r:AuthRequest,today:string){
   const sid=r.actor.schoolId,day=dateOnly(today);
@@ -61,7 +62,6 @@ export class DirectorHomeService{
    let journal:{total:number;unopened:number;missingTopic:number;recorded:number}|null=null;
    let lessons:{items:HomeLesson[];total:number}={items:[],total:0};
    let ongoing:{items:HomeLesson[];total:number}={items:[],total:0};
-   let attendance:AttendanceDay[]=[];
    if(year){
     const until=today<stamp(year.endDate)?today:stamp(year.endDate);
     if(dateOnly(until).getTime()-year.startDate.getTime()>370*86400000)throw new ReportError('Faol o‘quv yili davri juda katta. Yil sanalarini tekshiring.',413);
@@ -71,13 +71,6 @@ export class DirectorHomeService{
       count(*) FILTER(WHERE id IS NOT NULL AND btrim(COALESCE(topic,''))='')::int AS "missingTopic",
       count(*) FILTER(WHERE id IS NOT NULL AND btrim(COALESCE(topic,''))<>'')::int AS recorded
      FROM lessons WHERE NOT cancelled AND (date<${today}::date OR date=${today}::date AND "endMinute"<=${minute})`);
-    attendance=await tx.$queryRaw<AttendanceDay[]>(Prisma.sql`${base(start,today)} SELECT l.date::text AS date,
-     count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE'))::int AS present,
-     count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE','ABSENT','EXCUSED'))::int AS known,
-     count(*) FILTER(WHERE p.attendance='UNKNOWN')::int AS unknown
-     FROM lessons l JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."schoolId"=${sid}
-     WHERE NOT l.cancelled AND (l.date<${today}::date OR l."startMinute"<=${minute})
-     ${q.classId?Prisma.sql`AND p."classId"=${q.classId}::uuid`:Prisma.empty} GROUP BY l.date ORDER BY l.date`);
     const [result]=await tx.$queryRaw<{total:number;items:HomeLesson[];ongoingCount:number;ongoingItems:HomeLesson[]}[]>(Prisma.sql`${base(today,today)}, listed AS(
      SELECT id,"seriesId",ordinal,"startMinute","endMinute","scopeName","subjectName","teacherName","roomName",mode FROM lessons WHERE NOT cancelled)
      SELECT (SELECT count(*)::int FROM listed) AS total,COALESCE((SELECT jsonb_agg(t ORDER BY "startMinute",ordinal,"seriesId") FROM(SELECT * FROM listed ORDER BY "startMinute",ordinal,"seriesId" LIMIT 50)t),'[]'::jsonb) AS items,
@@ -85,11 +78,13 @@ export class DirectorHomeService{
      COALESCE((SELECT jsonb_agg(t ORDER BY "startMinute",ordinal,"seriesId") FROM(SELECT * FROM listed WHERE "startMinute"<=${minute} AND "endMinute">${minute} ORDER BY "startMinute",ordinal,"seriesId" LIMIT 50)t),'[]'::jsonb) AS "ongoingItems"`);
     lessons={items:result.items,total:result.total};ongoing={items:result.ongoingItems,total:result.ongoingCount};
    }
-   const chart=Array.from({length:7},(_,i)=>{const date=stamp(new Date(dateOnly(start).getTime()+i*86400000)),a=attendance.find(x=>x.date===date);return {date,present:a?.present??0,known:a?.known??0,unknown:a?.unknown??0,rate:pct(a?.present??0,a?.known??0)}});
-   // A selected class changes only the chart. The school-wide KPI is independent.
-   let todayAttendance=chart[6];
-   if(q.classId&&year){const [all]=await tx.$queryRaw<{present:number;known:number;unknown:number}[]>`SELECT count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE'))::int AS present,count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE','ABSENT','EXCUSED'))::int AS known,count(*) FILTER(WHERE p.attendance='UNKNOWN')::int AS unknown FROM "JournalParticipant" p JOIN "JournalLesson" l ON l.id=p."lessonId" AND l."schoolId"=p."schoolId" WHERE l."schoolId"=${sid} AND l."academicYearId"=${year.id}::uuid AND l.date=${today}::date AND NOT l.cancelled AND l."startMinute"<=${minute}`;todayAttendance={date:today,...all,rate:pct(all.present,all.known)}}
-   return {generatedAt:now.toISOString(),date:today,time,setup,finance,journal,lessons,ongoing,attendance:{today:todayAttendance,chart,classId:q.classId??null}};
+   const chart:AttendanceDay[]=[];
+   let todayAttendance:AttendanceDay={date:today,present:0,known:0,unknown:0};
+   for(let i=0;i<7;i++){const date=stamp(new Date(dateOnly(start).getTime()+i*86400000)),data=year?await this.attendanceService.dayData(tx,r,date):[],summary=this.attendanceService.dailySummary(data,date,q.classId);chart.push({date,...summary});if(date===today)todayAttendance={date,...this.attendanceService.dailySummary(data,date)};}
+   const chartWithRate=chart.map(a=>({...a,rate:pct(a.present,a.known)}));
+   const todayWithRate={...todayAttendance,rate:pct(todayAttendance.present,todayAttendance.known)};
+
+   return {generatedAt:now.toISOString(),date:today,time,setup,finance,journal,lessons,ongoing,attendance:{today:todayWithRate,chart:chartWithRate,classId:q.classId??null}};
   });
  }
 }

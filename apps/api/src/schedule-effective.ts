@@ -43,6 +43,7 @@ export type Occurrence = {
     cancelled:boolean;
 };
 export async function effectiveDay(tx: Prisma.TransactionClient, sid: string, date: string, includeDrafts = false,includeCancelled=false): Promise<Occurrence[]> {
+    if(await tx.schoolClosure.count({where:{schoolId:sid,startDate:{lte:dateOnly(date)},endDate:{gte:dateOnly(date)},cancelledAt:null}}))return [];
     const day = dateOnly(date), weekday = day.getUTCDay() || 7;
     const [sources, changes] = await Promise.all([
         tx.scheduleLesson.findMany({ where: { schoolId: sid, startDate: { lte: day }, endDate: { gt: day }, slot: { weekday } }, select: datedSourceSelect, take: 5001 }),

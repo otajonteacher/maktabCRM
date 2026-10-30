@@ -3,6 +3,7 @@ import { sourceSelect, Source } from './journal';
 import { dateOnly, nextDate } from './student-rules';
 import { iso } from './schedule-effective';
 export async function effectiveJournalSource(tx: Prisma.TransactionClient, sid: string, s: Source, date: Date, preloaded?: LessonSubstitution[]) {
+    if(await tx.schoolClosure.count({where:{schoolId:sid,startDate:{lte:date},endDate:{gte:date},cancelledAt:null}}))return null;
     const rows = preloaded ?? await tx.lessonSubstitution.findMany({ where: { schoolId: sid, sourceId: s.id, status: { in: ['CONFIRMED', 'COMPLETED'] }, OR: [{ date }, { targetDate: date }] }, take: 10 });
     const c = rows.find(c => c.sourceId === s.id && (iso(c.date) === iso(date) || c.decision === 'MOVE' && iso(c.targetDate) === iso(date)));
     if (!c)

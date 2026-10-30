@@ -111,3 +111,7 @@ Tekshiruvlar o‘zgarishga mos tanlanadi. Kosmetik o‘zgarish uchun keraksiz ta
 - Productiondan oldin infratuzilma, kalitlar, zaxira/tiklash, ma’lumot saqlash muddati va monitoring alohida tekshiriladi.
 - Ishga tushgandan keyin yangilanishlar, zaifliklarni kuzatish, sessiya/kalitlarni bekor qilish va hodisaga javob jarayoni davom etadi.
 - Har bir ish yakunida nima o‘zgargani, qanday xavfsizlik tekshiruvlari bajarilgani va nimalar hali tasdiqlanmagani ochiq yoziladi.
+
+### Dars davomati uchun alohida vaqt qoidasi (2026-10-30)
+
+Foydalanuvchining yangi davomat rejasi bo‘yicha `Davomat` bo‘limida belgilash dars boshlanishidan kun oxirigacha, o‘qituvchi/sinf rahbarining sababli tuzatishi keyingi 2 kun ichida ochiq. Keyin faqat amaldagi zavuch yoki direktor sabab bilan tuzatadi. Yopilgan chorak/arxiv himoyasi, o‘z darsi/sinfi qamrovi va atomar audit saqlanadi. Baholashning 20:00 cheklovi o‘zgarmaydi. Ishlash tafsilotlari: [Dars davomati](DARS-DAVOMATI.md).
