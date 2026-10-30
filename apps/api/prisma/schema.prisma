@@ -885,6 +885,7 @@ model BellSlot {
   @@unique([scheduleId, weekday, ordinal])
 }
 model ScheduleLesson {
+  @@unique([id, schoolId])
   // NULL preserves legacy rules; new public lesson requests require a term.
   termId String? @db.Uuid
   term Term? @relation(fields: [termId, schoolId], references: [id, schoolId], onDelete: Restrict)
@@ -950,6 +951,7 @@ model TimetablePolicy {
 }
 
 model JournalLesson {
+  substitutionId String? @db.Uuid
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   sourceId String @db.Uuid
@@ -1520,4 +1522,91 @@ model LevelGroupRepair {
  actor String @default(dbgenerated("CURRENT_USER"))
  reason String
  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model TeacherAbsence {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ requestKey String @db.Uuid
+ teacherId String @db.Uuid
+ reason String
+ startDate DateTime @db.Date
+ endDate DateTime @db.Date
+ ordinals Int[]
+ note String @default("")
+ document String?
+ status String @default("ACTIVE")
+ createdById String @db.Uuid
+ approvedById String? @db.Uuid
+ version Int @default(1)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id, schoolId])
+ @@unique([schoolId, requestKey])
+ @@index([schoolId, teacherId, startDate, endDate])
+}
+model LessonSubstitution {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ code String @default(dbgenerated("NULL::text"))
+ absenceId String @db.Uuid
+ sourceId String @db.Uuid
+ date DateTime @db.Date
+ decision String
+ teacherId String? @db.Uuid
+ subjectId String @db.Uuid
+ roomId String @db.Uuid
+ targetDate DateTime @db.Date
+ ordinal Int
+ startMinute Int
+ endMinute Int
+ originalTeacherId String @db.Uuid
+ originalSubjectId String @db.Uuid
+ originalRoomId String @db.Uuid
+ originalOrdinal Int
+ originalStart Int
+ originalEnd Int
+ classIds String[] @db.Uuid
+ groupId String? @db.Uuid
+ scopeName String
+ subjectName String
+ teacherName String
+ originalTeacherName String
+ roomName String
+ note String @default("")
+ notifyParents Boolean @default(false)
+ status String @default("DRAFT")
+ createdById String @db.Uuid
+ approvedById String? @db.Uuid
+ version Int @default(1)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ approvedAt DateTime? @db.Timestamptz(3)
+ cancelledAt DateTime? @db.Timestamptz(3)
+ @@unique([id, schoolId])
+ @@unique([schoolId, code])
+ @@index([schoolId, date, status])
+ @@index([schoolId, teacherId, targetDate])
+}
+model SubstitutionCounter {
+ schoolId String @id
+ nextValue BigInt @default(1)
+}
+model SubstitutionNotice {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ substitutionId String @db.Uuid
+ userId String? @db.Uuid
+ profileId String @db.Uuid
+ profileKind String
+ createdById String @db.Uuid
+ securityVersion Int
+ event String
+ title String
+ body String
+ phoneHash String?
+ phoneEncrypted String?
+ smsState String @default("NONE")
+ readAt DateTime? @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([substitutionId, profileKind, profileId, event])
+ @@index([schoolId, userId, readAt])
 }

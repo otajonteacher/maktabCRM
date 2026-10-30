@@ -11,10 +11,11 @@ function checkSvg(bytes:Buffer){
 async function run(){
  const bytes=Buffer.from(workerData.bytes);if(bytes.length>1048576)throw Error('SIZE');
  const png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),jpg=bytes[0]===255&&bytes[1]===216,webp=bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP',svg=/^\s*(?:<\?xml\s+[^?]*\?>\s*)?<svg(?:\s|>)/i.test(bytes.toString('utf8',0,200));
- if(!png&&!jpg&&!webp&&!svg)throw Error('FORMAT');if(svg)checkSvg(bytes);
+ if(!png&&!jpg&&!webp&&!svg)throw Error('FORMAT');if(svg&&workerData.kind==='document')throw Error('FORMAT');if(svg)checkSvg(bytes);
  sharp.cache(false);sharp.concurrency(1);
  const options={limitInputPixels:16000000,animated:false},meta=await sharp(bytes,options).metadata();
  if(!meta.width||!meta.height||meta.width>4096||meta.height>4096||(meta.pages??1)>1)throw Error('DIMENSIONS');
+ if(workerData.kind==='document'){const result=await sharp(bytes,options).rotate().resize(2048,2048,{fit:'inside',withoutEnlargement:true}).png().toBuffer();if(result.length>4194304)throw Error('SIZE');bytes.fill(0);parentPort!.postMessage({bytes:result,icon:null,color:'#14213d'});return;}
  const wide=workerData.kind==='wide';const result=await sharp(bytes,options).rotate().resize(wide?768:384,wide?192:384,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png().toBuffer();
  const icon=wide?null:await sharp(result).resize(64,64).png().toBuffer();
  // Ignore transparent padding when suggesting a colour from a logo.

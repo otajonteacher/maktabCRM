@@ -17,7 +17,7 @@ const active=new Set<string>();
 class BrandUploadLimit implements NestInterceptor{
  intercept(c:ExecutionContext,next:CallHandler){const r=c.switchToHttp().getRequest<AuthRequest&{file?:Upload;files?:Images}>();if(active.has(r.actor.id)||active.size>=2)throw new SettingsError('Rasm qayta ishlanmoqda. Biroz kuting.',429);active.add(r.actor.id);return next.handle().pipe(finalize(()=>{r.file?.buffer.fill(0);Object.values(r.files??{}).flat().forEach(f=>f.buffer.fill(0));active.delete(r.actor.id)}))}
 }
-export function brandImage(bytes:Buffer,kind:'square'|'wide'):Promise<{bytes:Buffer;icon:Buffer|null;color:string}>{return new Promise((resolve,reject)=>{
+export function brandImage(bytes:Buffer,kind:'square'|'wide'|'document'):Promise<{bytes:Buffer;icon:Buffer|null;color:string}>{return new Promise((resolve,reject)=>{
  const worker=new Worker(join(__dirname,__filename.endsWith('.js')?'brand-image-worker.js':'../dist/brand-image-worker.js'),{workerData:{bytes,kind},resourceLimits:{maxOldGenerationSizeMb:64}});let done=false;
  const end=(error?:Error,result?:{bytes:Uint8Array;icon:Uint8Array|null;color:string})=>{if(done)return;done=true;clearTimeout(timer);void worker.terminate();if(error)reject(error);else resolve({bytes:Buffer.from(result!.bytes),icon:result!.icon?Buffer.from(result!.icon):null,color:result!.color})};
  const timer=setTimeout(()=>end(new SettingsError('Rasmni qayta ishlab bo‘lmadi. Boshqa rasm tanlang.')),5000);

@@ -1,0 +1,14 @@
+export type Substitution={id:string;code:string;absenceId:string;sourceId:string;date:string;decision:string;teacherId:string|null;subjectId:string;roomId:string;targetDate:string;ordinal:number;startMinute:number;endMinute:number;scopeName:string;subject:string;teacher:string;originalTeacher:string;room:string;status:string;version:number;note:string;notifyParents:boolean};
+export type SubLesson={sourceId:string;absenceId:string;date:string;ordinal:number;startMinute:number;endMinute:number;scopeName:string;subject:string;room:string;roomId:string;subjectId:string;group:boolean;substitution:Substitution|null};
+export type SubGroup={id:string;version:number;teacherId:string;teacher:string;subjects:string;reason:string;startDate:string;endDate:string;lessons:SubLesson[]};
+export type SubDay={date:string;stats:{absent:number;total:number;resolved:number;unresolved:number};groups:SubGroup[];reminder:{date:string;count:number}};
+export type SubMeta={teachers:{id:string;name:string;subjects:string}[];subjects:{id:string;name:string}[];rooms:{id:string;name:string;code:string;type:string;capacity:number}[];classes:{id:string;code:string}[]};
+export type SubCandidate={id:string;name:string;qualified:boolean;familiar:boolean;monthCount:number;todayCount:number;total:number;blocked:string;warnings:string[];subjects:string};
+export type Absence={id:string;teacherId:string;teacher:string;subjects:string;reason:string;startDate:string;endDate:string;ordinals:number[];status:string;note:string;hasDocument:boolean;version:number;count:number;resolved:number;days:number};
+export type SubReport={stats:{total:number;completed:number;cancelled:number;top:{teacher:string;taken:number}|null};teachers:{id:string;teacher:string;taken:number;given:number;hours:number;minutes:number;pay:null}[];items:Substitution[];total:number;page:number;hasNext:boolean;accountant:boolean};
+export const subReasons:Record<string,string>={SICK:'Kasal',TRIP:'Xizmat safari',LEAVE:'Ta’til',PERSONAL:'Shaxsiy',OTHER:'Boshqa'};
+export const subDecisions:Record<string,string>={TEACHER:'O‘qituvchi',CANCEL:'Dars bekor',SUBJECT:'Boshqa fan',MOVE:'Ko‘chirish'};
+export const subStatuses:Record<string,string>={DRAFT:'Qoralama',CONFIRMED:'Tasdiqlandi',COMPLETED:'O‘tkazildi',CANCELLED:'Bekor qilindi',PENDING:'Tasdiq kutilmoqda',ACTIVE:'Faol'};
+export const subDate=(d:string)=>d?d.slice(8,10)+'.'+d.slice(5,7):'—';
+export const subToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date());
+export const shiftSubDate=(d:string,n:number)=>{const date=new Date(d+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+n);return date.toISOString().slice(0,10)};

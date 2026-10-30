@@ -60,7 +60,7 @@ function entries(p: Props): Section[] {
         link('level', 'Daraja guruhlari', 'groups/level', p.page === 'groups' && p.groupMode === 'LEVEL_GROUP'),
         link('group-list', 'Guruhlar ro‘yxati', 'groups/list', p.page === 'group-list'),
       ] },
-      {id:'schedule',label:'Dars jadvali',icon:CalendarDays,children:[link('schedule-main','Asosiy dars jadvali','schedule',p.page==='schedule'&&p.scheduleView!=='assignments'),link('schedule-assignments','Fan va o‘qituvchi biriktirish','schedule/assignments',p.page==='schedule'&&p.scheduleView==='assignments'),{id:'schedule-substitutions',label:'Dars almashtirish (Zamena)',unavailable:'Keyingi bosqichda tayyorlanadi'}]},
+      {id:'schedule',label:'Dars jadvali',icon:CalendarDays,children:[link('schedule-main','Asosiy dars jadvali','schedule',p.page==='schedule'&&!['assignments','substitutions'].includes(p.scheduleView??'main')),link('schedule-assignments','Fan va o‘qituvchi biriktirish','schedule/assignments',p.page==='schedule'&&p.scheduleView==='assignments'),link('schedule-substitutions','Dars almashtirish (Zamena)','schedule/substitutions',p.page==='schedule'&&p.scheduleView==='substitutions')]},
       link('attendance', 'Davomat', 'attendance', p.page === 'attendance', CheckCircle2),
       { id: 'journal', label: 'Elektron jurnal', icon: BookOpen, children: [
         link('journal-list', 'Jurnal', 'journal', p.page === 'journal'),

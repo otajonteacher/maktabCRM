@@ -1,6 +1,8 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 export const scheduleMessages = {
+  SUBSTITUTION_DEPENDENCY_LOCK: 'Bu o‘zgarish tasdiqlangan kelgusi zamenani yaroqsiz qiladi. Avval Zamena sahifasida uni bekor qiling yoki boshqa o‘qituvchi/xona tanlang.',
+  SUBSTITUTION_SCHEDULE_LOCK: 'Bu jadvalga zamena bog‘langan. Avval tegishli zamena qoralama yoki tasdiqlarini bekor qiling.',
   SCHEDULE_ROOM_REQUIREMENT:'Xonaning turi yoki sig‘imi darsga mos emas. Informatika kompyuter xonasida, sport esa sport zalida o‘tilsin.',
   SCHEDULE_DAY_OFF:'O‘qituvchining dam kuniga dars joylashtirilgan. Boshqa kunni tanlang.',
   SCHEDULE_WEEKLY_HOURS:'Darslar soni fan rejasidagi haftalik soatdan oshgan.',
