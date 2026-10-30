@@ -1,3 +1,4 @@
+import {effectiveJournalSource,substitutionForJournal,teacherAbsent} from './journal-effective';
 import {normalizeLevelBudgets} from './level-budget';
 import {effectiveTerm,termLocked,SettingsError} from './settings-rules';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException,HttpException } from '@nestjs/common';
@@ -25,11 +26,11 @@ const fullname = (p: {
     firstName: string;
     middleName: string;
 }) => [p.lastName, p.firstName, p.middleName].filter(Boolean).join(' ');
-const sourceSelect = { id: true, schoolId: true, seriesId: true, termId: true, teacherId: true, planId: true, groupId: true, startDate: true, endDate: true,
+export const sourceSelect = { id: true, schoolId: true, seriesId: true, termId: true, teacherId: true, planId: true, groupId: true, startDate: true, endDate: true,
     slot: { select: { ordinal: true, weekday: true, startMinute: true, endMinute: true } }, room: { select: { name: true } }, teacher: { select: { ...person, userId: true, active: true,startDate:true,endDate:true } },
     plan: { select: { id: true, subjectId: true, teacherId: true, startDate: true, endDate: true, subject: { select: { name: true } }, schoolClass: { select: { id: true, code: true, academicYearId: true } } } },
     group: { select: { id: true, name: true, startDate: true, endDate: true, scheme: { select: { mode: true, academicYearId: true, subjectId: true, subject: { select: { name: true } } } } } } } as const;
-type Source = Prisma.ScheduleLessonGetPayload<{
+export type Source = Prisma.ScheduleLessonGetPayload<{
     select: typeof sourceSelect;
 }>;
 type Access = {
@@ -100,11 +101,12 @@ export class JournalService {
         const t = await this.term(tx, r, termId);
         const count = await tx.scheduleLesson.count({ where: { schoolId: r.actor.schoolId, termId, teacherId: a.staffId, OR: [{ planId: scopeId }, { groupId: scopeId }] } });
         const saved = await tx.journalLesson.count({ where: { schoolId: r.actor.schoolId, termId, scopeId, teacherId: a.staffId } });
-        if (!count && !saved)
+        const substituted = await tx.lessonSubstitution.count({where:{schoolId:r.actor.schoolId,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']},sourceId:{in:(await tx.scheduleLesson.findMany({where:{schoolId:r.actor.schoolId,termId,OR:[{planId:scopeId},{groupId:scopeId}]},select:{id:true},take:1001})).map(s=>s.id)}}});
+        if (!count && !saved && !substituted)
             throw new ForbiddenException();
     }
     async lesson(tx: Tx, r: AuthRequest, id: string, a: Access) { const l = await tx.journalLesson.findFirst({ where: { id, schoolId: r.actor.schoolId } }); if (!l)
-        throw new NotFoundException(); await this.canScope(tx, r, a, l.scopeId, l.termId); return l; }
+        throw new NotFoundException(); await this.canScope(tx, r, a, l.scopeId, l.termId); if(a.staffId){const c=await substitutionForJournal(tx,r.actor.schoolId,l.sourceId,l.date);if((l.substitutionId||c)&&l.teacherId!==a.staffId)throw new ForbiddenException();if(l.teacherId!==a.staffId&&!await tx.scheduleLesson.count({where:{schoolId:r.actor.schoolId,termId:l.termId,teacherId:a.staffId,OR:[{planId:l.scopeId},{groupId:l.scopeId}]}}))throw new ForbiddenException();} return l; }
     async window(tx: Tx, r: AuthRequest, l: JournalLesson, a: Access, reason?: string) {
         const t = await this.term(tx, r, l.termId), state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
         if (termLocked(t,state,schoolToday()) || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status))
@@ -129,6 +131,9 @@ export class JournalService {
             throw new JournalError('JOURNAL_REASON', 400);
     }
     async assignment(tx: Tx, r: AuthRequest, s: Source, date: Date, staffId: string) {
+        const changed=await substitutionForJournal(tx,r.actor.schoolId,s.id,date);
+        if(changed)return changed.teacherId===staffId&&!!await tx.staffProfile.count({where:{id:staffId,schoolId:r.actor.schoolId,kind:'TEACHER',active:true,employmentStatus:{in:['ACTIVE','PROBATION']},startDate:{lte:date},OR:[{endDate:null},{endDate:{gte:date}}]}})&&!await teacherAbsent(tx,r.actor.schoolId,staffId,date,changed.ordinal,changed.startMinute,changed.endMinute);
+        if(await tx.lessonSubstitution.count({where:{schoolId:r.actor.schoolId,sourceId:s.id,date,status:{in:['CONFIRMED','COMPLETED']}}})||await teacherAbsent(tx,r.actor.schoolId,staffId,date,s.slot.ordinal,s.slot.startMinute,s.slot.endMinute))return false;
         if (s.teacherId !== staffId ||s.teacher.startDate>date||s.teacher.endDate&&s.teacher.endDate<date||stamp(date)>=schoolToday()&&!s.teacher.active)
             return false;
         if (s.plan)
@@ -147,7 +152,8 @@ export class JournalService {
             if (q.termId && !terms.some(t => t.id === q.termId))
                 throw new NotFoundException();
             // Count course scopes, not repeated weekly periods or historical revisions.
-            const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
+            const subIds=a.staffId?(await tx.lessonSubstitution.findMany({where:{schoolId:sid,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']}},select:{sourceId:true},take:1001})).map(s=>s.sourceId):[];
+            const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { OR:[{teacherId:a.staffId},{id:{in:subIds}}] } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
             const saved = termId ? await tx.journalLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: { scopeId: true, scopeName: true, subjectId: true, subjectName: true, mode: true }, distinct: ['scopeId'], take: 1001 }) : [];
             if (sources.length > 1000 || saved.length > 1000)
                 throw new JournalError('JOURNAL_LIMIT', 400);
@@ -183,13 +189,14 @@ export class JournalService {
         return this.transaction(r, async tx => ({ id: (await this.openLesson(tx, r, b, await this.access(tx, r))).id }));
     }
     private async openLesson(tx: Tx, r: AuthRequest, b: OpenJournal, a: Access) {
-            const date = dateOnly(b.date), s = await tx.scheduleLesson.findFirst({ where: { id: b.sourceId, schoolId: r.actor.schoolId }, select: sourceSelect });
+            const date = dateOnly(b.date), original = await tx.scheduleLesson.findFirst({ where: { id: b.sourceId, schoolId: r.actor.schoolId }, select: sourceSelect });
+            const s=original?await effectiveJournalSource(tx,r.actor.schoolId,original,date):null;
             if (!s || !s.termId)
                 throw new NotFoundException();
             await this.canScope(tx, r, a, scopeOf(s), s.termId);
             const existing = await tx.journalLesson.findUnique({ where: { seriesId_date: { seriesId: s.seriesId, date } } });
             if (existing)
-                return existing;
+                return this.lesson(tx,r,existing.id,a);
             const t = await this.term(tx, r, s.termId);
             if (b.date > schoolToday())
                 throw new JournalError('JOURNAL_FUTURE');
@@ -202,7 +209,7 @@ export class JournalService {
                 throw new JournalError('JOURNAL_CLOSED');
             if (!a.staffId && !a.correct)
                 throw new ForbiddenException();
-            const l = await tx.journalLesson.create({ data: { schoolId: r.actor.schoolId, sourceId: s.id, seriesId: s.seriesId, scopeId: scopeOf(s), academicYearId: yearOf(s), termId: t.id, subjectId: subjectOf(s), teacherId: s.teacherId, groupId: s.groupId, date, ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, mode: s.group?.scheme.mode || 'WHOLE_CLASS', subjectName: s.group?.scheme.subject.name || s.plan!.subject.name, teacherName: fullname(s.teacher), scopeName: s.group?.name || s.plan!.schoolClass.code, roomName: s.room.name } });
+            const l = await tx.journalLesson.create({ data: { substitutionId:s.substitutionId, schoolId: r.actor.schoolId, sourceId: s.id, seriesId: s.seriesId, scopeId: scopeOf(s), academicYearId: yearOf(s), termId: t.id, subjectId: subjectOf(s), teacherId: s.teacherId, groupId: s.groupId, date, ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, mode: s.group?.scheme.mode || 'WHOLE_CLASS', subjectName: s.group?.scheme.subject.name || s.plan!.subject.name, teacherName: fullname(s.teacher), scopeName: s.group?.name || s.plan!.schoolClass.code, roomName: s.room.name } });
             const roster = await this.roster(tx, r, s, date);
             if (roster.length)
                 await tx.journalParticipant.createMany({ data: roster.map(p => ({ schoolId: r.actor.schoolId, lessonId: l.id, studentId: p.studentId, classId: p.classId, classCode: p.schoolClass.code })) });
@@ -363,11 +370,13 @@ export class JournalService {
             const from = q.from ? dateOnly(q.from) : t.startDate, to = q.to ? dateOnly(q.to) : t.endDate;
             if (from > to || to.getTime() - from.getTime() > 62 * 86400000)
                 throw new JournalError('JOURNAL_LIMIT', 400);
-            const sources = await this.sources(tx, r, q.scopeId, t.id), saved = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, termId: t.id, scopeId: q.scopeId, date: { gte: from, lte: to } }, orderBy: [{ date: 'asc' }, { ordinal: 'asc' }], take: 1001 });
+            const sources = await this.sources(tx, r, q.scopeId, t.id); let saved = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, termId: t.id, scopeId: q.scopeId, date: { gte: from, lte: to } }, orderBy: [{ date: 'asc' }, { ordinal: 'asc' }], take: 1001 });
             if (sources.length > 1000 || saved.length > 1000)
                 throw new JournalError('JOURNAL_LIMIT', 400);
             if (!sources.length && !saved.length)
                 throw new NotFoundException();
+            const changes=await tx.lessonSubstitution.findMany({where:{schoolId:r.actor.schoolId,sourceId:{in:sources.map(s=>s.id)},status:{in:['CONFIRMED','COMPLETED']},OR:[{date:{gte:from,lte:to}},{targetDate:{gte:from,lte:to}}]},take:1001});
+            if(a.staffId)saved=saved.filter(l=>{const c=changes.find(c=>c.sourceId===l.sourceId&&(stamp(c.date)===stamp(l.date)||stamp(c.targetDate)===stamp(l.date)));return c?c.decision!=='CANCEL'&&c.teacherId===a.staffId:l.teacherId===a.staffId||sources.some(s=>s.teacherId===a.staffId)});
             const columns = new Map<string, {
                 key: string;
                 id: string | null;
@@ -377,21 +386,22 @@ export class JournalService {
                 startMinute: number;
                 endMinute: number;
                 teacherName: string;
+                substitution?:boolean;
                 topic: string;
                 cancelled: boolean;
                 classIds: string[];
             }>();
             const rosterIds = new Set<string>(), eligibility = new Map<string, Set<string>>();
-            for (const s of sources) {
-                for (let date = new Date(Math.max(from.getTime(), s.startDate.getTime(), t.startDate.getTime())); date <= to && date < s.endDate && date <= t.endDate; date = nextDate(date)) {
-                    if ((date.getUTCDay() || 7) !== s.slot.weekday)
-                        continue;
+            for (const base of sources) {
+                for (let date = new Date(from.getTime()); date <= to && date <= t.endDate; date = nextDate(date)) {
+                    const s=await effectiveJournalSource(tx,r.actor.schoolId,base,date,changes);
+                    if(!s||date<t.startDate||date<s.startDate||date>=s.endDate||(date.getUTCDay()||7)!==s.slot.weekday||a.staffId&&s.teacherId!==a.staffId)continue;
                     if (columns.size >= 300)
                         throw new JournalError('JOURNAL_LIMIT', 400);
                     const key = s.seriesId + ':' + stamp(date), roster = await this.roster(tx, r, s, date);
                     eligibility.set(key, new Set(roster.map(x => x.studentId)));
                     roster.forEach(x => rosterIds.add(x.studentId));
-                    columns.set(key, { key, id: null, sourceId: s.id, date: stamp(date), ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, teacherName: fullname(s.teacher), topic: '', cancelled: false, classIds: [...new Set(roster.map(x => x.classId))] });
+                    columns.set(key, { key, id: null, sourceId: s.id, date: stamp(date), ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, teacherName: fullname(s.teacher), substitution:!!s.substitutionId, topic: '', cancelled: false, classIds: [...new Set(roster.map(x => x.classId))] });
                 }
             }
             const savedParticipants = await tx.journalParticipant.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) } } });
@@ -399,14 +409,15 @@ export class JournalService {
                 const key = l.seriesId + ':' + stamp(l.date), parts = savedParticipants.filter(x => x.lessonId === l.id);
                 eligibility.set(key, new Set(parts.map(x => x.studentId)));
                 parts.forEach(x => rosterIds.add(x.studentId));
-                columns.set(key, { key, id: l.id, sourceId: l.sourceId, date: stamp(l.date), ordinal: l.ordinal, startMinute: l.startMinute, endMinute: l.endMinute, teacherName: l.teacherName, topic: l.topic, cancelled: l.cancelled, classIds: [...new Set(parts.map(x => x.classId))] });
+                columns.set(key, { key, id: l.id, sourceId: l.sourceId, date: stamp(l.date), ordinal: l.ordinal, startMinute: l.startMinute, endMinute: l.endMinute, teacherName: l.teacherName, substitution:!!l.substitutionId, topic: l.topic, cancelled: l.cancelled, classIds: [...new Set(parts.map(x => x.classId))] });
             }
             const pupilWhere: Prisma.StudentWhereInput = { schoolId: r.actor.schoolId, id: { in: [...rosterIds] }, ...(q.q ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { studentNo: { contains: q.q, mode: 'insensitive' } }] } : {}) };
             const total = await tx.student.count({ where: pupilWhere }), students = await tx.student.findMany({ where: pupilWhere, select: studentSelect, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 });
             const assessments = await tx.journalAssessment.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
             const marks = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, lessonId: { in: saved.map(x => x.id) }, studentId: { in: students.map(x => x.id) } } });
             const subjectId = sources[0] ? subjectOf(sources[0]) : saved[0].subjectId, state = await tx.journalTermState.findUnique({ where: { termId: t.id } });
-            const calculated = state?.closedAt ? (state.results as unknown as Awaited<ReturnType<JournalService['resultRows']>>).filter(x => x.subjectId === subjectId && students.some(p => p.id === x.studentId)) : await this.resultRows(tx, r, t.id, students.map(x => x.id), subjectId);
+            const regular=!a.staffId||sources.some(s=>s.teacherId===a.staffId);
+            const calculated = !regular?[]:state?.closedAt ? (state.results as unknown as Awaited<ReturnType<JournalService['resultRows']>>).filter(x => x.subjectId === subjectId && students.some(p => p.id === x.studentId)) : await this.resultRows(tx, r, t.id, students.map(x => x.id), subjectId);
             const editing = new Map<string, { quickEditable: boolean; reasonRequired: boolean; correctionReasonRequired: boolean }>();
             const termOpen = !(termLocked(t,state,schoolToday()) || ['CLOSED', 'ARCHIVED'].includes(t.academicYear.status));
             const granted = a.staffId ? new Set((await tx.journalGrant.findMany({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, lessonId: { in: saved.map(l => l.id) }, revokedAt: null, expiresAt: { gt: new Date() } }, select: { lessonId: true } })).map(g => g.lessonId)) : new Set<string>();
@@ -545,6 +556,7 @@ export class JournalService {
                 throw new JournalError('JOURNAL_SOURCE', 400);
             await this.canScope(tx, r, a, q.scopeId, term.id);
             const sources = await this.sources(tx, r, q.scopeId, term.id), snapshots = await tx.journalLesson.findMany({ where: { schoolId: r.actor.schoolId, scopeId: q.scopeId, termId: term.id }, select: { id: true, subjectId: true } });
+            if(a.staffId&&!sources.some(s=>s.teacherId===a.staffId))throw new ForbiddenException();
             const subjectId = sources[0] ? subjectOf(sources[0]) : snapshots[0]?.subjectId;
             if (!subjectId)
                 throw new NotFoundException();

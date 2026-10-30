@@ -53,6 +53,7 @@ export type JournalCatalog = {
     serverNow: string;
 };
 export type JournalColumn = {
+    substitution?:boolean;
     key: string;
     id: string | null;
     sourceId: string;
@@ -111,6 +112,7 @@ export type JournalGrid = {
     serverNow: string;
 };
 export type JournalLesson = {
+    substitutionId?:string|null;
     id: string;
     date: string;
     ordinal: number;

@@ -225,13 +225,23 @@ export class ReportsService {
       LEFT JOIN "Term" term ON term."id"=s."termId" AND term."schoolId"=s."schoolId"
       WHERE s."schoolId"=${sid} AND bs."academicYearId"=${c.year.id}::uuid AND s."startDate"<s."endDate"
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
-    ), planned AS (
+    ), base_planned AS (
       SELECT DISTINCT ON(s."seriesId",d.date) NULL::uuid AS id,s."seriesId",s."termId",s."teacherId",s."groupId",s."subjectId",d.date::date AS date,s."ordinal",s."startMinute",s."endMinute",s."roomName",s."mode",s."scopeName",s."subjectName",s."teacherName",false AS cancelled,NULL::text AS topic
       FROM sources s CROSS JOIN LATERAL generate_series(GREATEST(s."startDate",s."planStart",${c.from}::date)::timestamp,LEAST(s."endDate"-1,s."planEnd"-1,${c.to}::date)::timestamp,interval '1 day') d(date)
       WHERE EXTRACT(ISODOW FROM d.date)=s."weekday" ${f('s')}
+      AND NOT EXISTS(SELECT 1 FROM "LessonSubstitution" z WHERE z."schoolId"=${sid} AND z."sourceId"=s.id AND z.date=d.date::date AND z.status IN('CONFIRMED','COMPLETED'))
       AND NOT EXISTS(SELECT 1 FROM "JournalLesson" j WHERE j."schoolId"=${sid} AND j."seriesId"=s."seriesId" AND j."date"=d.date::date)
       ORDER BY s."seriesId",d.date,s."startDate" DESC,s."id"
-    ), saved AS (
+    ), replacement AS (
+      SELECT DISTINCT ON(z.id) NULL::uuid AS id,s."seriesId",s."termId",z."teacherId",s."groupId",z."subjectId",z."targetDate" AS date,z.ordinal,z."startMinute",z."endMinute",z."roomName",s.mode,z."scopeName",z."subjectName",z."teacherName",(z.decision='CANCEL') AS cancelled,NULL::text AS topic
+      FROM "LessonSubstitution" z JOIN sources s ON s.id=z."sourceId"
+      WHERE z."schoolId"=${sid} AND z.status IN('CONFIRMED','COMPLETED') AND z."targetDate" BETWEEN ${c.from}::date AND ${c.to}::date
+      ${q.termId?Prisma.sql`AND s."termId"=${q.termId}::uuid`:Prisma.empty}
+      ${q.subjectId?Prisma.sql`AND z."subjectId"=${q.subjectId}::uuid`:Prisma.empty}
+      ${q.groupId?Prisma.sql`AND s."groupId"=${q.groupId}::uuid`:Prisma.empty}
+      ${a.staffId||q.teacherId?Prisma.sql`AND z."teacherId"=${a.staffId||q.teacherId}::uuid`:Prisma.empty}
+      AND NOT EXISTS(SELECT 1 FROM "JournalLesson" j WHERE j."schoolId"=${sid} AND j."seriesId"=s."seriesId" AND j.date=z."targetDate")
+    ), planned AS(SELECT * FROM base_planned UNION ALL SELECT * FROM replacement), saved AS (
       SELECT l."id",l."seriesId",l."termId",l."teacherId",l."groupId",l."subjectId",l."date",l."ordinal",l."startMinute",l."endMinute",l."roomName",l."mode",l."scopeName",l."subjectName",l."teacherName",l."cancelled",l."topic"
       FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."academicYearId"=${c.year.id}::uuid AND l."date" BETWEEN ${c.from}::date AND ${c.to}::date ${f('l')}
       ${q.classId ? Prisma.sql `AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l."id" AND p."classId"=${q.classId}::uuid)` : Prisma.empty}
