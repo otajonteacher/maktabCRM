@@ -1,4 +1,4 @@
-# Dars almashtirish (Zamena)
+# Dars almashtirish
 
 `/dashboard/schedule/substitutions` — bir kunlik ish oynasi, yo‘qliklar va oylik hisobot. Raqamlar bazadagi yozuvlardan hisoblanadi. Asosiy haftalik jadval tahrirlanmaydi.
 
