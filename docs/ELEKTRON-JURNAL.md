@@ -34,6 +34,14 @@ Excel autentifikatsiya va vakolat tekshiruvi bilan beriladi, joriy fan ro‘yxat
 
 ## Tekshiruv va avvalgi shartnoma
 
-API va web production build; jurnalning 49 ta haqiqiy API sinovi, hisoblash/ro‘yxat yuklash sinovlari, tegishli imtihon va hisobot regressiyalari tekshirildi. Yakuniy hisoblash va eksport o‘zgarishlari alohida qayta sinovdan o‘tdi. Chromium’da 15 ta desktop/mobile amal, xususiy eksport, PDF, 0 ball, A/S bloklanishi, sinf rahbari uchun faqat o‘qish va siyosat vaznlari tekshirildi. Faqat sun’iy ma’lumot ishlatildi. Umumiy `npm test` to‘liq qayta bajarilmadi.
+API va web production build; jurnalning 49 ta haqiqiy API sinovi, hisoblash/ro‘yxat yuklash sinovlari, tegishli imtihon va hisobot regressiyalari tekshirildi. Yakuniy hisoblash va eksport o‘zgarishlari alohida qayta sinovdan o‘tdi. Chromium’da 15 ta desktop/mobile amal, xususiy eksport, PDF, 0 ball, A/S bloklanishi, sinf rahbari uchun faqat o‘qish va siyosat vaznlari tekshirildi. Faqat sun’iy ma’lumot ishlatildi. Dastlabki topshirishda umumiy `npm test` to‘liq qayta bajarilmagan; keyingi tekshiruv quyida qayd etilgan.
 
 [2026-10-16 dagi avvalgi shartnoma va tekshiruv tarixi](ELEKTRON-JURNAL-20261016.md) arxivda saqlandi. Joriy ekran va muddatlar uchun yuqoridagi tavsif amal qiladi.
+
+## 2026-10-31: CI mosligi va qayta tekshiruv
+
+Fan katalogining aniq maydonlar shartnomasi yangi `graded` belgisi bilan yangilandi. Zamena sinovi joriy jurnalning tuzatish muddatini tekshiradi. Dam olish kunidagi o‘quvchi biriktirish sanasi, haqiqiy baza va sun’iy dars vaqti orasidagi ota-ona bog‘lanishi hamda KPI oyining oxiridagi dars kuni test ma’lumotlarida to‘g‘rilandi. Ishlab turgan ruxsatlar va tranzaksiya cheklovlari yumshatilmadi.
+
+898 ta alohida sinov navbatli bosqichlarda tekshirildi, jumladan to‘rtta hajm sinovi: 5000 xodim, 5000 o‘quvchi va 200 qabul, 5000 guruh taqsimoti hamda 720 dars nusxasi. Bitta umumiy urinishda test ma’lumotlarini tayyorlash tranzaksiyasi ulanishni kutishda to‘xtadi; o‘sha 26 talik blok o‘zgartirilmasdan qayta bajarilib, barchasi o‘tdi. Shu sababli natija bitta uzluksiz `npm test` muvaffaqiyati sifatida ko‘rsatilmaydi.
+
+API build, `npm run typecheck` va `npm audit --audit-level=high` bajarildi; auditda 0 ta zaiflik. CI umumiy ish muddati to‘liq sinovlar, paket o‘rnatish va buildlarga joy qoldirish uchun 30 daqiqa qilindi. Alohida sinov va tranzaksiya muddatlari, build, typecheck, test va audit qadamlari saqlandi.
