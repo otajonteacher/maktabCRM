@@ -128,6 +128,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
           {notice}
         </p>
       )}
+      <p className="muted">Baholanmaydigan fanlar uchun <Link href="/dashboard/academic?section=subjects">Fanlar sozlamasi</Link>da “Baholanmaydi”ni tanlang. Davomat saqlanadi.</p>
       <section className="card academic-card">
         <div className="card-heading">
           <div>

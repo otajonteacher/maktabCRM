@@ -317,6 +317,7 @@ model Term {
   scheduleImports ScheduleImport[]
 }
 model Subject {
+  graded Boolean @default(true)
   levelGroups Boolean @default(false)
   splitGroups Boolean @default(false)
   state String @default("ACTIVE")
@@ -972,6 +973,7 @@ model JournalLesson {
   teacherName String
   scopeName String
   roomName String
+  homework String @default("")
   topic String @default("")
   privateNote String @default("")
   cancelled Boolean @default(false)
@@ -996,6 +998,7 @@ model JournalParticipant {
   @@index([schoolId, studentId, lessonId])
 }
 model JournalAssessment {
+  typeCode String?
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   lessonId String @db.Uuid
@@ -1025,10 +1028,11 @@ model JournalMark {
   @@index([schoolId, studentId, lessonId])
 }
 model GradingPolicy {
+  settings Json?
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   academicYearId String @db.Uuid
-  subjectId String @db.Uuid
+  subjectId String? @db.Uuid
   classId String? @db.Uuid
   effectiveFrom DateTime @db.Date
   minimumCount Int

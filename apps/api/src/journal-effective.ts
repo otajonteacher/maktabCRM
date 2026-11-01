@@ -13,11 +13,12 @@ export async function effectiveJournalSource(tx: Prisma.TransactionClient, sid: 
     const teacher = await tx.staffProfile.findFirst({ where: { id: c.teacherId!, schoolId: sid }, select: sourceSelect.teacher.select });
     if (!teacher)
         return null;
+    const subject=await tx.subject.findFirst({where:{schoolId:sid,id:c.subjectId},select:{graded:true}});
     const clone = { ...s, teacherId: teacher.id, teacher, room: { name: c.roomName }, slot: { ordinal: c.ordinal, weekday: date.getUTCDay() || 7, startMinute: c.startMinute, endMinute: c.endMinute }, substitutionId: c.id, originalDate: c.date };
     if (clone.plan)
-        clone.plan = { ...clone.plan, subjectId: c.subjectId, subject: { name: c.subjectName } };
+        clone.plan = { ...clone.plan, subjectId: c.subjectId, subject: { name: c.subjectName,graded:subject?.graded??false } };
     if (clone.group)
-        clone.group = { ...clone.group, scheme: { ...clone.group.scheme, subjectId: c.subjectId, subject: { name: c.subjectName } } };
+        clone.group = { ...clone.group, scheme: { ...clone.group.scheme, subjectId: c.subjectId, subject: { name: c.subjectName,graded:subject?.graded??false } } };
     if (c.decision === 'MOVE') {
         clone.startDate = date;
         clone.endDate = nextDate(date);

@@ -28,7 +28,7 @@ class Agent {
     }
 }
 async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
-async function tick(time: string) { vi.setSystemTime(new Date(time)); await fixtures.session.updateMany({ data: { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); }
+async function tick(time: string) { vi.setSystemTime(new Date(time)); await fixtures.session.updateMany({ data: { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); if(fixture)for(const a of [fixture.a,fixture.teacherAgent,fixture.parent,fixture.student,fixture.assistant,fixture.accountant])await a.prepare(); }
 const day = (d: Date) => d.toISOString().slice(0, 10), add = (d: string, n: number) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000);
 beforeAll(async () => {
     await migration.connect();
@@ -74,7 +74,7 @@ beforeEach(async () => {
         await fixtures.classEnrollment.create({ data: { schoolId: 'school', studentId: s.id, classId: classes[n === 2 ? 1 : 0].id, startDate: start, endDate: until } });
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Guardian' } });
-    await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', confirmedById: users.DIRECTOR.id, validFrom: new Date(Date.now() - 60000) } });
+    await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', notifications:true, confirmedById: users.DIRECTOR.id, validFrom: start } });
     const a = await agent(users.DIRECTOR.id), teacherAgent = await agent(users.TEACHER.id), parent = await agent(users.PARENT.id), student = await agent(users.STUDENT.id), assistant = await agent(users.ASSISTANT.id), accountant = await agent(users.ACCOUNTANT.id);
     fixture = { d, start, end, until, year, term, subject, room, classes, teacher, plan, bell, slots, source, students, guardian, users, a, teacherAgent, parent, student, assistant, accountant };
 });
@@ -86,10 +86,10 @@ const query = (f = fixture) => new URLSearchParams({ termId: f.term.id, scopeId:
 function saveBody(d: any, studentId = fixture.students[0].id, score: number | null = 80) { return { version: d.lesson.version, assessmentId: d.assessments[0].id, topic: 'Synthetic equations', privateNote: 'Private teacher note', marks: [{ studentId, score, status: score === null ? 'PENDING' : 'SCORED', comment: 'Synthetic private comment', visibleComment: false, version: d.marks.find((m: any) => m.studentId === studentId && m.assessmentId === d.assessments[0].id)?.version ?? -1 }], attendance: [] }; }
 const policy = (f = fixture, extra = {}) => ({ academicYearId: f.year.id, subjectId: f.subject.id, effectiveFrom: day(f.start), minimumCount: 1, rounding: 'INTEGER', annualPrecision: 'EXACT', retake: 'LAST', reason: 'Synthetic approved grading rule', ...extra });
 describe('electronic journal: real APIs, security and immutable history', () => {
-    it('records every same-day teacher correction without a reason and closes exactly at 20:00', async () => {
+    it('records every same-day teacher correction without a reason and closes exactly after three school-calendar days', async () => {
         const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, version: -1, score: 8 };
         const first = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(first.status).toBe(201);
-        await tick(f.d + 'T14:59:59.000Z');
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
         const corrected = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 88, version: 0 });
         expect(corrected.status, JSON.stringify(corrected.data)).toBe(201);
         expect(corrected.data.mark).toMatchObject({ score: 88, version: 1, authorId: f.users.TEACHER.id });
@@ -103,7 +103,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect(grid.data.columns.filter((c:any) => c.date > f.d).every((c:any) => !c.quickEditable)).toBe(true);
         const future = grid.data.columns.find((c:any) => c.date > f.d);
         expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, date: future.date, version: -1 })).data.code).toBe('JOURNAL_FUTURE');
-        await tick(f.d + 'T15:00:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:00:00.000Z');
         expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: 1 })).data.code).toBe('JOURNAL_CLOSED');
         expect((await db.journalMark.findUnique({ where: { id: first.data.mark.id } })).score).toBe(88);
         const granted = await f.a.send('/journal/lessons/' + first.data.lessonId + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic late permission' });
@@ -119,7 +119,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const first = await actor.send('/journal/marks/quick', 'POST', body); expect(first.status).toBe(201);
         const grid = await actor.send('/journal/grid?' + query());
         expect(grid.data.columns.find((c:any) => c.date === f.d)).toMatchObject({ quickEditable: true, correctionReasonRequired: false });
-        await tick(f.d + 'T14:59:59.000Z');
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
         const correction = await actor.send('/journal/marks/quick', 'POST', { ...body, version: 0, score: 88 });
         expect(correction.status, JSON.stringify(correction.data)).toBe(201);
         expect(correction.data.mark).toMatchObject({ score: 88, version: 1, authorId: f.users[role].id });
@@ -129,24 +129,24 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect((await actor.send('/journal/marks/quick', 'POST', { ...body, version: 0, score: 90 })).data.code).toBe('JOURNAL_STALE');
         const future = grid.data.columns.find((c:any) => c.date > f.d);
         expect((await actor.send('/journal/marks/quick', 'POST', { ...body, date: future.date })).data.code).toBe('JOURNAL_FUTURE');
-        await tick(f.d + 'T15:00:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:00:00.000Z');
         expect((await actor.send('/journal/marks/quick', 'POST', { ...body, version: 1, score: 90 })).data.code).toBe('JOURNAL_REASON');
         expect((await db.journalMark.findUnique({ where: { id: first.data.mark.id } })).score).toBe(88);
     });
-    it('rechecks the reason exemption at commit even when a live grant spans 20:00', async () => {
+    it('rechecks the reason exemption at commit even when a live grant spans the three-day deadline', async () => {
         const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 8, version: -1 };
         const first = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(first.status).toBe(201);
-        await tick(f.d + 'T14:59:59.000Z');
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
         expect((await f.a.send('/journal/lessons/' + first.data.lessonId + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic grant spanning deadline' })).status).toBe(201);
         const d = (await f.teacherAgent.send('/journal/lessons/' + first.data.lessonId)).data, service = app.get(JournalService), original = service.record.bind(service);
-        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(f.d + 'T15:00:00.000Z')); });
+        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(day(add(f.d,3)) + 'T19:00:00.000Z')); });
         try {
             const requests = [
                 ['/journal/marks/quick', { ...body, version: 0, score: 88 }],
                 ['/journal/lessons/' + d.lesson.id + '/save', { version: d.lesson.version, assessmentId: d.assessments[0].id, topic: '', privateNote: '', marks: [{ studentId: f.students[0].id, version: 0, score: 88, status: 'SCORED', comment: '', visibleComment: false }], attendance: [] }],
             ] as const;
             for (const [path, payload] of requests) {
-                await tick(f.d + 'T14:59:59.000Z');
+                await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
                 expect((await f.teacherAgent.send(path, 'POST', payload)).data.code).toBe('JOURNAL_REASON');
                 expect(await db.journalMark.findUnique({ where: { id: first.data.mark.id } })).toMatchObject({ score: 8, version: 0 });
                 expect(await db.auditEvent.count({ where: { action: 'JOURNAL_SAVED', entityId: first.data.lessonId } })).toBe(1);
@@ -270,11 +270,11 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         await fixtures.journalPermission.create({ data: { schoolId: 'school', userId: f.users.ASSISTANT.id, canRead: true, canCorrect: false, canReopen: false } });
         expect((await f.assistant.send('/journal/marks/quick', 'POST', body)).status).toBe(403);
         const readOnly = await f.assistant.send('/journal/grid?' + query()); expect(readOnly.status).toBe(200); expect(readOnly.data.columns.every((c:any) => !c.quickEditable)).toBe(true);
-        await tick(f.d + 'T15:00:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:00:00.000Z');
         expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).data.code).toBe('JOURNAL_CLOSED');
         const grant = await f.a.send('/journal/lessons/' + d.lesson.id + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic quick entry grant' }); expect(grant.status).toBe(201);
         const saved = await f.teacherAgent.send('/journal/marks/quick', 'POST', body); expect(saved.status).toBe(201);
-        await tick(f.d + 'T15:01:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:01:00.000Z');
         const correction = { ...body, version: saved.data.mark.version, score: 90, reason: 'Synthetic expired grant correction' };
         expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', correction)).data.code).toBe('JOURNAL_CLOSED');
         await fixtures.term.update({ where: { id: f.term.id }, data: { status: 'CLOSED' } });
@@ -292,8 +292,8 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_quick_audit CHECK("action"<>'JOURNAL_SAVED') NOT VALID`);
         try { expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).status).toBe(500); expect(await db.journalLesson.count()).toBe(0); expect(await db.journalMark.count()).toBe(0); }
         finally { await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_quick_audit'); }
-        await tick(f.d + 'T14:59:59.000Z'); const service = app.get(JournalService), original = service.record.bind(service);
-        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(f.d + 'T15:00:00.000Z')); });
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z'); const service = app.get(JournalService), original = service.record.bind(service);
+        const spy = vi.spyOn(service, 'record').mockImplementation(async (...args:any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED') vi.setSystemTime(new Date(day(add(f.d,3)) + 'T19:00:00.000Z')); });
         try { expect((await f.teacherAgent.send('/journal/marks/quick', 'POST', body)).data.code).toBe('JOURNAL_CLOSED'); expect(await db.journalLesson.count()).toBe(0); expect(await db.journalMark.count()).toBe(0); }
         finally { spy.mockRestore(); }
     });
@@ -347,7 +347,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const f = fixture, d = await open();
         expect((await f.a.send('/journal/policies', 'POST', policy())).status).toBe(201);
         const body = saveBody(d, undefined, 0);
-        body.attendance = [{ studentId: f.students[0].id, attendance: 'ABSENT', attendanceNote: 'Synthetic reason' }] as any;
+        body.attendance = [{ studentId: f.students[0].id, attendance: 'PRESENT', attendanceNote: 'Synthetic reason' }] as any;
         expect((await f.a.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', body)).status).toBe(201);
         const results = await f.a.send('/journal/results?' + query());
         expect(results.status, JSON.stringify(results.data)).toBe(200);
@@ -356,7 +356,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect(first.terms[0].result.count).toBe(1);
         expect(results.data.students.find((p: any) => p.id === f.students[1].id).terms[0].result).toBeNull();
         expect(await db.journalMark.count()).toBe(1);
-        expect((await db.journalParticipant.findFirst({ where: { lessonId: d.lesson.id, studentId: f.students[0].id } })).attendance).toBe('ABSENT');
+        expect((await db.journalParticipant.findFirst({ where: { lessonId: d.lesson.id, studentId: f.students[0].id } })).attendance).toBe('PRESENT');
     });
     it('validates score bounds/types, roster, mass assignment and unchanged versions', async () => {
         const f = fixture, d = await open(), body = saveBody(d);
@@ -400,11 +400,11 @@ describe('electronic journal: real APIs, security and immutable history', () => 
             await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_journal_audit');
         }
     });
-    it('allows only the assigned teacher and locks exactly at 20:00 Asia/Tashkent', async () => {
+    it('allows only the assigned teacher and locks exactly after three school-calendar days', async () => {
         const f = fixture, d = await open();
-        await tick(f.d + 'T14:59:59.000Z');
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
         expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).status).toBe(201);
-        await tick(f.d + 'T15:00:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:00:00.000Z');
         const current = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
         expect(current.editable).toBe(false);
         expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', { ...saveBody(current), reason: 'Synthetic correction' })).data.code).toBe('JOURNAL_CLOSED');
@@ -413,20 +413,20 @@ describe('electronic journal: real APIs, security and immutable history', () => 
     });
     it('does not let grants cross lessons, expire silently or bypass a closed quarter', async () => {
         const f = fixture, d = await open();
-        await tick(f.d + 'T15:00:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:00:00.000Z');
         const g = await f.a.send('/journal/lessons/' + d.lesson.id + '/grants', 'POST', { userId: f.users.TEACHER.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic temporary correction' });
         expect(g.status).toBe(201);
         expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).status).toBe(201);
-        await tick(f.d + 'T15:01:00.000Z');
+        await tick(day(add(f.d,3)) + 'T19:01:00.000Z');
         const latest = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
         expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', { ...saveBody(latest), reason: 'Synthetic late correction' })).data.code).toBe('JOURNAL_CLOSED');
         expect((await f.a.send('/journal/lessons/' + d.lesson.id + '/grants', 'POST', { userId: f.users.PARENT.id, expiresAt: new Date(Date.now() + 60000).toISOString(), reason: 'Synthetic invalid teacher' })).status).toBe(400);
     });
-    it('rechecks cutoff at final save and rolls back a request that crossed 20:00', async () => {
+    it('rechecks cutoff at final save and rolls back a request that crossed the three-day deadline', async () => {
         const f = fixture, d = await open(), service = app.get(JournalService), original = service.record.bind(service);
-        await tick(f.d + 'T14:59:59.000Z');
+        await tick(day(add(f.d,3)) + 'T18:59:59.000Z');
         const spy = vi.spyOn(service, 'record').mockImplementation(async (...args: any[]) => { await original(...args); if (args[2] === 'JOURNAL_SAVED')
-            vi.setSystemTime(new Date(f.d + 'T15:00:00.000Z')); });
+            vi.setSystemTime(new Date(day(add(f.d,3)) + 'T19:00:00.000Z')); });
         try {
             expect((await f.teacherAgent.send('/journal/lessons/' + d.lesson.id + '/save', 'POST', saveBody(d))).data.code).toBe('JOURNAL_CLOSED');
             expect(await db.journalMark.count()).toBe(0);
@@ -595,7 +595,7 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const grid=await f.teacherAgent.send('/journal/grid?'+new URLSearchParams({termId:f.term.id,scopeId:group.id,from:f.d,to:f.d}));expect(grid.status,JSON.stringify(grid.data)).toBe(200);expect(grid.data.students).toHaveLength(2);
     });
     it('revokes grants immediately and refuses to grant access to another teacher',async()=>{
-        const f=fixture,d=await open();await tick(f.d+'T15:00:00.000Z');
+        const f=fixture,d=await open();await tick(day(add(f.d,3))+'T19:00:00.000Z');
         const g=await f.a.send('/journal/lessons/'+d.lesson.id+'/grants','POST',{userId:f.users.TEACHER.id,expiresAt:new Date(Date.now()+3600000).toISOString(),reason:'Synthetic scope and revocation'});expect(g.status).toBe(201);
         expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id)).data.editable).toBe(true);
         expect((await f.a.send('/journal/grants/'+g.data.id+'/revoke','POST',{reason:'Synthetic revoked authorization'})).status).toBe(201);
@@ -621,4 +621,118 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         expect((await db.journalGrant.findUnique({where:{id:grant.data.id}})).revokedAt).toBeTruthy();
         expect((await f.a.send(path,'POST',{...body,active:true,version:1})).status).toBe(201);expect((await f.teacherAgent.send('/auth/me')).status).toBe(401);expect((await f.a.send(path,'POST',{...body,role:'DIRECTOR',version:2})).status).toBe(400);
     });
+});
+
+describe('electronic journal workspace: weighted terms and scoped class views',()=>{
+ const schoolPolicy=(f=fixture,extra={})=>({academicYearId:f.year.id,termId:f.term.id,minimumCount:5,currentWeight:40,controlWeight:35,finalWeight:25,passingScore:56,correctionDays:3,notifyParents:true,blockAbsent:true,types:[{code:'KN',name:'Synthetic daily',group:'CURRENT'},{code:'OG',name:'Synthetic oral',group:'CURRENT'},{code:'NI',name:'Synthetic control',group:'CONTROL'},{code:'CI',name:'Synthetic exam',group:'FINAL'}],reason:'Synthetic school grading approval',...extra});
+ it('restricts policy management, validates weights and unknown fields, and audits immutable policy snapshots',async()=>{
+  const f=fixture;
+  expect((await new Agent().send('/journal-workspace/policy')).status).toBe(401);
+  for(const a of [f.teacherAgent,f.parent,f.student,f.assistant,f.accountant])expect((await a.send('/journal-workspace/policy')).status).toBe(403);
+  expect((await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{finalWeight:30}))).status).toBe(400);
+  expect((await f.a.send('/journal-workspace/policy','POST',{...schoolPolicy(),canReopen:true})).status).toBe(400);
+  const r=await f.a.send('/journal-workspace/policy','POST',schoolPolicy());expect(r.status,JSON.stringify(r.data)).toBe(201);expect(r.data.subjectId).toBeNull();
+  expect((await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{baseId:r.data.id,currentWeight:50,controlWeight:25}))).data.code).toBe('JOURNAL_POLICY_DATE');
+  await expect(db.gradingPolicy.update({where:{id:r.data.id},data:{minimumCount:1}})).rejects.toBeDefined();
+  const audit=await db.auditEvent.findFirst({where:{action:'GRADING_POLICY_CREATED',entityId:r.data.id}});expect(audit?.after).toMatchObject({settings:{currentWeight:40,controlWeight:35,finalWeight:25}});
+ });
+ it('calculates 40/35/25 from separate groups, preserves provisional results, and excludes absent controls with retake support',async()=>{
+  const f=fixture;expect((await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{minimumCount:2}))).status).toBe(201);
+  let d=await open();const first=await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d,f.students[0].id,90));expect(first.status,JSON.stringify(first.data)).toBe(201);
+  d=(await f.a.send('/journal/lessons/'+d.lesson.id)).data;
+  const oral=await f.a.send('/journal/lessons/'+d.lesson.id+'/assessments','POST',{version:d.lesson.version,kind:'CURRENT',typeCode:'OG',name:'Synthetic oral'});expect(oral.status,JSON.stringify(oral.data)).toBe(201);
+  d=(await f.a.send('/journal/lessons/'+d.lesson.id)).data;let body=saveBody(d,f.students[0].id,70);body.assessmentId=oral.data.id;body.marks[0].version=-1;expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',body)).status).toBe(201);
+  d=(await f.a.send('/journal/lessons/'+d.lesson.id)).data;
+  const control=await f.a.send('/journal/lessons/'+d.lesson.id+'/assessments','POST',{version:d.lesson.version,kind:'CONTROL',typeCode:'NI',name:'Synthetic control'});expect(control.status).toBe(201);
+  d=(await f.a.send('/journal/lessons/'+d.lesson.id)).data;body=saveBody(d,f.students[0].id,60);body.assessmentId=control.data.id;body.marks[0].version=-1;expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',body)).status).toBe(201);
+  const final=await fixtures.journalAssessment.create({data:{schoolId:'school',lessonId:d.lesson.id,kind:'FINAL',typeCode:'CI',name:'Synthetic approved exam'}});
+  await fixtures.journalMark.create({data:{schoolId:'school',lessonId:d.lesson.id,assessmentId:final.id,studentId:f.students[0].id,status:'SCORED',score:100,authorId:f.users.DIRECTOR.id}});
+  const grid=await f.a.send('/journal/grid?'+query());expect(grid.status,JSON.stringify(grid.data)).toBe(200);expect(grid.data.averages.find((x:any)=>x.studentId===f.students[0].id)).toMatchObject({value:78,status:'READY',components:{CURRENT:{count:2,average:80},CONTROL:{average:60},FINAL:{average:100}}});
+  expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/assessments','POST',{version:(await f.teacherAgent.send('/journal/lessons/'+d.lesson.id)).data.lesson.version,kind:'FINAL',name:'Forged exam'})).status).toBe(400);
+ });
+ it('blocks absent grades server-side, creates no-show control marks, preserves homework and rejects stale grade writes',async()=>{
+  const f=fixture,d=await open();const b=saveBody(d,f.students[0].id,null);b.attendance=[{studentId:f.students[0].id,attendance:'ABSENT',attendanceNote:''}] as any;expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',{...b,marks:[],homework:'Synthetic homework'})).status).toBe(201);
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:90,version:-1})).data.code).toBe('JOURNAL_ABSENT');
+  const fresh=(await f.a.send('/journal/lessons/'+d.lesson.id)).data;expect(fresh.lesson.homework).toBe('Synthetic homework');
+  expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(fresh))).data.code).toBe('JOURNAL_ABSENT');
+  const c=await f.a.send('/journal/lessons/'+d.lesson.id+'/assessments','POST',{version:fresh.lesson.version,kind:'CONTROL',name:'Synthetic absent control'});expect(c.status).toBe(201);
+  expect(await db.journalMark.findUnique({where:{assessmentId_studentId:{assessmentId:c.data.id,studentId:f.students[0].id}}})).toMatchObject({score:null,status:'NOT_SUBMITTED'});
+  expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',{...saveBody(fresh),marks:[]})).data.code).toBe('JOURNAL_STALE');
+ });
+ it('allows homeroom class summaries and scoped read-only fan views while refusing other classes and fan editing',async()=>{
+  const f=fixture;await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:f.teacher.id}});
+  const d=await open();expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d))).status).toBe(201);
+  const own=await f.teacherAgent.send('/journal-workspace/class','POST',{classId:f.classes[0].id,termId:f.term.id});expect(own.status,JSON.stringify(own.data)).toBe(201);expect(own.data.students.some((p:any)=>p.id===f.students[2].id)).toBe(false);expect(own.data.readonly).toBe(true);
+  expect((await f.teacherAgent.send('/journal-workspace/class','POST',{classId:f.classes[1].id,termId:f.term.id})).status).toBe(404);
+  for(const a of [f.parent,f.student,f.accountant])expect((await a.send('/journal-workspace/class','POST',{classId:f.classes[0].id,termId:f.term.id})).status).toBe(403);
+  const view=await f.teacherAgent.send('/journal-workspace/class-subject','POST',{classId:f.classes[0].id,termId:f.term.id,subjectId:f.subject.id});expect(view.status).toBe(201);expect(view.data.readonly).toBe(true);expect(view.data.marks.every((m:any)=>m.comment==='')).toBe(true);expect(view.data.columns.every((c:any)=>c.quickEditable===false)).toBe(true);
+  const file=await f.teacherAgent.send('/journal-workspace/class/export','POST',{classId:f.classes[0].id,termId:f.term.id});expect(file.status,JSON.stringify(file.data)).toBe(201);expect(file.data.subarray(0,2).toString()).toBe('PK');expect(file.headers.get('cache-control')).toBe('no-store');
+ });
+ it('honors guardian grade preferences in both outbox and inbox',async()=>{
+  const f=fixture;
+  await f.parent.prepare();const b={sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:81,version:-1};const saved=await f.teacherAgent.send('/journal/marks/quick','POST',b);expect(saved.status).toBe(201);
+  expect(await db.attendanceNotice.count({where:{event:'GRADE',studentId:f.students[0].id}})).toBe(1);
+  expect((await f.parent.send('/community/inbox')).data.items.some((x:any)=>x.title==='Yangi baho')).toBe(true);
+  await fixtures.guardian.update({where:{id:f.guardian.id},data:{notifyGrades:false}});
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{...b,version:0,score:82})).status).toBe(201);
+  expect(await db.attendanceNotice.count({where:{event:'GRADE',studentId:f.students[0].id}})).toBe(1);
+  expect((await f.parent.send('/community/inbox')).data.items.some((x:any)=>x.title==='Yangi baho')).toBe(false);
+ });
+ it('keeps ungraded subjects out of grading and leaves attendance records intact',async()=>{
+  const f=fixture;await fixtures.subject.update({where:{id:f.subject.id},data:{graded:false}});
+  expect((await f.teacherAgent.send('/journal/catalog')).data.scopes).toHaveLength(0);
+  expect((await f.teacherAgent.send('/journal/lessons/open','POST',{sourceId:f.source.id,date:f.d})).data.code).toBe('JOURNAL_UNGRADED');
+  expect(await db.journalLesson.count()).toBe(0);
+ });
+ it('applies a new policy only to future quarters and preserves a closed quarter snapshot',async()=>{
+  const f=fixture;expect((await f.a.send('/journal/policies','POST',policy())).status).toBe(201);
+  const d=await open();expect((await f.a.send('/journal/lessons/'+d.lesson.id+'/save','POST',{...saveBody(d),marks:f.students.slice(0,2).map((p:any)=>({studentId:p.id,status:'SCORED',score:72,version:-1,comment:'',visibleComment:false}))})).status).toBe(201);
+  const closed=await f.a.send('/journal/terms/'+f.term.id,'POST',{version:0,action:'CLOSE',reason:'Synthetic close snapshot'});expect(closed.status,JSON.stringify(closed.data)).toBe(201);
+  const before=await db.journalTermState.findUnique({where:{termId:f.term.id}});
+  const year=await fixtures.academicYear.create({data:{schoolId:'school',name:'Synthetic following year',startDate:add(f.d,31),endDate:add(f.d,120),status:'DRAFT'}});
+  const term=await fixtures.term.create({data:{schoolId:'school',academicYearId:year.id,name:'Synthetic future quarter',order:1,startDate:add(f.d,31),endDate:add(f.d,60),status:'PLANNED'}});
+  const created=await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{academicYearId:year.id,termId:term.id,currentWeight:50,controlWeight:30,finalWeight:20}));expect(created.status,JSON.stringify(created.data)).toBe(201);
+  const wrong=await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{academicYearId:year.id,termId:term.id,baseId:randomUUID()}));expect(wrong.data.code).toBe('JOURNAL_STALE');
+  const revised=await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{academicYearId:year.id,termId:term.id,baseId:created.data.id}));expect(revised.status).toBe(201);
+  expect((await db.journalTermState.findUnique({where:{termId:f.term.id}})).results).toEqual(before.results);
+  const results=await f.a.send('/journal/results?'+query());expect(results.data.students.find((p:any)=>p.id===f.students[0].id).terms[0]).toMatchObject({final:true,result:{value:72}});
+  expect((await f.parent.send('/journal-workspace/class/export','POST',{classId:f.classes[0].id,termId:f.term.id})).status).toBe(403);
+ });
+ it('sends grade SMS through the existing budgeted outbox and rechecks guardian preference before delivery',async()=>{
+  const f=fixture,provider=app.get(require('../apps/api/dist/sms-provider').SmsProvider),worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);
+  await fixtures.guardian.update({where:{id:f.guardian.id},data:{phone:'+998900000001'}});
+  await fixtures.smsBudget.create({data:{schoolId:'school',month:f.d.slice(0,7),limit:50}});
+  const ready=vi.spyOn(provider,'ready').mockReturnValue(true),send=vi.spyOn(provider,'send').mockResolvedValue({state:'ACCEPTED',id:'synthetic-grade-sms'});
+  try{
+   const b={sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:81,version:-1};expect((await f.teacherAgent.send('/journal/marks/quick','POST',b)).status).toBe(201);
+   expect(await db.attendanceNotice.findFirst({where:{event:'GRADE'}})).toMatchObject({smsState:'QUEUED'});
+   await worker.once();expect(send).toHaveBeenCalledTimes(1);expect(await db.attendanceNotice.findFirst({where:{event:'GRADE'}})).toMatchObject({smsState:'ACCEPTED'});
+   expect((await f.teacherAgent.send('/journal/marks/quick','POST',{...b,score:82,version:0})).status).toBe(201);
+   await fixtures.guardian.update({where:{id:f.guardian.id},data:{notifyGrades:false}});await worker.once();expect(send).toHaveBeenCalledTimes(1);expect(await db.attendanceNotice.count({where:{event:'GRADE',smsState:'SKIPPED'}})).toBe(1);
+  }finally{ready.mockRestore();send.mockRestore();}
+ });
+
+ it('honors a shortened correction policy in opening, grid, scoped grants and correction reasons',async()=>{
+  const f=fixture;expect((await f.a.send('/journal-workspace/policy','POST',schoolPolicy(f,{correctionDays:0}))).status).toBe(201);
+  const b={sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:80,version:-1};const first=await f.teacherAgent.send('/journal/marks/quick','POST',b);expect(first.status).toBe(201);
+  await tick(day(add(f.d,1))+'T10:00:00Z');
+  expect((await f.teacherAgent.send('/journal/lessons/'+first.data.lessonId)).data.editable).toBe(false);
+  const grid=await f.teacherAgent.send('/journal/grid?'+query());expect(grid.data.columns.find((c:any)=>c.date===f.d).quickEditable).toBe(false);
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{...b,version:0,score:90})).data.code).toBe('JOURNAL_CLOSED');
+  expect((await f.a.send('/journal/lessons/'+first.data.lessonId+'/grants','POST',{userId:f.users.TEACHER.id,expiresAt:new Date(Date.now()+60000).toISOString(),reason:'Synthetic limited correction approval'})).status).toBe(201);
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{...b,version:0,score:90})).data.code).toBe('JOURNAL_REASON');
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{...b,version:0,score:90,reason:'Synthetic approved grade correction'})).status).toBe(201);
+  const source=await fixtures.scheduleLesson.create({data:{schoolId:'school',termId:f.term.id,slotId:f.slots[1].id,planId:f.plan.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:add(f.d,0),endDate:f.until,seriesId:randomUUID()}});
+  expect((await f.teacherAgent.send('/journal/lessons/open','POST',{sourceId:source.id,date:f.d})).data.code).toBe('JOURNAL_CLOSED');
+ });
+
+ it('applies date-range student excuses to unopened lessons and rejects forged attendance overrides',async()=>{
+  const f=fixture;await fixtures.studentExcuse.create({data:{schoolId:'school',studentId:f.students[0].id,startDate:add(f.d,0),endDate:add(f.d,3),reason:'ILLNESS',note:'Synthetic private medical note',application:true,createdById:f.users.DIRECTOR.id}});
+  const g=await f.teacherAgent.send('/journal/grid?'+query());expect(g.status).toBe(200);const c=g.data.columns.find((c:any)=>c.date===f.d);expect(g.data.attendance.find((a:any)=>a.studentId===f.students[0].id&&a.lessonId===c.key).attendance).toBe('EXCUSED');expect(JSON.stringify(g.data)).not.toContain('Synthetic private medical note');
+  expect((await f.teacherAgent.send('/journal/marks/quick','POST',{sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:90,version:-1})).data.code).toBe('JOURNAL_ABSENT');expect(await db.journalLesson.count()).toBe(0);
+  const d=await open();expect(d.students.find((p:any)=>p.studentId===f.students[0].id).attendance).toBe('EXCUSED');
+  const b=saveBody(d);b.attendance=[{studentId:f.students[0].id,attendance:'PRESENT',attendanceNote:''}] as any;
+  expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/save','POST',{...b,reason:'Synthetic forged excuse override'})).data.code).toBe('JOURNAL_ABSENT');expect(await db.journalMark.count()).toBe(0);
+ });
+
 });

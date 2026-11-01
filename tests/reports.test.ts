@@ -590,7 +590,7 @@ describe('school settings: protected catalog, calendar and brand',()=>{
   const f=fixture;await fixtures.term.update({where:{id:f.term.id},data:{autoCalendar:true,status:'PLANNED'}});
   const terms=await f.a.send('/settings/years/'+f.year.id+'/terms');expect(terms.data.items[0]).toMatchObject({autoCalendar:true,phase:'CURRENT',status:'PLANNED'});
   expect((await f.a.send('/dashboard/readiness')).data.term.id).toBe(f.term.id);expect((await f.teacherAgent.send('/journal/catalog')).data.terms[0].status).toBe('OPEN');
-  const d=await open();await tick(f.d+'T15:00:00Z');expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d))).status).toBe(409);
+  const d=await open();await tick(day(add(f.d,3))+'T19:00:00Z');await f.teacherAgent.prepare();expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d))).status).toBe(409);
   await tick(day(add(f.d,30))+'T10:00:00Z');let review=await f.a.send('/journal/review?termId='+f.term.id);expect(review.data.term.status).toBe('CLOSED');
   expect((await f.assistant.send('/settings/terms/'+f.term.id+'/reopen','POST',{action:'REOPEN',version:0,reason:'Synthetic reopen',expiresAt:new Date(Date.now()+3600000).toISOString()})).status).toBe(403);
   expect((await f.a.send('/settings/terms/'+f.term.id+'/reopen','POST',{action:'REOPEN',version:0,reason:'Synthetic reopen'})).status).toBe(400);

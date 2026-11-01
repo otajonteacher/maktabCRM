@@ -115,3 +115,7 @@ Tekshiruvlar o‘zgarishga mos tanlanadi. Kosmetik o‘zgarish uchun keraksiz ta
 ### Dars davomati uchun alohida vaqt qoidasi (2026-10-30)
 
 Foydalanuvchining yangi davomat rejasi bo‘yicha `Davomat` bo‘limida belgilash dars boshlanishidan kun oxirigacha, o‘qituvchi/sinf rahbarining sababli tuzatishi keyingi 2 kun ichida ochiq. Keyin faqat amaldagi zavuch yoki direktor sabab bilan tuzatadi. Yopilgan chorak/arxiv himoyasi, o‘z darsi/sinfi qamrovi va atomar audit saqlanadi. Baholashning 20:00 cheklovi o‘zgarmaydi. Ishlash tafsilotlari: [Dars davomati](DARS-DAVOMATI.md).
+
+### Elektron jurnalning yangi baholash muddati (2026-10-30)
+
+Foydalanuvchining elektron jurnal bo‘yicha aniq talabi asosida baholar uchun eski 20:00 chegarasi dars sanasidan keyingi 3 kalendar kun oxirigacha (Asia/Tashkent) o‘zgartirildi. Yangi siyosatda bu muddat faqat qisqartiriladi. Dars egasi va amaldagi biriktirish serverda tekshiriladi; muddatdan keyingi tuzatish darsga bog‘langan vaqtli ruxsat va sabab talab qiladi. Yopilgan chorak uchun faqat direktor qayta ochishi mumkin. Davomatning 2 kunlik muddati bundan alohida, o‘zgarmaydi. Baho, audit va xabarnoma navbati atomar saqlanadi; yo‘qlikdagi o‘quvchiga ball qo‘yish standarti serverda to‘siladi. Yangi siyosat eski choraklarning saqlangan natijalarini qayta yozmaydi.

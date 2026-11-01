@@ -116,6 +116,7 @@ export class SaveJournal extends JournalVersion {
     @IsString()
     @MaxLength(1000)
     privateNote = '';
+    @IsOptional() @Trim() @IsString() @MaxLength(1000) homework?: string;
     @IsOptional()
     @Trim()
     @IsString()
@@ -134,6 +135,7 @@ export class SaveJournal extends JournalVersion {
     attendance: AttendanceInput[] = [];
 }
 export class AssessmentBody extends JournalVersion {
+    @IsOptional() @Matches(/^[A-Z][A-Z0-9]{0,7}$/) typeCode?:string;
     @IsIn(['CURRENT', 'CONTROL'])
     kind!: string;
     @Trim()
@@ -226,4 +228,24 @@ export class PermissionBody extends JournalVersion {
 export class AccountStateBody extends ReasonBody {
     @IsBoolean() active!:boolean;
     @IsInt() @Min(0) version!:number;
+}
+
+export class JournalTypeInput {
+ @Matches(/^[A-Z][A-Z0-9]{0,7}$/) code!:string;
+ @Trim() @IsString() @MinLength(1) @MaxLength(60) name!:string;
+ @IsIn(['CURRENT','CONTROL','FINAL']) group!:string;
+}
+export class SchoolJournalPolicyBody extends ReasonBody {
+ @IsUUID() academicYearId!:string;
+ @IsUUID() termId!:string;
+ @IsOptional() @IsUUID() baseId?:string;
+ @IsInt() @Min(1) @Max(100) minimumCount!:number;
+ @IsInt() @Min(0) @Max(100) currentWeight!:number;
+ @IsInt() @Min(0) @Max(100) controlWeight!:number;
+ @IsInt() @Min(0) @Max(100) finalWeight!:number;
+ @IsInt() @Min(1) @Max(100) passingScore!:number;
+ @IsInt() @Min(0) @Max(3) correctionDays!:number;
+ @IsBoolean() notifyParents!:boolean;
+ @IsBoolean() blockAbsent!:boolean;
+ @IsArray() @ArrayMinSize(3) @ArrayMaxSize(20) @ValidateNested({each:true}) @Type(()=>JournalTypeInput) types!:JournalTypeInput[];
 }

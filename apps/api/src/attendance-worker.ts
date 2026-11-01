@@ -14,7 +14,7 @@ export async function attendanceRecipient(
   tx: Tx,
   n: Pick<
     AttendanceNotice,
-    "schoolId" | "profileId" | "profileKind" | "userId" | "studentId"
+    "schoolId" | "profileId" | "profileKind" | "userId" | "studentId" | "event"
   >,
 ) {
   const sid = n.schoolId,
@@ -81,7 +81,7 @@ export async function attendanceRecipient(
       cabinetBlocked: false,
       deletedAt: null,
       mergedIntoId: null,
-      notifyAttendance: true,
+      ...(n.event==='GRADE'?{notifyGrades:true}:{notifyAttendance:true}),
       students: {
         some: {
           studentId: n.studentId,
@@ -468,8 +468,10 @@ export class AttendanceWorker implements OnModuleInit, OnModuleDestroy {
         ["PRESENT", "LATE"].includes(
           first.rows.find((p) => p.id === n.studentId)?.status ?? "",
         );
+      const gradeId=n.event==='GRADE'?n.dedupe.split(':')[1]:null;
+      const gradeMark=gradeId?await tx.journalMark.findFirst({where:{id:gradeId,schoolId:n.schoolId,studentId:n.studentId!,lessonId:lesson?.id,status:'SCORED'},select:{version:true}}):null;
       const stale =
-          !o ||
+          n.event==='GRADE'?(!lesson||!gradeMark||gradeMark.version!==Number(n.dedupe.split(':')[2])):!o ||
           n.event !== (skip ? "SKIP" : "ABSENT") ||
           mark?.attendance !== "ABSENT" ||
           (n.event !== "ABSENT" && n.event !== "SKIP"),
@@ -480,6 +482,7 @@ export class AttendanceWorker implements OnModuleInit, OnModuleDestroy {
                 sourceId: n.sourceId,
                 date: n.date,
                 event: n.event,
+                ...(n.event==='GRADE'?{dedupe:{startsWith:n.dedupe.split(':').slice(0,3).join(':')+':'}}:{}),
                 studentId: n.studentId,
                 phoneHash: digest("attendance-phone:" + phone),
                 smsState: { in: ["SENDING", "ACCEPTED", "UNKNOWN"] },

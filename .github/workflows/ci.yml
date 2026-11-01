@@ -7,7 +7,9 @@ permissions:
 jobs:
   director:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Allow the full serial security/regression and isolated volume phases,
+    # plus dependency installation and both production builds.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
