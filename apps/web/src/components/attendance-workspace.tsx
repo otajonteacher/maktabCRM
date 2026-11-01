@@ -24,6 +24,7 @@ import {
   editRow,
 } from "@/lib/attendance";
 import s from "./attendance.module.css";
+import { StudentExcuses } from "./student-excuses";
 const tabs = [
   ["mark", "Belgilash"],
   ["school", "Maktab bo‘yicha"],
@@ -126,6 +127,8 @@ export function Attendance() {
       setExporting(false);
     }
   }
+  const [addExcuse, setAddExcuse] = useState(0),
+    [exportExcuse, setExportExcuse] = useState(0);
   const active = tabs.find((t) => t[0] === tab)![1];
   return (
     <section className={s.workspace}>
@@ -133,7 +136,22 @@ export function Attendance() {
       <div className={s.heading}>
         <h1>Davomat</h1>
         <div className={s.actions}>
-          {tab === "school" ? (
+          {tab === "excuses" ? (
+            <>
+              <button
+                className={s.secondary}
+                onClick={() => setExportExcuse((n) => n + 1)}
+              >
+                Eksport
+              </button>
+              <button
+                className={s.primary}
+                onClick={() => setAddExcuse((n) => n + 1)}
+              >
+                + Yo‘qlik qo‘shish
+              </button>
+            </>
+          ) : tab === "school" ? (
             <>
               <details className={s.exportMenu}>
                 <summary className={s.secondary}>Eksport ⌄</summary>
@@ -211,7 +229,7 @@ export function Attendance() {
         <p role="status">Davomat yuklanmoqda…</p>
       ) : (
         <>
-          {tab !== "month" && (
+          {!["month", "excuses"].includes(tab) && (
             <div className={s.datebar}>
               <div className={s.actions}>
                 <button
@@ -278,19 +296,26 @@ export function Attendance() {
             />
           )}
           {tab === "school" && (
-            <SchoolBoard
-              date={date}
-              meta={meta}
-              revision={revision}
-              remind={remind}
-              open={(lesson) => {
-                setTab("mark");
-                window.sessionStorage.setItem(
-                  "attendance-source",
-                  lesson.sourceId,
-                );
-              }}
-            />
+            <>
+              <SchoolBoard
+                date={date}
+                meta={meta}
+                revision={revision}
+                remind={remind}
+                open={(lesson) => {
+                  setTab("mark");
+                  window.sessionStorage.setItem(
+                    "attendance-source",
+                    lesson.sourceId,
+                  );
+                }}
+              />
+              <ClosureCalendar
+                date={date}
+                revision={revision}
+                notify={notify}
+              />
+            </>
           )}
           {tab === "month" && (
             <MonthlyBoard
@@ -303,11 +328,9 @@ export function Attendance() {
             />
           )}
           {tab === "excuses" && (
-            <ExcuseBoard
-              date={date}
-              meta={meta}
-              revision={revision}
-              notify={notify}
+            <StudentExcuses
+              addRequest={addExcuse}
+              exportRequest={exportExcuse}
             />
           )}
         </>
@@ -509,7 +532,8 @@ function LessonEditor({
     [reason, setReason] = useState(""),
     [finalized, setFinalized] = useState(false),
     [expanded, setExpanded] = useState(""),
-    [leave, setLeave] = useState(false);
+    [leave, setLeave] = useState(false),
+    [returning, setReturning] = useState<Detail["rows"][number] | null>(null);
   const version = useRef(0),
     saving = useRef(false),
     latest = useRef(rows),
@@ -762,6 +786,7 @@ function LessonEditor({
                       ["PRESENT", "LATE"].includes(p.firstStatus ?? "");
                     return (
                       <PupilRow
+                        earlyReturn={() => setReturning(p)}
                         key={p.id}
                         pupil={p}
                         row={row}
@@ -871,6 +896,83 @@ function LessonEditor({
           </aside>
         </div>
       )}
+      {returning && (
+        <Dialog
+          title="Yo‘qlik yakunlansinmi?"
+          className={s.dialog}
+          onClose={() => {
+            if (!busy) setReturning(null);
+          }}
+        >
+          <div aria-busy={busy}>
+            <p>
+              {name(returning)} muddatidan oldin keldi. Bugundan boshlab qolgan
+              darslar uchun “Sababli” belgisi yakunlanadi.
+            </p>
+            <p>Shu darsda “Keldi” belgilanadi; saqlash bilan tasdiqlang.</p>
+            {error && (
+              <p className={s.error} role="alert">
+                {error}
+              </p>
+            )}
+            <div className={s.actions}>
+              <button
+                disabled={busy}
+                className={s.secondary}
+                onClick={() => setReturning(null)}
+              >
+                Orqaga
+              </button>
+              <button
+                disabled={busy}
+                className={s.primary}
+                onClick={async () => {
+                  if (!returning.excuse) return;
+                  setBusy(true);
+                  try {
+                    await api(
+                      "/student-excuses/" + returning.excuse.id + "/return",
+                      post({
+                        sourceId,
+                        date,
+                        version: returning.excuse.version,
+                        reason: "",
+                      }),
+                    );
+                    const d = await api<Detail>(
+                      "/attendance/lesson",
+                      post({ sourceId, date }),
+                    );
+                    version.current = d.version;
+                    setDetail(d);
+                    setRows((v) =>
+                      v.map((p) =>
+                        p.studentId === returning.id
+                          ? {
+                              ...p,
+                              status: "PRESENT",
+                              excuse: undefined,
+                              note: "",
+                            }
+                          : p,
+                      ),
+                    );
+                    setDirty(true);
+                    setReturning(null);
+                    onSaved();
+                  } catch (e) {
+                    setError(errorText(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Yakunlash va “Keldi” belgilash
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {leave && (
         <Dialog
           title="Davomatni saqlash"
@@ -915,6 +1017,7 @@ function LessonEditor({
   );
 }
 function PupilRow({
+  earlyReturn,
   pupil: p,
   row,
   number,
@@ -924,6 +1027,7 @@ function PupilRow({
   expand,
   change,
 }: {
+  earlyReturn: () => void;
   pupil: Detail["rows"][number];
   row: Edit;
   number: number;
@@ -949,9 +1053,17 @@ function PupilRow({
                   key={status}
                   aria-label={`${name(p)}: ${labels[status]}`}
                   aria-pressed={row.status === status}
-                  disabled={!editable || (!!p.excuse && status !== "EXCUSED")}
+                  disabled={
+                    !editable ||
+                    (status === "EXCUSED" && !p.excuse) ||
+                    (!!p.excuse && !["EXCUSED", "PRESENT"].includes(status))
+                  }
                   className={row.status === status ? s[status] : ""}
                   onClick={() => {
+                    if (p.excuse && status === "PRESENT") {
+                      earlyReturn();
+                      return;
+                    }
                     change({ status });
                     if (status === "EXCUSED" && !expanded) expand();
                   }}
@@ -1571,358 +1683,6 @@ function MonthlyBoard({
     </>
   );
 }
-function ExcuseBoard({
-  date,
-  meta,
-  revision,
-  notify,
-}: {
-  date: string;
-  meta: AttendanceMeta;
-  revision: number;
-  notify: (s: string) => void;
-}) {
-  const [data, setData] = useState<Excuses | null>(null),
-    [classId, setClass] = useState(""),
-    [search, setSearch] = useState(""),
-    [error, setError] = useState(""),
-    [adding, setAdding] = useState(false),
-    [voiding, setVoiding] = useState<Excuses["items"][number] | null>(null),
-    [reason, setReason] = useState(""),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const c = new AbortController();
-    api<Excuses>("/attendance/excuses", {
-      ...post({ date, ...(classId ? { classId } : {}) }),
-      signal: c.signal,
-    })
-      .then(setData)
-      .catch((e) => {
-        if (!c.signal.aborted) setError(errorText(e));
-      });
-    return () => c.abort();
-  }, [date, classId, revision]);
-  async function cancel() {
-    if (!voiding) return;
-    setBusy(true);
-    try {
-      await api(
-        "/attendance/void-excuse",
-        post({ id: voiding.id, version: voiding.version, reason }),
-      );
-      setVoiding(null);
-      setReason("");
-      notify(
-        "Sababli yo‘qlik bekor qilindi. Oldingi belgilangan darslar tarixda saqlandi; zarur tuzatishni darsda kiriting.",
-      );
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section className={s.card}>
-      <div className={s.cardHeading}>
-        <h2>Sababli yo‘qliklar</h2>
-        <button className={s.primary} onClick={() => setAdding(true)}>
-          + Sababli yo‘qlik
-        </button>
-      </div>
-      <div className={s.filters}>
-        <input
-          placeholder="O‘quvchi ismi yoki kodi bo‘yicha qidirish…"
-          aria-label="Sababli yo‘qlik qidiruvi"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
-          aria-label="Sababli yo‘qlik sinfi"
-          value={classId}
-          onChange={(e) => setClass(e.target.value)}
-        >
-          <option value="">Barcha sinflar</option>
-          {meta.classes.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.code}
-            </option>
-          ))}
-        </select>
-      </div>
-      {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
-      )}
-      <div className={s.tableScroll}>
-        <table className={s.detailTable}>
-          <thead>
-            <tr>
-              <th>O‘quvchi</th>
-              <th>Sana oralig‘i</th>
-              <th>Sabab</th>
-              <th>Ariza</th>
-              <th>Holat</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data?.items
-              .filter((e) => {
-                const p = data.students.find((p) => p.id === e.studentId);
-                return (
-                  p &&
-                  (name(p) + " " + p.studentNo)
-                    .toLowerCase()
-                    .includes(search.toLowerCase())
-                );
-              })
-              .map((e) => {
-                const p = data.students.find((p) => p.id === e.studentId)!;
-                return (
-                  <tr key={e.id} className={e.cancelled ? s.faded : ""}>
-                    <td>
-                      <strong>{name(p)}</strong>
-                      <small>
-                        {p.studentNo} · {p.classCode}
-                      </small>
-                    </td>
-                    <td>
-                      {civil(e.startDate)} — {civil(e.endDate)}
-                    </td>
-                    <td>
-                      {reasons[e.reason]}
-                      <small>{e.note}</small>
-                    </td>
-                    <td>{e.application ? "Ariza bor" : "—"}</td>
-                    <td>
-                      <Badge tone={e.cancelled ? "" : "green"}>
-                        {e.cancelled
-                          ? "Bekor qilingan"
-                          : e.endDate < meta.date
-                            ? "Tugagan"
-                            : "Faol"}
-                      </Badge>
-                    </td>
-                    <td>
-                      {!e.cancelled && (
-                        <button
-                          className={s.link}
-                          onClick={() => setVoiding(e)}
-                        >
-                          Bekor qilish
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
-      </div>
-      {data && !data.items.length && (
-        <p className={s.empty}>Tanlangan davrda sababli yo‘qlik yo‘q.</p>
-      )}
-      <p className={s.help}>
-        Sana oralig‘i kiritilganda ochilgan darslar “Sababli”ga o‘tadi. Keyingi
-        dars ochilganda ham sabab avtomatik tanlanadi. Ariza belgisi
-        foydalanuvchi qaydidir.
-      </p>
-      {meta.access.manage && (
-        <ClosureCalendar date={date} revision={revision} notify={notify} />
-      )}
-      {adding && data && (
-        <ExcuseForm
-          data={data}
-          date={date}
-          close={() => setAdding(false)}
-          saved={() => {
-            setAdding(false);
-            notify("Sababli yo‘qlik saqlandi.");
-          }}
-        />
-      )}
-      {voiding && (
-        <Dialog
-          title="Sababli yo‘qlikni bekor qilish"
-          className={s.dialog}
-          onClose={() => {
-            if (!busy) setVoiding(null);
-          }}
-        >
-          <p>
-            Belgilangan darslar tarixda qoladi. Bekor qilishdan keyin ularni
-            alohida tuzatish mumkin.
-          </p>
-          <label>
-            Sabab
-            <textarea
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
-          <div className={s.actions}>
-            <button className={s.secondary} onClick={() => setVoiding(null)}>
-              Orqaga
-            </button>
-            <button
-              className={s.primary}
-              disabled={busy || reason.trim().length < 3}
-              onClick={() => void cancel()}
-            >
-              Tasdiqlash
-            </button>
-          </div>
-        </Dialog>
-      )}
-    </section>
-  );
-}
-function ExcuseForm({
-  data,
-  date,
-  close,
-  saved,
-}: {
-  data: Excuses;
-  date: string;
-  close: () => void;
-  saved: () => void;
-}) {
-  const [studentId, setStudent] = useState(""),
-    [from, setFrom] = useState(date),
-    [to, setTo] = useState(date),
-    [reason, setReason] = useState("ILLNESS"),
-    [application, setApplication] = useState(false),
-    [note, setNote] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [search, setSearch] = useState("");
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api(
-        "/attendance/excuse",
-        post({ studentId, date: from, endDate: to, reason, application, note }),
-      );
-      saved();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Dialog
-      title="Sababli yo‘qlik qo‘shish"
-      className={s.dialog}
-      onClose={close}
-    >
-      <p className={s.muted}>Sana oralig‘idagi darslar uchun bitta asos</p>
-      <form onSubmit={submit} aria-busy={busy}>
-        <fieldset disabled={busy}>
-          <label>
-            O‘quvchi qidirish
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ism yoki stud kodi"
-            />
-          </label>
-          <label>
-            O‘quvchi
-            <select
-              aria-label="Sababli yo‘qlik o‘quvchisi"
-              required
-              value={studentId}
-              onChange={(e) => setStudent(e.target.value)}
-            >
-              <option value="">Tanlang</option>
-              {data.students
-                .filter((p) =>
-                  (name(p) + " " + p.studentNo)
-                    .toLowerCase()
-                    .includes(search.toLowerCase()),
-                )
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {name(p)} · {p.studentNo} · {p.classCode}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className={s.twoFields}>
-            <label>
-              Boshlanish sanasi
-              <input
-                type="date"
-                required
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </label>
-            <label>
-              Tugash sanasi
-              <input
-                type="date"
-                required
-                min={from}
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-              />
-            </label>
-          </div>
-          <label>Sabab</label>
-          <div className={s.excuseReasons}>
-            {Object.entries(reasons).map(([id, n]) => (
-              <button
-                type="button"
-                key={id}
-                aria-pressed={reason === id}
-                onClick={() => setReason(id)}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
-          <label className={s.check}>
-            <input
-              type="checkbox"
-              checked={application}
-              onChange={(e) => setApplication(e.target.checked)}
-            />{" "}
-            Ota-ona arizasi bor
-          </label>
-          <label>
-            Izoh
-            <textarea
-              maxLength={300}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="O‘tgan sana uchun majburiy"
-            />
-          </label>
-          {error && (
-            <p className={s.error} role="alert">
-              {error}
-            </p>
-          )}
-          <div className={s.actions}>
-            <button type="button" className={s.secondary} onClick={close}>
-              Bekor qilish
-            </button>
-            <button className={s.primary} disabled={!studentId}>
-              Saqlash
-            </button>
-          </div>
-        </fieldset>
-      </form>
-    </Dialog>
-  );
-}
-
 function ClosureCalendar({
   date,
   revision,

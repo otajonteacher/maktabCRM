@@ -1,0 +1,709 @@
+.scope {
+  --ink: #172440;
+  --muted: #637696;
+  --line: #e1e7f1;
+  color: var(--ink);
+  font-family: Inter, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.scope * {
+  box-sizing: border-box;
+}
+.scope h1,
+.scope h2,
+.scope h3,
+.scope p {
+  margin-top: 0;
+}
+.scope h2 {
+  font-size: 1.2em;
+}
+.scope h3 {
+  font-size: 1.08em;
+}
+.scope button,
+.scope input,
+.scope select,
+.scope textarea {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+}
+.scope button {
+  cursor: pointer;
+}
+.scope button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.scope :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #172440;
+  outline-offset: 3px;
+}
+.scope input:not([type="checkbox"]),
+.scope select,
+.scope textarea {
+  border: 1px solid #cbd6e9;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: white;
+  width: 100%;
+  margin: 0;
+  min-height: 44px;
+}
+.scope label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+.scope label > input,
+.scope label > select,
+.scope label > textarea {
+  margin-top: 8px !important;
+}
+.scope small {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+.scope fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.primary,
+.secondary,
+.approve,
+.reject {
+  border: 1px solid #cbd6e9;
+  border-radius: 12px;
+  background: #fff;
+  padding: 0.7em 1.2em;
+  font-weight: 650;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  white-space: normal;
+}
+.primary {
+  background: #ffa500;
+  border-color: #ffa500;
+  color: #172440 !important;
+}
+.approve {
+  background: #166744;
+  border-color: #166744;
+  color: #fff !important;
+  padding: 0.45em 0.8em;
+}
+.reject {
+  border-color: #f5bdb8;
+  color: #b42318 !important;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin: 22px 0;
+}
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 24px;
+  min-width: 0;
+  align-self: start;
+}
+.stats .card p {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.stats .card strong {
+  font-size: 2.1em;
+  line-height: 1.3;
+}
+.stats .card {
+  padding: 22px;
+}
+.amber {
+  background: #fff9ee !important;
+  border-color: #f6d991 !important;
+  color: #916000 !important;
+}
+.red {
+  background: #fff5f4 !important;
+  border-color: #f7c1bd !important;
+  color: #b42318 !important;
+}
+.green {
+  background: #e3f3eb !important;
+  color: #166744 !important;
+}
+.purple {
+  background: #f1e9fc !important;
+  color: #65349e !important;
+}
+.columns {
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.withDetail {
+  grid-template-columns: minmax(0, 1.75fr) minmax(310px, 1fr);
+}
+.filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.filters input {
+  flex: 1 1 200px !important;
+  width: auto !important;
+}
+.filters select {
+  width: auto !important;
+  max-width: 190px;
+  flex: 0 1 auto;
+}
+.pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pills button {
+  border: 1px solid #cbd6e9;
+  border-radius: 24px;
+  padding: 9px 16px;
+  background: #fff;
+  color: var(--muted);
+  font-weight: 650;
+}
+.pills button[aria-pressed="true"],
+.segment button[aria-pressed="true"] {
+  background: #172440;
+  color: #fff;
+  border-color: #172440;
+}
+.pill {
+  display: inline-block;
+  border-radius: 24px;
+  padding: 2px 12px;
+  font-weight: 600;
+  font-size: 0.88em;
+  white-space: nowrap;
+  background: #eef1f8;
+}
+.tableScroll {
+  overflow: auto;
+}
+.scope table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.scope th {
+  color: var(--muted);
+  font-size: 0.78em;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.scope td {
+  padding: 16px 8px;
+  border-bottom: 1px solid #edf0f6;
+  vertical-align: middle;
+}
+.studentButton {
+  background: none;
+  border: 0;
+  text-align: left;
+  padding: 0;
+  min-width: 150px;
+  display: block;
+  line-height: 1.5;
+}
+.studentButton strong,
+.studentButton small,
+.studentButton span {
+  display: block;
+}
+.studentButton span {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.selected td {
+  background: #f4f7ff;
+}
+.selected td:first-child {
+  border-radius: 14px 0 0 14px;
+}
+.selected td:last-child {
+  border-radius: 0 14px 14px 0;
+}
+.dates {
+  white-space: nowrap;
+}
+.dates small {
+  display: block;
+}
+.rowActions {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rowActions .secondary {
+  padding: 0.4em 0.7em;
+  font-size: 0.9em;
+}
+.openButton {
+  background: none;
+  border: 0;
+  color: #34518b !important;
+  padding: 4px;
+}
+.tableFooter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding-top: 20px;
+  color: var(--muted);
+  font-size: 0.85em;
+  flex-wrap: wrap;
+}
+.detail {
+  border: 2px solid #172440;
+  padding: 24px;
+  position: sticky;
+  top: 15px;
+}
+.cardHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.cardHeading h2 {
+  margin: 0;
+}
+.iconButton {
+  border: 0;
+  background: #eef1f8;
+  border-radius: 50%;
+  font-size: 24px !important;
+  line-height: 1;
+  width: 30px;
+  height: 30px;
+}
+.summary {
+  background: #f4f5fa;
+  border-radius: 16px;
+  padding: 18px;
+  margin: 16px 0;
+}
+.summary h3 {
+  margin-bottom: 8px;
+}
+.summary p {
+  margin-bottom: 4px;
+}
+.summary small {
+  white-space: nowrap;
+}
+.sectionLabel {
+  font-size: 0.85em !important;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  border-radius: 10px;
+  padding: 7px 12px;
+  display: table;
+  background: #edf3ff;
+  color: #2d4984;
+  margin: 24px 0 14px !important;
+}
+.impact {
+  background: #eef4ff;
+  border: 1px solid #d2def7;
+  border-radius: 16px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.impact p {
+  margin: 10px 0 0;
+  font-size: 0.93em;
+}
+.detail .impact {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.error,
+.warning,
+.success {
+  padding: 14px;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+.error {
+  background: #fde8e6;
+  color: #b42318;
+}
+.warning {
+  background: #fff2d7;
+  color: #825800;
+}
+.success {
+  background: #e5f4ec;
+  color: #166744;
+}
+.timeline {
+  list-style: none;
+  padding: 0;
+}
+.timeline li {
+  padding: 0 0 14px 22px;
+  position: relative;
+  font-size: 0.92em;
+}
+.timeline li:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 10px;
+  height: 10px;
+  background: #34528f;
+  border-radius: 50%;
+}
+.detailActions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.detailActions > * {
+  flex: 1;
+}
+.footnote {
+  color: var(--muted);
+  font-size: 0.9em;
+  margin: 22px 0;
+}
+.empty {
+  padding: 30px 0;
+  text-align: center;
+  color: var(--muted);
+}
+.formDialog {
+  width: min(960px, calc(100vw - 32px));
+  max-width: 960px;
+  padding: 34px;
+  border: 0;
+  border-radius: 24px;
+  max-height: 92dvh;
+  overflow: auto;
+}
+.formDialog::backdrop,
+.reasonDialog::backdrop {
+  background: rgba(23, 36, 64, 0.47);
+}
+.formDialog .subtitle {
+  color: var(--muted);
+  margin-bottom: 26px;
+}
+.formDialog label small {
+  float: right;
+  font-weight: 400;
+}
+.twoFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.hint {
+  color: var(--muted);
+  font-size: 0.9em;
+  margin: 12px 0 22px;
+}
+.segment {
+  display: inline-flex;
+  border: 1px solid #cbd6e9;
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 0 0 12px;
+  max-width: 100%;
+}
+.segment button {
+  border: 0;
+  background: #fff;
+  padding: 12px 18px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.check {
+  display: flex !important;
+  gap: 9px;
+  align-items: center;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0 !important;
+}
+.formFooter {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  margin-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.reasonDialog {
+  width: min(500px, calc(100vw - 24px));
+  padding: 26px;
+  border: 0;
+  border-radius: 22px;
+}
+.reasonDialog textarea {
+  min-height: 100px;
+}
+.parentHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.parentHeading h1 {
+  font-size: 2em;
+  margin: 8px 0;
+}
+.parentHeading p {
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.document img {
+  max-width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  display: block;
+  margin-bottom: 12px;
+}
+.document iframe {
+  width: 100%;
+  height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.uploadLabel {
+  font-size: 0.9em;
+  margin-top: 20px;
+}
+.document {
+  margin: 20px 0;
+}
+.uploadLabel input {
+  font-size: 0.85em;
+}
+.formDialog input[type="file"] {
+  border-style: dashed;
+  min-height: 54px;
+  padding: 12px;
+}
+@media (min-width: 1800px) {
+  .scope {
+    font-size: 18px;
+  }
+  .card {
+    padding: 30px;
+  }
+  .stats {
+    gap: 22px;
+  }
+  .formDialog {
+    width: 1080px;
+    max-width: 1080px;
+    padding: 40px;
+  }
+}
+@media (max-width: 1250px) {
+  .withDetail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail {
+    position: static;
+  }
+  .stats {
+    gap: 12px;
+  }
+  .stats .card {
+    padding: 16px;
+  }
+  .scope {
+    font-size: 14px;
+  }
+}
+@media (max-width: 650px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .card {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .scope {
+    font-size: 14px;
+  }
+  .filters {
+    gap: 8px;
+  }
+  .filters input {
+    flex-basis: 100% !important;
+  }
+  .filters select {
+    flex: 1 !important;
+    min-width: 0;
+  }
+  .formDialog {
+    padding: 20px;
+    width: calc(100vw - 20px);
+    max-height: 94dvh;
+  }
+  .twoFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .formFooter {
+    flex-direction: column-reverse;
+  }
+  .formFooter > * {
+    width: 100%;
+  }
+  .pills button {
+    padding: 8px 12px;
+  }
+  .stats .card p {
+    font-size: 0.85em;
+  }
+  .footnote {
+    line-height: 1.7;
+  }
+  .parentHeading .primary {
+    width: 100%;
+  }
+  .formDialog label small {
+    float: none;
+    display: block;
+  }
+}
+@media print {
+  .filters,
+  .detailActions,
+  .formFooter,
+  .iconButton,
+  .rowActions,
+  .uploadLabel {
+    display: none;
+  }
+  .columns {
+    display: block;
+  }
+  .detail {
+    position: static;
+    margin-top: 20px;
+  }
+  .scope table {
+    font-size: 10px;
+  }
+}
+
+.scope .tableScroll table {
+  font-size: 1em;
+  line-height: 1.5;
+}
+.scope .tableScroll td {
+  font-size: 1em;
+}
+.scope .tableScroll th {
+  font-size: 0.78em;
+}
+.scope .tableScroll .studentButton {
+  font: inherit;
+}
+.scope input[type="file"]::file-selector-button {
+  border: 0;
+  border-radius: 6px;
+  background: #eef3fc;
+  color: #34518a;
+  padding: 5px 8px;
+  margin-right: 8px;
+  font: inherit;
+}
+
+.scope.formDialog form,
+.scope.formDialog fieldset {
+  display: block;
+  gap: 0;
+}
+.scope.formDialog label {
+  font-size: 1em;
+}
+.scope.formDialog :is(input, select, textarea) {
+  font-size: 1em;
+  font-weight: 400;
+}
+.scope.formDialog .sectionLabel {
+  width: max-content;
+  max-width: 100%;
+}
+.scope.formDialog :global(.card-heading) h2 {
+  font-size: 1.7em;
+  line-height: 1.25;
+  margin: 0;
+}
+.scope.formDialog :global(.card-heading) {
+  margin-bottom: 10px;
+}
+.scope.formDialog button[aria-label="Yopish"] {
+  border: 0;
+  border-radius: 50%;
+  background: #eef1f8;
+}
+.filePicker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px dashed #cbd6e9;
+  border-radius: 12px;
+  padding: 16px;
+  color: var(--muted);
+  margin: 8px 0;
+}
+.scope .filePicker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0 !important;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.scope .filePicker:focus-within {
+  outline: 2px solid #172440;
+  outline-offset: 2px;
+}
+.scope.formDialog .check {
+  font-size: 1em;
+}

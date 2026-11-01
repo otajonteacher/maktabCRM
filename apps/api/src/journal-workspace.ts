@@ -1,3 +1,4 @@
+import {approvedExcuses,excuseCovers} from './excuse-coverage';
 import {
   Body,
   Controller,
@@ -316,7 +317,7 @@ export class JournalWorkspaceService {
         id: { in: relevant.map((l) => l.id) },
         cancelled: false,
       },
-      select: { id: true, subjectId: true, date: true, startMinute: true },
+      select: { id: true, subjectId: true, date: true, ordinal:true, startMinute: true },
       take: 10001,
     });
     if (
@@ -364,9 +365,10 @@ export class JournalWorkspaceService {
       where: { schoolId: sid, lessonId: { in: lessons.map((l) => l.id) } },
       select: { lessonId: true, finalizedAt: true },
     });
+    const schoolDuties=await tx.studentExcuse.findMany({where:{schoolId:sid,...approvedExcuses,reason:'COMPETITION',studentId:{in:ids},startDate:{lte:term.endDate},endDate:{gte:term.startDate}}});
     const observed = parts.filter(
       (p) =>
-        p.attendance !== "UNKNOWN" &&
+        p.attendance !== "UNKNOWN" && !schoolDuties.some(e=>{const l=lessons.find(l=>l.id===p.lessonId);return l&&e.studentId===p.studentId&&excuseCovers(e,l.date,l.ordinal);}) &&
         (!seals.some((s) => s.lessonId === p.lessonId) ||
           seals.some((s) => s.lessonId === p.lessonId && s.finalizedAt)),
     );

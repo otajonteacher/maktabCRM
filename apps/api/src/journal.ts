@@ -1,3 +1,4 @@
+import {approvedExcuses,excuseAt,excuseCovers} from './excuse-coverage';
 import {notifyJournalGrade} from './journal-notice';
 import {SmsProvider} from './sms-provider';
 import {globalJournalPolicy,journalSettings,correctionOpen,defaultJournalSettings} from './journal-policy';
@@ -221,7 +222,7 @@ export class JournalService {
                 throw new ForbiddenException();
             const l = await tx.journalLesson.create({ data: { substitutionId:s.substitutionId, schoolId: r.actor.schoolId, sourceId: s.id, seriesId: s.seriesId, scopeId: scopeOf(s), academicYearId: yearOf(s), termId: t.id, subjectId: subjectOf(s), teacherId: s.teacherId, groupId: s.groupId, date, ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, mode: s.group?.scheme.mode || 'WHOLE_CLASS', subjectName: s.group?.scheme.subject.name || s.plan!.subject.name, teacherName: fullname(s.teacher), scopeName: s.group?.name || s.plan!.schoolClass.code, roomName: s.room.name } });
             const roster = await this.roster(tx, r, s, date);
-            const excused=new Set((await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:roster.map(p=>p.studentId)},startDate:{lte:date},endDate:{gte:date},cancelledAt:null},select:{studentId:true}})).map(e=>e.studentId));
+            const excused=new Set((await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:roster.map(p=>p.studentId)},...excuseAt(date,l.ordinal)},select:{studentId:true}})).map(e=>e.studentId));
             if (roster.length)
                 await tx.journalParticipant.createMany({ data: roster.map(p => ({ schoolId: r.actor.schoolId, lessonId: l.id, studentId: p.studentId, classId: p.classId, classCode: p.schoolClass.code,...excused.has(p.studentId)?{attendance:'EXCUSED',attendanceNote:'Sababli yo‘qlik'}:{} })) });
             await tx.journalAssessment.create({ data: { schoolId: r.actor.schoolId, lessonId: l.id, kind: 'CURRENT', typeCode:settings.types.find(t=>t.group==='CURRENT')?.code||'KN', name: 'Joriy baholash' } });
@@ -272,8 +273,8 @@ export class JournalService {
                 throw new JournalError('JOURNAL_ROSTER', 400);
             const attending=await tx.classEnrollment.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:ids},startDate:{lte:l.date},endDate:{gt:l.date}},select:{studentId:true,classId:true}});
             if(ids.some(id=>!attending.some(e=>e.studentId===id&&roster.some(p=>p.studentId===id&&p.classId===e.classId))))throw new JournalError('JOURNAL_ROSTER',400);
-            const excused=new Set((await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:ids},startDate:{lte:l.date},endDate:{gte:l.date},cancelledAt:null},select:{studentId:true}})).map(e=>e.studentId));
-            if(b.attendance.some(p=>excused.has(p.studentId)&&p.attendance!=='EXCUSED'))throw new JournalError('JOURNAL_ABSENT',400);
+            const excused=new Set((await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:ids},...excuseAt(l.date,l.ordinal)},select:{studentId:true}})).map(e=>e.studentId));
+            if(b.attendance.some(p=>excused.has(p.studentId)&&p.attendance!=='EXCUSED'||p.attendance==='EXCUSED'&&!excused.has(p.studentId)))throw new JournalError('JOURNAL_ABSENT',400);
             const clock=schoolNow();if(b.attendance.length&&stamp(l.date)===clock.date&&clock.minute<l.startMinute)throw new JournalError('JOURNAL_FUTURE');
             const old = await tx.journalMark.findMany({ where: { schoolId: r.actor.schoolId, assessmentId: assessment.id, studentId: { in: b.marks.map(x => x.studentId) } } });
             const settings=journalSettings((await globalJournalPolicy(tx,r.actor.schoolId,l.academicYearId,(await this.term(tx,r,l.termId)).startDate))?.settings)||defaultJournalSettings;
@@ -332,7 +333,7 @@ export class JournalService {
                 throw new JournalError('JOURNAL_MARK', 400);
             const participation=await tx.journalParticipant.findUnique({where:{lessonId_studentId:{lessonId:l.id,studentId:b.studentId}}});
             const settings=journalSettings((await globalJournalPolicy(tx,r.actor.schoolId,l.academicYearId,(await this.term(tx,r,l.termId)).startDate))?.settings)||defaultJournalSettings;
-            const excused=await tx.studentExcuse.count({where:{schoolId:r.actor.schoolId,studentId:b.studentId,startDate:{lte:l.date},endDate:{gte:l.date},cancelledAt:null}});
+            const excused=await tx.studentExcuse.count({where:{schoolId:r.actor.schoolId,studentId:b.studentId,...excuseAt(l.date,l.ordinal)}});
             if(settings.blockAbsent&&(excused||['ABSENT','EXCUSED'].includes(participation?.attendance||'')))throw new JournalError('JOURNAL_ABSENT',400);
             const previous = await tx.journalMark.findUnique({ where: { assessmentId_studentId: { assessmentId: assessment.id, studentId: b.studentId } } });
             if ((previous?.version ?? -1) !== b.version) throw new JournalError('JOURNAL_STALE');
@@ -466,8 +467,8 @@ export class JournalService {
                 }
                 editing.set(c.key, { quickEditable: editable, reasonRequired: !correctionOpen(c.date,correctionDays), correctionReasonRequired: !correctionOpen(c.date,correctionDays) });
             }
-            const excuses=await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:students.map(p=>p.id)},startDate:{lte:to},endDate:{gte:from},cancelledAt:null},select:{studentId:true,startDate:true,endDate:true}});
-            const projected=[...columns.values()].flatMap(c=>students.filter(p=>eligibility.get(c.key)?.has(p.id)&&excuses.some(e=>e.studentId===p.id&&stamp(e.startDate)<=c.date&&stamp(e.endDate)>=c.date)).map(p=>({lessonId:c.id||c.key,studentId:p.id,attendance:'EXCUSED'})));
+            const excuses=await tx.studentExcuse.findMany({where:{schoolId:r.actor.schoolId,studentId:{in:students.map(p=>p.id)},...approvedExcuses,startDate:{lte:to},endDate:{gte:from}},select:{studentId:true,startDate:true,endDate:true,endedOn:true,endedOrdinal:true,ordinals:true}});
+            const projected=[...columns.values()].flatMap(c=>students.filter(p=>eligibility.get(c.key)?.has(p.id)&&excuses.some(e=>e.studentId===p.id&&excuseCovers(e,dateOnly(c.date),c.ordinal))).map(p=>({lessonId:c.id||c.key,studentId:p.id,attendance:'EXCUSED'})));
             return { grading,term: t, columns: [...columns.values()].sort((x, y) => x.date.localeCompare(y.date) || x.ordinal - y.ordinal).map(c => ({ ...c, ...editing.get(c.key) })), students: students.map(p => ({ ...p, eligibleKeys: [...eligibility].filter(([, ids]) => ids.has(p.id)).map(([key]) => key) })), assessments, marks, averages: calculated.map(x => ({ studentId: x.studentId, average: x.average, value:x.value, components:x.components??null, count: x.count, status: x.status })), attendance: [...projected,...savedParticipants.filter(x => students.some(s => s.id === x.studentId))], total, page: q.page, hasNext: q.page * 50 < total, access: a, serverNow: new Date().toISOString() };
         });
     }

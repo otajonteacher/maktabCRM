@@ -1,3 +1,4 @@
+import {approvedExcuses,excuseCovers} from './excuse-coverage';
 import {
   Body,
   Controller,
@@ -305,7 +306,7 @@ export class AttendanceService {
           schoolId: sid,
           startDate: { lte: day },
           endDate: { gte: day },
-          cancelledAt: null,
+          ...approvedExcuses,
         },
         take: 5001,
       }),
@@ -379,8 +380,8 @@ export class AttendanceService {
             const m = lesson
                 ? markMap.get(lesson.id + ":" + p.studentId)
                 : null,
-              excuse = excuses.find((e) => e.studentId === p.studentId),
-              status = m?.attendance ?? "UNKNOWN",
+              excuse = excuses.find((e) => e.studentId === p.studentId && excuseCovers(e,day,o.ordinal)),
+              status = excuse ? "EXCUSED" : m?.attendance ?? "UNKNOWN",
               note = m?.attendanceNote ?? "";
             return {
               id: p.studentId,
@@ -392,8 +393,10 @@ export class AttendanceService {
               excuse: excuse
                 ? {
                     id: excuse.id,
-                    reason: excuse.reason,
+                    reason: "OTHER",
                     application: excuse.application,
+                    schoolDuty:excuse.reason === "COMPETITION",
+                    version:excuse.version,
                   }
                 : null,
             };
@@ -492,7 +495,7 @@ export class AttendanceService {
       const ds = started.filter((d) => d.rows.some((p) => p.id === id)),
         first = ds[0],
         p = first?.rows.find((p) => p.id === id),
-        status = first && marked(first) ? (p?.status ?? "UNKNOWN") : "UNKNOWN",
+        status = p?.excuse ? "EXCUSED" : first && marked(first) ? (p?.status ?? "UNKNOWN") : "UNKNOWN",
         skip =
           ["PRESENT", "LATE"].includes(status) &&
           ds
@@ -502,9 +505,9 @@ export class AttendanceService {
                 marked(d) &&
                 d.rows.some((p) => p.id === id && p.status === "ABSENT"),
             );
-      return { id, status, skip };
+      return { id, status, skip, schoolDuty:!!p?.excuse?.schoolDuty };
     });
-    const known = daily.filter((p) => p.status !== "UNKNOWN").length,
+    const known = daily.filter((p) => p.status !== "UNKNOWN" && !p.schoolDuty).length,
       present = daily.filter((p) =>
         ["PRESENT", "LATE"].includes(p.status),
       ).length;
@@ -735,8 +738,8 @@ export class AttendanceService {
       for (const p of b.rows) {
         const old = allowed.find((x) => x.id === p.studentId)!,
           excuse = old.excuse;
-        if (p.status === "EXCUSED" && !p.excuse && !excuse)
-          fail("Sababli yo‘qlik sababini tanlang.");
+        if (p.status === "EXCUSED" && !excuse)
+          fail("Avval Sababli yo‘qliklar bo‘limida ariza tasdiqlansin.");
         if (excuse && p.status !== "EXCUSED")
           fail(
             "Tasdiqlangan sababli yo‘qlikni avval alohida bo‘limda bekor qiling.",
@@ -1127,6 +1130,7 @@ export class AttendanceService {
     ]);
     if (enrollments.length > 500 || lessons.length > 15000)
       fail("Oylik jurnal chegarasi oshdi.", 413);
+    const approved = await tx.studentExcuse.findMany({where:{schoolId:sid,...approvedExcuses,startDate:{lt:to},endDate:{gte:from},studentId:{in:enrollments.map(e=>e.studentId)}}});
     const seals = await tx.attendanceSeal.findMany({
       where: { schoolId: sid, lessonId: { in: lessons.map((l) => l.id) } },
       select: { lessonId: true, finalizedAt: true },
@@ -1207,8 +1211,9 @@ export class AttendanceService {
               sourceId: o.source.id,
               ordinal: o.ordinal,
               subject: o.subject,
+              schoolDuty: approved.some(e=>e.studentId===p.id&&e.reason==='COMPETITION'&&excuseCovers(e,at,o.ordinal)),
               status:
-                l && seals.some((s) => s.lessonId === l.id && !s.finalizedAt)
+                approved.some(e=>e.studentId===p.id&&excuseCovers(e,at,o.ordinal)) ? "EXCUSED" : l && seals.some((s) => s.lessonId === l.id && !s.finalizedAt)
                   ? "UNKNOWN"
                   : (m?.attendance ?? "UNKNOWN"),
               note: m?.attendanceNote ?? "",
@@ -1225,11 +1230,12 @@ export class AttendanceService {
             status: first?.status ?? "UNKNOWN",
             late,
             skip: !!skip,
+            schoolDuty: !!first?.schoolDuty,
             eligible: occ.length > 0,
             lessons: perLesson,
           };
         });
-      const known = days.filter((d) => d.status !== "UNKNOWN").length,
+      const known = days.filter((d) => d.status !== "UNKNOWN" && !d.schoolDuty).length,
         present = days.filter((d) =>
           ["PRESENT", "LATE"].includes(d.status),
         ).length;
@@ -1391,174 +1397,8 @@ export class AttendanceService {
       };
     });
   }
-  excuse(r: AuthRequest, b: D.AttendanceExcuse) {
-    return this.journal.transaction(r, async (tx) => {
-      const a = await this.access(tx, r),
-        sid = r.actor.schoolId,
-        start = dateOnly(b.date),
-        end = dateOnly(b.endDate);
-      if (diff(b.endDate, b.date) < 0 || diff(b.endDate, b.date) > 92)
-        fail("Davr 1–93 kun bo‘lsin.");
-      if (
-        (!a.manage && diff(schoolToday(), b.date) > 2) ||
-        (b.date < schoolToday() && b.note.trim().length < 3)
-      )
-        fail("Eski davr uchun zavuch vakolati va izoh kerak.", 403);
-      const enroll = await tx.classEnrollment.findFirst({
-        where: {
-          schoolId: sid,
-          studentId: b.studentId,
-          startDate: { lte: start },
-          endDate: { gt: end },
-          ...(!a.manage ? { classId: { in: a.homerooms } } : {}),
-        },
-      });
-      if (!enroll) throw new NotFoundException();
-      if (
-        await tx.studentExcuse.count({
-          where: {
-            schoolId: sid,
-            studentId: b.studentId,
-            startDate: { lte: end },
-            endDate: { gte: start },
-            cancelledAt: null,
-          },
-        })
-      )
-        fail("Bu sanalarda sababli yo‘qlik bor.", 409);
-      const e = await tx.studentExcuse.create({
-        data: {
-          schoolId: sid,
-          studentId: b.studentId,
-          startDate: start,
-          endDate: end,
-          reason: b.reason,
-          note: b.note,
-          application: b.application,
-          createdById: r.actor.id,
-        },
-      });
-      const ls = await tx.journalLesson.findMany({
-        where: {
-          schoolId: sid,
-          date: { gte: start, lte: end },
-          cancelled: false,
-        },
-        take: 5001,
-      });
-      if (ls.length > 5000) fail("Davrni qisqartiring.", 413);
-      for (const l of ls) {
-        if (
-          !(await tx.journalParticipant.count({
-            where: {
-              lessonId: l.id,
-              studentId: b.studentId,
-              classId: enroll.classId,
-            },
-          }))
-        )
-          continue;
-        const t = await this.journal.term(tx, r, l.termId),
-          state = await tx.journalTermState.findUnique({
-            where: { termId: t.id },
-          });
-        if (termLocked(t, state, schoolToday()))
-          fail("Yopilgan chorakdagi yozuv o‘zgartirilmaydi.", 409);
-        if (
-          iso(l.date) === schoolToday() &&
-          l.startMinute > schoolClock().minute
-        )
-          continue;
-        const seal = await tx.attendanceSeal.findUnique({
-            where: { lessonId: l.id },
-          }),
-          old = await tx.journalParticipant.findUniqueOrThrow({
-            where: {
-              lessonId_studentId: { lessonId: l.id, studentId: b.studentId },
-            },
-          });
-        await tx.journalParticipant.update({
-          where: {
-            lessonId_studentId: { lessonId: l.id, studentId: b.studentId },
-          },
-          data: {
-            attendance: "EXCUSED",
-            attendanceNote: reasons[b.reason] + " · " + b.note,
-          },
-        });
-        await tx.journalLesson.update({
-          where: { id: l.id },
-          data: { version: { increment: 1 } },
-        });
-        if (seal?.finalizedAt)
-          await tx.attendanceSeal.update({
-            where: { lessonId: l.id },
-            data: {
-              finalizedAt: seal.finalizedAt,
-              finalizedById: seal.finalizedById,
-              updatedAt: new Date(),
-            },
-          });
-        await this.journal.record(
-          tx,
-          r,
-          "ATTENDANCE_EXCUSE_APPLIED",
-          l.id,
-          { studentId: b.studentId, status: "EXCUSED", excuseId: e.id },
-          { status: old.attendance, note: old.attendanceNote },
-          b.note || undefined,
-        );
-      }
-      await this.journal.record(tx, r, "ATTENDANCE_EXCUSE_CREATED", e.id, {
-        studentId: b.studentId,
-        startDate: b.date,
-        endDate: b.endDate,
-        reason: b.reason,
-        note: b.note,
-        application: b.application,
-      });
-      return { id: e.id };
-    });
-  }
-  voidExcuse(r: AuthRequest, b: D.AttendanceVoid) {
-    return this.journal.transaction(r, async (tx) => {
-      const a = await this.access(tx, r),
-        e = await tx.studentExcuse.findFirst({
-          where: { id: b.id, schoolId: r.actor.schoolId },
-        });
-      if (!e) throw new NotFoundException();
-      if (
-        !a.manage &&
-        !(await tx.classEnrollment.count({
-          where: {
-            schoolId: r.actor.schoolId,
-            studentId: e.studentId,
-            classId: { in: a.homerooms },
-            startDate: { lte: dateOnly(schoolToday()) },
-            endDate: { gt: dateOnly(schoolToday()) },
-          },
-        }))
-      )
-        throw new ForbiddenException();
-      if (e.version !== b.version || e.cancelledAt)
-        fail("Yozuv o‘zgargan.", 409);
-      if (b.reason.trim().length < 3) fail("Bekor qilish sababini yozing.");
-      await tx.studentExcuse.update({
-        where: { id: e.id, version: b.version },
-        data: { cancelledAt: new Date(), version: { increment: 1 } },
-      });
-      await this.journal.record(
-        tx,
-        r,
-        "ATTENDANCE_EXCUSE_CANCELLED",
-        e.id,
-        { cancelled: true },
-        undefined,
-        b.reason,
-      );
-      return { ok: true };
-    });
-  }
+  excuse(r: AuthRequest, b: D.AttendanceExcuse) { throw new SettingsError('Yangi arizani Sababli yo‘qliklar bo‘limida yarating va tasdiqlang.',409); }
+  voidExcuse(r: AuthRequest,b:D.AttendanceVoid) {throw new SettingsError('Yozuvni Sababli yo‘qliklar bo‘limida sabab bilan bekor qiling.',409);}
   remind(r: AuthRequest, b: D.AttendanceRemind) {
     return this.journal.transaction(r, async (tx) => {
       const a = await this.access(tx, r);

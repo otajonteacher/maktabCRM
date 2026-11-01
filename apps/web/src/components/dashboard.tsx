@@ -69,6 +69,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   useEffect(() => {if (!open) return; const close = (e: KeyboardEvent) => {if(e.key === 'Escape') {setOpen(false); document.querySelector<HTMLButtonElement>('.menu-button')?.focus();}}; document.addEventListener('keydown',close); return () => document.removeEventListener('keydown',close);},[open]);
   function go(value: string) {setOpen(false); router.push(value === 'home' ? '/dashboard' : `/dashboard/${value}`);}
   async function logout() {try {await api('/auth/logout',{method:'POST'}); window.location.assign('/login');} catch {setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');}}
+  if(user&&page==='attendance'&&user.role==='PARENT')return <JournalWorkspace name={user.name} role={user.role} attendanceOnly/>;
   if(user&&page==='attendance'&&user.role!=='DIRECTOR')return ['TEACHER','ASSISTANT'].includes(user.role)?<AttendanceWorkspace name={user.name}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='schedule'&&scheduleView==='substitutions'&&user.role!=='DIRECTOR')return <SubstitutionWorkspace name={user.name}/>;
   if(user&&page==='schedule'&&user.role!=='DIRECTOR')return <TimetablePersonal role={user.role} name={user.name} view={scheduleView==='substitutions'?'main':scheduleView}/>;
