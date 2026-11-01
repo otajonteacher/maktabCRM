@@ -95,6 +95,7 @@ export function ExamStudioManager({
     [page, setPage] = useState(1),
     [showAll, setShowAll] = useState(false),
     [revision, setRevision] = useState(0),
+    [catalogRevision, setCatalogRevision] = useState(0),
     [data, setData] = useState<StudioPage | null>(null),
     [bank, setBank] = useState<BankPage | null>(null),
     [detail, setDetail] = useState<StudioDetail | null>(null),
@@ -155,11 +156,11 @@ export function ExamStudioManager({
             new Date(t.startDate).getTime() <= now &&
             new Date(t.endDate).getTime() + 86400000 > now,
         );
-        if (current && view === "list") setTerm(current.id);
+        if (!catalog && current && view === "list") setTerm(current.id);
       })
       .catch((e) => setError(failure(e)));
     return () => c.abort();
-  }, []);
+  }, [catalogRevision]);
   useEffect(() => {
     setPage(1);
     setSelected("");
@@ -407,7 +408,16 @@ export function ExamStudioManager({
       </div>
       {error && (
         <div className={`${s.alert} ${s.error}`} role="alert">
-          {error}
+          {error}{" "}
+          <StudioButton
+            onClick={() => {
+              setCatalogRevision((n) => n + 1);
+              refresh();
+            }}
+            disabled={busy}
+          >
+            Qayta urinish
+          </StudioButton>
         </div>
       )}
       {notice && (
@@ -797,10 +807,14 @@ export function ExamStudioManager({
                           <td className={s.muted}>
                             {r.minutes === null ? "—" : r.minutes + " daq"}
                             {!!r.focusEvents && (
-                              <small title="Boshqa oynaga o‘tish qaydlari">
-                                {" "}
-                                · ⚑ {r.focusEvents}
-                              </small>
+                              <span
+                                className={s.focusNote}
+                                title="Boshqa oynaga o‘tish qaydlari"
+                              >
+                                <Badge tone="amber">
+                                  Oyna: {r.focusEvents}
+                                </Badge>
+                              </span>
                             )}
                           </td>
                           <td>

@@ -18,6 +18,7 @@ import {
 } from "class-validator";
 import { ExamBody, ExamVersion, QuestionQuery } from "./exam-dto";
 export class BankQuery extends QuestionQuery {
+  @IsIn(["true", "false"]) forExam = "false";
   @IsOptional()
   @IsIn(["CHOICE", "MULTI", "BOOLEAN", "SHORT", "WRITTEN"])
   kind?: string;

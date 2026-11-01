@@ -178,7 +178,11 @@ export class ExamStudio {
             ...(q.topic ? { topic: q.topic } : {}),
             ...(q.kind ? { kind: q.kind } : {}),
             ...(q.difficulty ? { difficulty: q.difficulty } : {}),
-            ...(q.bankStatus ? { status: q.bankStatus } : {}),
+            ...(q.forExam === "true"
+              ? { status: "APPROVED", active: true }
+              : q.bankStatus
+                ? { status: q.bankStatus }
+                : {}),
             ...(q.q
               ? {
                   OR: [
@@ -201,7 +205,14 @@ export class ExamStudio {
         }),
         tx.examQuestion.groupBy({
           by: ["subjectId", "grade", "topic"],
-          where: visible,
+          where: {
+            AND: [
+              visible,
+              ...(q.forExam === "true"
+                ? [{ status: "APPROVED", active: true }]
+                : []),
+            ],
+          },
           _count: { _all: true },
           take: 10001,
           orderBy: [{ subjectId: "asc" }, { grade: "asc" }, { topic: "asc" }],

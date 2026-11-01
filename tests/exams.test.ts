@@ -1455,3 +1455,169 @@ describe("reconstructed examination list filters", () => {
     ).not.toHaveProperty("studentCount");
   });
 });
+
+describe("exam loading recovery and settings", () => {
+  it("reports outdated exam storage safely, then loads empty lists after the schema is restored", async () => {
+    const f = fixture;
+    await fixtures.$executeRawUnsafe(
+      'ALTER TABLE "Exam" RENAME COLUMN settings TO synthetic_pending_settings',
+    );
+    try {
+      const list = await f.a.send("/exam-studio/list");
+      expect(list.status).toBe(503);
+      expect(list.data.code).toBe("EXAM_STORAGE_UPGRADE_REQUIRED");
+      expect(JSON.stringify(list.data)).not.toMatch(
+        /synthetic_pending|SELECT|Prisma|password/,
+      );
+      expect((await new Agent().send("/exam-studio/list")).status).toBe(401);
+    } finally {
+      await fixtures.$executeRawUnsafe(
+        'ALTER TABLE "Exam" RENAME COLUMN synthetic_pending_settings TO settings',
+      );
+    }
+    await fixtures.$executeRawUnsafe(
+      'ALTER TABLE "ExamQuestion" RENAME COLUMN code TO synthetic_pending_code',
+    );
+    try {
+      const bank = await f.a.send("/exam-studio/bank?bankStatus=APPROVED");
+      expect(bank.status).toBe(503);
+      expect(bank.data.code).toBe("EXAM_STORAGE_UPGRADE_REQUIRED");
+      expect(JSON.stringify(bank.data)).not.toMatch(
+        /synthetic_pending|SELECT|Prisma|password/,
+      );
+    } finally {
+      await fixtures.$executeRawUnsafe(
+        'ALTER TABLE "ExamQuestion" RENAME COLUMN synthetic_pending_code TO code',
+      );
+    }
+    const list = await f.a.send("/exam-studio/list");
+    expect(list.status).toBe(200);
+    expect(list.data.items).toEqual([]);
+    const bank = await f.a.send("/exam-studio/bank?bankStatus=APPROVED");
+    expect(bank.status).toBe(200);
+    expect(bank.data.items).toEqual([]);
+  });
+  it("offers only approved active bank topics for automatic selection and returns a useful empty-selection error", async () => {
+    const approved = await question({ topic: "Synthetic approved" });
+    await question({
+      text: "Synthetic draft",
+      topic: "Synthetic draft",
+      status: "DRAFT",
+      active: false,
+    });
+    await question({
+      text: "Synthetic archived",
+      topic: "Synthetic archived",
+      status: "ARCHIVED",
+      active: false,
+    });
+    const bank = await fixture.teacherAgent.send(
+      "/exam-studio/bank?bankStatus=APPROVED&forExam=true",
+    );
+    expect(bank.status).toBe(200);
+    expect((await fixture.a.send("/exam-studio/bank")).data.totalBank).toBe(3);
+    expect(
+      (await fixture.teacherAgent.send("/exam-studio/bank")).data.totalBank,
+    ).toBe(1);
+    expect(bank.data.items.map((q: any) => q.id)).toEqual([approved.id]);
+    expect(
+      bank.data.tree.flatMap((s: any) =>
+        s.grades.flatMap((g: any) => g.topics.map((t: any) => t.name)),
+      ),
+    ).toEqual(["Synthetic approved"]);
+    const preview = await fixture.a.send("/exam-studio/preview", "POST", {
+      ...examBody(),
+      purpose: "PRACTICE",
+      selection: "AUTO",
+      recipe: [{ topic: "Synthetic approved", easy: 0, medium: 0, hard: 0 }],
+    });
+    expect(preview.status).toBe(400);
+    expect(preview.data.message).toContain("1–100");
+  });
+  it.each([true, false])(
+    "applies shuffle and focus settings (%s), keeps answer identities stable and prevents unauthorized focus records",
+    async (enabled) => {
+      const f = fixture,
+        qs = [];
+      for (let i = 0; i < 3; i++)
+        qs.push(
+          await question({
+            text: "Synthetic setting question " + i,
+            options: ["One", "Two", "Three", "Four"],
+            answer: 1,
+          }),
+        );
+      const e = await post("/exam-studio/create", {
+        ...examBody(),
+        mode: "ONLINE",
+        purpose: "PRACTICE",
+        selection: "MANUAL",
+        questionIds: qs.map((q) => q.id),
+        pointsPerQuestion: 5,
+        shuffleQuestions: enabled,
+        shuffleOptions: enabled,
+        trackFocus: enabled,
+        lateMinutes: 10,
+        publishNow: true,
+        visibility: "IMMEDIATE",
+      });
+      await tick(f.d + "T11:01:00Z");
+      const first = await post("/exams/" + e.id + "/start", {}, f.student);
+      const again = await post("/exams/" + e.id + "/start", {}, f.student);
+      expect(again.questions).toEqual(first.questions);
+      expect(first.questions.map((q: any) => q.id).sort()).toEqual(
+        qs.map((q) => q.id).sort(),
+      );
+      if (!enabled)
+        expect(first.questions.map((q: any) => q.id)).toEqual(
+          qs.map((q) => q.id),
+        );
+      for (const q of first.questions) {
+        expect(q).not.toHaveProperty("answer");
+        expect(q).not.toHaveProperty("answerData");
+        if (enabled) expect([...q.optionOrder].sort()).toEqual([0, 1, 2, 3]);
+        else expect(q).not.toHaveProperty("optionOrder");
+      }
+      expect(first.settings.trackFocus).toBe(enabled);
+      const focusPath = "/exam-studio/attempts/" + first.id + "/focus";
+      expect((await f.student.send(focusPath, "POST", {})).status).toBe(
+        enabled ? 201 : 409,
+      );
+      for (const a of [f.teacherAgent, f.parent])
+        expect((await a.send(focusPath, "POST", {})).status).toBe(403);
+      expect(
+        (
+          await f.student.send(
+            "/exam-studio/attempts/" + randomUUID() + "/focus",
+            "POST",
+            {},
+          )
+        ).status,
+      ).toBe(404);
+      let details = (
+        await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")
+      ).data;
+      expect(
+        details.rows.find((r: any) => r.studentId === first.studentId)
+          .focusEvents,
+      ).toBe(enabled ? 1 : 0);
+      await post(
+        "/exams/attempts/" + first.id + "/submit",
+        {
+          version: first.version,
+          answers: first.questions.map((q: any) => ({
+            questionId: q.id,
+            choice: 1,
+          })),
+        },
+        f.student,
+      );
+      details = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail"))
+        .data;
+      expect(
+        details.rows.find((r: any) => r.studentId === first.studentId).percent,
+      ).toBe(100);
+      expect((await f.student.send(focusPath, "POST", {})).status).toBe(409);
+    },
+  );
+});
