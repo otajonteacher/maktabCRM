@@ -1,3 +1,4 @@
+import {examStorageError} from "./exam-storage-error";
 import {ExamBankImport} from './exam-bank-import';
 import {ExamStudio} from './exam-studio';
 import {ExamStudioController} from './exam-studio-controller';
@@ -79,6 +80,7 @@ class HealthController { @Get() @Public() get() {return {status: 'ok'};} }
 @Catch()
 class SafeErrors implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
+    const storage=examStorageError(error,host.switchToHttp().getRequest<{url:string}>().url);if(storage){host.switchToHttp().getResponse<Response>().status(storage.getStatus()).json(storage.getResponse());return;}
     const schedule=scheduleDbError(error);if(schedule){host.switchToHttp().getResponse<Response>().status(schedule.getStatus()).json(schedule.getResponse());return;}
     const deletion=groupDeletionError(error);if(deletion){host.switchToHttp().getResponse<Response>().status(deletion.getStatus()).json(deletion.getResponse());return;}
     if(error instanceof SettingsError || error instanceof ExamError || error instanceof CommunityError){host.switchToHttp().getResponse<Response>().status(error.getStatus()).json(error.getResponse());return;}

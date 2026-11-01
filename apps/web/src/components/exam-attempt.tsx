@@ -17,7 +17,15 @@ export function OnlineExam({initial,close,finished}:{initial:ExamAttempt;close:(
   const task=(async()=>{if(mounted.current){setStatus(submit?'Topshirilmoqda…':'Saqlanmoqda…');setError('')}
    try{const result=await api<ExamAttempt>('/exams/attempts/'+initial.id+(submit?'/submit':'/answers'),{method:'POST',body:JSON.stringify({version:version.current,answers:snapshot})});version.current=result.version;attemptRef.current=result;saved.current=revisionAtSend;offset.current=new Date(result.serverNow).getTime()-Date.now();if(mounted.current){setAttempt(result);setStatus(result.locked?'Urinish yakunlangan':'Saqlangan');if(result.locked)setAnswers(result.answers)}return true}catch(e){if(mounted.current){setError(errorText(e));setStatus('Saqlanmadi — qayta urinib ko‘ring')}return false}finally{pending.current=null}})();pending.current=task;return task;
  },[initial.id]);
- useEffect(()=>{if(!initial.settings?.trackFocus)return;const track=()=>{if(document.visibilityState==='hidden'&&attemptRef.current.state==='ACTIVE')void api('/exam-studio/attempts/'+initial.id+'/focus',{method:'POST',body:'{}'}).catch(()=>{});};document.addEventListener('visibilitychange',track);return()=>document.removeEventListener('visibilitychange',track)},[initial.id,initial.settings?.trackFocus]);
+ useEffect(()=>{
+  if(!initial.settings?.trackFocus)return;
+  let away=false;
+  const loseFocus=()=>{if(away||attemptRef.current.state!=='ACTIVE')return;away=true;void api('/exam-studio/attempts/'+initial.id+'/focus',{method:'POST',body:'{}'}).catch(()=>{});};
+  const regainFocus=()=>{if(document.visibilityState!=='hidden')away=false;};
+  const visibility=()=>{if(document.visibilityState==='hidden')loseFocus();else if(document.hasFocus())regainFocus();};
+  window.addEventListener('blur',loseFocus);window.addEventListener('focus',regainFocus);document.addEventListener('visibilitychange',visibility);
+  return()=>{window.removeEventListener('blur',loseFocus);window.removeEventListener('focus',regainFocus);document.removeEventListener('visibilitychange',visibility);};
+ },[initial.id,initial.settings?.trackFocus]);
  useEffect(()=>{mounted.current=true;const tick=setInterval(()=>setNow(Date.now()),1000);return()=>{mounted.current=false;clearInterval(tick);if(timer.current)clearTimeout(timer.current)}},[]);
  useEffect(()=>{if(!remaining&&attempt.state==='ACTIVE'&&!submitRef.current){submitRef.current=true;setSubmitting(true);persist(true).then(ok=>{if(!ok)submitRef.current=false}).finally(()=>{if(mounted.current)setSubmitting(false)})}},[remaining,attempt.state,persist]);
  function change(answer:ExamAnswer){if(!editable)return;const updated=[...draft.current.filter(a=>a.questionId!==answer.questionId),answer];draft.current=updated;revision.current++;setAnswers(updated);setStatus('Saqlash kutilmoqda…');if(timer.current)clearTimeout(timer.current);timer.current=setTimeout(async()=>{const okay=await persist();if(okay&&saved.current<revision.current&&!submitRef.current)void persist()},650)}

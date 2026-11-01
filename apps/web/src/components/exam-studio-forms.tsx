@@ -17,6 +17,7 @@ import {
 } from "@/lib/exam-studio";
 import { Badge, StudioButton } from "./exam-studio-controls";
 import s from "./exam-studio.module.css";
+import { ExamNumberInput } from "./exam-number-input";
 export function StudioDialog({
   title,
   subtitle,
@@ -597,13 +598,12 @@ export function StudioQuestionForm({
             <label>
               Ball
               <small className={s.muted}>imtihonda o‘zgartirsa bo‘ladi</small>
-              <input
+              <ExamNumberInput
                 required
-                type="number"
                 min={1}
                 max={1000}
                 value={points}
-                onChange={(ev) => setPoints(Number(ev.target.value))}
+                change={setPoints}
               />
             </label>
           </div>
@@ -730,6 +730,9 @@ export function StudioExamForm({
     [late, setLate] = useState(settings?.lateMinutes ?? 10),
     [selection, setSelection] = useState(settings?.selection || "AUTO"),
     [bank, setBank] = useState<BankPage | null>(null),
+    [bankError, setBankError] = useState(""),
+    [bankLoading, setBankLoading] = useState(true),
+    [bankRevision, setBankRevision] = useState(0),
     [recipe, setRecipe] = useState<
       { topic: string; easy: number; medium: number; hard: number }[]
     >(
@@ -781,10 +784,17 @@ export function StudioExamForm({
   }, [subject, purpose, catalog, customName]);
   useEffect(() => {
     const c = new AbortController();
+    setBankError("");
+    if (selection === "NONE") {
+      setBankLoading(false);
+      return;
+    }
+    setBankLoading(true);
+    setBank(null);
     api<BankPage>(
       "/exam-studio/bank?subjectId=" +
         subject +
-        "&bankStatus=APPROVED&page=" +
+        "&bankStatus=APPROVED&forExam=true&page=" +
         manualPage,
       { signal: c.signal },
     )
@@ -792,10 +802,13 @@ export function StudioExamForm({
         if (!c.signal.aborted) setBank(d);
       })
       .catch((e) => {
-        if (!c.signal.aborted) setError(failure(e));
+        if (!c.signal.aborted) setBankError(failure(e));
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setBankLoading(false);
       });
     return () => c.abort();
-  }, [subject, manualPage]);
+  }, [subject, manualPage, selection, bankRevision]);
   function payload(publishNow = false) {
     const startsAt = examIso(date + "T" + time),
       endsAt = new Date(
@@ -870,6 +883,8 @@ export function StudioExamForm({
   useEffect(() => {
     setPreview(null);
     setCheckError("");
+    setError("");
+    setChecking(false);
     if (
       !subject ||
       !term ||
@@ -877,6 +892,7 @@ export function StudioExamForm({
       !date ||
       !time ||
       duration < 5 ||
+      (selection !== "NONE" && points < 1) ||
       !name ||
       (selection === "AUTO" &&
         !recipe.some((r) => r.topic && r.easy + r.medium + r.hard > 0)) ||
@@ -905,6 +921,10 @@ export function StudioExamForm({
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     if (busy) return;
+    if (selection !== "NONE" && questionCount < 1) {
+      setError("Kamida bitta savol tanlang.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -1116,13 +1136,12 @@ export function StudioExamForm({
             <label>
               Davomiyligi
               <span className={s.unitField}>
-                <input
+                <ExamNumberInput
                   required
-                  type="number"
                   min={5}
                   max={360}
                   value={duration}
-                  onChange={(ev) => setDuration(Number(ev.target.value))}
+                  change={setDuration}
                 />
                 <span>daq</span>
               </span>
@@ -1175,13 +1194,12 @@ export function StudioExamForm({
             <label>
               Kechikib kirish
               <span className={s.unitField}>
-                <input
+                <ExamNumberInput
                   required
-                  type="number"
                   min={0}
                   max={120}
                   value={late}
-                  onChange={(ev) => setLate(Number(ev.target.value))}
+                  change={setLate}
                 />
                 <span>daq</span>
               </span>
@@ -1215,6 +1233,30 @@ export function StudioExamForm({
               </button>
             ))}
           </div>
+          {selection !== "NONE" && (
+            <>
+              {bankError ? (
+                <div className={`${s.alert} ${s.error}`} role="alert">
+                  Savollar bankini yuklab bo‘lmadi. {bankError}{" "}
+                  <StudioButton
+                    disabled={bankLoading}
+                    onClick={() => setBankRevision((n) => n + 1)}
+                  >
+                    Qayta yuklash
+                  </StudioButton>
+                </div>
+              ) : bankLoading ? (
+                <p className={s.muted} role="status">
+                  Savollar banki yuklanmoqda…
+                </p>
+              ) : !topics.length ? (
+                <p className={s.absence}>
+                  Bu fan uchun tasdiqlangan savollar yo‘q. Avval savollar
+                  bankiga savol qo‘shing va tasdiqlang.
+                </p>
+              ) : null}
+            </>
+          )}
           {selection === "AUTO" ? (
             <>
               <div className={s.tableWrap}>
@@ -1255,24 +1297,22 @@ export function StudioExamForm({
                         {(["easy", "medium", "hard"] as const).map(
                           (level, j) => (
                             <td key={level}>
-                              <input
+                              <ExamNumberInput
                                 aria-label={
                                   (r.topic || "Mavzu") +
                                   " " +
                                   ["oson", "o‘rta", "qiyin"][j]
                                 }
-                                required
                                 min={0}
                                 max={100}
-                                type="number"
                                 value={r[level]}
-                                onChange={(ev) =>
+                                change={(count) =>
                                   setRecipe((v) =>
                                     v.map((a, n) =>
                                       n === i
                                         ? {
                                             ...a,
-                                            [level]: Number(ev.target.value),
+                                            [level]: count,
                                           }
                                         : a,
                                     ),
@@ -1317,15 +1357,14 @@ export function StudioExamForm({
               <div className={s.total}>
                 <strong>
                   Jami {questionCount} savol · har biri{" "}
-                  <input
+                  <ExamNumberInput
                     aria-label="Har bir savol bali"
                     className={s.inlinePoints}
-                    type="number"
                     required
                     min={1}
                     max={1000}
                     value={points}
-                    onChange={(ev) => setPoints(Number(ev.target.value))}
+                    change={setPoints}
                   />{" "}
                   ball = {questionCount * points} ball
                 </strong>
@@ -1410,13 +1449,12 @@ export function StudioExamForm({
           {selection === "MANUAL" && (
             <label className={s.section} style={{ maxWidth: 200 }}>
               Har bir savol bali
-              <input
-                type="number"
+              <ExamNumberInput
                 required
                 min={1}
                 max={1000}
                 value={points}
-                onChange={(ev) => setPoints(Number(ev.target.value))}
+                change={setPoints}
               />
             </label>
           )}
@@ -1483,7 +1521,7 @@ export function StudioExamForm({
               <span className={s.textAmber}>{w}</span>
             </div>
           ))}
-          {preview?.warnings.length ? (
+          {preview?.warnings.length || conflictReason ? (
             <label className={s.section}>
               Jadval to‘qnashuvi bo‘yicha kelishuv sababi
               <input

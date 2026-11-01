@@ -768,6 +768,9 @@
   text-align: center;
 }
 .dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   border: 0;
   padding: 0;
   background: transparent;
@@ -2061,4 +2064,10 @@
 .referenceList .filters select {
   min-width: 0;
   max-width: none;
+}
+
+.focusNote {
+  display: inline-block;
+  margin-left: 12px;
+  vertical-align: middle;
 }
