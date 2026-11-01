@@ -45,3 +45,11 @@ Fan katalogining aniq maydonlar shartnomasi yangi `graded` belgisi bilan yangila
 898 ta alohida sinov navbatli bosqichlarda tekshirildi, jumladan to‘rtta hajm sinovi: 5000 xodim, 5000 o‘quvchi va 200 qabul, 5000 guruh taqsimoti hamda 720 dars nusxasi. Bitta umumiy urinishda test ma’lumotlarini tayyorlash tranzaksiyasi ulanishni kutishda to‘xtadi; o‘sha 26 talik blok o‘zgartirilmasdan qayta bajarilib, barchasi o‘tdi. Shu sababli natija bitta uzluksiz `npm test` muvaffaqiyati sifatida ko‘rsatilmaydi.
 
 API build, `npm run typecheck` va `npm audit --audit-level=high` bajarildi; auditda 0 ta zaiflik. CI umumiy ish muddati to‘liq sinovlar, paket o‘rnatish va buildlarga joy qoldirish uchun 30 daqiqa qilindi. Alohida sinov va tranzaksiya muddatlari, build, typecheck, test va audit qadamlari saqlandi.
+
+## 2026-11-01: yakshanbadagi CI xatosi
+
+Daraja guruhlari integratsion sinovi 6 kunlik jadvaldan yakshanba (`0`) katagini izlagani uchun `undefined.id` bilan to‘xtagan. Xato lokal muhitda ham aynan qayta ko‘rildi. Endi dars uchun keyingi o‘qish kuni tanlanadi va ikkala qo‘ng‘iroq katagi mavjudligi aniq tekshiriladi. Jurnalning test sanasi shu darsga moslanadi; autentifikatsiya va bazaning haqiqiy vaqti o‘zgarmaydi.
+
+Guruhga biriktirish haqiqiy sanada qoladi: kelgusi dars simulyatsiyasida bahoga asoslangan tavsiya tekshiriladi, so‘ng o‘sha tavsiya bugungi sanada qo‘lda qo‘llanadi. O‘qish kunidagi avtomatik tasdiqlash yo‘li saqlangan. Ko‘chirishdan keyin yangi daraja va eski jurnal baholarining o‘zgarmaganligi ham tekshiriladi. SQL tarix/sana qoidalari va sinf rahbarining faqat o‘z sinfi baholarini ko‘rish cheklovlari saqlanadi.
+
+Xato bergan CI bloki 80 ta, keyingi blok 93 ta va to‘rtta hajm sinovi — jami 177 ta alohida sinov o‘tdi. Yakuniy daraja tekshiruvi qo‘shilgach, muammoli sinov yana alohida bajarilib o‘tdi. Shu qayta tekshiruvda butun `npm test` boshidan takrorlanmadi; GitHub natijasi lokal natijadan alohida baholanadi.
