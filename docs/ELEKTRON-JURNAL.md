@@ -53,3 +53,13 @@ Daraja guruhlari integratsion sinovi 6 kunlik jadvaldan yakshanba (`0`) katagini
 Guruhga biriktirish haqiqiy sanada qoladi: kelgusi dars simulyatsiyasida bahoga asoslangan tavsiya tekshiriladi, so‘ng o‘sha tavsiya bugungi sanada qo‘lda qo‘llanadi. O‘qish kunidagi avtomatik tasdiqlash yo‘li saqlangan. Ko‘chirishdan keyin yangi daraja va eski jurnal baholarining o‘zgarmaganligi ham tekshiriladi. SQL tarix/sana qoidalari va sinf rahbarining faqat o‘z sinfi baholarini ko‘rish cheklovlari saqlanadi.
 
 Xato bergan CI bloki 80 ta, keyingi blok 93 ta va to‘rtta hajm sinovi — jami 177 ta alohida sinov o‘tdi. Yakuniy daraja tekshiruvi qo‘shilgach, muammoli sinov yana alohida bajarilib o‘tdi. Shu qayta tekshiruvda butun `npm test` boshidan takrorlanmadi; GitHub natijasi lokal natijadan alohida baholanadi.
+
+## 2026-11-01: namuna ekranlariga moslash
+
+Fan jurnali, sinf jurnali va baholash siyosatining shriftlari, kataklari, kartalari, oralig‘i va boshqaruvlari namunalarga yaqinlashtirildi. Uslublar faqat elektron jurnal modulida saqlanadi; direktor bosh sahifasi, umumiy dashboard va global CSS o‘zgartirilmadi.
+
+Bitta bosish bahoni va pastdagi ma’lumotlarni tanlaydi; ikki marta bosish, Enter/F2 yoki “Bahoni tahrirlash” tanlangan bahoni tahrirlaydi. A/S katagi tanlanganda ball ko‘rsatilmaydi va baho kiritish yopiq. Fan jurnalida dastlab 10, sinf jurnalida 12 o‘quvchi ko‘rinadi; “yana … o‘quvchi” qolganlarini ochadi. Chop etishda yashirilgan qatorlar ham chiqadi, Excel eksportining to‘liq ruxsatli ro‘yxati o‘zgarmaydi. Sinf kartasida hali baholanmagan fanlar nomi ham ko‘rsatiladi.
+
+Baholash siyosatida davr tanlovi ixcham ochiluvchi blokka joylandi; tanlangan yil va chorak doim ko‘rinadi. Rangli 40/35/25 chizig‘i vaznlarni sozlashni ochadi. Formula o‘zbekcha o‘nlik vergul bilan ko‘rsatiladi. Mavjud davr, sabab, 100% yig‘indi va serverdagi vakolat qoidalari saqlangan. Yangi migratsiya yoki paket qo‘shilmadi.
+
+Tekshiruvlar: jurnal API va hisoblashning 55 ta sinovi, web typecheck, API/web production build. Chromium’da sun’iy javoblar bilan 20 ta UI tekshiruvi bajarildi: 1900px desktop, 1366px noutbuk, 390px mobil, bahoni tanlash/tahrirlash, 0 ball, A/S va faqat ko‘rish cheklovi, dars/uy vazifasi, siyosat vaznlari/turlari, Excel/PDF, yashirin qatorlarning chop etilishi. Direktor bosh sahifasidagi shrift, rang, o‘lcham va joylashuvlar jurnal CSS qoidalari bor/yo‘q holatda bir xil chiqdi. UI tekshiruvlari haqiqiy maktab ma’lumotlarisiz bajarildi; butun `npm test` qayta ishga tushirilmadi.

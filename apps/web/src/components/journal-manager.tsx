@@ -113,7 +113,13 @@ function ElectronicJournal() {
     } | null>(null),
     [score, setScore] = useState(""),
     [reason, setReason] = useState(""),
-    [legacy, setLegacy] = useState(false);
+    [legacy, setLegacy] = useState(false),
+    [visibleRows, setVisibleRows] = useState(10),
+    [visibleClassRows, setVisibleClassRows] = useState(12);
+  useEffect(() => {
+    setVisibleRows(10);
+    setVisibleClassRows(12);
+  }, [year, term, scope, classId, readonlySubject]);
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
@@ -414,6 +420,10 @@ function ElectronicJournal() {
             m.assessmentId === selAssessment?.id,
         )
       : undefined;
+  const selectedAttendance = sel?.student ? grid?.attendance.find((a) => a.studentId === sel.student!.id && a.lessonId === (sel.column.id || sel.column.key))?.attendance : undefined;
+  const selectedAbsent = selectedAttendance === "ABSENT" || selectedAttendance === "EXCUSED";
+  const selectedScore = selectedAbsent ? null : selMark?.score;
+  const pendingSubjects = sheet?.subjects.filter((x) => x.graded && !sheet.students.some((p) => p.results.some((r) => r.subjectId === x.id && r.value !== null))) || [];
   const meanValues =
       sheet?.students.flatMap((p) => (p.average === null ? [] : [p.average])) ||
       [],
@@ -442,12 +452,12 @@ function ElectronicJournal() {
     ) || [];
   return (
     <div className={s.workspace} data-journal-workspace>
-      <a className={s.back} href="/dashboard">
-        ‹ Ortga
-      </a>
       <header className={s.header}>
         <div>
-          <p className={s.breadcrumb}>Elektron jurnal › Jurnal</p>
+          <div className={s.breadcrumbRow}>
+            <a className={s.back} href="/dashboard" aria-label="Bosh sahifaga qaytish">‹</a>
+            <p className={s.breadcrumb}>Elektron jurnal › Jurnal</p>
+          </div>
           <h1>Jurnal</h1>
         </div>
         <div className={s.actions}>
@@ -599,7 +609,7 @@ function ElectronicJournal() {
             </button>
           </>
         )}
-        <select
+        {catalog && catalog.years.length > 1 && <select
           aria-label="O‘quv yili"
           value={year}
           disabled={busy}
@@ -615,7 +625,7 @@ function ElectronicJournal() {
               {y.name}
             </option>
           ))}
-        </select>
+        </select>}
         <select
           aria-label="Chorak"
           value={term}
@@ -764,12 +774,12 @@ function ElectronicJournal() {
                   </tr>
                 </thead>
                 <tbody>
-                  {grid.students.map((p) => {
+                  {grid.students.map((p, index) => {
                     const result = grid.averages.find(
                       (x) => x.studentId === p.id,
                     );
                     return (
-                      <tr key={p.id}>
+                      <tr key={p.id} className={index >= visibleRows ? s.screenHidden : undefined}>
                         <td>
                           <strong>{journalName(p)}</strong>
                         </td>
@@ -805,19 +815,18 @@ function ElectronicJournal() {
                                     absent
                                       ? "Davomatdan: bu o‘quvchiga ball qo‘yilmaydi"
                                       : c.quickEditable && !readonlySubject
-                                        ? "Bahoni kiritish yoki tahrirlash"
+                                        ? "Tanlash. Tahrirlash uchun ikki marta bosing yoki Enter."
                                         : "Faqat ko‘rish"
                                   }
                                   className={`${s.grade} ${absent ? (at === "ABSENT" ? s.absent : s.excused) : scoreClass(m?.score)} ${sel?.student?.id === p.id && sel.column.key === c.key ? s.selected : ""}`}
-                                  onClick={() =>
-                                    absent
-                                      ? setSelected({
-                                          column: c,
-                                          student: p,
-                                          assessmentId: a?.id,
-                                        })
-                                      : void edit(c, p)
-                                  }
+                                  onClick={() => setSelected({column: c, student: p, assessmentId: a?.id})}
+                                  onDoubleClick={() => !absent && void edit(c, p)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === "F2") {
+                                      e.preventDefault();
+                                      if (!absent) void edit(c, p);
+                                    }
+                                  }}
                                   aria-label={`${journalName(p)}, ${c.date}, ${a?.name || "Kunlik"}, ${code ?? m?.score ?? "bahosiz"}`}
                                 >
                                   {code ??
@@ -864,8 +873,8 @@ function ElectronicJournal() {
               </table>
             </div>
             <p className={s.more}>
-              {grid.students.length} o‘quvchi · oxirgi {columns.length} dars
-              ko‘rsatilgan{readonlySubject ? " · Faqat ko‘rish" : ""}
+              {visibleRows < grid.students.length ? <button className={s.moreButton} onClick={() => setVisibleRows(grid.students.length)}>⋮ yana {grid.students.length - visibleRows} o‘quvchi</button> : `${grid.students.length} o‘quvchi`}
+              {" · oxirgi "}{columns.length} dars ko‘rsatilgan{readonlySubject ? " · Faqat ko‘rish" : ""}
             </p>
             {!columns.length && (
               <p className={s.muted}>
@@ -910,20 +919,20 @@ function ElectronicJournal() {
                 </small>
                 <p>
                   <strong className={s.bigNumber}>
-                    {selMark?.score ?? "—"}
+                    {selectedAbsent ? (selectedAttendance === "ABSENT" ? "A" : "S") : selectedScore ?? "—"}
                   </strong>
-                  {selMark?.score != null && (
+                  {selectedScore != null && (
                     <>
                       {" "}
                       / 100{" "}
                       <span
-                        className={s.pill + " " + scoreClass(selMark.score)}
+                        className={s.pill + " " + scoreClass(selectedScore)}
                       >
-                        {selMark.score >= 86
+                        {selectedScore >= 86
                           ? "A’lo"
-                          : selMark.score >= 71
+                          : selectedScore >= 71
                             ? "Yaxshi"
-                            : selMark.score >= 56
+                            : selectedScore >= 56
                               ? "Qoniqarli"
                               : "Qoniqarsiz"}
                       </span>
@@ -931,6 +940,9 @@ function ElectronicJournal() {
                   )}
                 </p>
               </div>
+              {sel?.student && !selectedAbsent && !readonlySubject && sel.column.quickEditable && !selAssessment?.examId && (
+                <button className={s.textButton} disabled={busy} onClick={() => void edit(sel.column, sel.student!)}>Bahoni tahrirlash →</button>
+              )}
               <p className={s.muted}>
                 Tuzatish: {grid.grading?.correctionDays ?? 3} kun ichida
                 o‘qituvchi, keyin zavuch tasdig‘i bilan. Yopilgan chorak
@@ -992,17 +1004,8 @@ function ElectronicJournal() {
             />
             <Stat
               label="Hali baholanmagan fanlar"
-              value={
-                sheet.subjects.filter(
-                  (x) =>
-                    x.graded &&
-                    !sheet.students.some((p) =>
-                      p.results.some(
-                        (r) => r.subjectId === x.id && r.value !== null,
-                      ),
-                    ),
-                ).length
-              }
+              value={pendingSubjects.length}
+              detail={pendingSubjects.map((x) => x.name).join(", ")}
               color="yellow"
             />
           </div>
@@ -1039,7 +1042,7 @@ function ElectronicJournal() {
                 </thead>
                 <tbody>
                   {sheet.students.map((p, i) => (
-                    <tr key={p.id}>
+                    <tr key={p.id} className={i >= visibleClassRows ? s.screenHidden : undefined}>
                       <td>{i + 1}</td>
                       <td>
                         <strong>{journalName(p)}</strong>
@@ -1094,7 +1097,8 @@ function ElectronicJournal() {
               </table>
             </div>
             <p className={s.more}>
-              {sheet.students.length} o‘quvchi · {sheet.term.name}
+              {visibleClassRows < sheet.students.length ? <button className={s.moreButton} onClick={() => setVisibleClassRows(sheet.students.length)}>⋮ yana {sheet.students.length - visibleClassRows} o‘quvchi</button> : `${sheet.students.length} o‘quvchi`}
+              {" · "}{sheet.term.name}
             </p>
           </section>
         </>
@@ -1278,9 +1282,11 @@ function Stat({
   label,
   value,
   color,
+  detail,
 }: {
   label: string;
   value: string | number;
+  detail?: string;
   color?: "green" | "red" | "yellow";
 }) {
   return (
@@ -1301,6 +1307,7 @@ function Stat({
       >
         {value}
       </strong>
+      {detail && <p className={s.statDetail}>{detail}</p>}
     </section>
   );
 }

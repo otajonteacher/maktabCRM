@@ -58,6 +58,7 @@ export function GradingSettings() {
     [revision, setRevision] = useState(0),
     [reason, setReason] = useState(""),
     [confirm, setConfirm] = useState(false),
+    [weightsOpen, setWeightsOpen] = useState(false),
     [typeEdit, setTypeEdit] = useState<{
       index: number;
       type: GradeType;
@@ -179,12 +180,12 @@ export function GradingSettings() {
   }
   return (
     <div className={s.workspace}>
-      <a href="/dashboard/journal" className={s.back}>
-        ‹ Jurnalga qaytish
-      </a>
       <header className={s.header}>
         <div>
-          <p className={s.breadcrumb}>Elektron jurnal › Baholash siyosati</p>
+          <div className={s.breadcrumbRow}>
+            <a href="/dashboard/journal" className={s.back} aria-label="Jurnalga qaytish">‹</a>
+            <p className={s.breadcrumb}>Elektron jurnal › Baholash siyosati</p>
+          </div>
           <h1>Baholash siyosati</h1>
         </div>
         <button
@@ -208,7 +209,9 @@ export function GradingSettings() {
           {notice}
         </p>
       )}
-      <div className={s.policyMeta}>
+      <details className={s.policyContext}>
+        <summary>{data?.years.find((y) => y.id === year)?.name || "O‘quv yili"} · {selected?.name || "Chorakni tanlang"}</summary>
+        <div className={s.policyMeta}>
         <label>
           O‘quv yili
           <select
@@ -248,7 +251,8 @@ export function GradingSettings() {
             ? `Saqlansa ${selected?.name} boshidan amal qiladi. O‘tgan choraklar saqlanadi.`
             : "Bu chorak siyosati faqat ko‘rish uchun. O‘zgartirish uchun kelgusi chorakni tanlang."}
         </p>
-      </div>
+        </div>
+      </details>
       {!settings && !error && (
         <p role="status">Baholash qoidalari yuklanmoqda…</p>
       )}
@@ -374,7 +378,7 @@ export function GradingSettings() {
                   Yig‘indi {sum}% {sum === 100 ? "✓" : ""}
                 </span>
               </div>
-              <div className={s.weightBar}>
+              <button className={s.weightBar} type="button" aria-label="Vaznlarni sozlash" aria-expanded={weightsOpen} onClick={() => setWeightsOpen((v) => !v)}>
                 <span style={{ width: settings.currentWeight + "%" }}>
                   Joriy {settings.currentWeight}%
                 </span>
@@ -384,10 +388,8 @@ export function GradingSettings() {
                 <span style={{ width: settings.finalWeight + "%" }}>
                   Yakuniy {settings.finalWeight}%
                 </span>
-              </div>
-              <details>
-                <summary className={s.muted}>Vaznlarni sozlash</summary>
-                <div className={s.weightsInputs}>
+              </button>
+              {weightsOpen && <div className={s.weightsInputs}>
                   {[
                     ["currentWeight", "Joriy"],
                     ["controlWeight", "Nazorat"],
@@ -409,22 +411,21 @@ export function GradingSettings() {
                       %
                     </label>
                   ))}
-                </div>
-              </details>
+              </div>}
               <div className={s.formula}>
                 <strong>Chorak bahosi = </strong>Joriy o‘rtacha ×{" "}
-                {(settings.currentWeight / 100).toFixed(2)} + Nazorat o‘rtacha ×{" "}
-                {(settings.controlWeight / 100).toFixed(2)} + Imtihon ×{" "}
-                {(settings.finalWeight / 100).toFixed(2)}
+                {(settings.currentWeight / 100).toFixed(2).replace(".", ",")} + Nazorat o‘rtacha ×{" "}
+                {(settings.controlWeight / 100).toFixed(2).replace(".", ",")} + Imtihon ×{" "}
+                {(settings.finalWeight / 100).toFixed(2).replace(".", ",")}
                 <p className={s.muted}>
-                  Misol: 78 × {settings.currentWeight / 100} + 72 ×{" "}
-                  {settings.controlWeight / 100} + 80 ×{" "}
-                  {settings.finalWeight / 100} ={" "}
+                  Misol: 78 × {(settings.currentWeight / 100).toFixed(2).replace(".", ",")} + 72 ×{" "}
+                  {(settings.controlWeight / 100).toFixed(2).replace(".", ",")} + 80 ×{" "}
+                  {(settings.finalWeight / 100).toFixed(2).replace(".", ",")} ={" "}
                   {(
                     (78 * settings.currentWeight) / 100 +
                     (72 * settings.controlWeight) / 100 +
                     (80 * settings.finalWeight) / 100
-                  ).toFixed(1)}{" "}
+                  ).toFixed(1).replace(".", ",")}{" "}
                   →{" "}
                   <strong>
                     {Math.round(
@@ -455,7 +456,7 @@ export function GradingSettings() {
                   Chorak bahosi uchun joriy baholarning minimal soni
                   <small>Kamroq bo‘lsa, baho “taxminiy” deb belgilanadi</small>
                 </span>
-                <input
+                <label className={s.numberPill}><input
                   aria-label="Minimal joriy baholar soni"
                   type="number"
                   min={1}
@@ -463,7 +464,7 @@ export function GradingSettings() {
                   value={minimum}
                   disabled={!editable}
                   onChange={(e) => setMinimum(Number(e.target.value))}
-                />
+                /> ta</label>
               </div>
               <div className={s.rule}>
                 <span>
@@ -484,7 +485,7 @@ export function GradingSettings() {
                   Bahoni o‘qituvchi tuzatish muddati
                   <small>Keyin zavuch tasdig‘i bilan, sabab yozib</small>
                 </span>
-                <label>
+                <label className={s.numberPill}>
                   <input
                     aria-label="Bahoni tuzatish muddati"
                     type="number"
