@@ -39,3 +39,7 @@ Direktor/zavuch yoki o‘z sinfi rahbari 1–93 kunlik sababli yo‘qlik qaydini
 Maktab kunlik eksporti boshqaruv ruxsatini, oylik Excel eksporti esa serverdagi sinf ruxsatini tekshiradi, audit qiladi va matn kataklari bilan xususiy `.xlsx` qaytaradi. **Chop etish / PDF** brauzerning bosib chiqarish oynasida PDF sifatida saqlash imkonini beradi; ma’lumot tashqi xizmatga berilmaydi.
 
 `lesson attendance:` sinovlari vaqt oynasi, joriy a’zolik, zamena, ruxsat/CSRF, begona ID, parallel versiya, audit rollback, xabar sozlamalari va eksportni tekshiradi. Brauzer tekshiruvlari sun’iy ma’lumot bilan bajariladi. Yangi migratsiya: `202610300002_lesson_attendance`; o‘rnatishda `npm run db:migrate` va `npm run db:generate` ishlatiladi.
+
+## Sababli yo‘qliklar — 2026-11-01
+
+Sababli yo‘qlik endi ariza va tasdiqlash orqali rasmiylashtiriladi: 3 kungacha o‘z sinf rahbari, uzoq muddatga O‘IBDO‘/direktor; kasallik 3 kundan ortsa haqiqiy hujjat talab qilinadi. To‘g‘ridan-to‘g‘ri eski `excuse`/`void-excuse` yozish oqimi yangi tasdiqni chetlab o‘tmaydi. Tasdiqlangan ariza uchun oxirgi 7 kun ichidagi davomatni rasmiy asos bilan S ga o‘tkazish — oddiy o‘qituvchi tuzatishining 2 kunlik oynasidan alohida oqim; yopilgan chorak himoyasi saqlanadi. Fan o‘qituvchisi tasdiqsiz S qo‘ya olmaydi. Tafsilotlar, hujjat va yangilash buyruqlari: [Sababli yo‘qliklar](SABABLI-YOQLIKLAR.md).

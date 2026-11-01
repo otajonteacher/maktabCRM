@@ -55,7 +55,7 @@ export type Pupil = {
   classCode: string;
   status: Status;
   note: string;
-  excuse: { id: string; reason: string; application: boolean } | null;
+  excuse: { id: string; reason: string; application: boolean; version:number; schoolDuty:boolean } | null;
   firstStatus: Status | null;
   firstOrdinal: number | null;
   previous: { status: Status; note: string } | null;

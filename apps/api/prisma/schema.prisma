@@ -1655,11 +1655,44 @@ model StudentExcuse {
  reason String
  note String @default("")
  application Boolean @default(false)
+ status String @default("APPROVED")
+ ordinals Int[] @default([])
+ document String?
+ documentMime String?
+ approvedById String? @db.Uuid
+ approvedAt DateTime? @db.Timestamptz(3)
+ endedOn DateTime? @db.Date
+ endedOrdinal Int?
+ decisionReason String @default("")
+ notifyParents Boolean @default(true)
+ requestKey String? @db.Uuid
  createdById String @db.Uuid
  cancelledAt DateTime? @db.Timestamptz(3)
  version Int @default(0)
  createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,requestKey])
  @@index([schoolId,studentId,startDate])
+}
+model StudentExcuseEvent {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ excuseId String @db.Uuid
+ actorId String @db.Uuid
+ actorName String
+ action String
+ reason String @default("")
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@index([schoolId,excuseId,createdAt])
+}
+model StudentExcuseChange {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ excuseId String @db.Uuid
+ lessonId String @db.Uuid
+ studentId String @db.Uuid
+ attendance String
+ attendanceNote String
+ @@unique([excuseId,lessonId,studentId])
 }
 model AttendanceNotice {
  id String @id @default(uuid()) @db.Uuid

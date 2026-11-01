@@ -11,6 +11,19 @@ export type Audit = {
 };
 export type AuditPage = { items: Audit[]; nextCursor: string | null };
 export const actionNames: Record<string, string> = {
+  ATTENDANCE_EXCUSE_CREATED:'Sababli yo‘qlik arizasi yaratildi',
+  ATTENDANCE_EXCUSE_APPROVED:'Sababli yo‘qlik tasdiqlandi',
+  ATTENDANCE_EXCUSE_REJECTED:'Sababli yo‘qlik rad etildi',
+  ATTENDANCE_EXCUSE_CANCELLED:'Sababli yo‘qlik bekor qilindi',
+  ATTENDANCE_EXCUSE_ENDED:'Sababli yo‘qlik muddatidan oldin yakunlandi',
+  ATTENDANCE_EXCUSE_MERGED:'Kesishgan yo‘qliklar birlashtirildi',
+  ATTENDANCE_EXCUSE_DOCUMENT_SAVED:'Yo‘qlik hujjati biriktirildi',
+  ATTENDANCE_EXCUSE_DOCUMENT_REQUESTED:'Yo‘qlik uchun hujjat so‘raldi',
+  ATTENDANCE_EXCUSE_APPLIED:'Davomat sababli yo‘qlikka o‘zgardi',
+  ATTENDANCE_EXCUSE_RESTORED:'Yo‘qlikdan oldingi davomat tiklandi',
+  ATTENDANCE_EXCUSE_EXPORTED:'Sababli yo‘qliklar eksport qilindi',
+  JOURNAL_EXCUSE_CONTROL:'Nazorat ishida qatnashmaganlik qayd etildi',
+
   EXAM_QUESTION_SAVED:'Imtihon savoli saqlandi',
   EXAM_CREATED:'Imtihon qoralamasi yaratildi',
   EXAM_UPDATED:'Imtihon qoralamasi o‘zgardi',

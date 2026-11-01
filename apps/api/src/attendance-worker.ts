@@ -1,3 +1,4 @@
+import {excuseAt} from './excuse-coverage';
 import { Injectable, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
 import { Prisma, AttendanceNotice } from "@prisma/client";
 import { Database } from "./database";
@@ -53,7 +54,7 @@ export async function attendanceRecipient(
         OR: [{ endDate: null }, { endDate: { gte: today } }],
         ...(n.studentId
           ? {
-              homeroomClasses: {
+              OR:[{staffType:"OIBDO",employmentStatus:"ACTIVE"},{homeroomClasses: {
                 some: {
                   active: true,
                   enrollments: {
@@ -65,7 +66,7 @@ export async function attendanceRecipient(
                     },
                   },
                 },
-              },
+              }}],
             }
           : {}),
       },
@@ -470,10 +471,15 @@ export class AttendanceWorker implements OnModuleInit, OnModuleDestroy {
         );
       const gradeId=n.event==='GRADE'?n.dedupe.split(':')[1]:null;
       const gradeMark=gradeId?await tx.journalMark.findFirst({where:{id:gradeId,schoolId:n.schoolId,studentId:n.studentId!,lessonId:lesson?.id,status:'SCORED'},select:{version:true}}):null;
+      const approvedExcuse=o&&n.studentId?await tx.studentExcuse.count({where:{schoolId:n.schoolId,studentId:n.studentId,...excuseAt(n.date,o.ordinal)}}):0;
+      const excuseEvent=n.event.startsWith("EXCUSE_");
+      const excuse=excuseEvent?await tx.studentExcuse.findFirst({where:{id:n.sourceId,schoolId:n.schoolId,studentId:n.studentId!},select:{status:true,version:true,createdById:true}}):null;
+      if(excuseEvent&&u?.role==="PARENT"&&excuse?.createdById===u.id)authorized=!!await tx.guardian.count({where:{schoolId:n.schoolId,userId:u.id,active:true,cabinetBlocked:false,deletedAt:null,mergedIntoId:null,students:{some:{studentId:n.studentId!,validFrom:{lte:new Date()},OR:[{validTo:null},{validTo:{gt:new Date()}}]}}}});
       const stale =
+          excuseEvent?(!excuse||excuse.version!==Number(n.dedupe.split(':')[2])||!n.event.endsWith(excuse.status)&&!n.event.endsWith("DOCUMENT_REQUESTED")):
           n.event==='GRADE'?(!lesson||!gradeMark||gradeMark.version!==Number(n.dedupe.split(':')[2])):!o ||
           n.event !== (skip ? "SKIP" : "ABSENT") ||
-          mark?.attendance !== "ABSENT" ||
+          mark?.attendance !== "ABSENT" || !!approvedExcuse ||
           (n.event !== "ABSENT" && n.event !== "SKIP"),
         duplicate = phone
           ? await tx.attendanceNotice.count({

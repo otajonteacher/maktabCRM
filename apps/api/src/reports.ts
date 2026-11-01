@@ -291,21 +291,22 @@ export class ReportsService {
         const rows = await tx.$queryRaw<ReportRow[]>(Prisma.sql `${this.lessonCte(r, q, a, c)} SELECT p."studentId" AS id,s."studentNo",concat_ws(' ',s."lastName",s."firstName",NULLIF(s."middleName",'')) AS name,
       count(*) FILTER(WHERE p."attendance"='PRESENT')::int AS present,count(*) FILTER(WHERE p."attendance"='LATE')::int AS late,
       count(*) FILTER(WHERE p."attendance"='ABSENT')::int AS absent,count(*) FILTER(WHERE p."attendance"='EXCUSED')::int AS excused,
-      count(*) FILTER(WHERE p."attendance"='UNKNOWN')::int AS unknown,count(*)::int AS total
+      count(*) FILTER(WHERE p."attendance"='UNKNOWN')::int AS unknown,count(*)::int AS total,
+      count(*) FILTER(WHERE p."attendance"='EXCUSED' AND EXISTS(SELECT 1 FROM "StudentExcuse" e WHERE e."schoolId"=p."schoolId" AND e."studentId"=p."studentId" AND e.status IN('APPROVED','ENDED') AND e."cancelledAt" IS NULL AND e.reason='COMPETITION' AND e."startDate"<=l.date AND e."endDate">=l.date AND (e."endedOn" IS NULL OR e."endedOn">l.date OR e."endedOn"=l.date AND e."endedOrdinal">l.ordinal) AND (cardinality(e.ordinals)=0 OR l.ordinal=ANY(e.ordinals))))::int AS duty
       FROM lessons l JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."schoolId"=${r.actor.schoolId}
       JOIN "Student" s ON s."id"=p."studentId" AND s."schoolId"=p."schoolId" WHERE NOT l.cancelled AND l.date<=${schoolToday()}::date AND NOT EXISTS(SELECT 1 FROM "AttendanceSeal" ats WHERE ats."lessonId"=l.id AND ats."schoolId"=p."schoolId" AND ats."finalizedAt" IS NULL)
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
       GROUP BY p."studentId",s."id" ORDER BY s."lastName",s."firstName",s."id" LIMIT 10001`);
         limit(rows);
-        const totals = { present: 0, late: 0, absent: 0, excused: 0, unknown: 0 };
+        const totals = { present: 0, late: 0, absent: 0, excused: 0, unknown: 0, duty:0 };
         for (const row of rows) {
             for (const key of Object.keys(totals) as (keyof typeof totals)[])
                 totals[key] += Number(row[key]);
-            row.rate = percent(Number(row.present) + Number(row.late), Number(row.total) - Number(row.unknown));
+            row.rate = percent(Number(row.present) + Number(row.late), Number(row.total) - Number(row.unknown) - Number(row.duty));
         }
-        const known = totals.present + totals.late + totals.absent + totals.excused;
+        const known = totals.present + totals.late + totals.absent + totals.excused - totals.duty;
         const metrics: ReportMetric[] = [{ label: 'Davomat', value: percent(totals.present + totals.late, known), kind: 'percent', note: '(Keldi + kechikdi) / belgilangan dars-o‘quvchi yozuvlari', section: 'attendance' }, { label: 'Sababsiz qoldirish', value: totals.absent, note: 'Dars-o‘quvchi yozuvlari' }, { label: 'Sababli qoldirish', value: totals.excused, note: 'Dars-o‘quvchi yozuvlari' }, { label: 'Kechikish', value: totals.late, note: 'Dars-o‘quvchi yozuvlari' }, { label: 'Belgilanmagan', value: totals.unknown, note: 'Davomat foizining maxrajiga kirmaydi' }];
-        return { metrics, tables: [this.table('attendance', 'O‘quvchilar davomati', [{ key: 'studentNo', label: 'Ichki raqam' }, { key: 'name', label: 'O‘quvchi' }, { key: 'present', label: 'Keldi' }, { key: 'late', label: 'Kechikdi' }, { key: 'absent', label: 'Sababsiz' }, { key: 'excused', label: 'Sababli' }, { key: 'unknown', label: 'Belgilanmagan' }, { key: 'rate', label: 'Davomat', kind: 'percent' }], rows, q.page, all)], notes: ['Davomat ochilgan jurnal darslaridagi ro‘yxat asosida hisoblanadi. Ochilmagan darslar “Darslar va jurnal”da ko‘rsatiladi.', 'Kelajakdagi va bekor qilingan darslar hisoblanmaydi. Sababli qoldirish foiz maxrajida qoladi; belgilanmagan yozuvlar qolmaydi.'], chart: { title: 'Davomat yozuvlari', items: [{ name: 'Keldi', value: totals.present }, { name: 'Kechikdi', value: totals.late }, { name: 'Sababsiz', value: totals.absent }, { name: 'Sababli', value: totals.excused }, { name: 'Belgilanmagan', value: totals.unknown }] } };
+        return { metrics, tables: [this.table('attendance', 'O‘quvchilar davomati', [{ key: 'studentNo', label: 'Ichki raqam' }, { key: 'name', label: 'O‘quvchi' }, { key: 'present', label: 'Keldi' }, { key: 'late', label: 'Kechikdi' }, { key: 'absent', label: 'Sababsiz' }, { key: 'excused', label: 'Sababli' }, { key: 'unknown', label: 'Belgilanmagan' }, { key: 'rate', label: 'Davomat', kind: 'percent' }], rows, q.page, all)], notes: ['Davomat ochilgan jurnal darslaridagi ro‘yxat asosida hisoblanadi. Ochilmagan darslar “Darslar va jurnal”da ko‘rsatiladi.', 'Kelajakdagi va bekor qilingan darslar hisoblanmaydi. Sababli qoldirish foiz maxrajida qoladi; maktab topshirig‘i va belgilanmagan yozuvlar kirmaydi.'], chart: { title: 'Davomat yozuvlari', items: [{ name: 'Keldi', value: totals.present }, { name: 'Kechikdi', value: totals.late }, { name: 'Sababsiz', value: totals.absent }, { name: 'Sababli', value: totals.excused }, { name: 'Belgilanmagan', value: totals.unknown }] } };
     }
     async lessons(tx: Tx, r: AuthRequest, q: ReportQuery, a: Access, c: Context, all: boolean) {
         const clock=schoolClock();

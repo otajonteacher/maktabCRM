@@ -119,3 +119,7 @@ Foydalanuvchining yangi davomat rejasi bo‘yicha `Davomat` bo‘limida belgilas
 ### Elektron jurnalning yangi baholash muddati (2026-10-30)
 
 Foydalanuvchining elektron jurnal bo‘yicha aniq talabi asosida baholar uchun eski 20:00 chegarasi dars sanasidan keyingi 3 kalendar kun oxirigacha (Asia/Tashkent) o‘zgartirildi. Yangi siyosatda bu muddat faqat qisqartiriladi. Dars egasi va amaldagi biriktirish serverda tekshiriladi; muddatdan keyingi tuzatish darsga bog‘langan vaqtli ruxsat va sabab talab qiladi. Yopilgan chorak uchun faqat direktor qayta ochishi mumkin. Davomatning 2 kunlik muddati bundan alohida, o‘zgarmaydi. Baho, audit va xabarnoma navbati atomar saqlanadi; yo‘qlikdagi o‘quvchiga ball qo‘yish standarti serverda to‘siladi. Yangi siyosat eski choraklarning saqlangan natijalarini qayta yozmaydi.
+
+### Rasmiy sababli yo‘qlik — 2026-11-01
+
+Foydalanuvchining yangi talabi bo‘yicha, tasdiqlangan sababli yo‘qlik arizasi oxirgi 7 kun ichidagi ABSENT yozuvlarini EXCUSED ga rasmiy asos va audit bilan o‘tkazishi mumkin. Bu umumiy davomat tuzatish oynasini kengaytirmaydi. 3 kungacha faqat o‘z sinf rahbari, uzoq muddatga amaldagi O‘IBDO‘ yoki direktor tasdiqlaydi; yopilgan chorakka tasdiq orqali yashirincha o‘zgartirish kiritilmaydi. Oddiy fan o‘qituvchisi tibbiy ariza/hujjatga kira olmaydi; unga faqat natijaviy S va o‘z darsida erta kelishni tasdiqlash imkoni beriladi. Hujjat shifrlangan, yuklab olish qamrovli va xususiy. Batafsil: [Sababli yo‘qliklar](SABABLI-YOQLIKLAR.md).
