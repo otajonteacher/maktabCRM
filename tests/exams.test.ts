@@ -237,3 +237,1012 @@ describe('examinations: current eligibility and retake time conflicts', () => {
     it('preserves the qualification dependency guard and immediately denies a disabled teacher account', async () => { const f = fixture, e = await exam({ body: { invigilatorId: undefined } }); await plan(e); await grading(e); await grade(e, f.students[0].id, 8); await expect(fixtures.staffSubject.updateMany({ data: { active: false } })).rejects.toThrow(); expect((await fixtures.staffSubject.findFirst()).active).toBe(true); await fixtures.user.update({ where: { id: f.users.TEACHER.id }, data: { active: false } }); expect((await f.teacherAgent.send('/exams/' + e.id)).status).toBe(401); expect((await f.teacherAgent.send('/exams/' + e.id + '/participants/' + f.students[0].id + '/history')).status).toBe(401); });
     it('blocks a normal exam against an allocated retake and blocks a retake against another planned exam', async () => { const f = fixture, e = await exam(); await plan(e); await grading(e); await grade(e, f.students[0].id, 8); await grade(e, f.students[1].id); await post('/exams/' + e.id + '/retakes', { studentId: f.students[0].id, startsAt: f.d + 'T13:00:00Z', endsAt: f.d + 'T14:00:00Z', reason }); const other = await exam({ body: { startsAt: f.d + 'T13:15:00Z', endsAt: f.d + 'T14:15:00Z' } }); expect((await f.a.send('/exams/' + other.id + '/plan', 'POST', { version: 1, reason })).status).toBe(409); const different = await exam({ body: { startsAt: f.d + 'T14:30:00Z', endsAt: f.d + 'T15:30:00Z' } }); await plan(different); expect((await f.a.send('/exams/' + e.id + '/retakes', 'POST', { studentId: f.students[1].id, startsAt: f.d + 'T14:00:00Z', endsAt: f.d + 'T15:00:00Z', reason })).status).toBe(409); });
 });
+
+describe("reference examination workflow", () => {
+  const draft = (extra: any = {}) => ({
+    ...examBody(),
+    purpose: "CONTROL",
+    selection: "AUTO",
+    recipe: [{ topic: "Synthetic algebra", easy: 0, medium: 1, hard: 0 }],
+    pointsPerQuestion: 5,
+    lateMinutes: 10,
+    shuffleQuestions: true,
+    shuffleOptions: true,
+    trackFocus: true,
+    visibility: "PUBLISHED",
+    publishNow: false,
+    ...extra,
+  });
+  it("permits scoped teacher drafts, duplicate warnings and deputy review; denies personal bank/export", async () => {
+    const f = fixture;
+    const q = await post(
+      "/exams/questions",
+      {
+        subjectId: f.subject.id,
+        grade: 8,
+        topic: "Synthetic algebra",
+        difficulty: "MEDIUM",
+        kind: "MULTI",
+        text: "Synthetic reusable multiple choice question",
+        options: ["Alpha", "Beta", "Gamma"],
+        answers: [0, 2],
+        maxPoints: 2,
+        status: "DRAFT",
+        reason,
+      },
+      f.teacherAgent,
+    );
+    let bank = await f.teacherAgent.send("/exam-studio/bank");
+    expect(bank.status, JSON.stringify(bank.data)).toBe(200);
+    expect(bank.data.items[0]).toMatchObject({
+      status: "DRAFT",
+      canEdit: true,
+      canApprove: false,
+    });
+    expect(bank.data.items[0].code).toMatch(/^q\d+/);
+    expect(bank.data.items[0]).not.toHaveProperty("createdById");
+    const similar = await post(
+      "/exam-studio/similar",
+      {
+        subjectId: f.subject.id,
+        text: "Synthetic reusable multiple choice question",
+      },
+      f.teacherAgent,
+    );
+    expect(similar.items[0].id).toBe(q.id);
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/exam-studio/bank/" + q.id + "/status",
+          "POST",
+          { version: 0, status: "APPROVED", reason },
+        )
+      ).status,
+    ).toBe(403);
+    await post("/exam-studio/bank/" + q.id + "/status", {
+      version: 0,
+      status: "APPROVED",
+      reason,
+    });
+    expect(
+      (
+        await f.a.send("/exam-studio/bank/" + q.id + "/status", "POST", {
+          version: 0,
+          status: "ARCHIVED",
+          reason,
+        })
+      ).status,
+    ).toBe(409);
+    for (const a of [f.student, f.parent, f.accountant, f.assistant])
+      for (const path of [
+        "/exam-studio/bank",
+        "/exam-studio/list",
+        "/exam-studio/bank/export",
+      ])
+        expect((await a.send(path)).status).toBe(403);
+    const foreign = await fixtures.subject.create({
+      data: { schoolId: "school", code: "OTHER", name: "Other subject" },
+    });
+    expect(
+      (
+        await f.teacherAgent.send("/exams/questions", "POST", {
+          subjectId: foreign.id,
+          grade: 8,
+          topic: "Other",
+          kind: "WRITTEN",
+          difficulty: "EASY",
+          text: "Denied",
+          options: [],
+          maxPoints: 1,
+          reason,
+        })
+      ).status,
+    ).toBe(403);
+  });
+  it("creates a bank recipe, counts students, snapshots points, and publishes inbox notices atomically", async () => {
+    const f = fixture,
+      q = await question();
+    const body = draft({ publishNow: true });
+    const p = await post("/exam-studio/preview", body);
+    expect(p).toMatchObject({
+      questions: 1,
+      maxPoints: 5,
+      students: 2,
+      duration: 30,
+    });
+    const e = await post("/exam-studio/create", body);
+    const d = await f.a.send("/exam-studio/" + e.id + "/detail");
+    expect(d.status, JSON.stringify(d.data)).toBe(200);
+    expect(d.data.exam).toMatchObject({
+      status: "PLANNED",
+      purpose: "CONTROL",
+    });
+    expect(d.data.exam).not.toHaveProperty("createdById");
+    expect(d.data.questionCount).toBe(1);
+    expect(d.data.rows).toHaveLength(2);
+    const v = await fixtures.examVariant.findFirst({ where: { examId: e.id } });
+    expect(v.questions[0].maxPoints).toBe(5);
+    expect(await fixtures.communication.count()).toBe(1);
+    expect(await fixtures.communicationRecipient.count()).toBe(3);
+    expect((await f.parent.send("/community/inbox")).data.total).toBe(1);
+    expect((await post("/exam-studio/create", body)).id).toBe(e.id);
+    expect(await fixtures.exam.count()).toBe(1);
+    await post("/exam-studio/bank/" + q.id + "/status", {
+      version: 0,
+      status: "ARCHIVED",
+      reason,
+    });
+    expect((await f.a.send("/exam-studio/bank")).data.items[0].used).toBe(1);
+    expect(
+      (await fixtures.examVariant.findFirst({ where: { examId: e.id } }))
+        .questions[0].answer,
+    ).toBe(1);
+  });
+  it("checks recipe shortage, closed terms, same-day controls and teacher publish/foreign scopes", async () => {
+    const f = fixture;
+    await question();
+    expect(
+      (
+        await f.a.send(
+          "/exam-studio/preview",
+          "POST",
+          draft({
+            recipe: [{ topic: "Missing", easy: 1, medium: 0, hard: 0 }],
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/exam-studio/create",
+          "POST",
+          draft({ publishNow: true }),
+        )
+      ).status,
+    ).toBe(403);
+    const e = await post("/exam-studio/create", draft({ publishNow: true }));
+    expect(
+      (await f.a.send("/exam-studio/preview", "POST", draft())).status,
+    ).toBe(409);
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/exam-studio/create",
+          "POST",
+          draft({ scopes: [{ sourceId: randomUUID() }] }),
+        )
+      ).status,
+    ).toBe(400);
+    await fixtures.term.update({
+      where: { id: f.term.id },
+      data: { status: "CLOSED" },
+    });
+    expect(
+      (await f.a.send("/exam-studio/preview", "POST", draft())).status,
+    ).toBe(400);
+  });
+  it("automatically marks absent online pupils and reports excuse/retake eligibility without assigning zero", async () => {
+    const f = fixture;
+    await question();
+    const e = await post(
+      "/exam-studio/create",
+      draft({ mode: "ONLINE", publishNow: true }),
+    );
+    await grading(e);
+    const d = (await f.a.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.rows).toHaveLength(2);
+    expect(
+      d.rows.every(
+        (r: any) =>
+          r.state === "ABSENT" && r.percent === null && r.retake === "DEPUTY",
+      ),
+    ).toBe(true);
+    expect(d.stats.participated).toBe(0);
+  });
+  it("scores all automatic question kinds and preserves a multi-question manual grading queue", async () => {
+    const f = fixture;
+    const kinds = [
+      { kind: "BOOLEAN", options: ["True", "False"], answer: 0 },
+      { kind: "MULTI", options: ["A", "B", "C"], answers: [0, 2] },
+      { kind: "SHORT", options: [], shortAnswer: "1,5", answerMode: "NUMBER" },
+      { kind: "WRITTEN", options: [] },
+      { kind: "WRITTEN", options: [] },
+    ];
+    const ids = [];
+    for (const [i, k] of kinds.entries()) {
+      const q = await question({
+        ...k,
+        answer: k.answer,
+        text: "Synthetic kind " + i,
+      });
+      ids.push(q.id);
+    }
+    const e = await post(
+      "/exam-studio/create",
+      draft({
+        selection: "MANUAL",
+        questionIds: ids,
+        recipe: [],
+        mode: "ONLINE",
+        publishNow: true,
+        lateMinutes: 20,
+        visibility: "IMMEDIATE",
+      }),
+    );
+    await tick(f.d + "T11:01:00Z");
+    let a = await post("/exams/" + e.id + "/start", {}, f.student);
+    expect(
+      a.questions.every(
+        (q: any) => q.answer === undefined && q.answerData === undefined,
+      ),
+    ).toBe(true);
+    expect(a.settings.trackFocus).toBe(true);
+    await post("/exam-studio/attempts/" + a.id + "/focus", {}, f.student);
+    const answers = [
+      { questionId: ids[0], choice: 0 },
+      { questionId: ids[1], choices: [2, 0] },
+      { questionId: ids[2], text: "1.50" },
+      { questionId: ids[3], text: "First explanation" },
+      { questionId: ids[4], text: "Second explanation" },
+    ];
+    a = await post(
+      "/exams/attempts/" + a.id + "/submit",
+      { version: a.version, answers },
+      f.student,
+    );
+    expect(a.state).toBe("SUBMITTED");
+    await grading(e);
+    let d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail"))
+      .data;
+    expect(d.queue).toHaveLength(2);
+    expect(
+      (
+        await f.a.send("/exams/" + e.id + "/approve", "POST", {
+          version: d.exam.version,
+          reason,
+        })
+      ).status,
+    ).toBe(409);
+    const first = d.queue[0];
+    await post(
+      "/exam-studio/" + e.id + "/grade",
+      {
+        attemptId: first.attemptId,
+        questionId: first.questionId,
+        version: first.version,
+        points: 4,
+      },
+      f.teacherAgent,
+    );
+    d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.queue).toHaveLength(1);
+    const second = d.queue[0];
+    await post(
+      "/exam-studio/" + e.id + "/grade",
+      {
+        attemptId: second.attemptId,
+        questionId: second.questionId,
+        version: second.version,
+        points: 3,
+      },
+      f.teacherAgent,
+    );
+    d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.queue).toHaveLength(0);
+    expect(d.rows[0].percent ?? d.rows[1].percent).toBe(88);
+    const own = (await f.student.send("/exams/" + e.id)).data;
+    expect(own.results[0].percent).toBe(88);
+    expect(own.results).toHaveLength(1);
+    expect(
+      (await f.student.send("/exam-studio/" + e.id + "/detail")).status,
+    ).toBe(403);
+  });
+  it("round trips the private XLSX and DOCX bank templates and rejects non-staff uploads", async () => {
+    const f = fixture;
+    await question();
+    for (const format of ["xlsx", "docx"]) {
+      const x = await f.a.send("/exam-studio/bank/export?format=" + format);
+      expect(x.status, JSON.stringify(x.data)).toBe(200);
+      expect(x.data.subarray(0, 2).toString()).toBe("PK");
+      const b = new FormData();
+      b.append("file", new Blob([x.data]), "questions." + format);
+      const r = await fetch(base + "/api/exam-studio/bank/import", {
+        method: "POST",
+        headers: {
+          cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+          origin: process.env.APP_ORIGIN!,
+          "x-csrf-token": f.a.csrf,
+        },
+        body: b,
+      });
+      const p = await r.json();
+      expect(r.status, JSON.stringify(p)).toBe(201);
+      expect(p.counts).toMatchObject({ new: 0, exists: 1, errors: 0 });
+      expect(
+        (
+          await f.teacherAgent.send("/exam-studio/bank/confirm", "POST", {
+            previewId: p.id,
+          })
+        ).status,
+      ).toBe(404);
+      await post("/exam-studio/bank/confirm", { previewId: p.id });
+      expect(
+        (
+          await f.a.send("/exam-studio/bank/confirm", "POST", {
+            previewId: p.id,
+          })
+        ).status,
+      ).toBe(409);
+    }
+  });
+});
+
+describe("exam studio publication, review and reporting invariants", () => {
+  const studio = (extra: any = {}) => ({
+    ...examBody(),
+    purpose: "QUARTER",
+    selection: "NONE",
+    recipe: [],
+    questionIds: [],
+    pointsPerQuestion: 5,
+    lateMinutes: 10,
+    shuffleQuestions: true,
+    shuffleOptions: true,
+    trackFocus: false,
+    visibility: "PUBLISHED",
+    publishNow: true,
+    ...extra,
+  });
+  it("links a published timetable lesson, rolls failed transfer back, then publishes and archives without duplicate marks", async () => {
+    const f = fixture,
+      e = await post("/exam-studio/create", studio({ countInJournal: true }));
+    await grading(e);
+    await grade(e, f.students[0].id, 92);
+    await grade(e, f.students[1].id, 66);
+    let d = (await f.a.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(
+      (
+        await f.a.send("/exam-studio/" + e.id + "/transfer", "POST", {
+          version: d.exam.version,
+          reason,
+        })
+      ).status,
+    ).toBe(409);
+    expect(await fixtures.journalMark.count()).toBe(0);
+    expect(
+      (await fixtures.examScope.findFirst({ where: { examId: e.id } }))
+        .journalLessonId,
+    ).toBeNull();
+    await fixtures.gradingPolicy.create({
+      data: {
+        schoolId: "school",
+        academicYearId: f.year.id,
+        subjectId: f.subject.id,
+        effectiveFrom: f.start,
+        minimumCount: 1,
+        rounding: "INTEGER",
+        annualPrecision: "EXACT",
+        retake: "BEST",
+        createdById: f.users.DIRECTOR.id,
+      },
+    });
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    d = (await f.a.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.exam.status).toBe("PUBLISHED");
+    expect(d.transferred).toBe(true);
+    const scope = await fixtures.examScope.findFirst({
+      where: { examId: e.id },
+    });
+    expect(scope.journalLessonId).toBeTruthy();
+    expect(await fixtures.journalMark.count()).toBe(2);
+    expect(
+      await fixtures.journalAssessment.findUnique({
+        where: { id: scope.assessmentId },
+      }),
+    ).toMatchObject({ kind: "FINAL", typeCode: "CI" });
+    expect(
+      (await f.parent.send("/exams/" + e.id)).data.results[0].percent,
+    ).toBe(92);
+    const report = await f.a.send("/exam-studio/list?tab=RESULTS");
+    expect(report.status, JSON.stringify(report.data)).toBe(200);
+    expect(report.data.resultSummary).toMatchObject({
+      exams: 1,
+      total: 2,
+      participated: 2,
+      average: 79,
+      pending: 0,
+    });
+    const x = await f.a.send("/exam-studio/results/export");
+    expect(x.status, JSON.stringify(x.data)).toBe(200);
+    expect(x.data.subarray(0, 2).toString()).toBe("PK");
+    expect((await f.parent.send("/exam-studio/results/export")).status).toBe(
+      403,
+    );
+    await post("/exam-studio/" + e.id + "/archive", {
+      version: d.exam.version,
+      reason,
+    });
+    expect(
+      (await f.student.send("/exams/" + e.id)).data.results[0].percent,
+    ).toBe(92);
+    expect(await fixtures.journalMark.count()).toBe(2);
+    expect(
+      (
+        await f.a.send("/exam-studio/" + e.id + "/transfer", "POST", {
+          version: d.exam.version,
+          reason,
+        })
+      ).status,
+    ).toBe(409);
+  });
+  it("allows a subject leader to approve, preserves leaders when toggling policy and rejects stale/unassigned leaders", async () => {
+    const f = fixture;
+    await post("/exam-studio/bank-policy", {
+      version: 0,
+      requireApproval: true,
+      leaders: [{ staffId: f.teacher.id, subjectId: f.subject.id }],
+    });
+    let b = (await f.teacherAgent.send("/exam-studio/bank")).data;
+    const q = await question({ status: "DRAFT" });
+    b = (await f.teacherAgent.send("/exam-studio/bank")).data;
+    expect(b.items[0].canApprove).toBe(true);
+    await post(
+      "/exam-studio/bank/" + q.id + "/status",
+      { version: 0, status: "APPROVED", reason },
+      f.teacherAgent,
+    );
+    await post("/exam-studio/bank-policy", {
+      version: 1,
+      requireApproval: false,
+    });
+    expect((await fixtures.staffSubject.findFirst()).approveQuestions).toBe(
+      true,
+    );
+    expect(
+      (
+        await f.a.send("/exam-studio/bank-policy", "POST", {
+          version: 1,
+          requireApproval: true,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await f.a.send("/exam-studio/bank-policy", "POST", {
+          version: 2,
+          requireApproval: true,
+          leaders: [{ staffId: randomUUID(), subjectId: f.subject.id }],
+        })
+      ).status,
+    ).toBe(400);
+    const own = await post(
+      "/exams/questions",
+      {
+        subjectId: f.subject.id,
+        grade: 8,
+        topic: "Topic",
+        kind: "CHOICE",
+        options: ["One", "Two"],
+        answer: 0,
+        text: "No review required",
+        difficulty: "EASY",
+        maxPoints: 1,
+        status: "REVIEW",
+        reason,
+      },
+      f.teacherAgent,
+    );
+    expect(
+      (await fixtures.examQuestion.findUnique({ where: { id: own.id } }))
+        .status,
+    ).toBe("APPROVED");
+  });
+  it("allows a teacher correction for three days and requires the deputy after the window", async () => {
+    const f = fixture,
+      e = await post("/exam-studio/create", studio());
+    await grading(e);
+    await grade(e, f.students[0].id, 85);
+    await grade(e, f.students[1].id, 72);
+    let d = await detail(e);
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    d = await detail(e);
+    await post(
+      "/exam-studio/" + e.id + "/reopen",
+      { version: d.exam.version, reason },
+      f.teacherAgent,
+    );
+    await grade(e, f.students[0].id, 90, f.teacherAgent, { reason });
+    d = await detail(e);
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    await tick(day(add(f.d, 4)) + "T12:00:00Z");
+    d = await detail(e);
+    expect(
+      (
+        await f.teacherAgent.send("/exam-studio/" + e.id + "/reopen", "POST", {
+          version: d.exam.version,
+          reason,
+        })
+      ).status,
+    ).toBe(403);
+    await post("/exam-studio/" + e.id + "/reopen", {
+      version: d.exam.version,
+      reason,
+    });
+    expect((await detail(e)).exam.status).toBe("GRADING");
+  });
+  it("accepts only a currently employed academic deputy and immediately revokes access", async () => {
+    const f = fixture;
+    const deputy = await fixtures.staffProfile.create({
+      data: {
+        schoolId: "school",
+        userId: f.users.ASSISTANT.id,
+        employeeNo: "EXAM_DEPUTY",
+        firstName: "Synthetic",
+        lastName: "Deputy",
+        kind: "STAFF",
+        staffType: "OIBDO",
+        employmentStatus: "ACTIVE",
+        position: "Deputy",
+        startDate: f.start,
+      },
+    });
+    expect((await f.assistant.send("/exam-studio/bank")).status).toBe(200);
+    const e = await post("/exam-studio/create", studio(), f.assistant);
+    expect((await detail(e)).exam.status).toBe("PLANNED");
+    await fixtures.staffProfile.update({
+      where: { id: deputy.id },
+      data: { employmentStatus: "ON_LEAVE" },
+    });
+    expect((await f.assistant.send("/exam-studio/list")).status).toBe(403);
+    expect((await f.assistant.send("/exams/catalog")).status).toBe(403);
+  });
+  it("distinguishes approved full-day excuses from ended excuses and never exposes hidden results", async () => {
+    const f = fixture;
+    await question();
+    const e = await post(
+      "/exam-studio/create",
+      studio({
+        mode: "ONLINE",
+        selection: "AUTO",
+        recipe: [{ topic: "Synthetic algebra", easy: 0, medium: 1, hard: 0 }],
+        visibility: "HIDDEN",
+      }),
+    );
+    await fixtures.studentExcuse.create({
+      data: {
+        schoolId: "school",
+        studentId: f.students[0].id,
+        startDate: add(f.d, 0),
+        endDate: add(f.d, 0),
+        reason: "FAMILY",
+        status: "APPROVED",
+        createdById: f.users.DIRECTOR.id,
+      },
+    });
+    await fixtures.studentExcuse.create({
+      data: {
+        schoolId: "school",
+        studentId: f.students[1].id,
+        startDate: add(f.d, -1),
+        endDate: add(f.d, 0),
+        endedOn: add(f.d, -1),
+        endedOrdinal: 1,
+        reason: "FAMILY",
+        status: "ENDED",
+        createdById: f.users.DIRECTOR.id,
+      },
+    });
+    await grading(e);
+    let d = (await f.a.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(
+      d.rows.find((r: any) => r.studentId === f.students[0].id),
+    ).toMatchObject({ state: "ABSENT", excused: true, retake: "AUTO" });
+    expect(
+      d.rows.find((r: any) => r.studentId === f.students[1].id),
+    ).toMatchObject({ state: "ABSENT", excused: false, retake: "DEPUTY" });
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    expect((await f.student.send("/exams/" + e.id)).data.results).toHaveLength(
+      0,
+    );
+    expect((await f.parent.send("/exams/" + e.id)).data.results).toHaveLength(
+      0,
+    );
+    expect(
+      (
+        await f.parent.send("/exams/" + e.id + "/export", "POST", {
+          kind: "RESULTS_XLSX",
+        })
+      ).status,
+    ).toBe(403);
+  });
+  it("rejects executable Word parts, external links, corrupt files and unauthorized uploads", async () => {
+    const f = fixture,
+      { zipParts } = require("../apps/api/dist/teacher-xlsx");
+    async function upload(bytes: Buffer, a = f.a) {
+      const b = new FormData();
+      b.append("file", new Blob([bytes]), "questions.docx");
+      const r = await fetch(base + "/api/exam-studio/bank/import", {
+        method: "POST",
+        headers: {
+          cookie: [...a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+          origin: process.env.APP_ORIGIN!,
+          "x-csrf-token": a.csrf,
+        },
+        body: b,
+      });
+      return r.status;
+    }
+    expect(await upload(Buffer.from("invalid zip"))).toBe(400);
+    expect(await upload(Buffer.from("invalid zip"), f.parent)).toBe(403);
+    const bad = await zipParts({
+      "word/vbaProject.bin": "synthetic executable",
+      "word/document.xml": "<document/>",
+      "[Content_Types].xml": "<Types/>",
+    });
+    expect(await upload(bad)).toBe(400);
+    const external = await zipParts({
+      "word/document.xml": "<document/>",
+      "[Content_Types].xml": "<Types/>",
+      "word/_rels/document.xml.rels":
+        '<Relationships><Relationship Type="hyperlink" TargetMode="External" Target="https://example.invalid"/></Relationships>',
+    });
+    expect(await upload(external)).toBe(400);
+    expect(await fixtures.examBankImport.count()).toBe(0);
+  });
+});
+
+describe("editable studio drafts and analytics boundaries", () => {
+  it("lets the assigned teacher edit their draft, rejects stale edits and freezes it on publication", async () => {
+    const f = fixture;
+    const body = {
+      ...examBody(),
+      purpose: "PRACTICE",
+      selection: "NONE",
+      mode: "PAPER",
+      publishNow: false,
+    };
+    const e = await post("/exam-studio/create", body, f.teacherAgent);
+    let d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail"))
+      .data;
+    expect(d.exam.status).toBe("DRAFT");
+    const saved = await f.teacherAgent.send("/exam-studio/" + e.id, "PATCH", {
+      ...body,
+      name: "Updated teacher draft",
+      version: 0,
+    });
+    expect(saved.status, JSON.stringify(saved.data)).toBe(200);
+    expect(
+      (
+        await f.teacherAgent.send("/exam-studio/" + e.id, "PATCH", {
+          ...body,
+          version: 0,
+        })
+      ).status,
+    ).toBe(409);
+    d = await detail(e);
+    await plan(e);
+    expect(
+      (
+        await f.teacherAgent.send("/exam-studio/" + e.id, "PATCH", {
+          ...body,
+          version: d.exam.version + 1,
+        })
+      ).status,
+    ).toBe(409);
+    expect((await detail(e)).exam.name).toBe("Updated teacher draft");
+    expect((await new Agent().send("/exam-studio/bank")).status).toBe(401);
+  });
+  it("retains all six choice options during XLSX bank export and detects the correct answer positions", async () => {
+    const f = fixture;
+    await question({ options: ["A", "B", "C", "D", "E", "F"], answer: 5 });
+    const x = await f.a.send("/exam-studio/bank/export?format=xlsx");
+    expect(x.status).toBe(200);
+    const file = new FormData();
+    file.append("file", new Blob([x.data]), "bank.xlsx");
+    const r = await fetch(base + "/api/exam-studio/bank/import", {
+      method: "POST",
+      headers: {
+        cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+        origin: process.env.APP_ORIGIN!,
+        "x-csrf-token": f.a.csrf,
+      },
+      body: file,
+    });
+    const p = await r.json();
+    expect(r.status, JSON.stringify(p)).toBe(201);
+    expect(p.counts.errors).toBe(0);
+  });
+});
+
+describe("bank pagination and final integrations", () => {
+  it("paginates a multi-year bank larger than 5000 without loading full question content", async () => {
+    const f = fixture;
+    await migration.query(
+      `INSERT INTO "ExamQuestion"(id,"schoolId","subjectId",grade,topic,difficulty,kind,text,options,answer,"maxPoints",active,"createdById") SELECT gen_random_uuid(),$1,$2::uuid,8,'Synthetic large bank','EASY','CHOICE','Synthetic question '||n,'["One","Two"]'::jsonb,0,1,true,$3::uuid FROM generate_series(1,5001)n`,
+      ["school", f.subject.id, f.users.DIRECTOR.id],
+    );
+    const first = await f.a.send("/exam-studio/bank");
+    expect(first.status, JSON.stringify(first.data)).toBe(200);
+    expect(first.data.total).toBe(5001);
+    expect(first.data.totalBank).toBe(5001);
+    expect(first.data.items).toHaveLength(25);
+    expect(first.data.hasNext).toBe(true);
+    expect(
+      (await f.a.send("/exam-studio/bank?page=201")).data.items,
+    ).toHaveLength(1);
+    expect(
+      (await f.a.send("/exam-studio/bank?q=Synthetic%20question%205001")).data
+        .total,
+    ).toBe(1);
+    expect((await f.a.send("/exam-studio/bank/export")).status).toBe(413);
+  });
+  it("hands published level scores to the existing level allocation preview", async () => {
+    const f = fixture,
+      body = {
+        ...examBody(),
+        purpose: "LEVEL",
+        selection: "NONE",
+        mode: "PAPER",
+        publishNow: true,
+      };
+    const e = await post("/exam-studio/create", body);
+    await grading(e);
+    await grade(e, f.students[0].id, 90);
+    await grade(e, f.students[1].id, 60);
+    let d = await detail(e);
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    const next = add(f.d, 1);
+    await tick(day(next) + "T10:00:00Z");
+    await fixtures.scheduleLesson.update({
+      where: { id: f.source.id },
+      data: { endDate: next, version: { increment: 1 } },
+    });
+    await fixtures.classTeachingPlan.update({
+      where: { id: f.plan.id },
+      data: { endDate: next, version: { increment: 1 } },
+    });
+    const scheme = await fixtures.$transaction(async (tx: any) => {
+      const scheme = await tx.groupScheme.create({
+        data: {
+          schoolId: "school",
+          academicYearId: f.year.id,
+          subjectId: f.subject.id,
+          code: "SYN_LEVEL",
+          name: "Synthetic levels",
+          mode: "LEVEL_GROUP",
+          startDate: next,
+          endDate: f.until,
+          levelManaged: true,
+          workspaceManaged: true,
+          levelBudgetManaged: true,
+          levelPool: 2,
+          levelClassIds: [f.classes[0].id],
+          gradeFrom: 8,
+          gradeTo: 8,
+          levelCapacity: 15,
+        },
+      });
+      await tx.classTeachingPlan.create({
+        data: {
+          schoolId: "school",
+          classId: f.classes[0].id,
+          subjectId: f.subject.id,
+          schemeId: scheme.id,
+          mode: "LEVEL_GROUP",
+          startDate: next,
+          endDate: f.until,
+        },
+      });
+      for (const [i, minimum, maximum] of [
+        [1, 0, 70],
+        [2, 71, 100],
+      ]) {
+        const level = await tx.groupLevel.create({
+          data: {
+            schoolId: "school",
+            schemeId: scheme.id,
+            ordinal: i,
+            code: "L" + i,
+            name: "Level " + i,
+            minimum,
+            maximum,
+            seats: 1,
+          },
+        });
+        await tx.teachingGroup.create({
+          data: {
+            schoolId: "school",
+            schemeId: scheme.id,
+            levelId: level.id,
+            code: "SYN_L" + i,
+            name: "Synthetic level " + i,
+            level: level.name,
+            capacity: 1,
+            startDate: next,
+            endDate: f.until,
+          },
+        });
+      }
+      return scheme;
+    });
+    const preview = await f.a.send("/exam-studio/" + e.id + "/levels", "POST", {
+      schemeId: scheme.id,
+      date: day(next),
+    });
+    expect(preview.status, JSON.stringify(preview.data)).toBe(201);
+    expect(preview.data.accepted).toBe(2);
+    expect(preview.data.rows.map((r: any) => r.score).sort()).toEqual([
+      "60",
+      "90",
+    ]);
+    const confirmed = await f.a.send("/level-groups/confirm", "POST", {
+      previewId: preview.data.previewId,
+    });
+    expect(confirmed.status, JSON.stringify(confirmed.data)).toBe(200);
+    expect(await fixtures.groupMember.count()).toBe(2);
+    expect(
+      (
+        await f.teacherAgent.send("/exam-studio/" + e.id + "/levels", "POST", {
+          schemeId: scheme.id,
+          date: day(next),
+        })
+      ).status,
+    ).toBe(403);
+  });
+});
+
+describe("monthly examination calendar", () => {
+  it("returns the whole month beyond table pagination and applies staff, purpose and subject scope", async () => {
+    const f = fixture;
+    await fixtures.exam.createMany({
+      data: Array.from({ length: 31 }, (_, i) => ({
+        ...examBody(),
+        schoolId: "school",
+        scopes: undefined,
+        reason: undefined,
+        createdById: f.users.DIRECTOR.id,
+        name: "Synthetic calendar " + i,
+        settings: { purpose: "CONTROL" },
+        invigilatorId: null,
+      })).map(({ scopes, reason, ...e }: any) => e),
+    });
+    const r = await f.a.send("/exam-studio/calendar?month=" + f.d.slice(0, 7));
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.items).toHaveLength(31);
+    expect(
+      (
+        await f.a.send(
+          "/exam-studio/calendar?month=" + f.d.slice(0, 7) + "&purpose=LEVEL",
+        )
+      ).data.items,
+    ).toHaveLength(0);
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/exam-studio/calendar?month=" + f.d.slice(0, 7),
+        )
+      ).data.items,
+    ).toHaveLength(0);
+    expect(
+      (await f.parent.send("/exam-studio/calendar?month=" + f.d.slice(0, 7)))
+        .status,
+    ).toBe(403);
+  });
+});
+
+describe("final journal category and absence coverage", () => {
+  it("maps a final examination to the journal final category", async () => {
+    const f = fixture,
+      e = await post("/exam-studio/create", {
+        ...examBody(),
+        purpose: "FINAL",
+        selection: "NONE",
+        countInJournal: true,
+        publishNow: true,
+      });
+    await grading(e);
+    await grade(e, f.students[0].id, 98);
+    await grade(e, f.students[1].id, 81);
+    await fixtures.gradingPolicy.create({
+      data: {
+        schoolId: "school",
+        academicYearId: f.year.id,
+        subjectId: f.subject.id,
+        effectiveFrom: f.start,
+        minimumCount: 1,
+        rounding: "INTEGER",
+        annualPrecision: "EXACT",
+        retake: "BEST",
+        createdById: f.users.DIRECTOR.id,
+      },
+    });
+    const d = await detail(e);
+    await post("/exam-studio/" + e.id + "/transfer", {
+      version: d.exam.version,
+      reason,
+    });
+    const scope = await fixtures.examScope.findFirst({
+      where: { examId: e.id },
+    });
+    expect(
+      (
+        await fixtures.journalAssessment.findUnique({
+          where: { id: scope.assessmentId },
+        })
+      ).kind,
+    ).toBe("FINAL");
+  });
+});
+
+describe("Office question bank interoperability", () => {
+  async function upload(bytes: Buffer, extension: string) {
+    const f = fixture,
+      b = new FormData();
+    b.append("file", new Blob([bytes]), "bank." + extension);
+    const r = await fetch(base + "/api/exam-studio/bank/import", {
+      method: "POST",
+      headers: {
+        cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+        origin: process.env.APP_ORIGIN!,
+        "x-csrf-token": f.a.csrf,
+      },
+      body: b,
+    });
+    const p = await r.json();
+    expect(r.status, JSON.stringify(p)).toBe(201);
+    return p;
+  }
+  it("accepts ordinary Word themes/styles without allowing executable parts", async () => {
+    const { zipParts } = require("../apps/api/dist/teacher-xlsx");
+    await question();
+    const x = await fixture.a.send("/exam-studio/bank/export?format=docx"),
+      parts = await readXlsx(x.data);
+    parts["word/theme/theme1.xml"] =
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Synthetic theme"><a:themeElements/></a:theme>';
+    parts["word/stylesWithEffects.xml"] =
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>';
+    parts["word/_rels/document.xml.rels"] =
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>';
+    const p = await upload(await zipParts(parts), "docx");
+    expect(p.counts).toMatchObject({ new: 0, exists: 1, errors: 0 });
+  });
+  it("preserves numeric short-answer rules when exported and imported", async () => {
+    const { zipParts } = require("../apps/api/dist/teacher-xlsx");
+    await question({
+      kind: "SHORT",
+      options: [],
+      answer: undefined,
+      shortAnswer: "0001.50",
+      answerMode: "NUMBER",
+      text: "Synthetic numeric import",
+    });
+    const x = await fixture.a.send("/exam-studio/bank/export?format=xlsx"),
+      parts = await readXlsx(x.data);
+    parts["xl/worksheets/sheet2.xml"] = parts[
+      "xl/worksheets/sheet2.xml"
+    ].replace("Synthetic numeric import", "Synthetic numeric import copy");
+    const p = await upload(await zipParts(parts), "xlsx");
+    expect(p.counts).toMatchObject({ new: 1, exists: 0, errors: 0 });
+    await post("/exam-studio/bank/confirm", { previewId: p.id });
+    const imported = await fixtures.examQuestion.findFirst({
+      where: { text: "Synthetic numeric import copy" },
+    });
+    expect(imported.answerData).toEqual({ mode: "NUMBER", value: "0001.50" });
+  });
+});

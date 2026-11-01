@@ -101,7 +101,7 @@ export class CommunicationsService {
   const sid=r.actor.schoolId;if(x.profileKind==='USER')return x.profileId===r.actor.id;
   if(x.profileKind==='STAFF')return !!await tx.staffProfile.count({where:{id:x.profileId,schoolId:sid,userId:r.actor.id,active:true}});
   if(x.profileKind==='STUDENT')return !!await tx.student.count({where:{id:x.profileId,schoolId:sid,userId:r.actor.id,status:'ACTIVE'}});
-  return !!await tx.studentGuardian.count({where:{schoolId:sid,guardianId:x.profileId,guardian:{active:true,userId:r.actor.id},studentId:{in:x.studentIds},notifications:true,validFrom:{lte:new Date()},OR:[{validTo:null},{validTo:{gt:new Date()}}]}});
+  return !!await tx.studentGuardian.count({where:{schoolId:sid,guardianId:x.profileId,guardian:{active:true,userId:r.actor.id,cabinetBlocked:false,deletedAt:null,mergedIntoId:null},studentId:{in:x.studentIds},notifications:true,validFrom:{lte:new Date()},OR:[{validTo:null},{validTo:{gt:new Date()}}]}});
  }
  inbox(r:AuthRequest,q:D.CommunityQuery){return this.core.journal.read(r,async tx=>{
   const sid=r.actor.schoolId,now=new Date();const [result]=await tx.$queryRaw<{total:number;unread:number;items:Record<string,unknown>[]}[]>`WITH eligible AS(
@@ -110,7 +110,7 @@ export class CommunicationsService {
    AND (p."profileKind"='USER' AND p."profileId"=${r.actor.id}::uuid
     OR p."profileKind"='STAFF' AND EXISTS(SELECT 1 FROM "StaffProfile" s WHERE s.id=p."profileId" AND s."schoolId"=p."schoolId" AND s."userId"=p."userId" AND s.active)
     OR p."profileKind"='STUDENT' AND EXISTS(SELECT 1 FROM "Student" s WHERE s.id=p."profileId" AND s."schoolId"=p."schoolId" AND s."userId"=p."userId" AND s.status='ACTIVE')
-    OR p."profileKind"='GUARDIAN' AND EXISTS(SELECT 1 FROM "Guardian" g JOIN "StudentGuardian" l ON l."guardianId"=g.id AND l."schoolId"=g."schoolId" WHERE g.id=p."profileId" AND g."schoolId"=p."schoolId" AND g."userId"=p."userId" AND g.active AND l."studentId"=ANY(p."studentIds") AND l.notifications AND l."validFrom"<=${now} AND (l."validTo" IS NULL OR l."validTo">${now})))
+    OR p."profileKind"='GUARDIAN' AND EXISTS(SELECT 1 FROM "Guardian" g JOIN "StudentGuardian" l ON l."guardianId"=g.id AND l."schoolId"=g."schoolId" WHERE g.id=p."profileId" AND g."schoolId"=p."schoolId" AND g."userId"=p."userId" AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND g."mergedIntoId" IS NULL AND l."studentId"=ANY(p."studentIds") AND l.notifications AND l."validFrom"<=${now} AND (l."validTo" IS NULL OR l."validTo">${now})))
    UNION ALL
    SELECT n.id,n."readAt",z.id,'MESSAGE'::text,n.title,n.body,n."createdAt",NULL::timestamptz,false FROM "SubstitutionNotice" n JOIN "LessonSubstitution" z ON z.id=n."substitutionId" AND z."schoolId"=n."schoolId"
    WHERE n."schoolId"=${sid} AND n."userId"=${r.actor.id}::uuid AND (

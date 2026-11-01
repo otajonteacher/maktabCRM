@@ -1,0 +1,2079 @@
+"use client";
+import Link from "next/link";
+import { Fragment, ReactNode, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { ExamView, examDownload, ExamDetail, ExamResult } from "@/lib/exams";
+import {
+  BankPage,
+  BankQuestion,
+  StudioCatalog,
+  StudioPage,
+  StudioRow,
+  StudioDetail,
+  purposes,
+  questionKinds,
+  difficulties,
+  bankStates,
+  failure,
+  number,
+  dateTime,
+  post,
+  bankDownload,
+  resultsDownload,
+} from "@/lib/exam-studio";
+import {
+  StudioExamForm,
+  StudioQuestionForm,
+  StudioImport,
+  StudioDialog,
+  StudioPolicy,
+  StudioLevelTransfer,
+} from "./exam-studio-forms";
+import { ExamGradeDialog, RetakeDialog } from "./exam-attempt";
+import s from "./exam-studio.module.css";
+import { Badge, StudioButton } from "./exam-studio-controls";
+export const colors = ["#b92318", "#e38b81", "#e2ac00", "#334e91", "#176a45"];
+const bins = ["0–40", "41–55", "56–70", "71–85", "86–100"];
+function Stat({
+  label,
+  value,
+  note,
+  tone,
+  warning,
+}: {
+  label: string;
+  value: ReactNode;
+  note?: string;
+  tone?: string;
+  warning?: boolean;
+}) {
+  return (
+    <div className={`${s.stat} ${warning ? s.warningCard : ""}`}>
+      <p>{label}</p>
+      <strong className={tone ? s[tone] : ""}>{value}</strong>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+export function MiniBars({ values }: { values: number[] }) {
+  const max = Math.max(1, ...values);
+  return (
+    <span
+      className={s.miniBars}
+      role="img"
+      aria-label={values.map((v, i) => `${bins[i]}: ${v}`).join(", ")}
+    >
+      {values.map((v, i) => (
+        <i
+          key={i}
+          style={{ background: colors[i], height: Math.max(3, (v / max) * 30) }}
+        />
+      ))}
+    </span>
+  );
+}
+function Legend() {
+  return (
+    <div className={s.legend}>
+      {bins.map((b, i) => (
+        <span key={b}>
+          <i style={{ background: colors[i] }} />
+          {b}
+        </span>
+      ))}
+    </div>
+  );
+}
+export function ExamStudioManager({
+  view,
+  fallback,
+}: {
+  view: ExamView;
+  fallback: ReactNode;
+}) {
+  const [catalog, setCatalog] = useState<StudioCatalog | null>(null),
+    [page, setPage] = useState(1),
+    [revision, setRevision] = useState(0),
+    [data, setData] = useState<StudioPage | null>(null),
+    [bank, setBank] = useState<BankPage | null>(null),
+    [detail, setDetail] = useState<StudioDetail | null>(null),
+    [selected, setSelected] = useState("");
+  const [subject, setSubject] = useState(""),
+    [grade, setGrade] = useState(""),
+    [topic, setTopic] = useState(""),
+    [kind, setKind] = useState(""),
+    [difficulty, setDifficulty] = useState(""),
+    [status, setStatus] = useState(""),
+    [purpose, setPurpose] = useState(""),
+    [term, setTerm] = useState(""),
+    [classId, setClassId] = useState(""),
+    [search, setSearch] = useState(""),
+    [tab, setTab] = useState("ALL"),
+    [calendar, setCalendar] = useState(false),
+    [calendarRows, setCalendarRows] = useState<
+      Pick<StudioRow, "id" | "name" | "startsAt">[]
+    >([]),
+    [month, setMonth] = useState(
+      new Date(new Date().getTime() + 5 * 3600000).toISOString().slice(0, 7),
+    );
+  const [form, setForm] = useState<
+      "exam" | "edit" | "question" | "import" | "policy" | "levels" | null
+    >(null),
+    [editing, setEditing] = useState<BankQuestion>(),
+    [expanded, setExpanded] = useState(""),
+    [checked, setChecked] = useState<string[]>([]),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [loading, setLoading] = useState(true),
+    [busy, setBusy] = useState(false),
+    [score, setScore] = useState<number | null>(null),
+    [queueIndex, setQueueIndex] = useState(0),
+    [studentClass, setStudentClass] = useState(""),
+    [studentStatus, setStudentStatus] = useState(""),
+    [legacyDetail, setLegacyDetail] = useState<ExamDetail | null>(null),
+    [grading, setGrading] = useState<ExamResult | null>(null),
+    [retake, setRetake] = useState<ExamResult | null>(null),
+    [reasonAction, setReasonAction] = useState<{
+      path: string;
+      label: string;
+    } | null>(null),
+    [reason, setReason] = useState("");
+  const refresh = () => setRevision((n) => n + 1);
+  useEffect(() => {
+    const c = new AbortController();
+    api<StudioCatalog>("/exams/catalog", { signal: c.signal })
+      .then(setCatalog)
+      .catch((e) => setError(failure(e)));
+    return () => c.abort();
+  }, []);
+  useEffect(() => {
+    setPage(1);
+    setSelected("");
+    setDetail(null);
+    setTab("ALL");
+    setStatus("");
+    setKind("");
+    setExpanded("");
+    setChecked([]);
+  }, [view]);
+  useEffect(() => {
+    if (!catalog?.canCreate) return;
+    const c = new AbortController(),
+      p = new URLSearchParams({
+        page: String(page),
+        tab: view === "results" ? "RESULTS" : tab,
+      });
+    for (const [k, v] of Object.entries({
+      subjectId: subject,
+      grade: view === "questions" ? grade : "",
+      topic: view === "questions" ? topic : "",
+      kind: view === "questions" ? kind : "",
+      difficulty: view === "questions" ? difficulty : "",
+      bankStatus: view === "questions" ? status : "",
+      status: view !== "questions" ? status : "",
+      purpose: view !== "questions" ? purpose : "",
+      termId: term,
+      classId: view !== "questions" ? classId : "",
+      q: search,
+    }))
+      if (v) p.set(k, v);
+    if (view === "questions") p.delete("tab");
+    setLoading(true);
+    setError("");
+    api<BankPage & StudioPage>(
+      (view === "questions" ? "/exam-studio/bank?" : "/exam-studio/list?") + p,
+      { signal: c.signal },
+    )
+      .then((d) => {
+        if (c.signal.aborted) return;
+        if (view === "questions") setBank(d);
+        else setData(d);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(failure(e));
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setLoading(false);
+      });
+    return () => c.abort();
+  }, [
+    catalog,
+    page,
+    view,
+    tab,
+    subject,
+    grade,
+    topic,
+    kind,
+    difficulty,
+    status,
+    purpose,
+    term,
+    classId,
+    search,
+    revision,
+  ]);
+  useEffect(() => {
+    if (!selected) return;
+    const c = new AbortController();
+    api<StudioDetail>("/exam-studio/" + selected + "/detail", {
+      signal: c.signal,
+    })
+      .then((d) => {
+        if (!c.signal.aborted) {
+          setDetail(d);
+          setScore(null);
+          setQueueIndex((n) => Math.min(n, Math.max(0, d.queue.length - 1)));
+        }
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(failure(e));
+      });
+    return () => c.abort();
+  }, [selected, revision]);
+  useEffect(() => {
+    if (!catalog?.canCreate || view !== "list" || !calendar || !month) return;
+    const c = new AbortController(),
+      p = new URLSearchParams({ month });
+    for (const [k, v] of Object.entries({
+      subjectId: subject,
+      termId: term,
+      classId,
+      status,
+      purpose,
+      q: search,
+    }))
+      if (v) p.set(k, v);
+    api<{ items: typeof calendarRows }>("/exam-studio/calendar?" + p, {
+      signal: c.signal,
+    })
+      .then((d) => {
+        if (!c.signal.aborted) setCalendarRows(d.items);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(failure(e));
+      });
+    return () => c.abort();
+  }, [
+    catalog,
+    view,
+    calendar,
+    month,
+    subject,
+    term,
+    classId,
+    status,
+    purpose,
+    search,
+    revision,
+  ]);
+  async function perform(fn: () => Promise<unknown>, message = "Saqlandi.") {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      setNotice(message);
+      refresh();
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function choose(id: string) {
+    setSelected(id);
+    setDetail(null);
+    setStudentClass("");
+    setStudentStatus("");
+    setQueueIndex(0);
+    setNotice("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function done() {
+    setForm(null);
+    setEditing(undefined);
+    refresh();
+    setNotice("Saqlandi.");
+  }
+  async function exportExam(kind: string, variantId?: string) {
+    if (!detail) return;
+    await perform(
+      () => examDownload(detail.exam.id, kind, variantId),
+      "Eksport tayyor.",
+    );
+  }
+  async function rowAction(row: ExamResult, action: "grade" | "retake") {
+    try {
+      setLegacyDetail(await api<ExamDetail>("/exams/" + selected));
+      if (action === "grade") setGrading(row);
+      else setRetake(row);
+    } catch (e) {
+      setError(failure(e));
+    }
+  }
+  function ask(path: string, label: string) {
+    setReason("");
+    setReasonAction({ path, label });
+  }
+  const resetPage = (fn: () => void) => {
+    fn();
+    setPage(1);
+  };
+  const label =
+    view === "questions"
+      ? "Savollar banki"
+      : view === "results"
+        ? "Natijalar"
+        : "Imtihonlar ro‘yxati";
+  const e = detail?.exam,
+    stats = detail?.stats,
+    queue = detail?.queue[queueIndex],
+    all = data?.items || [],
+    sum = data?.summary,
+    resultsAverage = all.filter((e) => e.stats.average !== null),
+    avg = resultsAverage.length
+      ? resultsAverage.reduce((n, e) => n + (e.stats.average || 0), 0) /
+        resultsAverage.length
+      : null;
+  if (catalog && !catalog.canCreate) return <>{fallback}</>;
+  return (
+    <div className={s.studio}>
+      <nav className={s.flow} aria-label="Imtihon bo‘limlari">
+        <Link
+          href="/dashboard/exams/questions"
+          aria-current={view === "questions" ? "page" : undefined}
+        >
+          Savollar banki
+        </Link>
+        <span>→</span>
+        <Link
+          href="/dashboard/exams"
+          aria-current={view === "list" ? "page" : undefined}
+        >
+          Imtihonlar ro‘yxati
+        </Link>
+        <span>→</span>
+        <Link
+          href="/dashboard/exams/results"
+          aria-current={view === "results" ? "page" : undefined}
+        >
+          Natijalar
+        </Link>
+        <span>→</span>
+        <Link href="/dashboard/journal">Elektron jurnal</Link>
+      </nav>
+      <div className={s.breadcrumb}>
+        <span>Imtihonlar</span>
+        <span>›</span>
+        {selected ? (
+          <>
+            <button
+              className={s.subtle}
+              onClick={() => {
+                setSelected("");
+                setDetail(null);
+              }}
+            >
+              Natijalar
+            </button>
+            <span>›</span>
+            <span>{e?.name || "Yuklanmoqda…"}</span>
+          </>
+        ) : (
+          <span>{label}</span>
+        )}
+      </div>
+      {error && (
+        <div className={`${s.alert} ${s.error}`} role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className={`${s.alert} ${s.success}`} role="status">
+          {notice}
+        </div>
+      )}
+      {!catalog ? (
+        <div className={s.empty}>
+          {error ? "Bo‘lim ochilmadi." : "Imtihonlar yuklanmoqda…"}
+        </div>
+      ) : selected ? (
+        !detail ? (
+          <div className={s.empty}>Natijalar ochilmoqda…</div>
+        ) : (
+          <>
+            <header className={s.header}>
+              <div>
+                <h1>{e!.name}</h1>
+                <p>
+                  {detail.scopes.map((c) => c.name).join(", ")} ·{" "}
+                  {dateTime(e!.startsAt, true)} ·{" "}
+                  {e!.mode === "ONLINE" ? "onlayn" : "qog‘ozda"} ·{" "}
+                  {detail.questionCount} savol · {detail.maxPoints} ball ·{" "}
+                  {e!.duration} daqiqa
+                </p>
+              </div>
+              <div className={s.actions}>
+                <details className={s.rowMenu}>
+                  <summary className={s.button}>Eksport (Excel / PDF)</summary>
+                  <div className={s.menu}>
+                    <button onClick={() => void exportExam("RESULTS_XLSX")}>
+                      Excel
+                    </button>
+                    <button onClick={() => void exportExam("RESULTS_PDF")}>
+                      PDF
+                    </button>
+                    {detail.variants?.map((v) => (
+                      <Fragment key={v.id}>
+                        <button
+                          onClick={() => void exportExam("QUESTIONS", v.id)}
+                        >
+                          {v.name} · Savollar PDF
+                        </button>
+                        <button
+                          onClick={() => void exportExam("ANSWER_SHEET", v.id)}
+                        >
+                          Javob varaqasi PDF
+                        </button>
+                        {detail.manage && (
+                          <button onClick={() => void exportExam("KEY", v.id)}>
+                            Javob kaliti PDF
+                          </button>
+                        )}
+                      </Fragment>
+                    ))}
+                  </div>
+                </details>
+                <StudioButton
+                  onClick={() =>
+                    document
+                      .getElementById("exam-manual-grading")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                  }
+                >
+                  Qo‘lda baholash ({detail.queue.length})
+                </StudioButton>
+                {e!.status === "DRAFT" && e!.settings.selection && (
+                  <StudioButton onClick={() => setForm("edit")}>
+                    Qoralamani tahrirlash
+                  </StudioButton>
+                )}
+                {detail.manage && e!.status === "DRAFT" ? (
+                  <StudioButton
+                    primary
+                    onClick={() => ask("plan", "Imtihonni nashr etish")}
+                  >
+                    Nashr etish
+                  </StudioButton>
+                ) : detail.manage && e!.status === "PLANNED" ? (
+                  <StudioButton
+                    primary
+                    disabled={new Date(e!.endsAt) > new Date()}
+                    onClick={() => ask("grading", "Baholashni ochish")}
+                  >
+                    Baholashni ochish
+                  </StudioButton>
+                ) : detail.manage && e!.status === "GRADING" ? (
+                  <StudioButton
+                    primary
+                    disabled={
+                      !!detail.queue.length ||
+                      detail.rows.some(
+                        (r) => !["GRADED", "ABSENT"].includes(r.state),
+                      ) ||
+                      busy
+                    }
+                    onClick={() =>
+                      ask(
+                        "transfer",
+                        e!.countInJournal
+                          ? "Jurnalga o‘tkazish"
+                          : "Natijalarni tasdiqlash",
+                      )
+                    }
+                  >
+                    {e!.countInJournal
+                      ? "Jurnalga o‘tkazish"
+                      : "Natijalarni tasdiqlash"}
+                  </StudioButton>
+                ) : detail.manage && e!.status === "APPROVED" ? (
+                  <StudioButton
+                    primary
+                    onClick={() => ask("publish", "Natijalarni e’lon qilish")}
+                  >
+                    E’lon qilish
+                  </StudioButton>
+                ) : detail.transferred ? (
+                  <Badge tone="green">Jurnalga o‘tkazildi ✓</Badge>
+                ) : null}
+              </div>
+            </header>
+            <div className={`${s.stats} ${s.five}`}>
+              <Stat
+                label="Qatnashdi"
+                value={`${stats!.participated} / ${stats!.total}`}
+              />
+              <Stat
+                label="O‘rtacha ball"
+                value={number(stats!.average)}
+                tone="textBlue"
+              />
+              <Stat
+                label="Eng yuqori"
+                value={number(stats!.highest)}
+                tone="textGreen"
+              />
+              <Stat
+                label="Eng past"
+                value={number(stats!.lowest)}
+                tone="textRed"
+              />
+              <Stat
+                label="O‘tish bali (56) dan o‘tdi"
+                value={
+                  stats!.graded
+                    ? Math.round((stats!.passed * 100) / stats!.graded) + "%"
+                    : "—"
+                }
+                note={`${stats!.passed} / ${stats!.graded}`}
+              />
+            </div>
+            <div className={s.detailGrid}>
+              <section className={s.panel}>
+                <div className={s.panelHeading}>
+                  <h2>Ball taqsimoti</h2>
+                  <small>{stats!.graded} o‘quvchi</small>
+                </div>
+                <div className={s.chart}>
+                  {detail.distribution.map((v, i) => (
+                    <div className={s.chartCol} key={i}>
+                      <b>{v}</b>
+                      <div
+                        style={{
+                          height: Math.max(
+                            2,
+                            (v / Math.max(1, ...detail.distribution)) * 160,
+                          ),
+                          background: colors[i],
+                        }}
+                      />
+                      <span>{bins[i]}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className={s.classCompare}>
+                  <h3 className={s.muted}>Sinflar taqqoslash</h3>
+                  {detail.classes.map((c, i) => (
+                    <div className={s.classBar} key={c.code}>
+                      <span>{c.code}</span>
+                      <div>
+                        <i
+                          style={{
+                            width: (c.average || 0) + "%",
+                            background: colors[i % 2 ? 2 : 3],
+                          }}
+                        />
+                      </div>
+                      <span>{number(c.average)}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className={s.panel}>
+                <div className={s.panelHeading}>
+                  <h2>Savollar tahlili</h2>
+                  <small>to‘g‘ri javob foizi</small>
+                </div>
+                <p className={s.analysisLabel}>Eng qiyin savollar</p>
+                {[...detail.questionAnalysis]
+                  .filter((q) => q.correctPercent !== null)
+                  .sort((a, b) => a.correctPercent! - b.correctPercent!)
+                  .slice(0, 3)
+                  .map((q, i) => (
+                    <div className={s.analysisRow} key={q.id}>
+                      <span>
+                        №
+                        {detail.questionAnalysis.findIndex(
+                          (a) => a.id === q.id,
+                        ) + 1}{" "}
+                        · {q.text}
+                      </span>
+                      <Badge tone={q.correctPercent! < 40 ? "red" : "amber"}>
+                        {q.correctPercent}%
+                      </Badge>
+                    </div>
+                  ))}
+                <p className={s.analysisLabel}>Eng oson savollar</p>
+                {[...detail.questionAnalysis]
+                  .filter((q) => q.correctPercent !== null)
+                  .sort((a, b) => b.correctPercent! - a.correctPercent!)
+                  .slice(0, 2)
+                  .map((q) => (
+                    <div className={s.analysisRow} key={q.id}>
+                      <span>
+                        №
+                        {detail.questionAnalysis.findIndex(
+                          (a) => a.id === q.id,
+                        ) + 1}{" "}
+                        · {q.text}
+                      </span>
+                      <Badge tone="green">{q.correctPercent}%</Badge>
+                    </div>
+                  ))}
+                {!detail.questionAnalysis.some(
+                  (q) => q.correctPercent !== null,
+                ) && <p className={s.empty}>Baholangan javoblar hali yo‘q.</p>}
+                <p className={s.note}>
+                  Past foizli savollarni mavzuni qayta tushuntirish uchun
+                  ishlating.
+                </p>
+              </section>
+              <section
+                className={`${s.panel} ${s.grading}`}
+                id="exam-manual-grading"
+              >
+                <div className={s.panelHeading}>
+                  <h2>Qo‘lda baholash</h2>
+                  <Badge tone="amber">
+                    {queue ? queueIndex + 1 : 0} / {detail.queue.length}
+                  </Badge>
+                </div>
+                {queue ? (
+                  <>
+                    <p className={s.muted}>
+                      Ochiq savol · {queue.maxPoints} ball
+                    </p>
+                    <h3>{queue.text}</h3>
+                    <strong className={s.muted}>
+                      {queue.student} · {queue.classCode} javobi
+                    </strong>
+                    <div className={s.answerBox}>{queue.answer}</div>
+                    <p className={s.muted}>Ball</p>
+                    <div className={s.scores}>
+                      {queue.maxPoints <= 10 ? (
+                        Array.from({ length: queue.maxPoints + 1 }, (_, n) => (
+                          <button
+                            key={n}
+                            className={score === n ? s.chosen : ""}
+                            onClick={() => setScore(n)}
+                          >
+                            {n}
+                          </button>
+                        ))
+                      ) : (
+                        <input
+                          aria-label="Javob bali"
+                          type="number"
+                          min={0}
+                          max={queue.maxPoints}
+                          value={score ?? ""}
+                          onChange={(ev) =>
+                            setScore(
+                              ev.target.value === ""
+                                ? null
+                                : Number(ev.target.value),
+                            )
+                          }
+                        />
+                      )}
+                    </div>
+                    <div className={s.actions}>
+                      <StudioButton
+                        disabled={queueIndex === 0 || busy}
+                        onClick={() => {
+                          setQueueIndex((n) => n - 1);
+                          setScore(null);
+                        }}
+                      >
+                        ‹ Oldingi
+                      </StudioButton>
+                      <StudioButton
+                        primary
+                        disabled={score === null || busy}
+                        onClick={() =>
+                          void perform(
+                            () =>
+                              post("/exam-studio/" + e!.id + "/grade", {
+                                attemptId: queue.attemptId,
+                                questionId: queue.questionId,
+                                version: queue.version,
+                                points: score,
+                              }),
+                            "Javob baholandi.",
+                          )
+                        }
+                      >
+                        Saqlash va keyingi ›
+                      </StudioButton>
+                    </div>
+                  </>
+                ) : (
+                  <p className={s.empty}>Ochiq javoblar baholangan. ✓</p>
+                )}
+              </section>
+            </div>
+            <section className={s.panel}>
+              <div className={s.panelHeading}>
+                <h2>O‘quvchilar natijasi</h2>
+                <div className={s.filters}>
+                  <select
+                    aria-label="O‘quvchilar sinfi"
+                    value={studentClass}
+                    onChange={(ev) => setStudentClass(ev.target.value)}
+                  >
+                    <option value="">Sinf</option>
+                    {detail.classes.map((c) => (
+                      <option key={c.code}>{c.code}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Natija holati"
+                    value={studentStatus}
+                    onChange={(ev) => setStudentStatus(ev.target.value)}
+                  >
+                    <option value="">Holat</option>
+                    <option value="GRADED">Baholangan</option>
+                    <option value="PENDING">Baholash kutilmoqda</option>
+                    <option value="ABSENT">Qatnashmadi</option>
+                  </select>
+                </div>
+              </div>
+              <div className={s.tableWrap}>
+                <table className={s.studentTable}>
+                  <thead>
+                    <tr>
+                      {["O‘quvchi", "Sinf", "Ball", "Vaqt", "Holat", ""].map(
+                        (t, i) => (
+                          <th key={i}>{t}</th>
+                        ),
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.rows
+                      .filter(
+                        (r) =>
+                          (!studentClass || r.classCode === studentClass) &&
+                          (!studentStatus || r.state === studentStatus),
+                      )
+                      .map((r) => (
+                        <tr key={r.studentId}>
+                          <td>
+                            <strong>{r.studentName}</strong>
+                          </td>
+                          <td>{r.classCode}</td>
+                          <td>
+                            <strong
+                              className={`${s.studentScore} ${r.percent === null ? "" : r.percent >= 80 ? s.textGreen : r.percent >= 70 ? s.textBlue : r.percent >= 56 ? s.textAmber : s.textRed}`}
+                            >
+                              {number(r.percent)}
+                            </strong>
+                          </td>
+                          <td className={s.muted}>
+                            {r.minutes === null ? "—" : r.minutes + " daq"}
+                            {!!r.focusEvents && (
+                              <small title="Boshqa oynaga o‘tish qaydlari">
+                                {" "}
+                                · ⚑ {r.focusEvents}
+                              </small>
+                            )}
+                          </td>
+                          <td>
+                            <ResultBadge row={r} />
+                          </td>
+                          <td>
+                            {detail.canGrade && (
+                              <details className={s.rowMenu}>
+                                <summary
+                                  aria-label={r.studentName + " amallari"}
+                                >
+                                  ···
+                                </summary>
+                                <div className={s.menu}>
+                                  <button
+                                    onClick={() => void rowAction(r, "grade")}
+                                  >
+                                    {e!.status === "GRADING"
+                                      ? "Baholash / holat"
+                                      : "Urinishlar tarixi"}
+                                  </button>
+                                  {detail.manage &&
+                                    e!.status === "GRADING" &&
+                                    ["ABSENT", "GRADED"].includes(r.state) && (
+                                      <button
+                                        onClick={() =>
+                                          void rowAction(r, "retake")
+                                        }
+                                      >
+                                        Qayta topshirish
+                                      </button>
+                                    )}
+                                </div>
+                              </details>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+              {!detail.rows.length && (
+                <p className={s.empty}>
+                  Nashr etilgach o‘quvchilar ro‘yxati shakllanadi.
+                </p>
+              )}
+              {detail.rows.some((r) => r.state === "ABSENT") && (
+                <p className={s.absence}>
+                  {detail.rows
+                    .filter((r) => r.state === "ABSENT")
+                    .map(
+                      (r) =>
+                        r.studentName +
+                        ": " +
+                        (r.excused
+                          ? "sababli yo‘qlik, qayta topshirish huquqi avtomatik belgilangan."
+                          : "sababsiz yo‘qlik, qayta topshirish zavuch qarori bilan."),
+                    )
+                    .join(" ")}
+                </p>
+              )}
+            </section>
+            <div className={s.foot}>
+              <button
+                className={s.subtle}
+                onClick={() => {
+                  setSelected("");
+                  setDetail(null);
+                }}
+              >
+                ‹ Ro‘yxatga qaytish
+              </button>
+              <div className={s.actions}>
+                {detail.canGrade &&
+                  ["APPROVED", "PUBLISHED"].includes(e!.status) && (
+                    <StudioButton
+                      onClick={() =>
+                        ask("reopen", "Natijani tuzatish uchun qayta ochish")
+                      }
+                    >
+                      Baho tuzatish
+                    </StudioButton>
+                  )}
+                {detail.manage &&
+                  e!.purpose === "LEVEL" &&
+                  ["APPROVED", "PUBLISHED"].includes(e!.status) && (
+                    <StudioButton primary onClick={() => setForm("levels")}>
+                      Daraja guruhlariga uzatish
+                    </StudioButton>
+                  )}
+                {detail.manage &&
+                  ["PUBLISHED", "APPROVED"].includes(e!.status) && (
+                    <StudioButton
+                      onClick={() => ask("archive", "Imtihonni arxivlash")}
+                    >
+                      Arxivlash
+                    </StudioButton>
+                  )}
+                {detail.manage &&
+                  !["CANCELLED", "ARCHIVED"].includes(e!.status) && (
+                    <StudioButton
+                      onClick={() => ask("cancel", "Imtihonni bekor qilish")}
+                    >
+                      Bekor qilish
+                    </StudioButton>
+                  )}
+              </div>
+            </div>
+            <p className={s.note}>
+              {detail.queue.length
+                ? `“Jurnalga o‘tkazish” ${detail.queue.length} ta ochiq javob baholanmaguncha faol bo‘lmaydi. `
+                : ""}
+              Baholar “{purposes[e!.purpose]}” turi bilan Elektron jurnalga
+              o‘tadi{e!.purpose === "QUARTER" ? " (vazni 25%)" : ""}.
+              Tuzatishlar sabab va o‘zgarishlar tarixi bilan saqlanadi.
+            </p>
+          </>
+        )
+      ) : (
+        <>
+          <header className={s.header}>
+            <div>
+              <h1>{label}</h1>
+              <p>
+                {view === "questions"
+                  ? "Fan, sinf va mavzu bo‘yicha savollar to‘plami"
+                  : view === "results"
+                    ? "Imtihon natijalari, tahlil va jurnalga o‘tkazish"
+                    : "Nazorat ishlari, chorak imtihonlari va testlar"}
+              </p>
+            </div>
+            <div className={s.actions}>
+              {view === "questions" ? (
+                <>
+                  <StudioButton onClick={() => setForm("import")}>
+                    Word / Excel import
+                  </StudioButton>
+                  <details className={s.rowMenu}>
+                    <summary className={s.button}>Eksport</summary>
+                    <div className={s.menu}>
+                      <button
+                        onClick={() =>
+                          void perform(
+                            () =>
+                              bankDownload("xlsx", false, {
+                                subjectId: subject,
+                                grade,
+                                topic,
+                                kind,
+                                difficulty,
+                                bankStatus: status,
+                                q: search,
+                              }),
+                            "Excel tayyor.",
+                          )
+                        }
+                      >
+                        Excel (.xlsx)
+                      </button>
+                      <button
+                        onClick={() =>
+                          void perform(
+                            () =>
+                              bankDownload("docx", false, {
+                                subjectId: subject,
+                                grade,
+                                topic,
+                                kind,
+                                difficulty,
+                                bankStatus: status,
+                                q: search,
+                              }),
+                            "Word tayyor.",
+                          )
+                        }
+                      >
+                        Word (.docx)
+                      </button>
+                    </div>
+                  </details>
+                  <StudioButton
+                    primary
+                    onClick={() => {
+                      setEditing(undefined);
+                      setForm("question");
+                    }}
+                  >
+                    + Savol qo‘shish
+                  </StudioButton>
+                </>
+              ) : view === "list" ? (
+                <>
+                  <StudioButton onClick={() => setCalendar((v) => !v)}>
+                    Kalendar
+                  </StudioButton>
+                  <StudioButton primary onClick={() => setForm("exam")}>
+                    + Imtihon yaratish
+                  </StudioButton>
+                </>
+              ) : (
+                <StudioButton
+                  disabled={!all.length}
+                  onClick={() =>
+                    void perform(
+                      () =>
+                        resultsDownload({
+                          q: search,
+                          subjectId: subject,
+                          classId,
+                          purpose,
+                          termId: term,
+                        }),
+                      "Natijalar Excel formatida tayyor.",
+                    )
+                  }
+                >
+                  Eksport
+                </StudioButton>
+              )}
+            </div>
+          </header>
+          {view === "questions" ? (
+            <div className={s.bankLayout}>
+              <aside className={`${s.panel} ${s.tree}`}>
+                <div className={s.treeTitle}>
+                  <h2>Fanlar</h2>
+                  <small>{bank?.totalBank ?? 0} savol</small>
+                </div>
+                <button
+                  className={s.subtle}
+                  onClick={() =>
+                    resetPage(() => {
+                      setSubject("");
+                      setGrade("");
+                      setTopic("");
+                    })
+                  }
+                >
+                  Barcha savollar
+                </button>
+                {(bank?.tree || []).map((f) => (
+                  <details key={f.id} open={subject === f.id || !subject}>
+                    <summary>
+                      <span>{f.name}</span>
+                      <span>{f.count}</span>
+                    </summary>
+                    {f.grades.map((g) => (
+                      <details
+                        key={g.grade}
+                        open={grade === String(g.grade) || !grade}
+                      >
+                        <summary
+                          onClick={() =>
+                            resetPage(() => {
+                              setSubject(f.id);
+                              setGrade(String(g.grade));
+                              setTopic("");
+                            })
+                          }
+                        >
+                          <span>{g.grade}-sinf</span>
+                          <span>{g.count}</span>
+                        </summary>
+                        <div className={s.treeTopics}>
+                          {g.topics.map((t) => (
+                            <button
+                              className={
+                                subject === f.id &&
+                                grade === String(g.grade) &&
+                                topic === t.name
+                                  ? s.treeSelected
+                                  : ""
+                              }
+                              key={t.name}
+                              onClick={() =>
+                                resetPage(() => {
+                                  setSubject(f.id);
+                                  setGrade(String(g.grade));
+                                  setTopic(t.name);
+                                })
+                              }
+                            >
+                              <span>{t.name}</span>
+                              <span>{t.count}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    ))}
+                  </details>
+                ))}
+                <StudioButton
+                  className={s.treeAdd}
+                  onClick={() => {
+                    setEditing(undefined);
+                    setForm("question");
+                  }}
+                >
+                  + Mavzu qo‘shish
+                </StudioButton>
+                {bank?.manage && (
+                  <div className={s.section}>
+                    <button
+                      className={s.subtle}
+                      onClick={() => setForm("policy")}
+                    >
+                      Tasdiqlash sozlamalari
+                    </button>
+                  </div>
+                )}
+              </aside>
+              <section className={s.panel}>
+                <div className={s.bankHeading}>
+                  <h2>
+                    {[
+                      catalog.subjects.find((f) => f.id === subject)?.name,
+                      grade ? grade + "-sinf" : "",
+                      topic,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Barcha savollar"}
+                  </h2>
+                  <small>
+                    {bank?.total ?? 0} savol · tasdiqlangan{" "}
+                    {bank?.approved ?? 0} · qoralama {bank?.drafts ?? 0}
+                  </small>
+                </div>
+                <div className={s.filters}>
+                  <input
+                    aria-label="Savol qidirish"
+                    maxLength={100}
+                    placeholder="Savol matni yoki kodi bo‘yicha qidirish..."
+                    value={search}
+                    onChange={(ev) =>
+                      resetPage(() => setSearch(ev.target.value))
+                    }
+                  />
+                  <Select
+                    label="Tur"
+                    value={kind}
+                    values={questionKinds}
+                    change={(v) => resetPage(() => setKind(v))}
+                  />
+                  <Select
+                    label="Qiyinlik"
+                    value={difficulty}
+                    values={difficulties}
+                    change={(v) => resetPage(() => setDifficulty(v))}
+                  />
+                  <Select
+                    label="Holat"
+                    value={status}
+                    values={bankStates}
+                    change={(v) => resetPage(() => setStatus(v))}
+                  />
+                </div>
+                <div className={s.tableWrap}>
+                  <table className={s.bankTable}>
+                    <thead>
+                      <tr>
+                        {[
+                          "",
+                          "Kod",
+                          "Savol",
+                          "Tur",
+                          "Qiyin",
+                          "Ball",
+                          "Ishlatilgan",
+                          "Holat",
+                          "",
+                        ].map((t, i) => (
+                          <th key={i}>{t}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bank?.items.map((q) => (
+                        <Fragment key={q.id}>
+                          <tr className={expanded === q.id ? s.selected : ""}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={q.code + " ni belgilash"}
+                                checked={checked.includes(q.id)}
+                                onChange={(ev) =>
+                                  setChecked((v) =>
+                                    ev.target.checked
+                                      ? [...v, q.id]
+                                      : v.filter((x) => x !== q.id),
+                                  )
+                                }
+                              />
+                            </td>
+                            <td className={s.code}>{q.code}</td>
+                            <td>
+                              <button
+                                className={s.nameButton}
+                                aria-expanded={expanded === q.id}
+                                onClick={() =>
+                                  setExpanded((v) => (v === q.id ? "" : q.id))
+                                }
+                              >
+                                {q.text}
+                              </button>
+                            </td>
+                            <td className={s.muted}>{questionKinds[q.kind]}</td>
+                            <td>
+                              <Badge
+                                tone={
+                                  q.difficulty === "EASY"
+                                    ? "green"
+                                    : q.difficulty === "HARD"
+                                      ? "red"
+                                      : "blue"
+                                }
+                              >
+                                {difficulties[q.difficulty]}
+                              </Badge>
+                            </td>
+                            <td>{q.maxPoints}</td>
+                            <td className={s.muted}>
+                              {q.used} ·{" "}
+                              {q.correctPercent === null
+                                ? "—"
+                                : q.correctPercent + "%"}
+                              {q.reviewDifficulty && (
+                                <span title="Qiyinlikni qayta ko‘rib chiqing">
+                                  {" "}
+                                  ⚑
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <Badge
+                                tone={
+                                  q.status === "APPROVED"
+                                    ? "green"
+                                    : q.status === "REVIEW"
+                                      ? "amber"
+                                      : "gray"
+                                }
+                              >
+                                {bankStates[q.status]}
+                              </Badge>
+                            </td>
+                            <td>
+                              <details className={s.rowMenu}>
+                                <summary aria-label={q.code + " amallari"}>
+                                  ···
+                                </summary>
+                                <div className={s.menu}>
+                                  {q.canEdit && (
+                                    <button
+                                      onClick={() => {
+                                        setEditing(q);
+                                        setForm("question");
+                                      }}
+                                    >
+                                      Tahrirlash
+                                    </button>
+                                  )}
+                                  {q.canApprove && q.status !== "APPROVED" && (
+                                    <button
+                                      onClick={() =>
+                                        void perform(() =>
+                                          post(
+                                            "/exam-studio/bank/" +
+                                              q.id +
+                                              "/status",
+                                            {
+                                              version: q.version,
+                                              status: "APPROVED",
+                                              reason:
+                                                "Savol tekshirildi va tasdiqlandi",
+                                            },
+                                          ),
+                                        )
+                                      }
+                                    >
+                                      Tasdiqlash
+                                    </button>
+                                  )}
+                                  {q.canEdit && q.status !== "ARCHIVED" && (
+                                    <button
+                                      onClick={() =>
+                                        void perform(() =>
+                                          post(
+                                            "/exam-studio/bank/" +
+                                              q.id +
+                                              "/status",
+                                            {
+                                              version: q.version,
+                                              status: "ARCHIVED",
+                                              reason:
+                                                "Savol bank arxiviga o‘tkazildi",
+                                            },
+                                          ),
+                                        )
+                                      }
+                                    >
+                                      Arxivlash
+                                    </button>
+                                  )}
+                                </div>
+                              </details>
+                            </td>
+                          </tr>
+                          {expanded === q.id && (
+                            <tr className={s.expand}>
+                              <td colSpan={9}>
+                                <div className={s.preview}>
+                                  <div>
+                                    <h3>Savol ko‘rinishi</h3>
+                                    {q.image && (
+                                      <img src={q.image} alt="Savol rasmi" />
+                                    )}
+                                    {q.options.map((v, i) => {
+                                      const correct =
+                                        q.answer === i ||
+                                        (Array.isArray(q.answerData) &&
+                                          q.answerData.includes(i));
+                                      return (
+                                        <div
+                                          key={i}
+                                          className={`${s.option} ${correct ? s.correct : ""}`}
+                                        >
+                                          <b>{String.fromCharCode(65 + i)}</b>
+                                          <span>
+                                            {v}
+                                            {correct ? " ✓ to‘g‘ri javob" : ""}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                    {q.kind === "SHORT" && (
+                                      <p>
+                                        To‘g‘ri javob:{" "}
+                                        {!Array.isArray(q.answerData) &&
+                                          q.answerData?.value}
+                                      </p>
+                                    )}
+                                    {q.kind === "WRITTEN" && (
+                                      <p>Ochiq javob qo‘lda baholanadi.</p>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <h3>Tushuntirish va statistika</h3>
+                                    <p>
+                                      {q.explanation ||
+                                        "Tushuntirish kiritilmagan."}
+                                    </p>
+                                    <div className={s.actions}>
+                                      <Badge tone="blue">
+                                        {q.used} marta ishlatilgan
+                                      </Badge>
+                                      <Badge tone="green">
+                                        {q.correctPercent === null
+                                          ? "Hali javoblar yo‘q"
+                                          : q.correctPercent +
+                                            "% to‘g‘ri javob"}
+                                      </Badge>
+                                    </div>
+                                    {q.reviewDifficulty && (
+                                      <p className={s.warning}>
+                                        To‘g‘ri javob foizi asosida qiyinlikni
+                                        qayta ko‘rib chiqing.
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!bank?.items.length && (
+                  <p className={s.empty}>
+                    {loading
+                      ? "Savollar yuklanmoqda…"
+                      : "Bu mavzuda savollar hali yo‘q. “Savol qo‘shish” orqali boshlang."}
+                  </p>
+                )}
+                <div className={s.foot}>
+                  <span>
+                    {bank?.total
+                      ? `${(page - 1) * 25 + 1}–${Math.min(page * 25, bank.total)} / ${bank.total} savol`
+                      : "0 savol"}
+                  </span>
+                  <div className={s.actions}>
+                    <StudioButton
+                      disabled={!checked.length || busy}
+                      onClick={() =>
+                        void perform(async () => {
+                          for (const id of checked) {
+                            const q = bank?.items.find((q) => q.id === id);
+                            if (q && q.canEdit)
+                              await post(
+                                "/exam-studio/bank/" + id + "/status",
+                                {
+                                  version: q.version,
+                                  status: "ARCHIVED",
+                                  reason: "Belgilangan savollar arxivlandi",
+                                },
+                              );
+                          }
+                          setChecked([]);
+                        })
+                      }
+                    >
+                      Belgilanganlarni: arxivlash
+                    </StudioButton>
+                    <Pager
+                      page={page}
+                      hasNext={!!bank?.hasNext}
+                      setPage={setPage}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <>
+              <div className={s.stats}>
+                {view === "list" ? (
+                  <>
+                    <Stat label="Rejalashtirilgan" value={sum?.planned ?? 0} />
+                    <Stat
+                      label="Bugun"
+                      value={sum?.today ?? 0}
+                      note={`${sum?.running ?? 0} ta davom etmoqda`}
+                      tone="textGreen"
+                    />
+                    <Stat
+                      label="Baholash kutilmoqda"
+                      value={sum?.grading ?? 0}
+                      tone="textAmber"
+                      warning
+                    />
+                    <Stat
+                      label="Natijasi e’lon qilingan (chorak)"
+                      value={sum?.published ?? 0}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Stat
+                      label="O‘tkazilgan imtihonlar"
+                      value={data?.resultSummary?.exams ?? data?.total ?? 0}
+                    />
+                    <Stat
+                      label="O‘rtacha ball"
+                      value={number(
+                        data?.resultSummary?.average ??
+                          (avg === null ? null : Math.round(avg * 10) / 10),
+                      )}
+                      note="100 ballik shkala"
+                    />
+                    <Stat
+                      label="Qatnashish"
+                      value={
+                        data?.resultSummary
+                          ? data.resultSummary.total
+                            ? Math.round(
+                                (data.resultSummary.participated * 100) /
+                                  data.resultSummary.total,
+                              ) + "%"
+                            : "—"
+                          : all.reduce((n, e) => n + e.stats.total, 0)
+                            ? Math.round(
+                                (all.reduce(
+                                  (n, e) => n + e.stats.participated,
+                                  0,
+                                ) *
+                                  100) /
+                                  all.reduce((n, e) => n + e.stats.total, 0),
+                              ) + "%"
+                            : "—"
+                      }
+                      tone="textGreen"
+                    />
+                    <Stat
+                      label="Baholash kutilmoqda"
+                      value={sum?.grading ?? 0}
+                      note={`${data?.resultSummary?.pending ?? all.reduce((n, e) => n + e.stats.pending, 0)} ta ochiq javob`}
+                      tone="textAmber"
+                      warning
+                    />
+                  </>
+                )}
+              </div>
+              <section className={s.panel}>
+                {view === "list" && (
+                  <div className={s.tabs}>
+                    <button
+                      className={!calendar ? s.activeTab : ""}
+                      onClick={() => setCalendar(false)}
+                    >
+                      Ro‘yxat
+                    </button>
+                    <button
+                      className={calendar ? s.activeTab : ""}
+                      onClick={() => setCalendar(true)}
+                    >
+                      Kalendar
+                    </button>
+                  </div>
+                )}
+                <div className={s.filters}>
+                  <input
+                    maxLength={100}
+                    aria-label="Imtihon qidirish"
+                    placeholder="Imtihon nomi bo‘yicha qidirish..."
+                    value={search}
+                    onChange={(ev) =>
+                      resetPage(() => setSearch(ev.target.value))
+                    }
+                  />
+                  <Select
+                    label="Tur"
+                    value={purpose}
+                    values={purposes}
+                    change={(v) => resetPage(() => setPurpose(v))}
+                  />
+                  <Select
+                    label="Fan"
+                    value={subject}
+                    values={Object.fromEntries(
+                      catalog.subjects.map((f) => [f.id, f.name]),
+                    )}
+                    change={(v) =>
+                      resetPage(() => {
+                        setSubject(v);
+                        setClassId("");
+                      })
+                    }
+                  />
+                  <Select
+                    label="Sinf"
+                    value={classId}
+                    values={Object.fromEntries(
+                      catalog.courses
+                        .filter((c) => !subject || c.subjectId === subject)
+                        .map((c) => [c.id, c.name]),
+                    )}
+                    change={(v) => resetPage(() => setClassId(v))}
+                  />
+                  {view === "list" && (
+                    <Select
+                      label="Holat"
+                      value={status}
+                      values={{
+                        DRAFT: "Qoralama",
+                        PLANNED: "Rejalashtirilgan",
+                        GRADING: "Baholash kutilmoqda",
+                        APPROVED: "Tasdiqlangan",
+                        PUBLISHED: "E’lon qilindi",
+                        CANCELLED: "Bekor qilingan",
+                        ARCHIVED: "Arxiv",
+                      }}
+                      change={(v) => resetPage(() => setStatus(v))}
+                    />
+                  )}
+                  <Select
+                    label="Chorak"
+                    value={term}
+                    values={Object.fromEntries(
+                      catalog.terms.map((t) => [t.id, t.name]),
+                    )}
+                    change={(v) => resetPage(() => setTerm(v))}
+                  />
+                </div>
+                {view === "list" && (
+                  <div className={s.pills}>
+                    {[
+                      ["ALL", "Hammasi", data?.total ?? 0],
+                      ["TODAY", "Bugun", sum?.today ?? 0],
+                      ["PLANNED", "Rejalashtirilgan", sum?.planned ?? 0],
+                      ["GRADING", "Baholash kutilmoqda", sum?.grading ?? 0],
+                      ["PUBLISHED", "E’lon qilingan", sum?.published ?? 0],
+                    ].map(([v, t, n]) => (
+                      <button
+                        key={v}
+                        className={`${s.pill} ${tab === v ? s.pillActive : ""}`}
+                        onClick={() => resetPage(() => setTab(String(v)))}
+                      >
+                        {t} {n}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {calendar && view === "list" ? (
+                  <>
+                    <div className={s.panelHeading}>
+                      <h2>Imtihonlar kalendari</h2>
+                      <input
+                        style={{ width: 170 }}
+                        type="month"
+                        aria-label="Kalendar oyi"
+                        value={month}
+                        onChange={(ev) => setMonth(ev.target.value)}
+                      />
+                    </div>
+                    <Calendar
+                      rows={calendarRows}
+                      month={month}
+                      choose={choose}
+                    />
+                  </>
+                ) : (
+                  <div className={s.tableWrap}>
+                    <table className={s.listTable}>
+                      <thead>
+                        <tr>
+                          {(view === "results"
+                            ? [
+                                "Imtihon",
+                                "Sinf",
+                                "Sana",
+                                "Qatnashdi",
+                                "O‘rtacha",
+                                "Taqsimot",
+                                "Holat",
+                                "",
+                              ]
+                            : [
+                                "Imtihon",
+                                "Fan",
+                                "Sinf",
+                                "Sana va vaqt",
+                                "Davom",
+                                "Shakl",
+                                "Savol · ball",
+                                "Holat",
+                                "",
+                              ]
+                          ).map((t, i) => (
+                            <th key={i}>{t}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {all.map((row) => (
+                          <tr
+                            key={row.id}
+                            className={
+                              row.status === "PLANNED" &&
+                              new Date(row.startsAt) <= new Date() &&
+                              new Date(row.endsAt) > new Date()
+                                ? s.running
+                                : ""
+                            }
+                          >
+                            <td>
+                              <button
+                                className={s.nameButton}
+                                onClick={() => choose(row.id)}
+                              >
+                                {row.name}
+                              </button>
+                              {view === "list" && (
+                                <Badge
+                                  tone={
+                                    row.purpose === "QUARTER"
+                                      ? "purple"
+                                      : row.purpose === "LEVEL"
+                                        ? "amber"
+                                        : row.purpose === "PRACTICE"
+                                          ? "gray"
+                                          : "blue"
+                                  }
+                                >
+                                  {purposes[row.purpose]}
+                                </Badge>
+                              )}
+                            </td>
+                            {view === "results" ? (
+                              <>
+                                <td>
+                                  {row.scopes.map((c) => c.name).join(", ")}
+                                </td>
+                                <td className={s.muted}>
+                                  {dateTime(row.startsAt).split(" · ")[0]}
+                                </td>
+                                <td>
+                                  {row.stats.participated} / {row.stats.total}
+                                </td>
+                                <td>
+                                  <strong
+                                    className={
+                                      row.stats.average !== null &&
+                                      row.stats.average < 65
+                                        ? s.textRed
+                                        : row.stats.average !== null &&
+                                            row.stats.average < 75
+                                          ? s.textAmber
+                                          : s.textGreen
+                                    }
+                                  >
+                                    {number(row.stats.average)}
+                                  </strong>
+                                </td>
+                                <td>
+                                  <MiniBars values={row.distribution} />
+                                </td>
+                                <td>
+                                  <Badge
+                                    tone={
+                                      row.status === "GRADING"
+                                        ? "amber"
+                                        : row.transferred
+                                          ? "green"
+                                          : "blue"
+                                    }
+                                  >
+                                    {row.status === "GRADING"
+                                      ? "Baholash kutilmoqda"
+                                      : row.transferred
+                                        ? "Jurnalga o‘tkazildi ✓"
+                                        : "Jurnalga o‘tkazilmagan"}
+                                  </Badge>
+                                </td>
+                                <td>
+                                  <button
+                                    className={s.subtle}
+                                    onClick={() => choose(row.id)}
+                                  >
+                                    Ochish →
+                                  </button>
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td>{row.subject}</td>
+                                <td>
+                                  {row.scopes.map((c) => c.name).join(", ")}
+                                </td>
+                                <td>{dateTime(row.startsAt)}</td>
+                                <td className={s.muted}>{row.duration} daq</td>
+                                <td className={s.muted}>
+                                  {row.mode === "ONLINE"
+                                    ? "Onlayn"
+                                    : "Qog‘ozda"}
+                                </td>
+                                <td className={s.muted}>
+                                  {row.questionCount} · {row.maxPoints}
+                                </td>
+                                <td>
+                                  <ExamBadge row={row} />
+                                </td>
+                                <td>
+                                  <button
+                                    className={s.ellipsis}
+                                    aria-label={row.name + " ni ochish"}
+                                    onClick={() => choose(row.id)}
+                                  >
+                                    ···
+                                  </button>
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {!all.length && (
+                  <p className={s.empty}>
+                    {loading
+                      ? "Imtihonlar yuklanmoqda…"
+                      : "Filtrga mos imtihon topilmadi."}
+                  </p>
+                )}
+                <div className={s.foot}>
+                  {view === "results" ? (
+                    <Legend />
+                  ) : (
+                    <span>
+                      {data?.total
+                        ? `${(page - 1) * 25 + 1}–${Math.min(page * 25, data.total)} / ${data.total} imtihon`
+                        : "0 imtihon"}
+                    </span>
+                  )}
+                  <Pager
+                    page={page}
+                    hasNext={!!data?.hasNext}
+                    setPage={setPage}
+                  />
+                </div>
+              </section>
+            </>
+          )}
+          <p className={s.note}>
+            {view === "questions"
+              ? "Tizim savol statistikasini avtomatik yig‘adi: nechta imtihonda ishlatilgan va necha foiz o‘quvchi to‘g‘ri javob bergan. Ishlatilgan savollar arxivlanadi, tarixi saqlanadi."
+              : view === "results"
+                ? "Natija “Jurnalga o‘tkazish” bosilgach imtihon turiga mos baho sifatida Elektron jurnalga tushadi. Ochiq javoblar baholanmaguncha o‘tkazib bo‘lmaydi."
+                : "Imtihon “Nashr etish” bosilgach o‘quvchi va ota-onalarga ko‘rinadi. Natijalar tanlangan baho turi bo‘yicha Elektron jurnalga o‘tkaziladi."}
+          </p>
+        </>
+      )}
+      {catalog && form === "edit" && detail && (
+        <StudioExamForm
+          catalog={catalog}
+          initial={detail}
+          close={() => setForm(null)}
+          saved={(id) => {
+            done();
+            choose(id);
+          }}
+        />
+      )}
+      {catalog && form === "exam" && (
+        <StudioExamForm
+          catalog={catalog}
+          close={() => setForm(null)}
+          saved={(id) => {
+            done();
+            choose(id);
+          }}
+        />
+      )}
+      {catalog && form === "question" && (
+        <StudioQuestionForm
+          catalog={catalog}
+          question={editing}
+          defaults={{ subjectId: subject, grade: Number(grade) || 5, topic }}
+          close={() => setForm(null)}
+          saved={(again) => {
+            refresh();
+            setNotice("Savol saqlandi.");
+            if (!again) {
+              setForm(null);
+              setEditing(undefined);
+            }
+          }}
+        />
+      )}{" "}
+      {form === "levels" && detail && (
+        <StudioLevelTransfer
+          exam={detail.exam}
+          close={() => setForm(null)}
+          saved={done}
+        />
+      )}{" "}
+      {form === "policy" && bank && (
+        <StudioPolicy
+          policy={bank.policy}
+          close={() => setForm(null)}
+          saved={done}
+        />
+      )}{" "}
+      {form === "import" && (
+        <StudioImport close={() => setForm(null)} saved={done} />
+      )}
+      {legacyDetail && grading && (
+        <ExamGradeDialog
+          detail={legacyDetail}
+          row={grading}
+          close={() => setGrading(null)}
+          saved={() => {
+            setGrading(null);
+            refresh();
+          }}
+        />
+      )}
+      {retake && (
+        <RetakeDialog
+          examId={selected}
+          row={retake}
+          close={() => setRetake(null)}
+          saved={() => {
+            setRetake(null);
+            refresh();
+          }}
+        />
+      )}
+      {reasonAction && detail && (
+        <StudioDialog
+          title={reasonAction.label}
+          close={() => {
+            if (!busy) setReasonAction(null);
+          }}
+        >
+          <form
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void perform(async () => {
+                await post(
+                  (["transfer", "archive", "reopen"].includes(reasonAction.path)
+                    ? "/exam-studio/"
+                    : "/exams/") +
+                    selected +
+                    "/" +
+                    reasonAction.path,
+                  { version: detail.exam.version, reason },
+                );
+                setReasonAction(null);
+              }, "Holat yangilandi.");
+            }}
+          >
+            <p className={s.muted}>
+              Amal vakolat va muddat tekshiruvidan o‘tadi, o‘zgarishlar
+              jurnaliga yoziladi.
+            </p>
+            <label className={s.section}>
+              Sabab
+              <textarea
+                autoFocus
+                required
+                minLength={5}
+                maxLength={300}
+                rows={3}
+                value={reason}
+                onChange={(ev) => setReason(ev.target.value)}
+              />
+            </label>
+            <div className={s.modalFooter}>
+              <StudioButton
+                disabled={busy}
+                onClick={() => setReasonAction(null)}
+              >
+                Orqaga
+              </StudioButton>
+              <StudioButton type="submit" primary disabled={busy}>
+                Tasdiqlash
+              </StudioButton>
+            </div>
+          </form>
+        </StudioDialog>
+      )}
+    </div>
+  );
+}
+function Select({
+  label,
+  value,
+  values,
+  change,
+}: {
+  label: string;
+  value: string;
+  values: Record<string, string>;
+  change: (v: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(ev) => change(ev.target.value)}
+    >
+      <option value="">{label} ▾</option>
+      {Object.entries(values).map(([v, t]) => (
+        <option key={v} value={v}>
+          {t}
+        </option>
+      ))}
+    </select>
+  );
+}
+function Pager({
+  page,
+  hasNext,
+  setPage,
+}: {
+  page: number;
+  hasNext: boolean;
+  setPage: (n: number) => void;
+}) {
+  return (
+    <div className={s.actions}>
+      {page > 1 && (
+        <StudioButton onClick={() => setPage(page - 1)}>
+          ← Oldingi 25 ta
+        </StudioButton>
+      )}
+      <StudioButton disabled={!hasNext} onClick={() => setPage(page + 1)}>
+        Keyingi 25 ta →
+      </StudioButton>
+    </div>
+  );
+}
+function ExamBadge({ row }: { row: StudioRow }) {
+  const running =
+    row.status === "PLANNED" &&
+    new Date(row.startsAt) <= new Date() &&
+    new Date(row.endsAt) > new Date();
+  return (
+    <Badge
+      tone={
+        running
+          ? "green"
+          : row.status === "PLANNED"
+            ? "blue"
+            : row.status === "GRADING"
+              ? "amber"
+              : row.status === "PUBLISHED"
+                ? "green"
+                : "gray"
+      }
+    >
+      {running
+        ? "● Davom etmoqda"
+        : (
+            {
+              DRAFT: "Qoralama",
+              PLANNED: "Rejalashtirilgan",
+              GRADING: "Baholash kutilmoqda",
+              APPROVED: "Tasdiqlangan",
+              PUBLISHED: "E’lon qilindi",
+              CANCELLED: "Bekor qilingan",
+              ARCHIVED: "Arxiv",
+            } as Record<string, string>
+          )[row.status]}
+    </Badge>
+  );
+}
+function ResultBadge({ row }: { row: StudioDetail["rows"][number] }) {
+  return (
+    <Badge
+      tone={
+        row.state === "GRADED"
+          ? "green"
+          : row.state === "ABSENT"
+            ? row.excused
+              ? "blue"
+              : "red"
+            : "amber"
+      }
+    >
+      {row.state === "GRADED"
+        ? "Baholangan"
+        : row.state === "ABSENT"
+          ? "Qatnashmadi · " + (row.excused ? "sababli" : "sababsiz")
+          : row.state === "NOT_STARTED"
+            ? "Boshlanmagan"
+            : row.state === "PENDING"
+              ? "Ochiq javob kutilmoqda"
+              : "Topshirmoqda"}
+    </Badge>
+  );
+}
+function Calendar({
+  rows,
+  month,
+  choose,
+}: {
+  rows: Pick<StudioRow, "id" | "name" | "startsAt">[];
+  month: string;
+  choose: (id: string) => void;
+}) {
+  if (!/^\d{4}-\d{2}$/.test(month)) return null;
+  const first = new Date(month + "-01T00:00:00Z"),
+    offset = (first.getUTCDay() + 6) % 7,
+    days = new Date(
+      first.getUTCFullYear(),
+      first.getUTCMonth() + 1,
+      0,
+    ).getDate();
+  return (
+    <div className={s.tableWrap}>
+      <div className={s.calendar}>
+        {["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"].map((d) => (
+          <div key={d} className={`${s.day} ${s.calendarHead}`}>
+            {d}
+          </div>
+        ))}
+        {Array.from({ length: offset + days }, (_, i) => (
+          <div key={i} className={s.day}>
+            {i >= offset && (
+              <>
+                <strong>{i - offset + 1}</strong>
+                {rows
+                  .filter((r) => {
+                    const day = new Date(
+                      new Date(r.startsAt).getTime() + 5 * 3600000,
+                    )
+                      .toISOString()
+                      .slice(0, 10);
+                    return (
+                      day ===
+                      month + "-" + String(i - offset + 1).padStart(2, "0")
+                    );
+                  })
+                  .map((r) => (
+                    <button key={r.id} onClick={() => choose(r.id)}>
+                      {dateTime(r.startsAt).split(" · ")[1]} · {r.name}
+                    </button>
+                  ))}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

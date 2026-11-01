@@ -35,15 +35,15 @@ export class ExamExports {
                     for (let i = 0; i < questions.length; i++) {
                         const q = questions[i];
                         if (b.kind === 'KEY')
-                            lines.push((i + 1) + '. ' + (q.kind === 'CHOICE' ? String.fromCharCode(65 + (q.answer ?? 0)) : 'O‘qituvchi baholaydi') + ' · ' + q.maxPoints + ' ball');
+                            lines.push((i + 1) + '. ' + (['CHOICE','BOOLEAN'].includes(q.kind) ? String.fromCharCode(65 + (q.answer ?? 0)) : q.kind==='MULTI'?(q.answerData as number[]).map(n=>String.fromCharCode(65+n)).join(', '):q.kind==='SHORT'?(q.answerData as {value:string}).value:'O‘qituvchi baholaydi') + ' · ' + q.maxPoints + ' ball');
                         else if (b.kind === 'ANSWER_SHEET') {
-                            lines.push((i + 1) + '. ' + (q.kind === 'CHOICE' ? q.options.map((_, n) => String.fromCharCode(65 + n) + ' [  ]').join('   ') : '__________________________________________________'));
+                            lines.push((i + 1) + '. ' + (q.options.length ? q.options.map((_, n) => String.fromCharCode(65 + n) + ' [  ]').join('   ') : '__________________________________________________'));
                             if (q.kind === 'WRITTEN')
                                 lines.push('__________________________________________________', '__________________________________________________');
                         }
                         else {
                             lines.push('', (i + 1) + '. ' + q.text + ' (' + q.maxPoints + ' ball)');
-                            if (q.kind === 'CHOICE')
+                            if (q.options.length)
                                 lines.push(...q.options.map((o, n) => String.fromCharCode(65 + n) + ') ' + o));
                             else
                                 lines.push('__________________________________________________');
@@ -60,8 +60,9 @@ export class ExamExports {
                         rows = await this.exams.resultRows(tx, e, scopes);
                     }
                     else {
+                        if((e.settings as any)?.visibility==='HIDDEN')throw new ForbiddenException();
                         const publication = await tx.examDecision.findFirst({ where: { schoolId: r.actor.schoolId, examId: id, kind: 'PUBLISHED' }, orderBy: { revision: 'desc' } });
-                        rows = ((publication?.snapshot || []) as unknown as ExamResultRow[]).filter(row => a.studentIds.includes(row.studentId));
+                        rows = (e.settings as any)?.visibility==='IMMEDIATE'?(await this.exams.resultRows(tx,e)).filter(row=>a.studentIds.includes(row.studentId)&&row.state==='GRADED'):((publication?.snapshot || []) as unknown as ExamResultRow[]).filter(row => a.studentIds.includes(row.studentId));
                     }
                     if (b.kind === 'RESULTS_XLSX') {
                         const data = [['Sinf', 'O‘quvchi raqami', 'O‘quvchi', 'Holat', 'Urinish', 'Ball', 'Foiz'], ...rows.map(row => [row.classCode, row.studentNo, row.studentName, row.state, row.number === null ? '' : String(row.number), row.rawScore === null ? '' : String(row.rawScore), row.percent === null ? '' : String(row.percent)])];

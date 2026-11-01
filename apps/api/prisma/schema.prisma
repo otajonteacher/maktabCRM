@@ -620,6 +620,7 @@ model StaffSubject {
   staff StaffProfile @relation(fields: [staffId, schoolId], references: [id, schoolId], onDelete: Restrict)
   subjectId String @db.Uuid
   subject Subject @relation(fields: [subjectId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  approveQuestions Boolean @default(false)
   active Boolean @default(true)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   endedAt DateTime? @db.Timestamptz(3)
@@ -1324,6 +1325,11 @@ model FinancePaymentDraft {
 }
 
 model ExamQuestion {
+  code String @default(dbgenerated("exam_next_question_code()"))
+  status String @default("APPROVED")
+  explanation String @default("")
+  answerData Json @default("null")
+  image String?
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   subjectId String @db.Uuid
@@ -1340,9 +1346,11 @@ model ExamQuestion {
   createdById String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([id, schoolId])
+  @@unique([schoolId,code])
   @@index([schoolId, subjectId, grade, active])
 }
 model Exam {
+  settings Json @default("{}")
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   requestKey String @db.Uuid
@@ -1725,4 +1733,22 @@ model SchoolClosure {
  cancelledAt DateTime? @db.Timestamptz(3)
  version Int @default(0)
  @@index([schoolId,startDate,endDate])
+}
+
+model ExamBankPolicy {
+ schoolId String @id
+ requireApproval Boolean @default(true)
+ version Int @default(0)
+}
+model ExamBankImport {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ actorId String @db.Uuid
+ sessionId String @db.Uuid
+ securityVersion Int
+ payload String?
+ status String @default("READY")
+ expiresAt DateTime @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@index([schoolId,actorId,expiresAt])
 }

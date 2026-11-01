@@ -65,7 +65,9 @@ export const SCHEDULE_TEMPLATE_VERSION = "maktabcrm:schedule:v1";
 export const CATALOG_HEADERS = {classes:["Sinf bosqichi","Sinf belgisi","Sig‘imi (24)","Smena","Xona kodi","O‘qituvchi kodi","Ta’lim tili","Holati"],subjects:["Fan nomi","Holati"],rooms:["Xona nomi","Xona sig‘imi","Xona turi","Biriktirilgan sinf","Holati"]};
 export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+kind+":v1";
 export const ASSIGNMENT_HEADERS=["Sinf kodi","Fan kodi","O‘qituvchi kodi","Haftalik soat","Boshlanish sanasi","Tugash sanasi","Ikkinchi o‘qituvchi kodi","Ikkinchi o‘qituvchi soati"];
+export const EXAM_BANK_HEADERS=["Fan kodi","Sinf","Mavzu","Tur","Savol","A","B","C","D","E","F","To‘g‘ri javob","Qiyinlik","Ball","Tushuntirish"];
 type ImportKind =
+ | "exam-questions"
   | "assignments"
   | "level-results"
   | "staff"
@@ -79,6 +81,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==='exam-questions')return {headers:EXAM_BANK_HEADERS,version:"maktabcrm:exam-questions:v1"};
   if(kind==='assignments')return {headers:ASSIGNMENT_HEADERS,version:"maktabcrm:assignments:v1"};
   if(kind==="level-results")return {headers:["O‘quvchi kodi","Daraja","Ball"],version:"maktabcrm:level-results:v1"};
   if(kind==="pupils")return {headers:PUPIL_HEADERS,version:PUPIL_TEMPLATE_VERSION};
@@ -117,6 +120,7 @@ export function templateParts(
   kind: ImportKind = "teachers",
 ): Record<string, string> {
   const { headers, version } = schema(kind);
+  if(kind==='exam-questions')return workbookParts([{name:'Yoriqnoma',xml:worksheet([[version],['Malumotlar varag‘ini to‘ldiring. 500 qatorgacha. Fan kodi ilovadagi kod bilan bir xil bo‘lsin.'],['Tur: CHOICE, MULTI, BOOLEAN, SHORT, WRITTEN. Javob: A (bitta), A,C (ko‘p), A/B (to‘g‘ri/noto‘g‘ri), matn (qisqa).'],['Qiyinlik: EASY, MEDIUM, HARD. Sinf 1–11, ball 1–1000. Savollar qoralama bo‘lib tushadi.']],[110])},{name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>25))},{name:'Namuna',xml:worksheet([headers,['MATH','5','Kasrlar','CHOICE','Qaysi kasr eng katta?','2/3','3/5','5/8','Hammasi teng','','','A','EASY','1','Umumiy maxrajga keltiring.']],headers.map(()=>25))}],1);
   if(kind==='assignments')return workbookParts([
  {name:'Yoriqnoma',xml:worksheet([[version],['Faqat Malumotlar varag‘i. 200 qatorgacha; barcha kataklar matn. Formula, makros va tashqi bog‘lanishlar taqiqlangan.'],['Mavjud sinf, fan va xodim kodlari. Sana YYYY-MM-DD. Haftalik soat birinchi o‘qituvchining soati; ikkinchi ixtiyoriy. Jami 1–30.'],['Amaldagi biriktirishlar almashtirilishidan oldin natijani ko‘rib, alohida tasdiqlang. Guruhlar o‘z bo‘limida boshqariladi.']],[110])},
  {name:'Malumotlar',xml:worksheet([headers,...rows],headers.map(()=>26))},

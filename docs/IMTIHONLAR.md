@@ -1,47 +1,76 @@
 # Imtihonlar bo‘limi
 
-## Qamrov
+## Sahifalar va bog‘lanish
 
-Direktor menyusi: **Imtihonlar ro‘yxati / Savollar banki / Natijalar**. O‘qituvchi o‘ziga biriktirilgan imtihonlarni, o‘quvchi o‘z imtihonlarini, ota-ona amaldagi bog‘lanish bo‘yicha farzandining e’lon qilingan natijasini ko‘radi. Yordamchi va buxgalterga standart holatda ruxsat berilmaydi.
+`/dashboard/exams` — imtihonlar ro‘yxati va kalendar; `/dashboard/exams/questions` — savollar banki; `/dashboard/exams/results` — natijalar. Imtihon yaratish va savol qo‘shish katta oynada, natijaning batafsil ko‘rinishi ro‘yxatdan ochiladi. Oltita namuna asosidagi ranglar, kartalar, jadvallar, fanlar daraxti va baholash paneli shu bo‘limning CSS moduli bilan berilgan. Bosh sahifa dizayni o‘zgarmaydi. Rasmlardagi sonlar ishlab chiqarish bazasiga yozilmaydi.
 
-Qog‘oz va onlayn usullar, bitta javobli test va yozma savollar, qo‘lda yoki kriptografik tasodifiy variant tuzish, butun sinf/sinf guruhi/daraja guruhi, PDF savollar/javob varaqasi/kalit/natijalar va Excel natijalar qo‘llanadi. Kirish, oraliq, choraklik, yillik va boshqa tur tanlanadi. Manba — mavjud sinf/guruhning fan rejasi va o‘qituvchi biriktiruvi; qabul qilinmagan, sinfga kirmagan nomzodlar uchun alohida qabul oqimi yaratilmaydi.
+Oqim: **Savollar banki → Imtihonlar → Natijalar → Elektron jurnal**.
 
-## Ish tartibi
+## Vakolatlar
 
-1. Savollar bankiga fan, sinf darajasi, mavzu, murakkablik, tur va maksimal ball bilan savol kiriting. Yozma savolga avtomatik to‘g‘ri javob belgilanmaydi. Tahrir avvalgi imtihon variantini almashtirmaydi.
-2. Imtihon qoralamasida o‘quv yili, chorak, fan, sinf/guruhlar, Toshkent vaqtidagi boshlanish/tugash, davomiylik, xona va nazoratchini tanlang. Tekshiruvchi tegishli fan rejasidan olinadi. Har bir savolga butun ball, jurnalga esa 0–100 oralig‘idagi yaxlitlangan foiz yoziladi.
-3. Variantlar tuzing. Savollar nusxasi, to‘g‘ri javoblar va maksimal ball serverda saqlanadi. Rejalashtirishda variantlar o‘quvchilarga serverda aralashtirib taqsimlanadi; o‘quvchi variant IDsi yoki o‘z balini yuborib uni almashtira olmaydi.
-4. **Tekshirish va rejalashtirish** o‘quvchilar, davr, malaka, xona sig‘imi va boshqa imtihon bilan haqiqiy vaqt to‘qnashuvlarini tekshiradi. Oddiy dars bilan ustma-ust tushish ogohlantiriladi: qoralamada kelishuv sababi yoziladi; odatiy dars avtomatik bekor qilinmaydi. Ro‘yxat nusxasi keyingi sinf/guruh o‘zgarishlaridan mustaqil saqlanadi.
-5. Onlayn boshlash o‘quvchining akkauntida bajariladi. Muddat `min(boshlangan vaqt + davomiylik, ruxsat oynasi tugashi)` bo‘ladi. Oynani yopish vaqtni to‘xtatmaydi. Javoblar avtomatik saqlanadi; tarmoq xatosi ko‘rsatiladi va qayta saqlash mumkin. Tasdiqlangan topshirishdan keyin javob tahrirlanmaydi. Server muddati tugagach yangi javob qabul qilmaydi, oldin saqlangan javobni yakunlaydi. Muddati tugagan faol urinishlarni direktor **Baholashni ochish / Vaqti tugagan urinishlarni yakunlash** orqali ham yakunlaydi.
-6. Qog‘oz imtihonida jami ball katakda avtomatik saqlanadi. Onlayn test avtomatik tekshiriladi, yozma javoblarni biriktirilgan o‘qituvchi tekshiradi. **Baholanmagan**, **qatnashmagan** va **nol ball** alohida holatlardir. Har bir o‘zgartirish auditga yoziladi; qoralama bahoni qayta kiritish sabab so‘ramaydi.
-7. Qayta topshirish direktor tomonidan, ochiq chorak ichidagi alohida vaqt oynasi va sabab bilan ochiladi. Eski urinish saqlanadi. Belgilangan BEST/LAST qoidasi natijani tanlaydi; tugallanmagan yangi urinish turganda tasdiqlash bloklanadi. O‘qituvchi urinishlar tarixini ko‘ra oladi.
-8. Faqat direktor **tasdiqlaydi** va **e’lon qiladi**. Barcha o‘quvchilar baholangan yoki qatnashmagan deb belgilangan bo‘lsin. Tasdiq/e’lon nusxalari o‘zgarmas va ketma-ket revision bilan saqlanadi. Qayta ochish sabab talab qiladi, oldingi e’lon yangi e’lon chiqquncha farzand kabinetida saqlanadi. Oldin tasdiqlangan imtihondagi tuzatish ham sabab talab qiladi.
+- Direktor va hozir ishlayotgan O‘IBDO zavuch savollarni tasdiqlaydi, imtihonni nashr etadi va natijani jurnalga o‘tkazadi. Boshqa yordamchi/buxgalter avtomatik vakolat olmaydi.
+- O‘qituvchi o‘ziga biriktirilgan fan uchun savol yozadi, o‘z sinf/guruhlarida qoralama yaratadi va tegishli javoblarni baholaydi. Nazoratchilik boshqa sinf natijasini baholash huquqini bermaydi.
+- Bank sozlamalarida amaldagi fan biriktiruvidan fan rahbari tanlanadi. U o‘z fanining savollarini tasdiqlaydi. Tasdiqlash qadami o‘chirilsa “Tasdiqlash uchun yuborish” darhol tasdiqlaydi.
+- O‘quvchi o‘z urinishini, ota-ona amaldagi bog‘lanish bo‘yicha o‘z farzandining jadvali va ruxsat etilgan natijasini ko‘radi. Bank, javob kaliti, umumiy tahlil va boshqa o‘quvchilarning natijalari berilmaydi.
 
-## Elektron jurnal
+Barcha yo‘llar serverda maktab, joriy rol, faol xodim/biriktiruv, sessiya va securityVersion bilan tekshiriladi. CSRF, versiya va maktab tranzaksiya qulfi saqlangan. Fayl yuklashdagi xodim vakolati multipart qayta ishlanishidan oldin tekshiriladi.
 
-Jurnalga hisoblanadigan imtihonda har bir sinf/guruh uchun shu fan va chorakning mavjud jurnal darsi tanlanadi. Tasdiqlashda o‘quvchi ro‘yxati, fan, chorak, amaldagi baholash siyosati va qayta topshirish qoidasi mosligi tekshiriladi. Jurnalning yopiq chorak va 20:00 qoidalari saqlanadi: direktorning vakolatli kechki tuzatishida sabab majburiy. Natija va audit bitta tranzaksiyada saqlanadi; takroriy tasdiq dublikat baho yaratmaydi.
+## Savollar banki
 
-Imtihondan kelgan baho jurnalning oddiy muharririda yoki bevosita ilova DB roli bilan tasdiqsiz o‘zgarmaydi. Imtihon qayta ochilib, tuzatish tasdiqlangach o‘sha ishning bahosi yangilanadi. Imtihonni bekor qilish jurnal baholarini ham tarixni o‘chirmasdan VOIDED qiladi; yopiq jurnal bu amalni ham bloklashi mumkin.
+Kod saqlashda avtomatik beriladi (`q00001`…), katta raqamlarda ham kesilmaydi. Fan → sinf → mavzu daraxtida sonlar, qidirish va tur/qiyinlik/holat filtrlari bor. Mavzu yangi savol bilan birga yaratiladi. Qator ochilganda variantlar, to‘g‘ri javob, tushuntirish, ishlatilgan imtihonlar va to‘g‘ri javob foizi ko‘rinadi. Foiz 30 dan past yoki 95 dan yuqori bo‘lsa, qiyinlikni tekshirish belgisi chiqadi.
 
-## Chegaralar va himoya
+Bitta javob, ko‘p javob, to‘g‘ri/noto‘g‘ri, son/matnli qisqa javob va qo‘lda baholanadigan ochiq savol qo‘llanadi. Ko‘p javobda tanlovlar to‘plami aniq teng bo‘lishi kerak; qisman ball berilmaydi. Son javoblari vergul/nuqta, boshlang‘ich va oxirgi nollarni bir xil deb oladi. Formulalar oddiy belgilar bilan kiritiladi; asboblar paneli daraja, indeks, yig‘indi, ildiz va kasr belgilarini qo‘shadi. PNG/JPEG/WebP rasm qayta kodlanib saqlanadi; SVG/HTML bajarilmaydi.
 
-- Bitta imtihon: 5 000 o‘quvchi, 100 sinf/guruh, 20 variant; variantda 100 savolgacha, savolda 1–1000 ball. Urinishlar 1–5, davomiylik 5–360 daqiqa. Javoblar jami 64 ming belgigacha, yozma javob 4000 belgigacha.
-- Ruxsat, maktab, sessiya, joriy rol va securityVersion server tranzaksiyasida qayta tekshiriladi. CSRF, optimistik versiya va maktab qulfi parallel saqlash/dublikatdan himoya qiladi. Javob yoki vaqtni brauzer belgilamaydi.
-- To‘g‘ri javoblar o‘quvchi/ota-ona javoblariga kirmaydi. Kalit PDF faqat direktorga beriladi. Nazoratchilik tekshiruvchi vakolatini bermaydi. Natija eksporti ham shu qamrov bilan cheklanadi.
-- Savol/javob matnlari va javob kaliti oddiy log hamda auditga ko‘chirilmaydi. Audit muallif, amal, obyekt, versiya, zarur ball o‘zgarishlari va sababni saqlaydi. Asosiy yozuv, bog‘liq jurnal va audit xatoda birga qaytadi.
-- Fayllar autentifikatsiyalangan endpointdan `private, no-store` bilan beriladi, ochiq statik katalogga qo‘yilmaydi. PDF faqat tekshirilgan mahalliy shrift va oddiy matndan tuziladi. Excel qiymatlari formula sifatida bajarilmaydi. Imtihon PDF budjeti alohida; moliyaviy kvitansiya limitlari o‘zgarmagan.
-- Migratsiya faqat yangi imtihon jadvallari/cheklovlarini va imtihondan kelgan jurnal bahosi himoyasini qo‘shadi. Mavjud baholar yoki fan rejalarini qayta yozmaydi.
+Holatlar: qoralama, tasdiqlash kutilmoqda, tasdiqlangan, arxiv. O‘qituvchi tasdiqlangan savolini o‘zgartirsa qayta tekshirishga tushadi. O‘xshash matnlar haqida ogohlantirish beriladi. Savol jismonan o‘chirilmaydi; alohida yoki belgilangani bilan arxivlanadi. Imtihon nusxasidagi eski matn, javob va ball o‘zgarmaydi.
 
-## Tekshirish
+## Word / Excel import va eksport
 
-### Katta ro‘yxatni rejalashtirish
+Bankdan `.xlsx` yoki `.docx` shablonini yuklab, undagi ustunlarni saqlang. Fan kodi, sinf, mavzu, tur, savol, A–F variantlar, kalit, qiyinlik, ball va tushuntirish mavjud. Sonli qisqa javob faylda `SHORT_NUMBER`, matnli qisqa javob `SHORT` deb belgilanadi. Word shabloni oddiy jadval; Excelning faqat `Malumotlar` varag‘i import qilinadi. Bu matnli bank almashinuvi; joylangan rasm yoki murakkab Office formulasi import qilinmaydi.
 
-Sinf/guruh manbasi va o‘qituvchi malakasi shu tranzaksiyada qayta tekshiriladi. O‘quvchilar barcha tanlangan manbalar uchun bitta parametrli SQL so‘rovida olinadi; har bir manba maktab, faol o‘quvchi, sinfga qabul va guruh a’zoligi sanalari bilan cheklangan. Javob faqat nusxa uchun zarur maydonlardan iborat va 5001 qatordan oshmaydi; 5000 dan ortiq, takrorlangan o‘quvchi yoki bo‘sh manba rad etiladi.
+Tekshiruvda yashil — yangi, sariq — mavjud/takror, qizil — xato. Xatoli fayl saqlanmaydi; mavjud savollar almashtirilmaydi. Yangi savollar qoralama bo‘ladi. Oldindan ko‘rish foydalanuvchi/sessiyaga bog‘langan, shifrlangan va 15 daqiqa amal qiladi; qayta tasdiq yangi savol yaratmaydi. Importlar 500 qator va 2 MiB bilan cheklangan. ZIP/XML tuzilishi, hajm, CRC, ustunlar va kalit tekshiriladi; makros, tashqi havola, bajariladigan obyekt va Excel formulasi rad etiladi. Parser alohida xotira/vaqt cheklangan workerda ishlaydi, bir paytning o‘zida ikkita importgacha.
 
-Yangi yuklangan katta to‘plamda statistikalar hali yangilanmagan bo‘lsa ham, o‘quvchi va sinf yozuvi avval noyob ID orqali olinadi, maktab/holat shu yozuvga qarshi tekshiriladi. Bu eski rejada faol o‘quvchilar indeksining har bir qatnashchi uchun qayta skanerlanishini to‘xtatadi. Tuzatish `ANALYZE`ni testga qo‘shish yoki baza himoyalarini o‘chirishga bog‘liq emas.
+## Imtihon yaratish
 
-Qatnashchilar bitta JSON parametridan bitta `INSERT` bilan yoziladi. Maktab va imtihon server parametrlaridan olinadi. Bazadagi barcha tashqi kalitlar, o‘zgarmas tarix va kechiktirilgan audit triggerlari ishlaydi. Qatnashchilar, imtihon holati va audit bitta tranzaksiyada qoladi. 10 soniyalik tranzaksiya va unumdorlik mezoni, 5000 o‘quvchi, 100 manba va eksport chegaralari oshirilmagan. Migratsiya yoki mavjud ma’lumotni qayta yozish talab qilinmaydi.
+Bitta oynada besh bo‘lim: asosiy, kimlar uchun, vaqt va shakl, savollar, sozlamalar. Nomi avtomatik taklif qilinadi. Nazorat ishi, chorak imtihoni, yakuniy, mashq va daraja testi tanlanadi. Sinf, sinf guruhi yoki daraja guruhi mavjud fan rejasidan olinadi; o‘quvchilar soni serverda hisoblanadi.
 
-`tests/exams.test.ts` 5000 qatnashchi va to‘liq eksportdan tashqari 5001-o‘quvchini rad etish, faol/davrga mos o‘quvchilar, tugagan guruh a’zoligi va bo‘sh manbani rad etish, qo‘shtirnoqli nom nusxasi hamda audit xatosida to‘liq rollbackni tekshiradi.
+Savollar bankdan mavzu × qiyinlik × soni jadvali bilan tasodifiy olinadi, qo‘lda tanlanadi yoki qog‘oz imtihoni savollarsiz yaratiladi. Savollarsiz shaklning jami bali 100. Boshqa shakllarda har bir savol bali tanlanadi; jurnalga 0–100 foiz yoziladi. Savollar va variantlar har bir urinish uchun barqaror aralashtiriladi. Kechikib kirish chegarasi ham serverda tekshiriladi.
 
-`npm run typecheck`, API/web production build, `npm test`, `npm audit --audit-level=high`. Barcha yozuvchi sinovlar faqat ikki URL/rol tekshiruvidan o‘tgan mahalliy `maktabcrm_test` bazasida sun’iy ma’lumotlar bilan ishlaydi. Imtihon sinovlari 5 000 qatnashchi, qog‘oz/onlayn usul, yozma baholash, guruhlar, muddat chegarasi, maxfiylik, CSRF, begona IDlar, parallel amallar, audit rollback, eski tasdiqlar, eksport va jurnal cheklovlarini qamraydi.
+Tekshiruv: ochiq chorak va sana, amaldagi sinf/guruh biriktiruvi, savollar yetarliligi, sinfning shu kundagi boshqa nazorat ishi, o‘quvchi/mas’ul/xona bo‘yicha imtihon va qayta topshirish to‘qnashuvi. Amaldagi dars jadvali (almashtirish/bekor qilish va yopiq kunlar bilan) to‘qnashsa sariq ogohlantirish va kelishuv sababi talab qilinadi. Darslar avtomatik bekor qilinmaydi.
+
+Qoralama tahrirlanadi; nashr etilgach savollar va qatnashchilar nusxasi o‘zgarmaydi. Nashrda o‘quvchi, bildirishnomaga ruxsatli ota-ona va kuzatuvchining **platformadagi Xabarlar** bo‘limiga xabar yoziladi. Bu oqim tashqi SMS yubormaydi.
+
+## Topshirish va natijalar
+
+Onlayn vaqt chegarasi `min(boshlangan vaqt + davomiylik, ruxsat oynasi tugashi)`. Oynani yopish vaqtni to‘xtatmaydi. Javob avtomatik saqlanadi, tarmoq xatosida qayta saqlash mumkin. Vaqt tugagach yangi javob qabul qilinmaydi. Boshqa oynaga o‘tishni qayd etish yoqilsa, sahifa yashirilishi auditga yoziladi va natijada bayroq/son ko‘rinadi; bu qayd avtomatik jazo bermaydi.
+
+Zavuch/direktor baholashni ochganda tugagan faol urinishlar yakunlanadi; yangi onlayn imtihonda boshlamaganlar nol ball qo‘yilmasdan “qatnashmadi” deb ajratiladi. Qog‘oz natijasi katakka kiritiladi. Ochiq javoblar navbatida savol, o‘quvchi javobi va ball tugmalari bor; “Saqlash va keyingi” avvalgi qo‘lda qo‘yilgan ballarni asraydi.
+
+Ro‘yxat va batafsil natijada qatnashish, o‘rtacha, yuqori/past ball, 56 dan o‘tganlar foizi, besh oraliq taqsimot, sinflar taqqoslash va savollar tahlili ko‘rinadi. Umumiy kartalar barcha filtrlangan natijalardan hisoblanadi. Natijalar ro‘yxati Excelga, alohida imtihon PDF/Excelga chiqariladi. Savollar, javob varaqasi va kalit PDF ham mavjud; kalit faqat boshqaruv vakolatiga beriladi.
+
+Natija sozlamasi: darhol, e’londan keyin yoki ko‘rsatilmasin. “Ko‘rsatilmasin” shaxsiy kabinet va shaxsiy eksportga ham tatbiq etiladi. E’lon qilingan eski nusxa tuzatish paytida qayta yozilmaydi.
+
+## Elektron jurnal, tuzatish va qayta topshirish
+
+Baholanmagan ochiq javob yoki tugallanmagan urinish bo‘lsa jurnalga o‘tkazilmaydi. Yangi interfeysdagi o‘tkazish tasdiq, jurnal baholari, e’lon va xabarni bitta tranzaksiyada bajaradi. Xato bo‘lsa barchasi qaytadi. Takroriy so‘rov dublikat baho yaratmaydi. Mos jurnal darsi amaldagi nashr etilgan jadvaldan olinadi; dars/chorak yoki baholash siyosati mos kelmasa amal bajarilmaydi. Chorak va yakuniy imtihon `FINAL / CI` guruhida, standart baholashdagi vazni 25%; nazorat ishi `CONTROL / NI` sifatida tushadi.
+
+O‘z imtihonining yagona tekshiruvchisi bo‘lgan o‘qituvchi 3 kun ichida sabab bilan tuzatish uchun qayta ochishi mumkin. Keyin zavuch/direktor qayta ochadi. Yangi baholash sabab talab qiladi; boshqaruvchi qayta tasdiqlamaguncha jurnalning oldingi bahosi va e’lon nusxasi saqlanadi. Jurnalning yopiq chorak, vaqt va vakolat cheklovlari chetlab o‘tilmaydi. Imtihon bahosi oddiy jurnal muharririda o‘zgartirilmaydi.
+
+Tasdiqlangan sababli yo‘qlik qayta topshirish huquqini avtomatik belgilaydi; sababsiz yo‘qlik zavuch qarori bilan. Alohida topshirish sanasi/vaqtini boshqaruvchi belgilaydi; o‘quvchiga tasodifiy yangi vaqt tayinlanmaydi. Eski urinishlar saqlanadi va BEST/LAST qoidasi ishlaydi. Daraja testi baholangan natijalari mavjud daraja guruhlarining import oldindan ko‘rishiga bevosita uzatiladi; taqsimot ko‘rib chiqilib shu oqimda saqlanadi.
+
+Yakunlangan imtihon arxivlanadi. Bekor qilish alohida sababli amal bo‘lib, jurnal bahosini tarixni o‘chirmasdan VOIDED qiladi; yopiq jurnal buni bloklashi mumkin.
+
+## Migratsiya va chegaralar
+
+`202611010002_exam_studio` mavjud savollarga avtomatik kod beradi, versiyasini oshiradi, faol bo‘lmaganini arxivlaydi va eski javob/variantlarni asraydi. Eski kechiktirilgan auditlar `ALTER TABLE`dan oldin tekshirib yakunlanadi; himoyalar o‘chirilmaydi. Bo‘sh variant faqat `PAPER + NONE + 100 ball` uchun bazada ham ruxsat etiladi. Savol, imtihon, qatnashchi, qaror, bank siyosati/importi va jurnalning audit/o‘zgarmas tarix himoyalari saqlanadi.
+
+Bitta imtihon: 5000 o‘quvchi, 100 qamrov, variantda 100 savol, davomiylik 5–360 daqiqa, 1–5 urinish. Ro‘yxatlar 25 tadan. Bank sahifalanadi; eksport va o‘xshashlik tekshiruvi 5000 savolgacha, mavzular daraxti 10000 mavzugacha, imtihon davri 500 imtihongacha. Imtihon savollari va rasmlari jami 3 MiBgacha. Katta eksportni fan bo‘yicha bo‘lib olish talab qilinadi. Javoblar va kalitlar oddiy log/auditga ko‘chirilmaydi, fayllar autentifikatsiyalangan `private/no-store` javobda beriladi.
+
+Katta ro‘yxat rejalashtirishida mavjud bitta parametrli roster SQL va JSONdan ommaviy insert ishlaydi; 10 soniyalik tranzaksiya cheklovi oshirilmagan. 5000 qatnashchi, 5001 ni rad etish va audit xatosida rollback regressiya sinovlarida qolgan.
+
+## Yakuniy tekshiruv — 2026-11-01
+
+- To‘liq to‘plam: 39 faylda 946 test muvaffaqiyatli o‘tdi. Keyingi kalendar, yakuniy baho va Office mosligi tuzatishlaridan so‘ng imtihon/migratsiya to‘plamining 52 testi ham o‘tdi.
+- API va web production build, workspace typecheck, `git diff --check` bajarildi.
+- Production web brauzer sinovi sun’iy API ma’lumotlari bilan 1900, 1366 va 390 px da olti ko‘rinish, kalendar/qidiruv, qoralama yaratish, savol saqlash, tasdiqlash sozlamasi, navbatdagi baholash, sinf filtri, o‘qituvchi/ota-ona ko‘rinishi va o‘quvchining besh savol turiga javob berib topshirishini tekshirdi. JavaScript xatosi aniqlanmadi. Haqiqiy API sinovlari alohida mahalliy test bazasida bajarildi; tashqi SMS yuborilmadi.
+
+Yangilashda dev serverni to‘xtatib, `main`ni oling, `npm run db:migrate`, so‘ng `npm run dev` bajaring. `predev` Prisma mijozini yangilaydi. Eski sessiya sahifasini brauzerda yangilang.

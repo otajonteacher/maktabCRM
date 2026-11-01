@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Exam, ExamAttempt } from '@prisma/client';
 import { AuthRequest } from './security';
@@ -42,7 +43,7 @@ export class ExamAttempts {
             }
             if (attempt.state === 'CREATED') {
                 const now = new Date();
-                if (now < attempt.availableFrom || now >= attempt.availableUntil)
+                if (now < attempt.availableFrom || now >= attempt.availableUntil || ((e.settings as any)?.lateMinutes!==undefined && attempt.number===1 && now.getTime()>e.startsAt.getTime()+Number((e.settings as any).lateMinutes)*60000))
                     examFail('Ushbu urinishning vaqti hali boshlanmagan yoki tugagan.');
                 const deadline = new Date(Math.min(now.getTime() + e.duration * 60000, attempt.availableUntil.getTime()));
                 attempt = await tx.examAttempt.update({ where: { id: attempt.id }, data: { state: 'ACTIVE', startedAt: now, deadline, version: { increment: 1 } } });
@@ -55,9 +56,13 @@ export class ExamAttempts {
         const variant = await tx.examVariant.findFirst({ where: { id: attempt.variantId, examId: e.id, schoolId: r.actor.schoolId } });
         if (!variant)
             throw new NotFoundException();
-        const questions = variant.questions as unknown as ExamQuestionSnapshot[];
+        let questions = variant.questions as unknown as ExamQuestionSnapshot[];
+        const settings=(e.settings||{}) as any;
+        const hash=(id:string)=>createHash('sha256').update(attempt.id+':'+id).digest('hex');
+        if(settings.shuffleQuestions)questions=[...questions].sort((a,b)=>hash(a.id).localeCompare(hash(b.id)));
+
         const grading = a.manage || !!a.staffId;
-        return { id: attempt.id, studentId: attempt.studentId, number: attempt.number, state: attempt.state, version: attempt.version, startedAt: attempt.startedAt, deadline: attempt.deadline, availableFrom: attempt.availableFrom, availableUntil: attempt.availableUntil, submittedAt: attempt.submittedAt, answers: attempt.answers, questions: grading && ['GRADING', 'APPROVED', 'PUBLISHED', 'CANCELLED'].includes(e.status) ? questions : publicQuestions(questions), maxPoints: variant.maxPoints, ...(grading ? { grading: attempt.grading, rawScore: attempt.rawScore, percent: attempt.percent, note: attempt.note } : {}), correctionRequired: grading ? !!await tx.examDecision.count({ where: { schoolId: r.actor.schoolId, examId: e.id, kind: 'APPROVED' } }) : false, serverNow: new Date() };
+        return { id: attempt.id, studentId: attempt.studentId, number: attempt.number, state: attempt.state, version: attempt.version, startedAt: attempt.startedAt, deadline: attempt.deadline, availableFrom: attempt.availableFrom, availableUntil: attempt.availableUntil, submittedAt: attempt.submittedAt, answers: attempt.answers, questions: grading && ['GRADING', 'APPROVED', 'PUBLISHED', 'CANCELLED'].includes(e.status) ? questions : publicQuestions(questions).map(q=>({...q,...settings.shuffleOptions?{optionOrder:q.options.map((_,i)=>i).sort((a,b)=>hash(q.id+':'+a).localeCompare(hash(q.id+':'+b)))}:{}})), settings:{trackFocus:!!settings.trackFocus}, maxPoints: variant.maxPoints, ...(grading ? { grading: attempt.grading, rawScore: attempt.rawScore, percent: attempt.percent, note: attempt.note } : {}), correctionRequired: grading ? !!await tx.examDecision.count({ where: { schoolId: r.actor.schoolId, examId: e.id, kind: 'APPROVED' } }) : false, serverNow: new Date() };
     }
     async history(r: AuthRequest, id: string, studentId: string) { return this.core.journal.read(r, async (tx) => { const a = await this.core.access(tx, r), e = await this.core.exam(tx, r, id, a); await this.pupil(tx, r, e, a, studentId, true); if (a.staffId)
         await this.core.teacher(tx, r, a.staffId, e.subjectId, new Date(examStamp(e.startsAt))); return { items: await tx.examAttempt.findMany({ where: { examId: id, schoolId: r.actor.schoolId, studentId }, select: { id: true, number: true, state: true, rawScore: true, percent: true, submittedAt: true, version: true }, orderBy: { number: 'desc' }, take: 5 }) }; }); }

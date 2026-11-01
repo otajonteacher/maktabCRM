@@ -196,7 +196,7 @@ export class JournalService {
     async open(r: AuthRequest, b: OpenJournal) {
         return this.transaction(r, async tx => ({ id: (await this.openLesson(tx, r, b, await this.access(tx, r))).id }));
     }
-    private async openLesson(tx: Tx, r: AuthRequest, b: OpenJournal, a: Access) {
+    async openLesson(tx: Tx, r: AuthRequest, b: OpenJournal, a: Access) {
             const date = dateOnly(b.date), original = await tx.scheduleLesson.findFirst({ where: { id: b.sourceId, schoolId: r.actor.schoolId }, select: sourceSelect });
             const s=original?await effectiveJournalSource(tx,r.actor.schoolId,original,date):null;
             if (!s || !s.termId)
