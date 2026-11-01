@@ -1,0 +1,1896 @@
+"use client";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { examIso, examLocal } from "@/lib/exams";
+import {
+  BankQuestion,
+  BankPage,
+  StudioCatalog,
+  StudioDetail,
+  CheckPreview,
+  purposes,
+  questionKinds,
+  difficulties,
+  failure,
+  post,
+  bankDownload,
+} from "@/lib/exam-studio";
+import { Badge, StudioButton } from "./exam-studio-controls";
+import s from "./exam-studio.module.css";
+export function StudioDialog({
+  title,
+  subtitle,
+  children,
+  close,
+  extra,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  close: () => void;
+  extra?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null),
+    heading = useRef("exam-dialog-" + Math.random().toString(36).slice(2));
+  useEffect(() => {
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={heading.current}
+      className={s.dialog}
+      onCancel={(ev) => {
+        ev.preventDefault();
+        close();
+      }}
+    >
+      <div className={s.modal}>
+        <header className={s.modalHeader}>
+          <div>
+            <h2 id={heading.current}>{title}</h2>
+            {subtitle && <p className={s.muted}>{subtitle}</p>}
+          </div>
+          <div className={s.actions}>
+            {extra}
+            <button
+              type="button"
+              className={s.close}
+              aria-label="Oynani yopish"
+              onClick={close}
+            >
+              ×
+            </button>
+          </div>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function Segments({
+  values,
+  value,
+  change,
+  label,
+}: {
+  values: Record<string, string>;
+  value: string;
+  change: (v: string) => void;
+  label: string;
+}) {
+  return (
+    <div className={s.segments} role="group" aria-label={label}>
+      {Object.entries(values).map(([id, t]) => (
+        <button
+          type="button"
+          key={id}
+          className={value === id ? s.segmentActive : ""}
+          aria-pressed={value === id}
+          onClick={() => change(id)}
+        >
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+function Tag({
+  children,
+  tone = "blue",
+}: {
+  children: ReactNode;
+  tone?: string;
+}) {
+  return (
+    <span className={s.sectionTag} data-tone={tone}>
+      {children}
+    </span>
+  );
+}
+function Toggle({
+  label,
+  note,
+  value,
+  change,
+}: {
+  label: string;
+  note?: string;
+  value: boolean;
+  change: (v: boolean) => void;
+}) {
+  return (
+    <div className={s.toggleRow}>
+      <div>
+        {label}
+        {note && <small>{note}</small>}
+      </div>
+      <button
+        type="button"
+        className={s.switch}
+        role="switch"
+        aria-label={label}
+        aria-checked={value}
+        onClick={() => change(!value)}
+      >
+        <span />
+      </button>
+    </div>
+  );
+}
+export function StudioQuestionForm({
+  catalog,
+  question,
+  defaults,
+  close,
+  saved,
+}: {
+  catalog: StudioCatalog;
+  question?: BankQuestion;
+  defaults: { subjectId: string; grade: number; topic: string };
+  close: () => void;
+  saved: (again: boolean) => void;
+}) {
+  const [subject, setSubject] = useState(
+      question?.subjectId ||
+        defaults.subjectId ||
+        catalog.subjects[0]?.id ||
+        "",
+    ),
+    [grade, setGrade] = useState(question?.grade || defaults.grade),
+    [topic, setTopic] = useState(question?.topic || defaults.topic),
+    [kind, setKind] = useState(question?.kind || "CHOICE"),
+    [text, setText] = useState(question?.text || ""),
+    [image, setImage] = useState(question?.image || ""),
+    [options, setOptions] = useState(
+      question?.options.length ? question.options : ["", "", "", ""],
+    ),
+    [answers, setAnswers] = useState<number[]>(
+      question?.kind === "MULTI" && Array.isArray(question.answerData)
+        ? question.answerData
+        : [question?.answer ?? 0],
+    ),
+    [shortAnswer, setShortAnswer] = useState(
+      question?.kind === "SHORT" && !Array.isArray(question.answerData)
+        ? question.answerData?.value || ""
+        : "",
+    ),
+    [answerMode, setAnswerMode] = useState(
+      question?.kind === "SHORT" && !Array.isArray(question.answerData)
+        ? question.answerData?.mode || "TEXT"
+        : "TEXT",
+    ),
+    [difficulty, setDifficulty] = useState(question?.difficulty || "MEDIUM"),
+    [points, setPoints] = useState(question?.maxPoints || 1),
+    [explanation, setExplanation] = useState(question?.explanation || ""),
+    [status, setStatus] = useState(
+      question?.status === "APPROVED"
+        ? catalog.manage
+          ? "APPROVED"
+          : "REVIEW"
+        : "DRAFT",
+    ),
+    [similar, setSimilar] = useState<
+      { id: string; code: string; text: string }[]
+    >([]),
+    [topics, setTopics] = useState<string[]>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [reason, setReason] = useState(""),
+    [again, setAgain] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null),
+    file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    api<BankPage>(
+      "/exam-studio/bank?subjectId=" + subject + "&grade=" + grade,
+      { signal: c.signal },
+    )
+      .then((d) =>
+        setTopics([
+          ...new Set(
+            d.tree.flatMap((f) =>
+              f.id === subject
+                ? f.grades
+                    .filter((g) => g.grade === grade)
+                    .flatMap((g) => g.topics.map((t) => t.name))
+                : [],
+            ),
+          ),
+        ]),
+      )
+      .catch(() => {});
+    return () => c.abort();
+  }, [subject, grade]);
+  useEffect(() => {
+    if (text.trim().length < 10) {
+      setSimilar([]);
+      return;
+    }
+    const c = new AbortController(),
+      timer = setTimeout(
+        () =>
+          post<{ items: typeof similar }>("/exam-studio/similar", {
+            subjectId: subject,
+            text,
+            ...(question ? { id: question.id } : {}),
+          })
+            .then((d) => {
+              if (!c.signal.aborted) setSimilar(d.items);
+            })
+            .catch(() => {}),
+        450,
+      );
+    return () => {
+      c.abort();
+      clearTimeout(timer);
+    };
+  }, [subject, text, question]);
+  function insert(v: string, wrap = false) {
+    const el = editor.current;
+    if (!el) return;
+    const a = el.selectionStart,
+      b = el.selectionEnd,
+      next =
+        text.slice(0, a) +
+        v +
+        (wrap ? text.slice(a, b) + v : "") +
+        text.slice(b);
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(a + v.length, a + v.length + (wrap ? b - a : 0));
+    });
+  }
+  function changeKind(v: string) {
+    setKind(v);
+    setAnswers([0]);
+    if (v === "BOOLEAN") setOptions(["To‘g‘ri", "Noto‘g‘ri"]);
+    else if (options.length < 2 || kind === "BOOLEAN")
+      setOptions(["", "", "", ""]);
+  }
+  async function loadImage(f?: File) {
+    if (!f) return;
+    if (
+      !["image/png", "image/jpeg", "image/webp"].includes(f.type) ||
+      f.size > 280000
+    ) {
+      setError("PNG/JPEG/WebP rasmini 256 KiBgacha kichraytiring.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setImage(String(reader.result));
+    reader.readAsDataURL(f);
+  }
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const b = {
+        subjectId: subject,
+        grade,
+        topic,
+        kind,
+        text,
+        options: ["SHORT", "WRITTEN"].includes(kind) ? [] : options,
+        ...(["CHOICE", "BOOLEAN"].includes(kind) ? { answer: answers[0] } : {}),
+        answers: kind === "MULTI" ? answers : [],
+        shortAnswer,
+        answerMode,
+        difficulty,
+        maxPoints: points,
+        explanation,
+        status,
+        active: status === "APPROVED",
+        image,
+        ...(question ? { version: question.version } : {}),
+        reason: reason || "Savol bankka saqlandi",
+      };
+      await api("/exams/questions" + (question ? "/" + question.id : ""), {
+        method: question ? "PATCH" : "POST",
+        body: JSON.stringify(b),
+      });
+      saved(again);
+      if (again) {
+        setText("");
+        setImage("");
+        setOptions(["", "", "", ""]);
+        setAnswers([0]);
+        setExplanation("");
+        setShortAnswer("");
+        setStatus("DRAFT");
+        editor.current?.focus();
+      }
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <StudioDialog
+      title={question ? "Savolni tahrirlash" : "Savol qo‘shish"}
+      subtitle={[
+        catalog.subjects.find((f) => f.id === subject)?.name,
+        grade + "-sinf",
+        topic,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      close={() => {
+        if (!busy) close();
+      }}
+      extra={
+        <>
+          <Badge tone="green">Kod avtomatik</Badge>
+          <Badge>{question?.code || "Saqlanganda beriladi"}</Badge>
+        </>
+      }
+    >
+      <form onSubmit={submit}>
+        <section className={s.section}>
+          <Tag>QAYERGA TEGISHLI</Tag>
+          <div className={s.fields}>
+            <label>
+              Fan
+              <select
+                required
+                value={subject}
+                onChange={(ev) => setSubject(ev.target.value)}
+              >
+                {catalog.subjects.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Sinf bosqichi
+              <select
+                value={grade}
+                onChange={(ev) => setGrade(Number(ev.target.value))}
+              >
+                {Array.from({ length: 11 }, (_, n) => (
+                  <option key={n} value={n + 1}>
+                    {n + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Mavzu
+              <input
+                list="exam-topic-options"
+                required
+                maxLength={100}
+                placeholder="Mavzuni tanlang yoki kiriting"
+                value={topic}
+                onChange={(ev) => setTopic(ev.target.value)}
+              />
+              <datalist id="exam-topic-options">
+                {topics.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </datalist>
+            </label>
+          </div>
+        </section>
+        <section className={s.section}>
+          <Tag tone="purple">SAVOL</Tag>
+          <div className={s.labelLine}>
+            <strong>Savol turi</strong>
+          </div>
+          <Segments
+            label="Savol turi"
+            values={questionKinds}
+            value={kind}
+            change={changeKind}
+          />
+          <div className={s.labelLine}>
+            <strong>Savol matni</strong>
+            <small>formula va rasm qo‘shish mumkin</small>
+          </div>
+          <div className={s.editor}>
+            <div
+              className={s.toolbar}
+              role="toolbar"
+              aria-label="Formula uskunalari"
+            >
+              {[
+                ["B", "**", "Qalin matn"],
+                ["I", "_", "Kursiv matn"],
+                ["x²", "²", "Daraja"],
+                ["x₂", "₂", "Pastki indeks"],
+                ["∑", "∑", "Yig‘indi"],
+                ["√", "√", "Kvadrat ildiz"],
+                ["a/b", "⁄", "Kasr"],
+              ].map(([label, v, title], i) => (
+                <button
+                  type="button"
+                  key={i}
+                  title={title}
+                  aria-label={title}
+                  onClick={() => insert(v, i < 2)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-label="Rasm qo‘shish"
+                title="Rasm qo‘shish"
+                onClick={() => file.current?.click()}
+              >
+                ▣
+              </button>
+            </div>
+            <textarea
+              ref={editor}
+              aria-label="Savol matni"
+              required
+              maxLength={4000}
+              rows={4}
+              placeholder="Savol matnini kiriting…"
+              value={text}
+              onChange={(ev) => setText(ev.target.value)}
+            />
+          </div>
+          <input
+            ref={file}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(ev) => void loadImage(ev.target.files?.[0])}
+          />
+          {image && (
+            <div className={s.section}>
+              <img src={image} alt="Savol rasmi" className={s.questionImage} />
+              <button
+                type="button"
+                className={s.subtle}
+                onClick={() => setImage("")}
+              >
+                Rasmni olib tashlash
+              </button>
+            </div>
+          )}
+          {["CHOICE", "MULTI", "BOOLEAN"].includes(kind) ? (
+            <>
+              <div className={s.labelLine}>
+                <strong>Javob variantlari</strong>
+                <small>
+                  to‘g‘ri javob{kind === "MULTI" ? "larni" : "ni"} belgilang
+                </small>
+              </div>
+              {options.map((v, i) => (
+                <div key={i} className={s.answerRow}>
+                  <span>{String.fromCharCode(65 + i)}</span>
+                  <input
+                    aria-label={String.fromCharCode(65 + i) + " to‘g‘ri javob"}
+                    type={kind === "MULTI" ? "checkbox" : "radio"}
+                    name="correct-answer"
+                    checked={answers.includes(i)}
+                    onChange={(ev) =>
+                      setAnswers(
+                        kind === "MULTI"
+                          ? ev.target.checked
+                            ? [...answers, i]
+                            : answers.filter((n) => n !== i)
+                          : [i],
+                      )
+                    }
+                  />
+                  <input
+                    aria-label={String.fromCharCode(65 + i) + " varianti"}
+                    required
+                    maxLength={1000}
+                    type="text"
+                    value={v}
+                    onChange={(ev) =>
+                      setOptions((vs) =>
+                        vs.map((a, n) => (n === i ? ev.target.value : a)),
+                      )
+                    }
+                  />
+                  {kind !== "BOOLEAN" && (
+                    <button
+                      type="button"
+                      aria-label={
+                        String.fromCharCode(65 + i) + " variantini o‘chirish"
+                      }
+                      disabled={options.length <= 2}
+                      onClick={() => {
+                        setOptions((vs) => vs.filter((_, n) => n !== i));
+                        setAnswers((vs) =>
+                          vs
+                            .filter((n) => n !== i)
+                            .map((n) => (n > i ? n - 1 : n)),
+                        );
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+              {kind !== "BOOLEAN" && (
+                <button
+                  type="button"
+                  className={s.subtle}
+                  disabled={options.length >= 6}
+                  onClick={() => setOptions((v) => [...v, ""])}
+                >
+                  + Variant qo‘shish
+                </button>
+              )}
+            </>
+          ) : kind === "SHORT" ? (
+            <div className={`${s.fields} ${s.twoFields} ${s.section}`}>
+              <label>
+                Javob turi
+                <select
+                  value={answerMode}
+                  onChange={(ev) => setAnswerMode(ev.target.value)}
+                >
+                  <option value="TEXT">Matn</option>
+                  <option value="NUMBER">Son</option>
+                </select>
+              </label>
+              <label>
+                To‘g‘ri javob
+                <input
+                  required
+                  maxLength={300}
+                  value={shortAnswer}
+                  onChange={(ev) => setShortAnswer(ev.target.value)}
+                />
+              </label>
+            </div>
+          ) : (
+            <p className={s.absence}>
+              Bu savolga o‘quvchi erkin javob yozadi. Javobni o‘qituvchi qo‘lda
+              baholaydi.
+            </p>
+          )}
+        </section>
+        <section className={s.section}>
+          <Tag tone="green">QO‘SHIMCHA</Tag>
+          <div className={`${s.fields} ${s.twoFields}`}>
+            <div>
+              <div className={s.labelLine}>
+                <strong>Qiyinlik</strong>
+              </div>
+              <Segments
+                values={difficulties}
+                value={difficulty}
+                change={setDifficulty}
+                label="Qiyinlik"
+              />
+            </div>
+            <label>
+              Ball
+              <small className={s.muted}>imtihonda o‘zgartirsa bo‘ladi</small>
+              <input
+                required
+                type="number"
+                min={1}
+                max={1000}
+                value={points}
+                onChange={(ev) => setPoints(Number(ev.target.value))}
+              />
+            </label>
+          </div>
+          <div className={s.labelLine}>
+            <strong>Tushuntirish</strong>
+            <Badge>ixtiyoriy</Badge>
+          </div>
+          <textarea
+            aria-label="Tushuntirish"
+            rows={2}
+            maxLength={2000}
+            placeholder="To‘g‘ri javobni tushuntiring..."
+            value={explanation}
+            onChange={(ev) => setExplanation(ev.target.value)}
+          />
+          {similar.map((q) => (
+            <div key={q.id} className={s.warning}>
+              Shunga o‘xshash savol bankda bor: <strong>{q.code}</strong> “
+              {q.text.slice(0, 100)}”. Takrorlamaslik uchun ko‘rib chiqing.
+            </div>
+          ))}
+          <div className={s.labelLine}>
+            <strong>Holati</strong>
+          </div>
+          <Segments
+            label="Savol holati"
+            values={{
+              DRAFT: "Qoralama",
+              REVIEW: "Tasdiqlash uchun yuborish",
+              ...(catalog.manage ? { APPROVED: "Tasdiqlangan" } : {}),
+            }}
+            value={status}
+            change={setStatus}
+          />
+          {question && (
+            <label className={s.section}>
+              Tahrirlash sababi
+              <input
+                required
+                minLength={5}
+                maxLength={300}
+                value={reason}
+                onChange={(ev) => setReason(ev.target.value)}
+              />
+            </label>
+          )}
+        </section>
+        {error && (
+          <div className={`${s.alert} ${s.error}`} role="alert">
+            {error}
+          </div>
+        )}
+        <footer className={s.modalFooter}>
+          <StudioButton disabled={busy} onClick={close}>
+            Bekor qilish
+          </StudioButton>
+          {!question && (
+            <StudioButton
+              type="submit"
+              disabled={busy}
+              onClick={() => setAgain(true)}
+            >
+              Saqlash va yana qo‘shish
+            </StudioButton>
+          )}
+          <StudioButton
+            primary
+            type="submit"
+            disabled={busy}
+            onClick={() => setAgain(false)}
+          >
+            {busy ? "Saqlanmoqda…" : "Saqlash"}
+          </StudioButton>
+        </footer>
+      </form>
+    </StudioDialog>
+  );
+}
+export function StudioExamForm({
+  initial,
+  catalog,
+  close,
+  saved,
+}: {
+  catalog: StudioCatalog;
+  initial?: StudioDetail;
+  close: () => void;
+  saved: (id: string) => void;
+}) {
+  const initialExam = initial?.exam,
+    settings = initialExam?.settings;
+  const now = new Date(Date.now() + 5 * 3600000),
+    today = now.toISOString().slice(0, 10),
+    [subject, setSubject] = useState(
+      initialExam?.subjectId || catalog.subjects[0]?.id || "",
+    ),
+    [term, setTerm] = useState(
+      initialExam?.termId ||
+        catalog.terms.find(
+          (t) =>
+            t.status !== "CLOSED" &&
+            t.startDate.slice(0, 10) <= today &&
+            t.endDate.slice(0, 10) >= today,
+        )?.id ||
+        catalog.terms.find((t) => t.status !== "CLOSED")?.id ||
+        "",
+    ),
+    [purpose, setPurpose] = useState(initialExam?.purpose || "CONTROL"),
+    [name, setName] = useState(initialExam?.name || ""),
+    [customName, setCustomName] = useState(!!initial),
+    [courses, setCourses] = useState<string[]>(
+      initial?.scopes.map((s) => s.sourceId) || [],
+    ),
+    [date, setDate] = useState(
+      initialExam ? examLocal(initialExam.startsAt).slice(0, 10) : today,
+    ),
+    [time, setTime] = useState(
+      initialExam ? examLocal(initialExam.startsAt).slice(11, 16) : "09:50",
+    ),
+    [duration, setDuration] = useState(initialExam?.duration || 45),
+    [mode, setMode] = useState(initialExam?.mode || "ONLINE"),
+    [invigilator, setInvigilator] = useState(initialExam?.invigilatorId || ""),
+    [room, setRoom] = useState(initialExam?.roomId || ""),
+    [late, setLate] = useState(settings?.lateMinutes ?? 10),
+    [selection, setSelection] = useState(settings?.selection || "AUTO"),
+    [bank, setBank] = useState<BankPage | null>(null),
+    [recipe, setRecipe] = useState<
+      { topic: string; easy: number; medium: number; hard: number }[]
+    >(
+      settings?.recipe?.length
+        ? settings.recipe
+        : [{ topic: "", easy: 0, medium: 0, hard: 0 }],
+    ),
+    [ids, setIds] = useState<string[]>(initial?.selectedQuestionIds || []),
+    [manualPage, setManualPage] = useState(1),
+    [points, setPoints] = useState(settings?.pointsPerQuestion || 5),
+    [shuffleQuestions, setShuffleQuestions] = useState(
+      settings?.shuffleQuestions ?? true,
+    ),
+    [shuffleOptions, setShuffleOptions] = useState(
+      settings?.shuffleOptions ?? true,
+    ),
+    [focus, setFocus] = useState(settings?.trackFocus ?? true),
+    [visibility, setVisibility] = useState(settings?.visibility || "PUBLISHED"),
+    [journal, setJournal] = useState(initialExam?.countInJournal ?? true),
+    [preview, setPreview] = useState<CheckPreview | null>(null),
+    [conflictReason, setConflictReason] = useState(
+      initialExam?.conflictReason || "",
+    ),
+    [error, setError] = useState(""),
+    [checkError, setCheckError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [checking, setChecking] = useState(false),
+    [reason, setReason] = useState(""),
+    [publish, setPublish] = useState(false);
+  const requestKey = useRef(crypto.randomUUID()),
+    chosenTerm = catalog.terms.find((t) => t.id === term),
+    year = chosenTerm?.academicYearId || catalog.years[0]?.id || "",
+    topics = [
+      ...new Set(
+        bank?.tree.flatMap((f) =>
+          f.id === subject
+            ? f.grades.flatMap((g) => g.topics.map((t) => t.name))
+            : [],
+        ) || [],
+      ),
+    ];
+  useEffect(() => {
+    if (!customName)
+      setName(
+        (catalog.subjects.find((f) => f.id === subject)?.name || "") +
+          " · " +
+          purposes[purpose],
+      );
+  }, [subject, purpose, catalog, customName]);
+  useEffect(() => {
+    const c = new AbortController();
+    api<BankPage>(
+      "/exam-studio/bank?subjectId=" +
+        subject +
+        "&bankStatus=APPROVED&page=" +
+        manualPage,
+      { signal: c.signal },
+    )
+      .then((d) => {
+        if (!c.signal.aborted) setBank(d);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(failure(e));
+      });
+    return () => c.abort();
+  }, [subject, manualPage]);
+  function payload(publishNow = false) {
+    const startsAt = examIso(date + "T" + time),
+      endsAt = new Date(
+        new Date(startsAt).getTime() + duration * 60000,
+      ).toISOString();
+    return {
+      requestKey: requestKey.current,
+      name,
+      kind: (
+        {
+          CONTROL: "INTERIM",
+          QUARTER: "QUARTER",
+          FINAL: "ANNUAL",
+          PRACTICE: "OTHER",
+          LEVEL: "ENTRY",
+        } as Record<string, string>
+      )[purpose],
+      mode,
+      academicYearId: year,
+      termId: term,
+      subjectId: subject,
+      startsAt,
+      endsAt,
+      duration,
+      ...(room ? { roomId: room } : {}),
+      ...(invigilator ? { invigilatorId: invigilator } : {}),
+      scopes: courses.map((sourceId) => ({ sourceId })),
+      passingPercent: 56,
+      maximumAttempts: 2,
+      retakeRule: "BEST",
+      countInJournal: journal && !["LEVEL", "PRACTICE"].includes(purpose),
+      assessmentKind: "CONTROL",
+      conflictReason,
+      purpose,
+      selection,
+      recipe,
+      questionIds: ids,
+      pointsPerQuestion: points,
+      shuffleQuestions,
+      shuffleOptions,
+      trackFocus: focus,
+      lateMinutes: late,
+      visibility,
+      publishNow,
+      reason: reason || "Imtihon ro‘yxatga kiritildi",
+    };
+  }
+  const fingerprint = JSON.stringify({
+    subject,
+    term,
+    purpose,
+    name,
+    courses,
+    date,
+    time,
+    duration,
+    mode,
+    room,
+    invigilator,
+    selection,
+    recipe,
+    ids,
+    points,
+    shuffleQuestions,
+    shuffleOptions,
+    focus,
+    late,
+    visibility,
+    journal,
+    conflictReason,
+  });
+  useEffect(() => {
+    setPreview(null);
+    setCheckError("");
+    if (
+      !subject ||
+      !term ||
+      !courses.length ||
+      !date ||
+      !time ||
+      duration < 5 ||
+      !name ||
+      (selection === "AUTO" &&
+        !recipe.some((r) => r.topic && r.easy + r.medium + r.hard > 0)) ||
+      (selection === "MANUAL" && !ids.length)
+    )
+      return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      setChecking(true);
+      post<CheckPreview>("/exam-studio/preview", payload())
+        .then((d) => {
+          if (alive) setPreview(d);
+        })
+        .catch((e) => {
+          if (alive) setCheckError(failure(e));
+        })
+        .finally(() => {
+          if (alive) setChecking(false);
+        });
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [fingerprint]);
+  async function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const b = payload(publish);
+      await post("/exam-studio/preview", b);
+      const d = initial
+        ? await api<{ id: string }>("/exam-studio/" + initial.exam.id, {
+            method: "PATCH",
+            body: JSON.stringify({ ...b, version: initial.exam.version }),
+          })
+        : await post<{ id: string }>("/exam-studio/create", b);
+      saved(d.id);
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const questionCount =
+    selection === "AUTO"
+      ? recipe.reduce((n, r) => n + r.easy + r.medium + r.hard, 0)
+      : selection === "MANUAL"
+        ? ids.length
+        : 0;
+  return (
+    <StudioDialog
+      title={initial ? "Qoralamani tahrirlash" : "Imtihon yaratish"}
+      subtitle={
+        (catalog.years.find((y) => y.id === year)?.name || "") +
+        " · bitta oynada: savollar, vaqt va sinflar"
+      }
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <form onSubmit={submit}>
+        <section className={s.section}>
+          <Tag>1 · ASOSIY</Tag>
+          <div className={s.fields}>
+            <label>
+              <span className={s.labelLine} style={{ margin: 0 }}>
+                Nomi <Badge tone="green">avtomatik taklif</Badge>
+              </span>
+              <input
+                required
+                maxLength={160}
+                value={name}
+                onChange={(ev) => {
+                  setCustomName(true);
+                  setName(ev.target.value);
+                }}
+              />
+            </label>
+            <label>
+              Fan
+              <select
+                required
+                value={subject}
+                onChange={(ev) => {
+                  setSubject(ev.target.value);
+                  setCourses([]);
+                  setRecipe([{ topic: "", easy: 0, medium: 0, hard: 0 }]);
+                  setIds([]);
+                  setManualPage(1);
+                }}
+              >
+                {catalog.subjects.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Davr
+              <select
+                required
+                value={term}
+                onChange={(ev) => {
+                  setTerm(ev.target.value);
+                  setCourses([]);
+                }}
+              >
+                {catalog.terms
+                  .filter((t) => t.status !== "CLOSED")
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {
+                        catalog.years.find((y) => y.id === t.academicYearId)
+                          ?.name
+                      }{" "}
+                      · {t.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+          <div className={s.labelLine}>
+            <strong>Turi</strong>
+            <small>
+              tur jurnalga qaysi baho sifatida tushishini belgilaydi
+            </small>
+          </div>
+          <Segments
+            values={purposes}
+            value={purpose}
+            change={setPurpose}
+            label="Imtihon turi"
+          />
+        </section>
+        <section className={s.section}>
+          <Tag tone="green">2 · KIMLAR UCHUN</Tag>
+          <div className={s.classPills}>
+            {catalog.courses
+              .filter(
+                (c) => c.subjectId === subject && c.academicYearId === year,
+              )
+              .map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={courses.includes(c.id)}
+                  className={courses.includes(c.id) ? s.classActive : ""}
+                  onClick={() =>
+                    setCourses((v) =>
+                      v.includes(c.id)
+                        ? v.filter((id) => id !== c.id)
+                        : [...v, c.id],
+                    )
+                  }
+                >
+                  {c.name}
+                  {c.mode === "LEVEL_GROUP"
+                    ? " · daraja"
+                    : c.mode === "INTERNAL_GROUP"
+                      ? " · guruh"
+                      : ""}
+                </button>
+              ))}
+          </div>
+          {!catalog.courses.some(
+            (c) => c.subjectId === subject && c.academicYearId === year,
+          ) && (
+            <p className={s.warning}>
+              Bu fan uchun faol sinf yoki guruh biriktiruvi yo‘q.
+            </p>
+          )}
+          <p className={s.muted}>
+            {preview ? (
+              <>
+                <strong>{preview.students} o‘quvchi</strong> · faol, ketganlar
+                kirmaydi
+              </>
+            ) : (
+              `${courses.length} sinf/guruh tanlangan · o‘quvchilar tekshiruvda hisoblanadi`
+            )}
+          </p>
+        </section>
+        <section className={s.section}>
+          <Tag tone="amber">3 · VAQT VA SHAKL</Tag>
+          <div className={`${s.fields} ${s.fourFields}`}>
+            <label>
+              Sana
+              <input
+                required
+                type="date"
+                value={date}
+                min={chosenTerm?.startDate.slice(0, 10)}
+                max={chosenTerm?.endDate.slice(0, 10)}
+                onChange={(ev) => setDate(ev.target.value)}
+              />
+            </label>
+            <label>
+              Boshlanishi
+              <input
+                required
+                type="time"
+                value={time}
+                onChange={(ev) => setTime(ev.target.value)}
+              />
+            </label>
+            <label>
+              Davomiyligi · daq
+              <input
+                required
+                type="number"
+                min={5}
+                max={360}
+                value={duration}
+                onChange={(ev) => setDuration(Number(ev.target.value))}
+              />
+            </label>
+            <div>
+              <div className={s.labelLine} style={{ margin: "0 0 6px" }}>
+                <strong>Shakl</strong>
+              </div>
+              <Segments
+                label="Imtihon shakli"
+                values={{ ONLINE: "Onlayn", PAPER: "Qog‘ozda" }}
+                value={mode}
+                change={(v) => {
+                  setMode(v);
+                  if (v === "ONLINE" && selection === "NONE")
+                    setSelection("AUTO");
+                }}
+              />
+            </div>
+            <label>
+              Kuzatuvchi
+              <select
+                value={invigilator}
+                onChange={(ev) => setInvigilator(ev.target.value)}
+              >
+                <option value="">Tanlanmagan</option>
+                {catalog.teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Xona
+              <select value={room} onChange={(ev) => setRoom(ev.target.value)}>
+                <option value="">Tanlanmagan</option>
+                {catalog.rooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Kechikib kirish · daq
+              <input
+                required
+                type="number"
+                min={0}
+                max={120}
+                value={late}
+                onChange={(ev) => setLate(Number(ev.target.value))}
+              />
+            </label>
+          </div>
+        </section>
+        <section className={s.section}>
+          <Tag tone="purple">4 · SAVOLLAR</Tag>
+          <div className={s.choices}>
+            {[
+              [
+                "AUTO",
+                "Bankdan avtomatik",
+                "Mavzu va qiyinlik bo‘yicha tanlanadi",
+              ],
+              ["MANUAL", "Qo‘lda tanlash", "Savollar ro‘yxatidan"],
+              ["NONE", "Savollarsiz (qog‘oz)", "Faqat natija kiritiladi"],
+            ].map(([v, title, note]) => (
+              <button
+                type="button"
+                key={v}
+                className={selection === v ? s.choiceActive : ""}
+                aria-pressed={selection === v}
+                onClick={() => {
+                  setSelection(v);
+                  if (v === "NONE") setMode("PAPER");
+                }}
+              >
+                <strong>{title}</strong>
+                <small>{note}</small>
+              </button>
+            ))}
+          </div>
+          {selection === "AUTO" ? (
+            <>
+              <div className={s.tableWrap}>
+                <table className={s.recipe}>
+                  <thead>
+                    <tr>
+                      {["Mavzu", "Oson", "O‘rta", "Qiyin", "Bankda", ""].map(
+                        (v, i) => (
+                          <th key={i}>{v}</th>
+                        ),
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recipe.map((r, i) => (
+                      <tr key={i}>
+                        <td>
+                          <select
+                            required
+                            aria-label={i + 1 + "-mavzu"}
+                            value={r.topic}
+                            onChange={(ev) =>
+                              setRecipe((v) =>
+                                v.map((a, n) =>
+                                  n === i
+                                    ? { ...a, topic: ev.target.value }
+                                    : a,
+                                ),
+                              )
+                            }
+                          >
+                            <option value="">Mavzuni tanlang</option>
+                            {topics.map((t) => (
+                              <option key={t}>{t}</option>
+                            ))}
+                          </select>
+                        </td>
+                        {(["easy", "medium", "hard"] as const).map(
+                          (level, j) => (
+                            <td key={level}>
+                              <input
+                                aria-label={
+                                  (r.topic || "Mavzu") +
+                                  " " +
+                                  ["oson", "o‘rta", "qiyin"][j]
+                                }
+                                required
+                                min={0}
+                                max={100}
+                                type="number"
+                                value={r[level]}
+                                onChange={(ev) =>
+                                  setRecipe((v) =>
+                                    v.map((a, n) =>
+                                      n === i
+                                        ? {
+                                            ...a,
+                                            [level]: Number(ev.target.value),
+                                          }
+                                        : a,
+                                    ),
+                                  )
+                                }
+                              />
+                            </td>
+                          ),
+                        )}
+                        <td>
+                          <Badge tone="green">
+                            {bank?.tree
+                              .find((f) => f.id === subject)
+                              ?.grades.reduce(
+                                (n, g) =>
+                                  n +
+                                  g.topics
+                                    .filter((t) => t.name === r.topic)
+                                    .reduce((n, t) => n + t.count, 0),
+                                0,
+                              ) ?? 0}
+                          </Badge>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={s.subtle}
+                            aria-label="Mavzuni olib tashlash"
+                            disabled={recipe.length <= 1}
+                            onClick={() =>
+                              setRecipe((v) => v.filter((_, n) => n !== i))
+                            }
+                          >
+                            ×
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className={s.total}>
+                <strong>
+                  Jami {questionCount} savol · har biri {points} ball ={" "}
+                  {questionCount * points} ball
+                </strong>
+                <button
+                  type="button"
+                  className={s.subtle}
+                  disabled={recipe.length >= 30}
+                  onClick={() =>
+                    setRecipe((v) => [
+                      ...v,
+                      { topic: "", easy: 0, medium: 0, hard: 0 },
+                    ])
+                  }
+                >
+                  + Mavzu qo‘shish
+                </button>
+              </div>
+            </>
+          ) : selection === "MANUAL" ? (
+            <>
+              <div className={s.tableWrap}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th></th>
+                      <th>Kod · savol</th>
+                      <th>Tur</th>
+                      <th>Qiyinlik</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bank?.items.map((q) => (
+                      <tr key={q.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={q.code + " tanlash"}
+                            checked={ids.includes(q.id)}
+                            onChange={(ev) =>
+                              setIds((v) =>
+                                ev.target.checked
+                                  ? [...v, q.id]
+                                  : v.filter((id) => id !== q.id),
+                              )
+                            }
+                          />
+                        </td>
+                        <td>
+                          <span className={s.code}>{q.code}</span> · {q.text}
+                        </td>
+                        <td>{questionKinds[q.kind]}</td>
+                        <td>{difficulties[q.difficulty]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className={s.foot}>
+                <strong>{ids.length} savol tanlangan</strong>
+                <div className={s.actions}>
+                  <StudioButton
+                    disabled={manualPage === 1}
+                    onClick={() => setManualPage((n) => n - 1)}
+                  >
+                    Oldingi
+                  </StudioButton>
+                  <StudioButton
+                    disabled={!bank?.hasNext}
+                    onClick={() => setManualPage((n) => n + 1)}
+                  >
+                    Keyingi
+                  </StudioButton>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className={s.absence}>
+              Savol variantlari kerak emas. Qog‘ozdagi natijalar 100 ballik
+              shkala bo‘yicha kiritiladi.
+            </p>
+          )}
+          {selection !== "NONE" && (
+            <label className={s.section} style={{ maxWidth: 200 }}>
+              Har bir savol bali
+              <input
+                type="number"
+                required
+                min={1}
+                max={1000}
+                value={points}
+                onChange={(ev) => setPoints(Number(ev.target.value))}
+              />
+            </label>
+          )}
+        </section>
+        <section className={s.section}>
+          <Tag>5 · SOZLAMALAR</Tag>
+          <Toggle
+            label="Savollar tartibini aralashtirish"
+            value={shuffleQuestions}
+            change={setShuffleQuestions}
+          />
+          <Toggle
+            label="Variantlar tartibini aralashtirish"
+            note="Har o‘quvchiga o‘z tartibi chiqadi"
+            value={shuffleOptions}
+            change={setShuffleOptions}
+          />
+          <Toggle
+            label="Boshqa oynaga o‘tishni qayd etish"
+            note="Natijada belgi bo‘ladi, o‘qituvchi ko‘radi"
+            value={focus}
+            change={setFocus}
+          />
+          <div className={s.toggleRow}>
+            <span>Natijani ko‘rsatish</span>
+            <Segments
+              label="Natijani ko‘rsatish"
+              values={{
+                IMMEDIATE: "Darhol",
+                PUBLISHED: "E’londan keyin",
+                HIDDEN: "Ko‘rsatilmasin",
+              }}
+              value={visibility}
+              change={setVisibility}
+            />
+          </div>
+          {!["PRACTICE", "LEVEL"].includes(purpose) && (
+            <Toggle
+              label="Natijani Elektron jurnalga hisoblash"
+              note={
+                purpose === "QUARTER"
+                  ? "Chorak imtihoni · vazni 25%"
+                  : "Nazorat ishi turi bo‘yicha hisoblanadi"
+              }
+              value={journal}
+              change={setJournal}
+            />
+          )}
+        </section>
+        <section className={s.checks}>
+          <h3>TEKSHIRUV (SAQLASHDAN OLDIN)</h3>
+          <strong>
+            {questionCount} savol ·{" "}
+            {selection === "NONE" ? 100 : questionCount * points} ball ·{" "}
+            {duration} daqiqa · {courses.length} sinf/guruh ·{" "}
+            {preview?.students ?? "—"} o‘quvchi
+          </strong>
+          {checking ? (
+            <p className={s.muted}>Tekshirilmoqda…</p>
+          ) : preview ? (
+            preview.checks.map((v) => (
+              <div className={s.checkLine} key={v}>
+                <b>✓</b>
+                <span>{v}</span>
+              </div>
+            ))
+          ) : (
+            <p className={s.muted}>
+              {checkError ||
+                "Asosiy maydonlar, sinf va savollarni tanlang — tekshiruv avtomatik ishlaydi."}
+            </p>
+          )}
+          {preview?.warnings.map((w) => (
+            <div className={s.checkLine} key={w}>
+              <b style={{ color: "#946000" }}>!</b>
+              <span className={s.textAmber}>{w}</span>
+            </div>
+          ))}
+          {preview?.warnings.length ? (
+            <label className={s.section}>
+              Jadval to‘qnashuvi bo‘yicha kelishuv sababi
+              <input
+                required
+                minLength={5}
+                maxLength={300}
+                value={conflictReason}
+                onChange={(ev) => setConflictReason(ev.target.value)}
+              />
+            </label>
+          ) : null}
+        </section>
+        {error && (
+          <div className={`${s.alert} ${s.error}`} role="alert">
+            {error}
+          </div>
+        )}
+        <footer className={s.modalFooter}>
+          <small>
+            {catalog.manage
+              ? "Nashr etilgach o‘quvchi va ota-onalar jadvalda ko‘radi."
+              : "Qoralamani zavuch yoki direktor nashr etadi."}
+          </small>
+          <StudioButton
+            type="submit"
+            disabled={busy || !courses.length}
+            onClick={() => setPublish(false)}
+          >
+            Qoralama sifatida saqlash
+          </StudioButton>
+          {catalog.manage && (
+            <StudioButton
+              type="submit"
+              primary
+              disabled={busy || !preview || !!checkError}
+              onClick={() => setPublish(true)}
+            >
+              {busy ? "Saqlanmoqda…" : "Nashr etish"}
+            </StudioButton>
+          )}
+        </footer>
+      </form>
+    </StudioDialog>
+  );
+}
+export function StudioImport({
+  close,
+  saved,
+}: {
+  close: () => void;
+  saved: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null),
+    [preview, setPreview] = useState<{
+      id: string;
+      items: { row: number; state: string; text: string; message: string }[];
+      counts: { new: number; exists: number; errors: number };
+    } | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function upload(ev: FormEvent) {
+    ev.preventDefault();
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const b = new FormData();
+      b.append("file", file);
+      setPreview(
+        await api("/exam-studio/bank/import", { method: "POST", body: b }),
+      );
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirm() {
+    setBusy(true);
+    try {
+      await post("/exam-studio/bank/confirm", { previewId: preview!.id });
+      saved();
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <StudioDialog
+      title="Word / Excel import"
+      subtitle="Shablonni to‘ldiring, rangli tekshiruvdan so‘ng saqlang"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <div className={s.actions}>
+        <StudioButton
+          onClick={() =>
+            void bankDownload("xlsx", true).catch((e) => setError(failure(e)))
+          }
+        >
+          Excel shablon
+        </StudioButton>
+        <StudioButton
+          onClick={() =>
+            void bankDownload("docx", true).catch((e) => setError(failure(e)))
+          }
+        >
+          Word shablon
+        </StudioButton>
+      </div>
+      <p className={s.note}>
+        500 tagacha savol · 2 MiBgacha .xlsx / .docx. Fan kodi shablon ustunida
+        yoziladi. Savollar qoralama holatda saqlanadi.
+      </p>
+      <form onSubmit={upload}>
+        <label>
+          Fayl
+          <input
+            required
+            type="file"
+            accept=".xlsx,.docx"
+            onChange={(ev) => {
+              setFile(ev.target.files?.[0] || null);
+              setPreview(null);
+            }}
+          />
+        </label>
+        <div className={s.modalFooter}>
+          <StudioButton type="submit" disabled={!file || busy}>
+            {busy ? "Tekshirilmoqda…" : "Faylni tekshirish"}
+          </StudioButton>
+        </div>
+      </form>
+      {error && (
+        <div className={`${s.alert} ${s.error}`} role="alert">
+          {error}
+        </div>
+      )}
+      {preview && (
+        <>
+          <div className={s.actions}>
+            <Badge tone="green">Yangi {preview.counts.new}</Badge>
+            <Badge tone="amber">Mavjud {preview.counts.exists}</Badge>
+            <Badge tone="red">Xato {preview.counts.errors}</Badge>
+          </div>
+          <div className={s.tableWrap}>
+            <table className={s.importTable}>
+              <thead>
+                <tr>
+                  <th>Qator</th>
+                  <th>Savol</th>
+                  <th>Tekshiruv</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.items.map((row) => (
+                  <tr
+                    key={row.row}
+                    className={
+                      row.state === "NEW"
+                        ? s.importNew
+                        : row.state === "EXISTS"
+                          ? s.importExists
+                          : s.importError
+                    }
+                  >
+                    <td>{row.row}</td>
+                    <td>{row.text}</td>
+                    <td>{row.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <footer className={s.modalFooter}>
+            <small>
+              Mavjud savollar o‘zgartirilmaydi. Xatolar bo‘lsa faylni tuzatib
+              qayta yuboring.
+            </small>
+            <StudioButton
+              primary
+              disabled={busy || !!preview.counts.errors || !preview.counts.new}
+              onClick={() => void confirm()}
+            >
+              Yangi savollarni saqlash
+            </StudioButton>
+          </footer>
+        </>
+      )}
+    </StudioDialog>
+  );
+}
+export function StudioPolicy({
+  policy,
+  close,
+  saved,
+}: {
+  policy: BankPage["policy"];
+  close: () => void;
+  saved: () => void;
+}) {
+  const [required, setRequired] = useState(policy.requireApproval),
+    [leaders, setLeaders] = useState(
+      (policy.leaderOptions || [])
+        .filter((l) => l.approved)
+        .map((l) => l.staffId + ":" + l.subjectId),
+    ),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  return (
+    <StudioDialog
+      title="Savollarni tasdiqlash"
+      subtitle="Zavuch, direktor va biriktirilgan fan rahbarlari"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <Toggle
+        label="Savollar tasdiqlangandan keyin imtihonda ishlatilsin"
+        value={required}
+        change={setRequired}
+      />
+      <p className={s.note}>
+        Bu qadam o‘chirilsa o‘qituvchining “Tasdiqlash uchun yuborish” amali
+        savolni darhol tasdiqlaydi.
+      </p>
+      <h3>Fan rahbarlari</h3>
+      {(policy.leaderOptions || []).map((l) => {
+        const key = l.staffId + ":" + l.subjectId;
+        return (
+          <label
+            key={key}
+            style={{
+              flexDirection: "row",
+              margin: "10px 0",
+              alignItems: "center",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={leaders.includes(key)}
+              onChange={(ev) =>
+                setLeaders((v) =>
+                  ev.target.checked ? [...v, key] : v.filter((k) => k !== key),
+                )
+              }
+            />
+            {l.label}
+          </label>
+        );
+      })}
+      {error && (
+        <p className={`${s.alert} ${s.error}`} role="alert">
+          {error}
+        </p>
+      )}
+      <footer className={s.modalFooter}>
+        <StudioButton disabled={busy} onClick={close}>
+          Orqaga
+        </StudioButton>
+        <StudioButton
+          primary
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await post("/exam-studio/bank-policy", {
+                version: policy.version,
+                requireApproval: required,
+                leaders: leaders.map((k) => {
+                  const [staffId, subjectId] = k.split(":");
+                  return { staffId, subjectId };
+                }),
+              });
+              saved();
+            } catch (e) {
+              setError(failure(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Saqlash
+        </StudioButton>
+      </footer>
+    </StudioDialog>
+  );
+}
+export function StudioLevelTransfer({
+  exam,
+  close,
+  saved,
+}: {
+  exam: { id: string; subjectId: string; academicYearId: string };
+  close: () => void;
+  saved: () => void;
+}) {
+  const [cards, setCards] = useState<
+      { id: string; name: string; subject: { id: string } }[]
+    >([]),
+    [scheme, setScheme] = useState(""),
+    [date, setDate] = useState(
+      new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10),
+    ),
+    [preview, setPreview] = useState<
+      import("@/lib/level-groups").LGPreview | null
+    >(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const c = new AbortController();
+    api<{ cards: typeof cards }>("/level-groups/meta/" + exam.academicYearId, {
+      signal: c.signal,
+    })
+      .then((d) =>
+        setCards(d.cards.filter((c) => c.subject.id === exam.subjectId)),
+      )
+      .catch((e) => {
+        if (!c.signal.aborted) setError(failure(e));
+      });
+    return () => c.abort();
+  }, [exam.academicYearId, exam.subjectId]);
+  return (
+    <StudioDialog
+      title="Daraja guruhlariga uzatish"
+      subtitle="Imtihonning baholangan natijalari guruh taqsimotida tekshiriladi"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <div className={`${s.fields} ${s.twoFields}`}>
+        <label>
+          Daraja sxemasi
+          <select
+            value={scheme}
+            onChange={(ev) => {
+              setScheme(ev.target.value);
+              setPreview(null);
+            }}
+          >
+            <option value="">Tanlang</option>
+            {cards.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Biriktirish sanasi
+          <input
+            type="date"
+            value={date}
+            onChange={(ev) => {
+              setDate(ev.target.value);
+              setPreview(null);
+            }}
+          />
+        </label>
+      </div>
+      {preview && (
+        <>
+          <div className={`${s.actions} ${s.section}`}>
+            <Badge tone="green">Yangi {preview.accepted ?? 0}</Badge>
+            <Badge tone="amber">Mavjud {preview.existing ?? 0}</Badge>
+            <Badge tone="red">Xato {preview.errors ?? 0}</Badge>
+          </div>
+          <div className={s.tableWrap}>
+            <table className={s.importTable}>
+              <thead>
+                <tr>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>Ball</th>
+                  <th>Daraja / guruh</th>
+                  <th>Holat</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows?.map((r, i) => (
+                  <tr
+                    key={i}
+                    className={
+                      r.state === "NEW"
+                        ? s.importNew
+                        : r.state === "ERROR"
+                          ? s.importError
+                          : s.importExists
+                    }
+                  >
+                    <td>{r.name}</td>
+                    <td>{r.classCode}</td>
+                    <td>{r.score}</td>
+                    <td>{r.target}</td>
+                    <td>{r.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {error && (
+        <p className={`${s.alert} ${s.error}`} role="alert">
+          {error}
+        </p>
+      )}
+      <footer className={s.modalFooter}>
+        <StudioButton disabled={busy} onClick={close}>
+          Orqaga
+        </StudioButton>
+        <StudioButton
+          primary
+          disabled={
+            busy || !scheme || !date || (!!preview && !preview.accepted)
+          }
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            try {
+              if (preview) {
+                await post("/level-groups/confirm", {
+                  previewId: preview.previewId,
+                });
+                saved();
+              } else
+                setPreview(
+                  await post("/exam-studio/" + exam.id + "/levels", {
+                    schemeId: scheme,
+                    date,
+                  }),
+                );
+            } catch (e) {
+              setError(failure(e));
+              setPreview(null);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {preview ? "Natijalarni guruhlarga uzatish" : "Taqsimotni tekshirish"}
+        </StudioButton>
+      </footer>
+    </StudioDialog>
+  );
+}

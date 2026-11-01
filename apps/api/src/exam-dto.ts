@@ -12,7 +12,7 @@ export class ExamQuery {
     @IsUUID()
     subjectId?: string;
     @IsOptional()
-    @IsIn(['DRAFT', 'PLANNED', 'GRADING', 'APPROVED', 'PUBLISHED', 'CANCELLED'])
+    @IsIn(['DRAFT', 'PLANNED', 'GRADING', 'APPROVED', 'PUBLISHED', 'CANCELLED','ARCHIVED'])
     status?: string;
     @IsOptional()
     @IsIn(['PAPER', 'ONLINE'])
@@ -57,6 +57,13 @@ export class ExamReason extends ExamVersion {
     reason!: string;
 }
 export class QuestionBody {
+ @IsOptional() @IsIn(['DRAFT','REVIEW','APPROVED','ARCHIVED']) status?:string;
+ @IsString() @MaxLength(2000) explanation='';
+ @IsArray() @ArrayMaxSize(6) @ArrayUnique() @IsInt({each:true}) @Min(0,{each:true}) @Max(5,{each:true}) answers:number[]=[];
+ @IsString() @MaxLength(300) shortAnswer='';
+ @IsIn(['TEXT','NUMBER']) answerMode='TEXT';
+ @IsOptional() @IsString() @MaxLength(400000) image?:string;
+
     @IsUUID()
     subjectId!: string;
     @IsInt()
@@ -70,7 +77,7 @@ export class QuestionBody {
     topic!: string;
     @IsIn(['EASY', 'MEDIUM', 'HARD'])
     difficulty!: string;
-    @IsIn(['CHOICE', 'WRITTEN'])
+    @IsIn(['CHOICE', 'MULTI', 'BOOLEAN', 'SHORT', 'WRITTEN'])
     kind!: string;
     @Trim()
     @IsString()
@@ -207,6 +214,8 @@ export class VariantBody extends ExamVersion {
     difficulty?: string;
 }
 export class AnswerBody {
+ @IsOptional() @IsArray() @ArrayMaxSize(6) @ArrayUnique() @IsInt({each:true}) @Min(0,{each:true}) @Max(5,{each:true}) choices?:number[];
+
     @IsUUID()
     questionId!: string;
     @IsOptional()

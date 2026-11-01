@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, BadRequestException,UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { Authenticated, AuthRequest } from './security';
+import {ExamRoleGuard} from './exam-core';
 import { ExamCore } from './exam-core';
 import { ExamsService } from './exams';
 import { ExamAttempts } from './exam-attempts';
@@ -8,6 +9,7 @@ import { ExamExports } from './exam-export';
 import { ExamBody, ExamQuery, QuestionQuery, QuestionBody, ExamVersion, ExamReason, VariantBody, AnswersBody, GradeBody, RetakeBody, ExportBody, ExamLessonQuery } from './exam-dto';
 @Controller('exams')
 @Authenticated()
+@UseGuards(ExamRoleGuard)
 export class ExamsController {
     constructor(readonly core: ExamCore, readonly service: ExamsService, readonly attempts: ExamAttempts, readonly exports: ExamExports) { }
     @Get('catalog')
