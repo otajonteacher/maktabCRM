@@ -23,12 +23,14 @@ export function StudioDialog({
   children,
   close,
   extra,
+  exam = false,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   close: () => void;
   extra?: ReactNode;
+  exam?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     heading = useRef("exam-dialog-" + Math.random().toString(36).slice(2));
@@ -41,7 +43,7 @@ export function StudioDialog({
     <dialog
       ref={ref}
       aria-labelledby={heading.current}
-      className={s.dialog}
+      className={`${s.dialog} ${exam ? s.referenceDialog : ""}`}
       onCancel={(ev) => {
         ev.preventDefault();
         close();
@@ -746,7 +748,7 @@ export function StudioExamForm({
     ),
     [focus, setFocus] = useState(settings?.trackFocus ?? true),
     [visibility, setVisibility] = useState(settings?.visibility || "PUBLISHED"),
-    [journal, setJournal] = useState(initialExam?.countInJournal ?? true),
+    [journal] = useState(initialExam?.countInJournal ?? true),
     [preview, setPreview] = useState<CheckPreview | null>(null),
     [conflictReason, setConflictReason] = useState(
       initialExam?.conflictReason || "",
@@ -929,6 +931,7 @@ export function StudioExamForm({
         : 0;
   return (
     <StudioDialog
+      exam
       title={initial ? "Qoralamani tahrirlash" : "Imtihon yaratish"}
       subtitle={
         (catalog.years.find((y) => y.id === year)?.name || "") +
@@ -941,12 +944,14 @@ export function StudioExamForm({
       <form onSubmit={submit}>
         <section className={s.section}>
           <Tag>1 · ASOSIY</Tag>
-          <div className={s.fields}>
+          <div className={`${s.fields} ${s.basicFields}`}>
             <label>
               <span className={s.labelLine} style={{ margin: 0 }}>
                 Nomi <Badge tone="green">avtomatik taklif</Badge>
               </span>
               <input
+                aria-label="Nomi"
+                autoFocus
                 required
                 maxLength={160}
                 value={name}
@@ -959,6 +964,7 @@ export function StudioExamForm({
             <label>
               Fan
               <select
+                aria-label="Fan"
                 required
                 value={subject}
                 onChange={(ev) => {
@@ -979,6 +985,7 @@ export function StudioExamForm({
             <label>
               Davr
               <select
+                aria-label="Davr"
                 required
                 value={term}
                 onChange={(ev) => {
@@ -990,11 +997,7 @@ export function StudioExamForm({
                   .filter((t) => t.status !== "CLOSED")
                   .map((t) => (
                     <option key={t.id} value={t.id}>
-                      {
-                        catalog.years.find((y) => y.id === t.academicYearId)
-                          ?.name
-                      }{" "}
-                      · {t.name}
+                      {t.name}
                     </option>
                   ))}
               </select>
@@ -1035,6 +1038,13 @@ export function StudioExamForm({
                   }
                 >
                   {c.name}
+                  {courses.includes(c.id) &&
+                  (preview?.scopeCounts?.find((s) => s.sourceId === c.id)
+                    ?.students ?? c.studentCount) !== undefined
+                    ? " · " +
+                      (preview?.scopeCounts?.find((s) => s.sourceId === c.id)
+                        ?.students ?? c.studentCount)
+                    : ""}
                   {c.mode === "LEVEL_GROUP"
                     ? " · daraja"
                     : c.mode === "INTERNAL_GROUP"
@@ -1042,6 +1052,9 @@ export function StudioExamForm({
                       : ""}
                 </button>
               ))}
+            <span className={s.audienceHint}>
+              Sinf guruhi yoki daraja guruhi ham tanlanadi
+            </span>
           </div>
           {!catalog.courses.some(
             (c) => c.subjectId === subject && c.academicYearId === year,
@@ -1053,11 +1066,27 @@ export function StudioExamForm({
           <p className={s.muted}>
             {preview ? (
               <>
-                <strong>{preview.students} o‘quvchi</strong> · faol, ketganlar
-                kirmaydi
+                Jami <strong>{preview.students} o‘quvchi</strong> · faol,
+                ketganlar kirmaydi
+              </>
+            ) : courses.length &&
+              courses.every(
+                (id) =>
+                  catalog.courses.find((c) => c.id === id)?.studentCount !==
+                  undefined,
+              ) ? (
+              <>
+                Jami{" "}
+                <strong>
+                  {catalog.courses
+                    .filter((c) => courses.includes(c.id))
+                    .reduce((n, c) => n + (c.studentCount ?? 0), 0)}{" "}
+                  o‘quvchi
+                </strong>{" "}
+                · hozirgi faol tarkib; imtihon sanasi bo‘yicha tekshiriladi
               </>
             ) : (
-              `${courses.length} sinf/guruh tanlangan · o‘quvchilar tekshiruvda hisoblanadi`
+              "Sinf yoki guruh tanlang · faol o‘quvchilar hisoblanadi"
             )}
           </p>
         </section>
@@ -1085,15 +1114,18 @@ export function StudioExamForm({
               />
             </label>
             <label>
-              Davomiyligi · daq
-              <input
-                required
-                type="number"
-                min={5}
-                max={360}
-                value={duration}
-                onChange={(ev) => setDuration(Number(ev.target.value))}
-              />
+              Davomiyligi
+              <span className={s.unitField}>
+                <input
+                  required
+                  type="number"
+                  min={5}
+                  max={360}
+                  value={duration}
+                  onChange={(ev) => setDuration(Number(ev.target.value))}
+                />
+                <span>daq</span>
+              </span>
             </label>
             <div>
               <div className={s.labelLine} style={{ margin: "0 0 6px" }}>
@@ -1113,6 +1145,7 @@ export function StudioExamForm({
             <label>
               Kuzatuvchi
               <select
+                aria-label="Kuzatuvchi"
                 value={invigilator}
                 onChange={(ev) => setInvigilator(ev.target.value)}
               >
@@ -1126,7 +1159,11 @@ export function StudioExamForm({
             </label>
             <label>
               Xona
-              <select value={room} onChange={(ev) => setRoom(ev.target.value)}>
+              <select
+                aria-label="Xona"
+                value={room}
+                onChange={(ev) => setRoom(ev.target.value)}
+              >
                 <option value="">Tanlanmagan</option>
                 {catalog.rooms.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -1136,15 +1173,18 @@ export function StudioExamForm({
               </select>
             </label>
             <label>
-              Kechikib kirish · daq
-              <input
-                required
-                type="number"
-                min={0}
-                max={120}
-                value={late}
-                onChange={(ev) => setLate(Number(ev.target.value))}
-              />
+              Kechikib kirish
+              <span className={s.unitField}>
+                <input
+                  required
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={late}
+                  onChange={(ev) => setLate(Number(ev.target.value))}
+                />
+                <span>daq</span>
+              </span>
             </label>
           </div>
         </section>
@@ -1276,8 +1316,18 @@ export function StudioExamForm({
               </div>
               <div className={s.total}>
                 <strong>
-                  Jami {questionCount} savol · har biri {points} ball ={" "}
-                  {questionCount * points} ball
+                  Jami {questionCount} savol · har biri{" "}
+                  <input
+                    aria-label="Har bir savol bali"
+                    className={s.inlinePoints}
+                    type="number"
+                    required
+                    min={1}
+                    max={1000}
+                    value={points}
+                    onChange={(ev) => setPoints(Number(ev.target.value))}
+                  />{" "}
+                  ball = {questionCount * points} ball
                 </strong>
                 <button
                   type="button"
@@ -1357,7 +1407,7 @@ export function StudioExamForm({
               shkala bo‘yicha kiritiladi.
             </p>
           )}
-          {selection !== "NONE" && (
+          {selection === "MANUAL" && (
             <label className={s.section} style={{ maxWidth: 200 }}>
               Har bir savol bali
               <input
@@ -1403,18 +1453,6 @@ export function StudioExamForm({
               change={setVisibility}
             />
           </div>
-          {!["PRACTICE", "LEVEL"].includes(purpose) && (
-            <Toggle
-              label="Natijani Elektron jurnalga hisoblash"
-              note={
-                purpose === "QUARTER"
-                  ? "Chorak imtihoni · vazni 25%"
-                  : "Nazorat ishi turi bo‘yicha hisoblanadi"
-              }
-              value={journal}
-              change={setJournal}
-            />
-          )}
         </section>
         <section className={s.checks}>
           <h3>TEKSHIRUV (SAQLASHDAN OLDIN)</h3>
@@ -1466,7 +1504,7 @@ export function StudioExamForm({
         <footer className={s.modalFooter}>
           <small>
             {catalog.manage
-              ? "Nashr etilgach o‘quvchi va ota-onalar jadvalda ko‘radi."
+              ? "Nashr etilgach o‘quvchilarga, ota-onalarga va kuzatuvchiga xabar boradi"
               : "Qoralamani zavuch yoki direktor nashr etadi."}
           </small>
           <StudioButton
@@ -1476,16 +1514,19 @@ export function StudioExamForm({
           >
             Qoralama sifatida saqlash
           </StudioButton>
-          {catalog.manage && (
-            <StudioButton
-              type="submit"
-              primary
-              disabled={busy || !preview || !!checkError}
-              onClick={() => setPublish(true)}
-            >
-              {busy ? "Saqlanmoqda…" : "Nashr etish"}
-            </StudioButton>
-          )}
+          <StudioButton
+            type="submit"
+            primary
+            title={
+              catalog.manage
+                ? undefined
+                : "Nashr etish zavuch yoki direktor vakolatida"
+            }
+            disabled={!catalog.manage || busy || !preview || !!checkError}
+            onClick={() => setPublish(true)}
+          >
+            {busy ? "Saqlanmoqda…" : "Nashr etish"}
+          </StudioButton>
         </footer>
       </form>
     </StudioDialog>

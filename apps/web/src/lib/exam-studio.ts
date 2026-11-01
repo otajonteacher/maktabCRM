@@ -68,7 +68,10 @@ export type BankPage = {
     }[];
   };
 };
-export type StudioCatalog = ExamCatalog & { canCreate?: boolean };
+export type StudioCatalog = Omit<ExamCatalog, "courses"> & {
+  canCreate?: boolean;
+  courses: (ExamCatalog["courses"][number] & { studentCount?: number })[];
+};
 export type StudioStats = {
   total: number;
   participated: number;
@@ -80,6 +83,7 @@ export type StudioStats = {
   pending: number;
 };
 export type StudioRow = ExamRow & {
+  listState?: string;
   purpose: string;
   subject: string;
   scopes: { sourceId: string; name: string }[];
@@ -102,6 +106,7 @@ export type StudioPage = {
   page: number;
   hasNext: boolean;
   summary: {
+    total?: number;
     planned: number;
     today: number;
     running: number;
@@ -165,6 +170,7 @@ export type StudioDetail = {
   scopes: { id: string; sourceId: string; name: string }[];
 };
 export type CheckPreview = {
+  scopeCounts?: { sourceId: string; students: number }[];
   questions: number;
   maxPoints: number;
   students: number;

@@ -55,6 +55,9 @@ export class StudioDraft extends ExamBody {
   @IsBoolean() publishNow = false;
 }
 export class StudioList extends BankQuery {
+  @IsOptional()
+  @IsIn(["RUNNING", "PLANNED", "DRAFT", "GRADING", "PUBLISHED"])
+  listState?: string;
   @IsOptional() @IsUUID() classId?: string;
   @IsOptional()
   @IsIn(["CONTROL", "QUARTER", "FINAL", "PRACTICE", "LEVEL"])

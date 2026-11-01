@@ -1,3 +1,4 @@
+import { examListState } from "./exam-list-state";
 import { effectiveDay } from "./schedule-effective";
 import {
   Injectable,
@@ -780,6 +781,10 @@ export class ExamStudio {
         questions: p.questions.length,
         maxPoints: p.maxPoints,
         students: p.roster.length,
+        scopeCounts: p.scopes.map((s) => ({
+          sourceId: s.sourceId,
+          students: p.roster.filter((r) => r.scopeId === s.id).length,
+        })),
         classes: [...new Set(p.roster.map((p) => p.classCode))],
         duration: b.duration,
         warnings: p.warnings,
@@ -1111,7 +1116,15 @@ export class ExamStudio {
               ...(q.status ? { status: q.status } : {}),
               ...(q.mode ? { mode: q.mode } : {}),
               ...(q.classId
-                ? { scopes: { some: { sourceId: q.classId } } }
+                ? {
+                    scopes: {
+                      some: {
+                        sourceId: q.classId,
+                        schoolId: r.actor.schoolId,
+                        ...(!a.manage ? { teacherId: a.staffId! } : {}),
+                      },
+                    },
+                  }
                 : {}),
               ...(q.q
                 ? { name: { contains: q.q, mode: "insensitive" as const } }
@@ -1135,7 +1148,16 @@ export class ExamStudio {
         examFail("Kalendar uchun fan yoki sinf tanlovini toraytiring.", 413);
       return {
         items: all
-          .filter((e) => !q.purpose || purposeOf(e as any) === q.purpose)
+          .filter(
+            (e) =>
+              (!q.purpose || purposeOf(e as any) === q.purpose) &&
+              (!q.listState || examListState(e) === q.listState) &&
+              (q.tab === "ALL" ||
+                (q.tab === "TODAY"
+                  ? !["DRAFT", "CANCELLED", "ARCHIVED"].includes(e.status) &&
+                    examStamp(e.startsAt) === schoolToday()
+                  : q.tab === examListState(e))),
+          )
           .map((e) => ({
             id: e.id,
             name: e.name,
@@ -1174,22 +1196,8 @@ export class ExamStudio {
         },
         select: { examId: true, sourceId: true, name: true },
       });
-      const summary = {
-        planned: all.filter(
-          (e) => e.status === "PLANNED" && e.startsAt > new Date(),
-        ).length,
-        today: all.filter((e) => examStamp(e.startsAt) === schoolToday())
-          .length,
-        running: all.filter(
-          (e) =>
-            e.status === "PLANNED" &&
-            e.startsAt <= new Date() &&
-            e.endsAt > new Date(),
-        ).length,
-        grading: all.filter((e) => e.status === "GRADING").length,
-        published: all.filter((e) => e.status === "PUBLISHED").length,
-      };
-      const filtered = all.filter(
+      const now = new Date();
+      const matches = all.filter(
         (e) =>
           (!q.q || normal(e.name).includes(normal(q.q))) &&
           (!q.subjectId || e.subjectId === q.subjectId) &&
@@ -1197,16 +1205,33 @@ export class ExamStudio {
           (!q.status || e.status === q.status) &&
           (!q.mode || e.mode === q.mode) &&
           (!q.classId ||
-            scopes.some(
-              (s) => s.examId === e.id && s.sourceId === q.classId,
-            )) &&
+            scopes.some((s) => s.examId === e.id && s.sourceId === q.classId)),
+      );
+      const today = (e: Exam) =>
+        !["DRAFT", "CANCELLED", "ARCHIVED"].includes(e.status) &&
+        examStamp(e.startsAt) === examStamp(now);
+      const summary = {
+        total: matches.length,
+        planned: matches.filter((e) => examListState(e, now) === "PLANNED")
+          .length,
+        today: matches.filter(today).length,
+        running: matches.filter((e) => examListState(e, now) === "RUNNING")
+          .length,
+        grading: matches.filter((e) => examListState(e, now) === "GRADING")
+          .length,
+        published: matches.filter((e) => examListState(e, now) === "PUBLISHED")
+          .length,
+      };
+      const filtered = matches.filter(
+        (e) =>
+          (!q.listState || examListState(e, now) === q.listState) &&
           (q.tab === "ALL" ||
-            (q.tab === "TODAY" && examStamp(e.startsAt) === schoolToday()) ||
+            (q.tab === "TODAY" && today(e)) ||
             (q.tab === "RESULTS" &&
               ["GRADING", "APPROVED", "PUBLISHED", "ARCHIVED"].includes(
                 e.status,
               )) ||
-            q.tab === e.status),
+            q.tab === examListState(e, now)),
       );
       const resultIds = filtered
         .filter((e) =>
@@ -1238,6 +1263,26 @@ export class ExamStudio {
     (SELECT count(*)::int FROM pupils p JOIN "ExamAttempt" a ON a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} JOIN "ExamVariant" v ON v.id=a."variantId" AND v."schoolId"=a."schoolId" CROSS JOIN LATERAL jsonb_array_elements(v.questions) question WHERE a.state='SUBMITTED' AND question->>'kind'='WRITTEN' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(a.grading) g WHERE g->>'questionId'=question->>'id' AND g->>'manual'='true')) AS pending FROM scored`);
         resultSummary = { exams: resultIds.length, ...aggregate };
       }
+      if (q.tab !== "RESULTS") {
+        const order = [
+          "RUNNING",
+          "PLANNED",
+          "DRAFT",
+          "GRADING",
+          "PUBLISHED",
+          "CANCELLED",
+          "ARCHIVED",
+        ];
+        filtered.sort((a, b) => {
+          const state = examListState(a, now);
+          return (
+            order.indexOf(state) - order.indexOf(examListState(b, now)) ||
+            (state === "PLANNED"
+              ? a.startsAt.getTime() - b.startsAt.getTime()
+              : b.startsAt.getTime() - a.startsAt.getTime())
+          );
+        });
+      }
       const selected = filtered.slice((q.page - 1) * 25, q.page * 25);
       const items = [];
       for (const e of selected) {
@@ -1249,6 +1294,7 @@ export class ExamStudio {
           purpose: purposeOf(e),
           mode: e.mode,
           status: e.status,
+          listState: examListState(e, now),
           version: e.version,
           startsAt: e.startsAt,
           endsAt: e.endsAt,

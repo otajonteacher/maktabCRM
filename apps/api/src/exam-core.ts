@@ -532,6 +532,15 @@ export class ExamCore {
         take: 501,
       });
       if (subjects.length > 500) examFail("Fanlar tanlovini toraytiring.", 400);
+      const enrollmentWhere = {
+        schoolId: sid,
+        startDate: { lte: dateOnly(schoolToday()) },
+        endDate: { gt: dateOnly(schoolToday()) },
+        student: {
+          schoolId: sid,
+          status: { in: ["ACTIVE", "PROBATION"] as ("ACTIVE" | "PROBATION")[] },
+        },
+      };
       const plans = await tx.classTeachingPlan.findMany({
         where: {
           schoolId: sid,
@@ -542,7 +551,15 @@ export class ExamCore {
         select: {
           id: true,
           subjectId: true,
-          schoolClass: { select: { code: true, academicYearId: true } },
+          startDate: true,
+          endDate: true,
+          schoolClass: {
+            select: {
+              code: true,
+              academicYearId: true,
+              _count: { select: { enrollments: { where: enrollmentWhere } } },
+            },
+          },
           teacherId: true,
         },
         take: 5001,
@@ -572,6 +589,18 @@ export class ExamCore {
         select: {
           id: true,
           name: true,
+          _count: {
+            select: {
+              members: {
+                where: {
+                  schoolId: sid,
+                  startDate: { lte: dateOnly(schoolToday()) },
+                  endDate: { gt: dateOnly(schoolToday()) },
+                  enrollment: enrollmentWhere,
+                },
+              },
+            },
+          },
           scheme: {
             select: { subjectId: true, academicYearId: true, mode: true },
           },
@@ -607,11 +636,22 @@ export class ExamCore {
           ...plans.map((p) => ({
             id: p.id,
             name: p.schoolClass.code,
+            studentCount:
+              a.manage ||
+              (p.startDate <= dateOnly(schoolToday()) &&
+                p.endDate > dateOnly(schoolToday()))
+                ? p.schoolClass._count.enrollments
+                : undefined,
             subjectId: p.subjectId,
             academicYearId: p.schoolClass.academicYearId,
             mode: "WHOLE_CLASS",
           })),
-          ...groups.map((g) => ({ id: g.id, name: g.name, ...g.scheme })),
+          ...groups.map((g) => ({
+            id: g.id,
+            name: g.name,
+            studentCount: g._count.members,
+            ...g.scheme,
+          })),
         ],
       };
     });

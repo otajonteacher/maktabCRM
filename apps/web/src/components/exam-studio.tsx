@@ -93,6 +93,7 @@ export function ExamStudioManager({
 }) {
   const [catalog, setCatalog] = useState<StudioCatalog | null>(null),
     [page, setPage] = useState(1),
+    [showAll, setShowAll] = useState(false),
     [revision, setRevision] = useState(0),
     [data, setData] = useState<StudioPage | null>(null),
     [bank, setBank] = useState<BankPage | null>(null),
@@ -138,11 +139,24 @@ export function ExamStudioManager({
       label: string;
     } | null>(null),
     [reason, setReason] = useState("");
+  useEffect(() => {
+    setShowAll(false);
+  }, [page, tab, subject, purpose, status, term, classId, search]);
   const refresh = () => setRevision((n) => n + 1);
   useEffect(() => {
     const c = new AbortController();
     api<StudioCatalog>("/exams/catalog", { signal: c.signal })
-      .then(setCatalog)
+      .then((d) => {
+        setCatalog(d);
+        const now = Date.now();
+        const current = d.terms.find(
+          (t) =>
+            t.status === "OPEN" &&
+            new Date(t.startDate).getTime() <= now &&
+            new Date(t.endDate).getTime() + 86400000 > now,
+        );
+        if (current && view === "list") setTerm(current.id);
+      })
       .catch((e) => setError(failure(e)));
     return () => c.abort();
   }, []);
@@ -170,7 +184,8 @@ export function ExamStudioManager({
       kind: view === "questions" ? kind : "",
       difficulty: view === "questions" ? difficulty : "",
       bankStatus: view === "questions" ? status : "",
-      status: view !== "questions" ? status : "",
+      status: view === "results" ? status : "",
+      listState: view === "list" ? status : "",
       purpose: view !== "questions" ? purpose : "",
       termId: term,
       classId: view !== "questions" ? classId : "",
@@ -239,8 +254,9 @@ export function ExamStudioManager({
       subjectId: subject,
       termId: term,
       classId,
-      status,
+      listState: status,
       purpose,
+      tab,
       q: search,
     }))
       if (v) p.set(k, v);
@@ -264,6 +280,7 @@ export function ExamStudioManager({
     classId,
     status,
     purpose,
+    tab,
     search,
     revision,
   ]);
@@ -338,31 +355,35 @@ export function ExamStudioManager({
       : null;
   if (catalog && !catalog.canCreate) return <>{fallback}</>;
   return (
-    <div className={s.studio}>
-      <nav className={s.flow} aria-label="Imtihon bo‘limlari">
-        <Link
-          href="/dashboard/exams/questions"
-          aria-current={view === "questions" ? "page" : undefined}
-        >
-          Savollar banki
-        </Link>
-        <span>→</span>
-        <Link
-          href="/dashboard/exams"
-          aria-current={view === "list" ? "page" : undefined}
-        >
-          Imtihonlar ro‘yxati
-        </Link>
-        <span>→</span>
-        <Link
-          href="/dashboard/exams/results"
-          aria-current={view === "results" ? "page" : undefined}
-        >
-          Natijalar
-        </Link>
-        <span>→</span>
-        <Link href="/dashboard/journal">Elektron jurnal</Link>
-      </nav>
+    <div
+      className={`${s.studio} ${view === "list" && !selected ? s.referenceList : ""}`}
+    >
+      {(view !== "list" || selected) && (
+        <nav className={s.flow} aria-label="Imtihon bo‘limlari">
+          <Link
+            href="/dashboard/exams/questions"
+            aria-current={view === "questions" ? "page" : undefined}
+          >
+            Savollar banki
+          </Link>
+          <span>→</span>
+          <Link
+            href="/dashboard/exams"
+            aria-current={view === "list" ? "page" : undefined}
+          >
+            Imtihonlar ro‘yxati
+          </Link>
+          <span>→</span>
+          <Link
+            href="/dashboard/exams/results"
+            aria-current={view === "results" ? "page" : undefined}
+          >
+            Natijalar
+          </Link>
+          <span>→</span>
+          <Link href="/dashboard/journal">Elektron jurnal</Link>
+        </nav>
+      )}
       <div className={s.breadcrumb}>
         <span>Imtihonlar</span>
         <span>›</span>
@@ -449,7 +470,10 @@ export function ExamStudioManager({
                   onClick={() =>
                     document
                       .getElementById("exam-manual-grading")
-                      ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                      ?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                      })
                   }
                 >
                   Qo‘lda baholash ({detail.queue.length})
@@ -1531,13 +1555,11 @@ export function ExamStudioManager({
                       label="Holat"
                       value={status}
                       values={{
-                        DRAFT: "Qoralama",
+                        RUNNING: "Davom etmoqda",
                         PLANNED: "Rejalashtirilgan",
+                        DRAFT: "Qoralama",
                         GRADING: "Baholash kutilmoqda",
-                        APPROVED: "Tasdiqlangan",
                         PUBLISHED: "E’lon qilindi",
-                        CANCELLED: "Bekor qilingan",
-                        ARCHIVED: "Arxiv",
                       }}
                       change={(v) => resetPage(() => setStatus(v))}
                     />
@@ -1554,7 +1576,7 @@ export function ExamStudioManager({
                 {view === "list" && (
                   <div className={s.pills}>
                     {[
-                      ["ALL", "Hammasi", data?.total ?? 0],
+                      ["ALL", "Hammasi", sum?.total ?? data?.total ?? 0],
                       ["TODAY", "Bugun", sum?.today ?? 0],
                       ["PLANNED", "Rejalashtirilgan", sum?.planned ?? 0],
                       ["GRADING", "Baholash kutilmoqda", sum?.grading ?? 0],
@@ -1562,6 +1584,7 @@ export function ExamStudioManager({
                     ].map(([v, t, n]) => (
                       <button
                         key={v}
+                        aria-pressed={tab === v}
                         className={`${s.pill} ${tab === v ? s.pillActive : ""}`}
                         onClick={() => resetPage(() => setTab(String(v)))}
                       >
@@ -1591,6 +1614,15 @@ export function ExamStudioManager({
                 ) : (
                   <div className={s.tableWrap}>
                     <table className={s.listTable}>
+                      {view === "list" && (
+                        <colgroup>
+                          {[36.3, 9.4, 6.9, 11.8, 6.5, 7.3, 7.3, 12.9, 1.6].map(
+                            (width, i) => (
+                              <col key={i} style={{ width: width + "%" }} />
+                            ),
+                          )}
+                        </colgroup>
+                      )}
                       <thead>
                         <tr>
                           {(view === "results"
@@ -1621,13 +1653,17 @@ export function ExamStudioManager({
                         </tr>
                       </thead>
                       <tbody>
-                        {all.map((row) => (
+                        {(view === "list" && !showAll
+                          ? all.slice(0, 7)
+                          : all
+                        ).map((row) => (
                           <tr
                             key={row.id}
                             className={
-                              row.status === "PLANNED" &&
-                              new Date(row.startsAt) <= new Date() &&
-                              new Date(row.endsAt) > new Date()
+                              (row.listState || row.status) === "RUNNING" ||
+                              (row.status === "PLANNED" &&
+                                new Date(row.startsAt) <= new Date() &&
+                                new Date(row.endsAt) > new Date())
                                 ? s.running
                                 : ""
                             }
@@ -1742,6 +1778,18 @@ export function ExamStudioManager({
                             )}
                           </tr>
                         ))}
+                        {view === "list" && !showAll && all.length > 7 && (
+                          <tr>
+                            <td colSpan={9} className={s.moreExams}>
+                              <button
+                                type="button"
+                                onClick={() => setShowAll(true)}
+                              >
+                                ⋮ yana {all.length - 7} ta imtihon
+                              </button>
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -1914,6 +1962,7 @@ export function ExamStudioManager({
     </div>
   );
 }
+
 function Select({
   label,
   value,
@@ -1931,7 +1980,7 @@ function Select({
       value={value}
       onChange={(ev) => change(ev.target.value)}
     >
-      <option value="">{label} ▾</option>
+      <option value="">{label}</option>
       {Object.entries(values).map(([v, t]) => (
         <option key={v} value={v}>
           {t}
@@ -1963,38 +2012,42 @@ function Pager({
   );
 }
 function ExamBadge({ row }: { row: StudioRow }) {
+  const state = row.listState || row.status;
   const running =
-    row.status === "PLANNED" &&
-    new Date(row.startsAt) <= new Date() &&
-    new Date(row.endsAt) > new Date();
+    state === "RUNNING" ||
+    (state === "PLANNED" &&
+      new Date(row.startsAt) <= new Date() &&
+      new Date(row.endsAt) > new Date());
   return (
-    <Badge
-      tone={
-        running
-          ? "green"
-          : row.status === "PLANNED"
-            ? "blue"
-            : row.status === "GRADING"
-              ? "amber"
-              : row.status === "PUBLISHED"
-                ? "green"
-                : "gray"
-      }
-    >
-      {running
-        ? "● Davom etmoqda"
-        : (
-            {
-              DRAFT: "Qoralama",
-              PLANNED: "Rejalashtirilgan",
-              GRADING: "Baholash kutilmoqda",
-              APPROVED: "Tasdiqlangan",
-              PUBLISHED: "E’lon qilindi",
-              CANCELLED: "Bekor qilingan",
-              ARCHIVED: "Arxiv",
-            } as Record<string, string>
-          )[row.status]}
-    </Badge>
+    <span data-list-state={running ? "RUNNING" : state}>
+      <Badge
+        tone={
+          running
+            ? "green"
+            : state === "PLANNED"
+              ? "blue"
+              : state === "GRADING"
+                ? "amber"
+                : state === "PUBLISHED"
+                  ? "green"
+                  : "gray"
+        }
+      >
+        {running
+          ? "● Davom etmoqda"
+          : (
+              {
+                DRAFT: "Qoralama",
+                PLANNED: "Rejalashtirilgan",
+                GRADING: "Baholash kutilmoqda",
+                APPROVED: "Tasdiqlangan",
+                PUBLISHED: "E’lon qilindi",
+                CANCELLED: "Bekor qilingan",
+                ARCHIVED: "Arxiv",
+              } as Record<string, string>
+            )[state]}
+      </Badge>
+    </span>
   );
 }
 function ResultBadge({ row }: { row: StudioDetail["rows"][number] }) {

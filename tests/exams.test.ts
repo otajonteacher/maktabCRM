@@ -1246,3 +1246,212 @@ describe("Office question bank interoperability", () => {
     expect(imported.answerData).toEqual({ mode: "NUMBER", value: "0001.50" });
   });
 });
+
+describe("reconstructed examination list filters", () => {
+  it("keeps counters stable across time filters, scopes teachers and rejects invalid/personal queries", async () => {
+    const f = fixture;
+    await tick(f.d + "T11:00:00Z");
+    const entries = [
+      {
+        status: "PLANNED",
+        startsAt: f.d + "T11:00:00Z",
+        endsAt: f.d + "T12:00:00Z",
+      },
+      {
+        status: "PLANNED",
+        startsAt: f.d + "T13:00:00Z",
+        endsAt: f.d + "T14:00:00Z",
+      },
+      {
+        status: "PLANNED",
+        startsAt: f.d + "T09:00:00Z",
+        endsAt: f.d + "T10:00:00Z",
+      },
+      {
+        status: "DRAFT",
+        startsAt: f.d + "T11:00:00Z",
+        endsAt: f.d + "T12:00:00Z",
+      },
+      {
+        status: "PUBLISHED",
+        startsAt: f.d + "T09:00:00Z",
+        endsAt: f.d + "T10:00:00Z",
+      },
+    ];
+    const ids: string[] = [];
+    for (const [i, entry] of entries.entries()) {
+      const { scopes, reason: ignored, ...body } = examBody();
+      const e = await fixtures.exam.create({
+        data: {
+          ...body,
+          ...entry,
+          name: "Synthetic lifecycle " + i,
+          schoolId: "school",
+          invigilatorId: null,
+          createdById: f.users.DIRECTOR.id,
+        },
+      });
+      ids.push(e.id);
+      if (i !== 4)
+        await fixtures.examScope.create({
+          data: {
+            schoolId: "school",
+            examId: e.id,
+            sourceId: f.plan.id,
+            teacherId: f.teacher.id,
+            name: "8A",
+            mode: "WHOLE_CLASS",
+          },
+        });
+    }
+    const list = (await f.a.send("/exam-studio/list")).data;
+    expect(list.summary).toMatchObject({
+      total: 5,
+      planned: 1,
+      running: 1,
+      grading: 1,
+      today: 4,
+      published: 1,
+    });
+    for (const [state, index] of [
+      ["RUNNING", 0],
+      ["PLANNED", 1],
+      ["GRADING", 2],
+      ["DRAFT", 3],
+      ["PUBLISHED", 4],
+    ] as const) {
+      const r = await f.a.send("/exam-studio/list?listState=" + state);
+      expect(r.status, JSON.stringify(r.data)).toBe(200);
+      expect(r.data.items.map((e: any) => e.id)).toEqual([ids[index]]);
+      expect(r.data.summary).toEqual(list.summary);
+      expect(r.data.items[0]).not.toHaveProperty("createdById");
+      expect(r.data.items[0]).not.toHaveProperty("settings");
+    }
+    const planned = await f.a.send("/exam-studio/list?tab=PLANNED");
+    expect(planned.data.items.map((e: any) => e.id)).toEqual([ids[1]]);
+    const own = await f.teacherAgent.send("/exam-studio/list");
+    expect(own.data.summary).toMatchObject({ total: 4, published: 0 });
+    const calendar = await f.teacherAgent.send(
+      "/exam-studio/calendar?month=" + f.d.slice(0, 7) + "&listState=RUNNING",
+    );
+    expect(calendar.data.items.map((e: any) => e.id)).toEqual([ids[0]]);
+    const other = await fixtures.staffProfile.create({
+      data: {
+        schoolId: "school",
+        employeeNo: "JT2",
+        lastName: "Synthetic",
+        firstName: "Other",
+        kind: "TEACHER",
+        position: "Teacher",
+        startDate: f.start,
+      },
+    });
+    await fixtures.staffSubject.create({data:{schoolId:"school",staffId:other.id,subjectId:f.subject.id}});
+    const otherPlan = await fixtures.classTeachingPlan.create({
+      data: {
+        schoolId: "school",
+        classId: f.classes[1].id,
+        subjectId: f.subject.id,
+        teacherId: other.id,
+        mode: "WHOLE_CLASS",
+        startDate: add(f.d, 0),
+        endDate: f.until,
+      },
+    });
+    await fixtures.examScope.create({
+      data: {
+        schoolId: "school",
+        examId: ids[0],
+        sourceId: otherPlan.id,
+        teacherId: other.id,
+        name: "8B",
+        mode: "WHOLE_CLASS",
+      },
+    });
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/exam-studio/calendar?month=" +
+            f.d.slice(0, 7) +
+            "&classId=" +
+            otherPlan.id,
+        )
+      ).data.items,
+    ).toEqual([]);
+    expect(
+      (
+        await f.a.send(
+          "/exam-studio/calendar?month=" +
+            f.d.slice(0, 7) +
+            "&classId=" +
+            otherPlan.id,
+        )
+      ).data.items.map((e: any) => e.id),
+    ).toEqual([ids[0]]);
+    expect(
+      (await f.a.send("/exam-studio/list?listState=UNTRUSTED")).status,
+    ).toBe(400);
+    expect(
+      (await f.a.send("/exam-studio/list?classId=" + randomUUID())).data.summary
+        .total,
+    ).toBe(0);
+    expect(
+      (await new Agent().send("/exam-studio/list?listState=RUNNING")).status,
+    ).toBe(401);
+    for (const agent of [f.parent, f.student, f.accountant, f.assistant])
+      expect(
+        (await agent.send("/exam-studio/list?listState=RUNNING")).status,
+      ).toBe(403);
+  });
+  it("returns only authorized class counts and validates the actual date roster", async () => {
+    const f = fixture;
+    const catalog = await f.teacherAgent.send("/exams/catalog");
+    expect(catalog.status).toBe(200);
+    expect(catalog.data.courses).toHaveLength(1);
+    expect(catalog.data.courses[0]).toMatchObject({
+      id: f.plan.id,
+      studentCount: 2,
+    });
+    expect(catalog.data.courses[0]).not.toHaveProperty("_count");
+    await fixtures.student.update({
+      where: { id: f.students[1].id },
+      data: { status: "WITHDRAWN" },
+    });
+    expect(
+      (await f.teacherAgent.send("/exams/catalog")).data.courses[0]
+        .studentCount,
+    ).toBe(1);
+    await question();
+    const preview = await post(
+      "/exam-studio/preview",
+      {
+        ...examBody(),
+        purpose: "CONTROL",
+        selection: "AUTO",
+        recipe: [{ topic: "Synthetic algebra", easy: 0, medium: 1, hard: 0 }],
+        pointsPerQuestion: 5,
+      },
+      f.teacherAgent,
+    );
+    expect(preview.students).toBe(1);
+    expect(preview.scopeCounts).toEqual([{ sourceId: f.plan.id, students: 1 }]);
+    const personal = await f.parent.send("/exams/catalog");
+    expect(personal.data.courses).toEqual([]);
+    const former = await fixtures.classTeachingPlan.create({
+      data: {
+        schoolId: "school",
+        classId: f.classes[0].id,
+        subjectId: f.subject.id,
+        teacherId: f.teacher.id,
+        mode: "WHOLE_CLASS",
+        startDate: f.start,
+        endDate: add(f.d, 0),
+      },
+    });
+    expect(
+      (await f.teacherAgent.send("/exams/catalog")).data.courses.find(
+        (c: any) => c.id === former.id,
+      ),
+    ).not.toHaveProperty("studentCount");
+  });
+});
