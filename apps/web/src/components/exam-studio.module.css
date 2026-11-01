@@ -1462,3 +1462,603 @@
 .header > .actions {
   margin-left: auto;
 }
+
+/* Reference layouts are scoped to the list and exam editor only. */
+.referenceList {
+  container-type: inline-size;
+}
+.referenceList > * {
+  --u: clamp(0.62px, calc(100cqi / 2176), 1.15px);
+  font-size: calc(26 * var(--u));
+  line-height: 1.5;
+}
+.referenceList .breadcrumb {
+  font-size: calc(26 * var(--u));
+  margin: 0 0 calc(16 * var(--u));
+  gap: calc(9 * var(--u));
+}
+.referenceList .header {
+  gap: calc(24 * var(--u));
+  margin-bottom: calc(32 * var(--u));
+  align-items: flex-end;
+}
+.referenceList h1 {
+  font-size: calc(54 * var(--u));
+  margin-bottom: calc(8 * var(--u));
+  letter-spacing: -0.025em;
+}
+.referenceList .header p {
+  font-size: inherit;
+  margin: 0;
+}
+.referenceList .actions {
+  gap: calc(20 * var(--u));
+}
+.referenceList .button {
+  font-size: calc(28 * var(--u));
+  border-radius: calc(20 * var(--u));
+  padding: calc(20 * var(--u)) calc(36 * var(--u));
+  min-height: calc(82 * var(--u));
+  border-width: calc(2 * var(--u));
+}
+.referenceList .stats {
+  gap: calc(28 * var(--u));
+  margin-bottom: calc(32 * var(--u));
+}
+.referenceList .stat {
+  border-radius: calc(32 * var(--u));
+  padding: calc(28 * var(--u)) calc(36 * var(--u));
+  min-height: calc(200 * var(--u));
+  border-width: calc(2 * var(--u));
+}
+.referenceList .stat p,
+.referenceList .stat small {
+  font-size: calc(26 * var(--u));
+}
+.referenceList .stat strong {
+  font-size: calc(54 * var(--u));
+  line-height: 1.3;
+}
+.referenceList .panel {
+  padding: calc(40 * var(--u));
+  border-radius: calc(32 * var(--u));
+  border-width: calc(2 * var(--u));
+}
+.referenceList .tabs {
+  gap: calc(44 * var(--u));
+  margin-bottom: calc(24 * var(--u));
+  border-bottom-width: calc(2 * var(--u));
+}
+.referenceList .tabs button {
+  font-size: calc(30 * var(--u));
+  padding: calc(14 * var(--u)) calc(8 * var(--u)) calc(20 * var(--u));
+  border-bottom-width: calc(4 * var(--u));
+}
+.referenceList .filters {
+  gap: calc(16 * var(--u));
+  margin-bottom: calc(24 * var(--u));
+  display: flex;
+  flex-wrap: nowrap;
+}
+.referenceList .filters input,
+.referenceList .filters select {
+  font-size: calc(26 * var(--u));
+  min-height: calc(70 * var(--u));
+  border-radius: calc(20 * var(--u));
+  border-width: calc(2 * var(--u));
+  padding: calc(14 * var(--u)) calc(24 * var(--u));
+}
+.referenceList .filters input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.referenceList .filters select {
+  flex: 0 0 auto;
+  width: calc(120 * var(--u));
+  padding-right: calc(34 * var(--u));
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='m0 0 5 6 5-6' fill='%23172440'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right calc(23 * var(--u)) center;
+  background-size: calc(10 * var(--u));
+  text-overflow: ellipsis;
+}
+.referenceList .filters select:nth-of-type(3) {
+  width: calc(128 * var(--u));
+}
+.referenceList .filters select:nth-of-type(4) {
+  width: calc(144 * var(--u));
+}
+.referenceList .filters select:last-child {
+  width: calc(184 * var(--u));
+}
+.referenceList .pills {
+  gap: calc(16 * var(--u));
+  margin-bottom: calc(24 * var(--u));
+}
+.referenceList .pill {
+  padding: calc(10 * var(--u)) calc(28 * var(--u));
+  font-size: calc(26 * var(--u));
+  min-height: calc(64 * var(--u));
+  border-width: calc(2 * var(--u));
+  border-radius: calc(40 * var(--u));
+}
+.referenceList .listTable {
+  min-width: calc(2092 * var(--u));
+  table-layout: fixed;
+}
+.referenceList .listTable th {
+  padding: calc(6 * var(--u)) calc(6 * var(--u)) calc(4 * var(--u)) 0;
+  font-size: calc(22 * var(--u));
+  line-height: 1.3;
+}
+.referenceList .listTable td {
+  padding: calc(18 * var(--u)) calc(8 * var(--u)) calc(14 * var(--u)) 0;
+  font-size: inherit;
+  height: calc(102 * var(--u));
+  line-height: 1.35;
+  border-bottom-width: calc(2 * var(--u));
+  overflow-wrap: anywhere;
+}
+.referenceList .listTable td:first-child {
+  width: auto;
+}
+.referenceList .nameButton {
+  font-size: inherit;
+  line-height: 1.25;
+  font-weight: 700;
+  display: block;
+}
+.referenceList .badge {
+  padding: calc(5 * var(--u)) calc(18 * var(--u));
+  font-size: calc(22 * var(--u));
+  border-radius: calc(25 * var(--u));
+  line-height: 1.45;
+  white-space: normal;
+}
+.referenceList td:first-child .badge {
+  font-size: calc(21 * var(--u));
+  padding: calc(3 * var(--u)) calc(18 * var(--u));
+}
+.referenceList .running td {
+  background: #f1faf5;
+}
+.referenceList .running td:first-child {
+  border-radius: calc(20 * var(--u)) 0 0 calc(20 * var(--u));
+}
+.referenceList .running td:last-child {
+  border-radius: 0 calc(20 * var(--u)) calc(20 * var(--u)) 0;
+}
+.referenceList [data-list-state="PUBLISHED"] .badge {
+  color: #fff;
+  background: #176a45;
+}
+.referenceList .ellipsis {
+  font-size: calc(26 * var(--u));
+  padding: 0;
+}
+.referenceList .foot {
+  margin-top: calc(12 * var(--u));
+  padding-top: calc(24 * var(--u));
+  font-size: inherit;
+}
+.referenceList .note {
+  margin-top: calc(32 * var(--u));
+  font-size: calc(26 * var(--u));
+  line-height: 1.6;
+}
+.referenceList .moreExams {
+  text-align: center;
+  height: calc(76 * var(--u)) !important;
+  padding: calc(18 * var(--u)) !important;
+}
+.moreExams button {
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+}
+
+.referenceDialog {
+  --d: clamp(0.62px, calc(100vw / 2304), 1px);
+  width: min(1720px, 75vw);
+  border-radius: calc(36 * var(--d));
+  max-height: calc(100dvh - 48px);
+}
+.referenceDialog .modal {
+  padding: calc(64 * var(--d));
+  border-radius: calc(36 * var(--d));
+  max-height: calc(100dvh - 48px);
+  font-size: calc(28 * var(--d));
+  line-height: 1.5;
+}
+.referenceDialog .modalHeader {
+  margin-bottom: calc(36 * var(--d));
+}
+.referenceDialog .modalHeader h2 {
+  font-size: calc(42 * var(--d));
+  line-height: 1.3;
+  margin-bottom: calc(5 * var(--d));
+}
+.referenceDialog .modalHeader p {
+  font-size: calc(26 * var(--d));
+}
+.referenceDialog .close {
+  width: calc(54 * var(--d));
+  height: calc(44 * var(--d));
+  min-width: calc(54 * var(--d));
+  font-size: calc(38 * var(--d)) !important;
+}
+.referenceDialog .section {
+  margin-top: calc(40 * var(--d));
+}
+.referenceDialog form > .section:first-child {
+  margin-top: 0;
+}
+.referenceDialog .sectionTag {
+  font-size: calc(24 * var(--d));
+  padding: calc(12 * var(--d)) calc(20 * var(--d));
+  border-radius: calc(16 * var(--d));
+  margin-bottom: calc(24 * var(--d));
+  line-height: 1.25;
+}
+.referenceDialog .fields {
+  gap: calc(28 * var(--d));
+}
+.referenceDialog .basicFields {
+  grid-template-columns: 1.4fr 1fr 1fr;
+}
+.referenceDialog .fourFields {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  row-gap: calc(28 * var(--d));
+}
+.referenceDialog label {
+  font-size: inherit;
+  font-weight: 550;
+  gap: calc(12 * var(--d));
+}
+.referenceDialog input,
+.referenceDialog select {
+  border-width: calc(2 * var(--d));
+  min-height: calc(84 * var(--d));
+  border-radius: calc(20 * var(--d));
+  padding: calc(18 * var(--d)) calc(28 * var(--d));
+  font-size: inherit;
+  font-weight: 400;
+}
+.referenceDialog input:focus {
+  outline-offset: calc(-4 * var(--d));
+  outline-width: calc(4 * var(--d));
+}
+.referenceDialog select {
+  appearance: none;
+  padding-right: calc(48 * var(--d));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='m0 0 5 6 5-6' fill='%23627495'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right calc(30 * var(--d)) center;
+  background-size: calc(10 * var(--d));
+}
+.referenceDialog .badge {
+  font-size: calc(24 * var(--d));
+  padding: calc(4 * var(--d)) calc(20 * var(--d));
+  border-radius: calc(26 * var(--d));
+}
+.referenceDialog .labelLine {
+  gap: calc(16 * var(--d));
+  margin: calc(28 * var(--d)) 0 calc(12 * var(--d));
+}
+.referenceDialog small {
+  font-size: calc(26 * var(--d));
+}
+.referenceDialog .segments {
+  border-width: calc(2 * var(--d));
+  border-radius: calc(20 * var(--d));
+}
+.referenceDialog .segments button {
+  font-size: inherit;
+  padding: calc(14 * var(--d)) calc(28 * var(--d));
+  min-height: calc(68 * var(--d));
+  line-height: 1.35;
+}
+.referenceDialog .section:first-child > .segments {
+  border: 0;
+  gap: calc(12 * var(--d));
+  border-radius: 0;
+}
+.referenceDialog .section:first-child > .segments button {
+  border: calc(2 * var(--d)) solid #cbd6e9;
+  border-radius: calc(20 * var(--d));
+  padding: calc(14 * var(--d)) calc(26 * var(--d));
+}
+.referenceDialog .section:first-child > .segments .segmentActive {
+  border-color: var(--ink);
+}
+.referenceDialog .classPills {
+  gap: calc(12 * var(--d));
+  margin-bottom: calc(12 * var(--d));
+  align-items: center;
+}
+.referenceDialog .classPills button {
+  font-size: inherit;
+  border-width: calc(2 * var(--d));
+  border-radius: calc(20 * var(--d));
+  padding: calc(14 * var(--d)) calc(26 * var(--d));
+}
+.audienceHint {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.93em;
+  margin-left: 0.6em;
+}
+.unitField {
+  position: relative;
+  display: block;
+}
+.unitField input {
+  padding-right: 3.3em !important;
+}
+.unitField > span {
+  position: absolute;
+  right: 1.05em;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 400;
+  color: var(--muted);
+  pointer-events: none;
+}
+.referenceDialog .fourFields .labelLine {
+  margin-bottom: calc(12 * var(--d)) !important;
+}
+.referenceDialog .choices {
+  gap: calc(20 * var(--d));
+  margin-bottom: calc(32 * var(--d));
+}
+.referenceDialog .choices button {
+  padding: calc(22 * var(--d)) calc(28 * var(--d));
+  border-radius: calc(24 * var(--d));
+  border-width: calc(2 * var(--d));
+  min-height: calc(128 * var(--d));
+}
+.referenceDialog .choices .choiceActive {
+  border-width: calc(4 * var(--d));
+  padding: calc(20 * var(--d)) calc(26 * var(--d));
+}
+.referenceDialog th {
+  font-size: calc(22 * var(--d));
+  padding: calc(12 * var(--d)) 0;
+}
+.referenceDialog td {
+  font-size: inherit;
+  padding: calc(28 * var(--d)) 0;
+  border-bottom-width: calc(2 * var(--d));
+}
+.referenceDialog .recipe td:first-child {
+  width: 61%;
+}
+.referenceDialog .recipe input,
+.referenceDialog .recipe select {
+  min-height: calc(44 * var(--d));
+  border-color: transparent;
+  border-radius: calc(8 * var(--d));
+  padding: 0;
+}
+.referenceDialog .recipe select {
+  background-image: none;
+}
+.referenceDialog .recipe input {
+  width: calc(70 * var(--d));
+}
+.referenceDialog .recipe :is(input, select):hover {
+  border-color: #cbd6e9;
+}
+.referenceDialog .total {
+  font-size: inherit;
+  padding: calc(20 * var(--d)) calc(28 * var(--d));
+  border-radius: calc(24 * var(--d));
+  margin-top: calc(16 * var(--d));
+}
+.referenceDialog .inlinePoints {
+  display: inline;
+  width: 2em;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-weight: inherit;
+  background: transparent;
+  text-align: center;
+  appearance: textfield;
+}
+.referenceDialog .inlinePoints::-webkit-inner-spin-button {
+  appearance: none;
+}
+.referenceDialog .toggleRow {
+  font-size: inherit;
+  gap: calc(24 * var(--d));
+  padding: calc(20 * var(--d)) 0;
+  border-bottom-width: calc(2 * var(--d));
+}
+.referenceDialog .switch {
+  width: calc(68 * var(--d));
+  height: calc(40 * var(--d));
+  padding: calc(6 * var(--d));
+}
+.referenceDialog .switch span {
+  width: calc(28 * var(--d));
+  height: calc(28 * var(--d));
+}
+.referenceDialog .checks {
+  margin-top: calc(60 * var(--d));
+  padding: calc(32 * var(--d)) calc(36 * var(--d));
+  border-radius: calc(28 * var(--d));
+  border-width: calc(2 * var(--d));
+}
+.referenceDialog .checks h3 {
+  font-size: calc(24 * var(--d));
+  margin-bottom: calc(16 * var(--d));
+}
+.referenceDialog .checks > strong {
+  font-size: calc(32 * var(--d));
+  margin-bottom: calc(16 * var(--d));
+}
+.referenceDialog .checkLine {
+  font-size: calc(26 * var(--d));
+  gap: calc(24 * var(--d));
+  margin: calc(12 * var(--d)) 0;
+}
+.referenceDialog .modalFooter {
+  gap: calc(20 * var(--d));
+  margin-top: calc(48 * var(--d));
+  padding-top: calc(36 * var(--d));
+  border-top-width: calc(2 * var(--d));
+}
+.referenceDialog .modalFooter small {
+  flex: 1 1 0;
+  font-size: calc(26 * var(--d));
+}
+.referenceDialog .button {
+  font-size: calc(28 * var(--d));
+  padding: calc(20 * var(--d)) calc(36 * var(--d));
+  min-height: calc(82 * var(--d));
+  border-radius: calc(20 * var(--d));
+  border-width: calc(2 * var(--d));
+}
+@media (max-width: 1280px) {
+  .referenceDialog {
+    width: calc(100vw - 48px);
+  }
+}
+@media (max-width: 700px) {
+  .referenceList > * {
+    --u: 0.65px;
+    font-size: 14px;
+  }
+  .referenceList .header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .referenceList h1 {
+    font-size: 28px;
+  }
+  .referenceList .header .actions {
+    width: 100%;
+  }
+  .referenceList .button {
+    font-size: 14px;
+    padding: 12px 16px;
+    min-height: 44px;
+  }
+  .referenceList .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .referenceList .stat {
+    padding: 16px;
+    min-height: 125px;
+  }
+  .referenceList .stat p,
+  .referenceList .stat small {
+    font-size: 13px;
+  }
+  .referenceList .stat strong {
+    font-size: 32px;
+  }
+  .referenceList .panel {
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .referenceList .filters {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .referenceList .filters input {
+    flex-basis: 100%;
+  }
+  .referenceList .filters select {
+    flex: 1 1 27%;
+    width: auto !important;
+    font-size: 14px;
+  }
+  .referenceList .pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+  .referenceList .pill {
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+  .referenceList .foot {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .referenceList .note {
+    font-size: 13px;
+  }
+  .referenceDialog {
+    --d: 0.65px;
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .referenceDialog .modal {
+    padding: 20px;
+    max-height: calc(100dvh - 20px);
+    font-size: 16px;
+  }
+  .referenceDialog .modalHeader h2 {
+    font-size: 26px;
+  }
+  .referenceDialog .modalHeader p,
+  .referenceDialog small {
+    font-size: 14px;
+  }
+  .referenceDialog .basicFields,
+  .referenceDialog .fourFields {
+    grid-template-columns: 1fr;
+  }
+  .referenceDialog .labelLine {
+    flex-wrap: wrap;
+  }
+  .referenceDialog .choices {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .referenceDialog .choices button {
+    min-height: 80px;
+  }
+  .referenceDialog .recipe {
+    min-width: 550px;
+  }
+  .referenceDialog .total,
+  .referenceDialog .toggleRow {
+    flex-wrap: wrap;
+  }
+  .referenceDialog .toggleRow > span {
+    max-width: calc(100% - 60px);
+  }
+  .referenceDialog .checks {
+    padding: 20px;
+  }
+  .referenceDialog .checks > strong {
+    font-size: 18px;
+  }
+  .referenceDialog .checkLine {
+    font-size: 14px;
+  }
+  .referenceDialog .modalFooter {
+    flex-wrap: wrap;
+  }
+  .referenceDialog .modalFooter small {
+    flex-basis: 100%;
+  }
+  .referenceDialog .modalFooter .button {
+    width: 100%;
+    font-size: 16px;
+  }
+}
+.referenceList .nameButton {
+  font-size: inherit !important;
+}
+.referenceList .filters select {
+  min-width: 0;
+  max-width: none;
+}

@@ -878,14 +878,14 @@
 }
 
 @media print {
-  :global(body:has([data-journal-workspace]) *) {
+  :global(body):has(.workspace) * {
     visibility: hidden;
   }
-  :global(body [data-journal-workspace]),
-  :global(body [data-journal-workspace] *) {
+  :global(body) .workspace,
+  :global(body) .workspace * {
     visibility: visible;
   }
-  :global(body [data-journal-workspace]) {
+  :global(body) .workspace {
     position: absolute;
     left: 0;
     top: 0;
