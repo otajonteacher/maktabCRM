@@ -32,6 +32,7 @@ import {
   QueueGrade,
   TransferLevel,
   ImportConfirm,
+  TopicInput,
 } from "./exam-studio-dto";
 import { IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 class SimilarInput {
@@ -99,6 +100,9 @@ export class ExamStudioController {
   }
   @Post("bank-policy") policy(@Req() r: AuthRequest, @Body() b: PolicyInput) {
     return this.s.policy(r, b);
+  }
+  @Post("topics") topic(@Req() r: AuthRequest, @Body() b: TopicInput) {
+    return this.s.createTopic(r, b);
   }
   @Post("preview") preview(@Req() r: AuthRequest, @Body() b: StudioDraft) {
     return this.s.preview(r, b);

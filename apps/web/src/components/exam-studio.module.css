@@ -2071,3 +2071,447 @@
   margin-left: 12px;
   vertical-align: middle;
 }
+
+/* Question bank reference: the list shares its typography, spacing and palette. */
+.referenceBank .bankLayout {
+  grid-template-columns: minmax(220px, calc(500 * var(--u))) minmax(0, 1fr);
+  gap: calc(32 * var(--u));
+}
+.referenceBank .bankHeading {
+  gap: calc(24 * var(--u));
+  margin-bottom: calc(24 * var(--u));
+}
+.referenceBank .bankHeading h2,
+.referenceBank .treeTitle h2 {
+  font-size: calc(32 * var(--u));
+  line-height: 1.4;
+}
+.referenceBank .bankHeading small,
+.referenceBank .treeTitle small {
+  font-size: calc(26 * var(--u));
+}
+.referenceBank .bankSettings {
+  margin-left: auto;
+}
+.referenceBank .bankSettings > summary {
+  font-size: calc(28 * var(--u));
+}
+.referenceBank .treeTitle {
+  gap: calc(20 * var(--u));
+  margin-bottom: calc(30 * var(--u));
+}
+.treeReset {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-weight: 700 !important;
+}
+.referenceBank .tree summary {
+  padding: calc(14 * var(--u)) calc(24 * var(--u));
+  gap: calc(12 * var(--u));
+  font-size: calc(28 * var(--u));
+  line-height: 1.3;
+  min-height: calc(64 * var(--u));
+}
+.referenceBank .tree summary:before {
+  font-size: calc(16 * var(--u));
+  width: calc(12 * var(--u));
+}
+.referenceBank .tree details details {
+  margin-left: 0;
+}
+.referenceBank .tree details details > summary {
+  padding-left: calc(48 * var(--u));
+  font-weight: 550;
+}
+.referenceBank .treeTopics {
+  padding-left: 0;
+}
+.referenceBank .treeTopics button {
+  font-size: calc(26 * var(--u));
+  padding: calc(14 * var(--u)) calc(20 * var(--u)) calc(14 * var(--u))
+    calc(76 * var(--u));
+  min-height: calc(64 * var(--u));
+  border-radius: calc(18 * var(--u));
+}
+.referenceBank .treeAdd {
+  margin-top: calc(32 * var(--u));
+  min-height: calc(68 * var(--u));
+  padding: calc(14 * var(--u));
+}
+.referenceBank .filters select {
+  width: calc(120 * var(--u));
+}
+.referenceBank .filters select:nth-of-type(2) {
+  width: calc(168 * var(--u));
+}
+.referenceBank .filters select:last-child {
+  width: calc(144 * var(--u));
+}
+.referenceBank .bankTable {
+  table-layout: fixed;
+  min-width: max(1000px, calc(1540 * var(--u)));
+}
+.referenceBank .bankTable th {
+  font-size: calc(22 * var(--u));
+  padding: calc(14 * var(--u)) calc(6 * var(--u)) calc(14 * var(--u)) 0;
+  line-height: 1.3;
+}
+.referenceBank .bankTable td {
+  font-size: inherit;
+  padding: calc(18 * var(--u)) calc(8 * var(--u)) calc(18 * var(--u)) 0;
+  height: calc(102 * var(--u));
+  line-height: 1.35;
+  border-bottom-width: calc(2 * var(--u));
+  overflow-wrap: anywhere;
+}
+.referenceBank .bankTable td:nth-child(3) {
+  width: auto;
+}
+.referenceBank .nameButton {
+  font-weight: 500 !important;
+}
+.referenceBank .code {
+  font-size: calc(20 * var(--u)) !important;
+  font-weight: 700;
+}
+.referenceBank input[type="checkbox"] {
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
+  min-height: calc(20 * var(--u));
+  padding: 0;
+  border-radius: 0;
+}
+.referenceBank .selected td:first-child {
+  border-radius: calc(20 * var(--u)) 0 0 calc(20 * var(--u));
+  padding-left: calc(8 * var(--u));
+}
+.referenceBank .selected td:last-child {
+  border-radius: 0 calc(20 * var(--u)) calc(20 * var(--u)) 0;
+}
+.referenceBank .expand td {
+  height: auto;
+  padding: calc(8 * var(--u)) 0 calc(18 * var(--u));
+  border: 0;
+}
+.referenceBank .preview {
+  grid-template-columns: 1.2fr 1fr;
+  gap: calc(36 * var(--u));
+  padding: calc(32 * var(--u));
+  border-radius: calc(20 * var(--u));
+}
+.referenceBank .preview h3 {
+  font-size: calc(26 * var(--u));
+  margin-bottom: calc(16 * var(--u));
+}
+.referenceBank .preview p {
+  margin: 0;
+  line-height: 1.55;
+}
+.referenceBank .preview .actions {
+  margin-top: calc(24 * var(--u));
+  gap: calc(16 * var(--u));
+}
+.referenceBank .option {
+  gap: calc(40 * var(--u));
+  padding: calc(14 * var(--u)) calc(20 * var(--u));
+  margin-top: calc(8 * var(--u));
+  min-height: calc(68 * var(--u));
+  border-radius: calc(16 * var(--u));
+  border-width: calc(2 * var(--u));
+}
+.referenceBank .bankTable .badge {
+  white-space: nowrap;
+}
+.referenceBank .bankTable th,
+.referenceBank .rowMenu > summary {
+  white-space: nowrap;
+}
+.referenceBank .ellipsis,
+.referenceBank .rowMenu > summary {
+  font-size: calc(26 * var(--u)) !important;
+}
+.referenceBank .header .rowMenu > summary {
+  font-size: calc(28 * var(--u)) !important;
+  color: var(--ink);
+}
+.referenceBank .menu {
+  min-width: calc(270 * var(--u));
+  top: 100%;
+  padding: calc(8 * var(--u));
+  border-radius: calc(16 * var(--u));
+}
+.referenceBank .menu button {
+  padding: calc(12 * var(--u));
+  font-size: calc(24 * var(--u));
+  border-radius: calc(10 * var(--u));
+}
+.referenceBank .note {
+  margin-top: calc(32 * var(--u)) !important;
+}
+.referenceQuestionDialog {
+  width: min(1640px, 71.2vw);
+}
+.referenceQuestionDialog .modal {
+  font-size: calc(26 * var(--d));
+  line-height: 1.4;
+}
+.referenceQuestionDialog .modalHeader {
+  margin-bottom: calc(24 * var(--d));
+}
+.referenceQuestionDialog .section {
+  margin-top: calc(32 * var(--d));
+}
+.referenceQuestionDialog .unitField {
+  width: calc(220 * var(--d));
+  max-width: 100%;
+}
+.referenceQuestionDialog .unitField input {
+  width: 100%;
+}
+.referenceQuestionDialog .modalHeader .actions {
+  gap: calc(20 * var(--d));
+}
+.referenceQuestionDialog .questionCode .badge {
+  font-family: monospace;
+  font-weight: 700;
+  min-width: calc(126 * var(--d));
+  text-align: center;
+  padding: calc(10 * var(--d)) calc(20 * var(--d));
+  border-radius: calc(16 * var(--d));
+  color: var(--ink);
+  background: #eef2fa;
+}
+.referenceQuestionDialog input[list] {
+  padding-right: calc(48 * var(--d));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='m0 0 5 6 5-6' fill='%23627495'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right calc(30 * var(--d)) center;
+  background-size: calc(10 * var(--d));
+}
+.referenceQuestionDialog .editor {
+  border-width: calc(2 * var(--d));
+  border-radius: calc(20 * var(--d));
+}
+.referenceQuestionDialog .toolbar {
+  min-height: calc(82 * var(--d));
+  padding: calc(12 * var(--d)) calc(16 * var(--d));
+  gap: calc(8 * var(--d));
+  border-bottom-width: calc(2 * var(--d));
+  flex-wrap: wrap;
+}
+.referenceQuestionDialog .toolbar button {
+  width: calc(64 * var(--d));
+  height: calc(56 * var(--d));
+  border-radius: calc(12 * var(--d));
+  border-width: calc(2 * var(--d));
+  font-size: calc(24 * var(--d));
+}
+.referenceQuestionDialog .editor textarea {
+  height: calc(174 * var(--d));
+  min-height: calc(174 * var(--d));
+  padding: calc(22 * var(--d)) calc(28 * var(--d));
+  line-height: 1.5;
+}
+.referenceQuestionDialog .answerRow {
+  gap: calc(28 * var(--d));
+  margin: calc(16 * var(--d)) 0;
+}
+.referenceQuestionDialog .answerRow > span {
+  width: calc(52 * var(--d));
+  flex-shrink: 0;
+  font-size: calc(26 * var(--d));
+}
+.referenceQuestionDialog .answerRow input[type="radio"],
+.referenceQuestionDialog .answerRow input[type="checkbox"] {
+  width: calc(36 * var(--d));
+  height: calc(36 * var(--d));
+  min-height: calc(36 * var(--d));
+  flex: 0 0 calc(36 * var(--d));
+  padding: 0;
+  margin: 0;
+}
+.referenceQuestionDialog .answerRow input[type="radio"] {
+  border-radius: 50%;
+}
+.referenceQuestionDialog .answerRow input[type="text"] {
+  min-width: 0;
+}
+.referenceQuestionDialog .answerRow > button {
+  font-size: calc(40 * var(--d));
+  width: calc(52 * var(--d));
+  min-width: calc(52 * var(--d));
+  padding: 0;
+}
+.referenceQuestionDialog .additionalQuestion > .fields {
+  grid-template-columns: 1.3fr 1fr;
+}
+.referenceQuestionDialog .additionalQuestion .fields .labelLine {
+  margin: 0 0 calc(12 * var(--d));
+}
+.referenceQuestionDialog .additionalQuestion .fields label .labelLine {
+  margin: 0;
+}
+.referenceQuestionDialog .additionalQuestion textarea {
+  height: calc(84 * var(--d));
+  min-height: calc(84 * var(--d));
+  border-width: calc(2 * var(--d));
+  border-radius: calc(20 * var(--d));
+  padding: calc(18 * var(--d)) calc(28 * var(--d));
+  resize: vertical;
+}
+.referenceQuestionDialog .warning {
+  font-size: calc(26 * var(--d));
+  padding: calc(20 * var(--d)) calc(28 * var(--d));
+  margin: calc(32 * var(--d)) 0;
+  border-radius: calc(24 * var(--d));
+}
+@media (max-width: 1280px) {
+  .referenceQuestionDialog {
+    width: calc(100vw - 48px);
+  }
+}
+@media (max-width: 900px) {
+  .referenceBank .bankLayout {
+    grid-template-columns: 1fr;
+  }
+  .referenceBank .treeAdd {
+    max-width: 320px;
+  }
+  .referenceBank .bankTable {
+    min-width: 1000px;
+  }
+  .referenceBank .tree summary {
+    min-height: 40px;
+  }
+}
+@media (max-width: 700px) {
+  .referenceBank .bankHeading h2,
+  .referenceBank .treeTitle h2 {
+    font-size: 20px;
+  }
+  .referenceBank .bankHeading small,
+  .referenceBank .treeTitle small {
+    font-size: 14px;
+  }
+  .referenceBank .tree summary {
+    font-size: 16px;
+  }
+  .referenceBank .treeTopics button {
+    font-size: 14px;
+  }
+  .referenceBank .bankTable {
+    min-width: 1000px;
+  }
+  .referenceBank .preview {
+    grid-template-columns: 1fr;
+  }
+  .referenceBank .foot > .actions {
+    width: 100%;
+  }
+  .referenceBank .foot > .actions > .button {
+    font-size: 13px;
+  }
+  .referenceQuestionDialog {
+    width: calc(100vw - 20px);
+  }
+  .referenceQuestionDialog .fields,
+  .referenceQuestionDialog .additionalQuestion > .fields {
+    grid-template-columns: 1fr;
+  }
+  .referenceQuestionDialog .modalHeader {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .referenceQuestionDialog .modalHeader .actions {
+    margin-left: auto;
+  }
+  .referenceQuestionDialog .answerRow {
+    gap: 8px;
+  }
+  .referenceQuestionDialog .answerRow > span {
+    width: 16px;
+  }
+  .referenceQuestionDialog .answerRow input[type="radio"],
+  .referenceQuestionDialog .answerRow input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+    flex-basis: 22px;
+  }
+  .referenceQuestionDialog .answerRow > button {
+    width: 24px;
+    min-width: 24px;
+  }
+  .referenceQuestionDialog .answerRow input[type="text"] {
+    padding: 12px;
+  }
+  .referenceQuestionDialog .additionalQuestion .labelLine {
+    flex-wrap: wrap;
+  }
+}
+
+.questionContent {
+  font: inherit;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.questionProse {
+  display: block;
+  white-space: pre-wrap;
+}
+.questionTable {
+  overflow: auto;
+  margin: 12px 0;
+  max-width: 100%;
+}
+.questionTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font: inherit;
+}
+.questionTable th,
+.questionTable td {
+  padding: 8px 12px;
+  border: 1px solid #cbd6e9;
+  text-align: left;
+  font: inherit;
+}
+.questionTable th {
+  font-weight: 650;
+  background: #f4f6fb;
+}
+
+.referenceQuestionDialog .sectionTag + .labelLine {
+  margin-top: 0;
+}
+.referenceQuestionDialog .questionExtraHeader {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-bottom: calc(24 * var(--d));
+  flex-wrap: wrap;
+}
+.referenceQuestionDialog .questionExtraHeader .sectionTag {
+  margin-bottom: 0;
+}
+.referenceQuestionDialog .questionExtraHeader > button {
+  font-size: calc(26 * var(--d));
+  min-width: calc(214 * var(--d));
+  text-align: left;
+}
+.questionTable th,
+.questionTable td {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.referenceBank .bankLayout {
+  grid-template-columns: minmax(220px, 23%) minmax(0, 1fr);
+}
+@media (max-width: 900px) {
+  .referenceBank .bankLayout {
+    grid-template-columns: 1fr;
+  }
+}

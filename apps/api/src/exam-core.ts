@@ -839,7 +839,9 @@ export class ExamCore {
         answerData: examJson(answerData),
         explanation: b.explanation,
         status,
-        active: status === "APPROVED" && b.active,
+        active:
+          status === "APPROVED" &&
+          (b.active || (approvalDisabled && b.status === "REVIEW")),
         maxPoints: b.maxPoints,
         ...(image !== undefined ? { image: image || null } : {}),
       };
@@ -866,7 +868,11 @@ export class ExamCore {
         old ? { version: old.version, status: old.status } : undefined,
         b.reason,
       );
-      return legacyBank(question);
+      return {
+        ...legacyBank(question),
+        code: question.code,
+        status: question.status,
+      };
     });
   }
 }

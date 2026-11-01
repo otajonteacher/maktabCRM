@@ -25,6 +25,7 @@ export function StudioDialog({
   close,
   extra,
   exam = false,
+  question = false,
 }: {
   title: string;
   subtitle?: string;
@@ -32,6 +33,7 @@ export function StudioDialog({
   close: () => void;
   extra?: ReactNode;
   exam?: boolean;
+  question?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     heading = useRef("exam-dialog-" + Math.random().toString(36).slice(2));
@@ -44,7 +46,7 @@ export function StudioDialog({
     <dialog
       ref={ref}
       aria-labelledby={heading.current}
-      className={`${s.dialog} ${exam ? s.referenceDialog : ""}`}
+      className={`${s.dialog} ${exam || question ? s.referenceDialog : ""} ${question ? s.referenceQuestionDialog : ""}`}
       onCancel={(ev) => {
         ev.preventDefault();
         close();
@@ -143,18 +145,124 @@ function Toggle({
     </div>
   );
 }
+export function StudioTopicForm({
+  catalog,
+  defaults,
+  close,
+  saved,
+}: {
+  catalog: StudioCatalog;
+  defaults: { subjectId: string; grade: number };
+  close: () => void;
+  saved: (data: { subjectId: string; grade: number; topic: string }) => void;
+}) {
+  const [subject, setSubject] = useState(
+      defaults.subjectId || catalog.subjects[0]?.id || "",
+    ),
+    [grade, setGrade] = useState(defaults.grade),
+    [topic, setTopic] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      saved(
+        await post("/exam-studio/topics", {
+          subjectId: subject,
+          grade,
+          topic: topic.trim(),
+        }),
+      );
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <StudioDialog
+      title="Mavzu qo‘shish"
+      subtitle="Fan va sinf uchun yangi mavzu"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <form onSubmit={submit}>
+        <div className={s.fields}>
+          <label>
+            Fan
+            <select
+              aria-label="Fan"
+              required
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+            >
+              {catalog.subjects.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Sinf bosqichi
+            <select
+              aria-label="Sinf bosqichi"
+              value={grade}
+              onChange={(e) => setGrade(Number(e.target.value))}
+            >
+              {Array.from({ length: 11 }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Mavzu nomi
+            <input
+              autoFocus
+              required
+              maxLength={100}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+            />
+          </label>
+        </div>
+        {error && (
+          <p className={`${s.alert} ${s.error}`} role="alert">
+            {error}
+          </p>
+        )}
+        <footer className={s.modalFooter}>
+          <StudioButton disabled={busy} onClick={close}>
+            Bekor qilish
+          </StudioButton>
+          <StudioButton type="submit" primary disabled={busy || !topic.trim()}>
+            Saqlash
+          </StudioButton>
+        </footer>
+      </form>
+    </StudioDialog>
+  );
+}
 export function StudioQuestionForm({
   catalog,
   question,
   defaults,
   close,
   saved,
+  requiresApproval = true,
 }: {
+  requiresApproval?: boolean;
   catalog: StudioCatalog;
   question?: BankQuestion;
   defaults: { subjectId: string; grade: number; topic: string };
   close: () => void;
-  saved: (again: boolean) => void;
+  saved: (again: boolean, code?: string) => void;
 }) {
   const [subject, setSubject] = useState(
       question?.subjectId ||
@@ -189,11 +297,9 @@ export function StudioQuestionForm({
     [points, setPoints] = useState(question?.maxPoints || 1),
     [explanation, setExplanation] = useState(question?.explanation || ""),
     [status, setStatus] = useState(
-      question?.status === "APPROVED"
-        ? catalog.manage
-          ? "APPROVED"
-          : "REVIEW"
-        : "DRAFT",
+      question?.status === "APPROVED" && !catalog.manage
+        ? "REVIEW"
+        : question?.status || "DRAFT",
     ),
     [similar, setSimilar] = useState<
       { id: string; code: string; text: string }[]
@@ -261,6 +367,10 @@ export function StudioQuestionForm({
         v +
         (wrap ? text.slice(a, b) + v : "") +
         text.slice(b);
+    if (next.length > 4000) {
+      setError("Savol matni 4000 belgidan oshmasin.");
+      return;
+    }
     setText(next);
     requestAnimationFrame(() => {
       el.focus();
@@ -290,6 +400,10 @@ export function StudioQuestionForm({
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     if (busy) return;
+    if (["CHOICE", "MULTI", "BOOLEAN"].includes(kind) && !answers.length) {
+      setError("To‘g‘ri javobni belgilang.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -313,15 +427,20 @@ export function StudioQuestionForm({
         ...(question ? { version: question.version } : {}),
         reason: reason || "Savol bankka saqlandi",
       };
-      await api("/exams/questions" + (question ? "/" + question.id : ""), {
-        method: question ? "PATCH" : "POST",
-        body: JSON.stringify(b),
-      });
-      saved(again);
+      const result = await api<{ code?: string }>(
+        "/exams/questions" + (question ? "/" + question.id : ""),
+        {
+          method: question ? "PATCH" : "POST",
+          body: JSON.stringify(b),
+        },
+      );
+      saved(again, result.code);
       if (again) {
         setText("");
         setImage("");
-        setOptions(["", "", "", ""]);
+        setOptions(
+          kind === "BOOLEAN" ? ["To‘g‘ri", "Noto‘g‘ri"] : ["", "", "", ""],
+        );
         setAnswers([0]);
         setExplanation("");
         setShortAnswer("");
@@ -336,6 +455,7 @@ export function StudioQuestionForm({
   }
   return (
     <StudioDialog
+      question
       title={question ? "Savolni tahrirlash" : "Savol qo‘shish"}
       subtitle={[
         catalog.subjects.find((f) => f.id === subject)?.name,
@@ -350,7 +470,12 @@ export function StudioQuestionForm({
       extra={
         <>
           <Badge tone="green">Kod avtomatik</Badge>
-          <Badge>{question?.code || "Saqlanganda beriladi"}</Badge>
+          <span
+            className={s.questionCode}
+            title={question?.code || "Saqlanganda avtomatik kod beriladi"}
+          >
+            <Badge>{question?.code || "q•••••"}</Badge>
+          </span>
         </>
       }
     >
@@ -361,6 +486,7 @@ export function StudioQuestionForm({
             <label>
               Fan
               <select
+                aria-label="Fan"
                 required
                 value={subject}
                 onChange={(ev) => setSubject(ev.target.value)}
@@ -375,6 +501,7 @@ export function StudioQuestionForm({
             <label>
               Sinf bosqichi
               <select
+                aria-label="Sinf bosqichi"
                 value={grade}
                 onChange={(ev) => setGrade(Number(ev.target.value))}
               >
@@ -388,6 +515,7 @@ export function StudioQuestionForm({
             <label>
               Mavzu
               <input
+                aria-label="Mavzu"
                 list="exam-topic-options"
                 required
                 maxLength={100}
@@ -431,7 +559,6 @@ export function StudioQuestionForm({
                 ["x₂", "₂", "Pastki indeks"],
                 ["∑", "∑", "Yig‘indi"],
                 ["√", "√", "Kvadrat ildiz"],
-                ["a/b", "⁄", "Kasr"],
               ].map(([label, v, title], i) => (
                 <button
                   type="button"
@@ -450,6 +577,16 @@ export function StudioQuestionForm({
                 onClick={() => file.current?.click()}
               >
                 ▣
+              </button>
+              <button
+                type="button"
+                aria-label="Jadval qo‘shish"
+                title="Jadval qo‘shish"
+                onClick={() =>
+                  insert("\n| Ustun 1 | Ustun 2 |\n| --- | --- |\n|  |  |\n")
+                }
+              >
+                ⊞
               </button>
             </div>
             <textarea
@@ -541,16 +678,6 @@ export function StudioQuestionForm({
                   )}
                 </div>
               ))}
-              {kind !== "BOOLEAN" && (
-                <button
-                  type="button"
-                  className={s.subtle}
-                  disabled={options.length >= 6}
-                  onClick={() => setOptions((v) => [...v, ""])}
-                >
-                  + Variant qo‘shish
-                </button>
-              )}
             </>
           ) : kind === "SHORT" ? (
             <div className={`${s.fields} ${s.twoFields} ${s.section}`}>
@@ -581,8 +708,20 @@ export function StudioQuestionForm({
             </p>
           )}
         </section>
-        <section className={s.section}>
-          <Tag tone="green">QO‘SHIMCHA</Tag>
+        <section className={`${s.section} ${s.additionalQuestion}`}>
+          <div className={s.questionExtraHeader}>
+            {["CHOICE", "MULTI"].includes(kind) && (
+              <button
+                type="button"
+                className={s.subtle}
+                disabled={options.length >= 6}
+                onClick={() => setOptions((v) => [...v, ""])}
+              >
+                + Variant qo‘shish
+              </button>
+            )}
+            <Tag tone="green">QO‘SHIMCHA</Tag>
+          </div>
           <div className={`${s.fields} ${s.twoFields}`}>
             <div>
               <div className={s.labelLine}>
@@ -596,15 +735,21 @@ export function StudioQuestionForm({
               />
             </div>
             <label>
-              Ball
-              <small className={s.muted}>imtihonda o‘zgartirsa bo‘ladi</small>
-              <ExamNumberInput
-                required
-                min={1}
-                max={1000}
-                value={points}
-                change={setPoints}
-              />
+              <span className={s.labelLine}>
+                Ball{" "}
+                <small className={s.muted}>imtihonda o‘zgartirsa bo‘ladi</small>
+              </span>
+              <span className={s.unitField}>
+                <ExamNumberInput
+                  aria-label="Ball"
+                  required
+                  min={1}
+                  max={1000}
+                  value={points}
+                  change={setPoints}
+                />
+                <span>ball</span>
+              </span>
             </label>
           </div>
           <div className={s.labelLine}>
@@ -622,7 +767,10 @@ export function StudioQuestionForm({
           {similar.map((q) => (
             <div key={q.id} className={s.warning}>
               Shunga o‘xshash savol bankda bor: <strong>{q.code}</strong> “
-              {q.text.slice(0, 100)}”. Takrorlamaslik uchun ko‘rib chiqing.
+              <span title={q.text}>
+                {q.text.length > 26 ? q.text.slice(0, 26) + "…" : q.text}
+              </span>
+              ”. Takrorlamaslik uchun ko‘rib chiqing.
             </div>
           ))}
           <div className={s.labelLine}>
@@ -633,11 +781,20 @@ export function StudioQuestionForm({
             values={{
               DRAFT: "Qoralama",
               REVIEW: "Tasdiqlash uchun yuborish",
-              ...(catalog.manage ? { APPROVED: "Tasdiqlangan" } : {}),
+              ...(catalog.manage && question?.status === "APPROVED"
+                ? { APPROVED: "Tasdiqlangan" }
+                : {}),
+              ...(question?.status === "ARCHIVED" ? { ARCHIVED: "Arxiv" } : {}),
             }}
             value={status}
             change={setStatus}
           />
+          {!requiresApproval && (
+            <p className={s.muted}>
+              Tasdiqlash talabi o‘chirilgan: yuborilgan savol avtomatik
+              tasdiqlanadi.
+            </p>
+          )}
           {question && (
             <label className={s.section}>
               Tahrirlash sababi
@@ -1588,6 +1745,10 @@ export function StudioImport({
   async function upload(ev: FormEvent) {
     ev.preventDefault();
     if (!file || busy) return;
+    if (!/\.xlsx$/i.test(file.name)) {
+      setError("Faqat .xlsx shablonini tanlang.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -1615,7 +1776,7 @@ export function StudioImport({
   }
   return (
     <StudioDialog
-      title="Word / Excel import"
+      title="Excel import"
       subtitle="Shablonni to‘ldiring, rangli tekshiruvdan so‘ng saqlang"
       close={() => {
         if (!busy) close();
@@ -1629,16 +1790,9 @@ export function StudioImport({
         >
           Excel shablon
         </StudioButton>
-        <StudioButton
-          onClick={() =>
-            void bankDownload("docx", true).catch((e) => setError(failure(e)))
-          }
-        >
-          Word shablon
-        </StudioButton>
       </div>
       <p className={s.note}>
-        500 tagacha savol · 2 MiBgacha .xlsx / .docx. Fan kodi shablon ustunida
+        500 tagacha savol · 2 MiBgacha .xlsx. Fan kodi shablon ustunida
         yoziladi. Savollar qoralama holatda saqlanadi.
       </p>
       <form onSubmit={upload}>
@@ -1647,7 +1801,7 @@ export function StudioImport({
           <input
             required
             type="file"
-            accept=".xlsx,.docx"
+            accept=".xlsx"
             onChange={(ev) => {
               setFile(ev.target.files?.[0] || null);
               setPreview(null);

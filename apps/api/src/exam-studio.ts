@@ -166,6 +166,46 @@ export class ExamStudio {
       );
     return { a, rows, leaders };
   }
+  createTopic(r: AuthRequest, b: D.TopicInput) {
+    return this.core.journal.transaction(r, async (tx) => {
+      const a = await this.staff(tx, r),
+        topic = b.topic.trim();
+      if (!a.manage && !a.subjects.includes(b.subjectId))
+        throw new ForbiddenException();
+      if (!topic || /[\x00-\x1f\x7f]/.test(topic))
+        examFail("Mavzu nomini bitta qatorda kiriting.", 400);
+      if (
+        !(await tx.subject.count({
+          where: { id: b.subjectId, schoolId: r.actor.schoolId, active: true },
+        }))
+      )
+        throw new NotFoundException();
+      const key = {
+        schoolId: r.actor.schoolId,
+        subjectId: b.subjectId,
+        grade: b.grade,
+        name: topic,
+      };
+      let row = await tx.examBankTopic.findUnique({
+        where: { schoolId_subjectId_grade_name: key },
+      });
+      if (!row) {
+        row = await tx.examBankTopic.create({
+          data: { ...key, createdById: r.actor.id },
+        });
+        await this.core.record(tx, r, "EXAM_TOPIC_CREATED", row.id, {
+          subjectId: b.subjectId,
+          grade: b.grade,
+        });
+      }
+      return {
+        id: row.id,
+        subjectId: row.subjectId,
+        grade: row.grade,
+        topic: row.name,
+      };
+    });
+  }
   async bank(r: AuthRequest, q: D.BankQuery) {
     return this.core.journal.read(r, async (tx) => {
       const { a, leaders, where: visible } = await this.bankScope(tx, r);
@@ -226,10 +266,41 @@ export class ExamStudio {
       ]);
       if (grouped.length > 10000)
         examFail("Bank mavzulari chegarasi oshdi.", 413);
+      if (q.forExam !== "true") {
+        const declared = await tx.examBankTopic.findMany({
+          where: {
+            schoolId: r.actor.schoolId,
+            ...(!a.manage ? { subjectId: { in: a.subjects } } : {}),
+          },
+          select: { subjectId: true, grade: true, name: true },
+          take: 10001,
+        });
+        if (declared.length > 10000)
+          examFail("Bank mavzulari chegarasi oshdi.", 413);
+        for (const topic of declared)
+          if (
+            !grouped.some(
+              (g) =>
+                g.subjectId === topic.subjectId &&
+                g.grade === topic.grade &&
+                g.topic === topic.name,
+            )
+          )
+            grouped.push({
+              subjectId: topic.subjectId,
+              grade: topic.grade,
+              topic: topic.name,
+              _count: { _all: 0 },
+            });
+      }
       const subjects = await tx.subject.findMany({
         where: {
           schoolId: r.actor.schoolId,
-          id: { in: [...new Set(grouped.map((g) => g.subjectId))] },
+          ...(!a.manage ? { id: { in: a.subjects } } : {}),
+          OR: [
+            { active: true },
+            { id: { in: [...new Set(grouped.map((g) => g.subjectId))] } },
+          ],
         },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
@@ -255,13 +326,14 @@ export class ExamStudio {
               .map((g) => ({ name: g.topic, count: g._count._all })),
           })),
       }));
-      const variants = await tx.examVariant.findMany({
+      let variants = await tx.examVariant.findMany({
         where: {
           schoolId: r.actor.schoolId,
           OR: items.map((p) => ({
             questions: { array_contains: [{ id: p.id }] },
           })),
           exam: {
+            ...this.core.where(r, a),
             subjectId: { in: [...new Set(items.map((p) => p.subjectId))] },
             status: { not: "DRAFT" },
           },
@@ -271,15 +343,41 @@ export class ExamStudio {
       });
       if (variants.length > 2000)
         examFail("Statistika uchun davr yoki fan tanlovini toraytiring.", 413);
-      const attempts = await tx.examAttempt.findMany({
-        where: {
-          schoolId: r.actor.schoolId,
-          variantId: { in: variants.map((v) => v.id) },
-          state: "GRADED",
-        },
-        select: { variantId: true, grading: true },
-        take: 10001,
-      });
+      if (!a.manage && variants.length) {
+        const own = await tx.examParticipant.findMany({
+          where: {
+            schoolId: r.actor.schoolId,
+            variantId: { in: variants.map((v) => v.id) },
+            scope: { schoolId: r.actor.schoolId, teacherId: a.staffId! },
+          },
+          select: { variantId: true },
+          distinct: ["variantId"],
+          take: 2001,
+        });
+        const ids = new Set(own.map((p) => p.variantId));
+        variants = variants.filter((v) => ids.has(v.id));
+      }
+      const attempts = !variants.length
+        ? []
+        : a.manage
+          ? await tx.examAttempt.findMany({
+              where: {
+                schoolId: r.actor.schoolId,
+                variantId: { in: variants.map((v) => v.id) },
+                state: "GRADED",
+              },
+              select: { variantId: true, grading: true },
+              take: 10001,
+            })
+          : await tx.$queryRaw<
+              { variantId: string; grading: Prisma.JsonValue }[]
+            >(Prisma.sql`
+        SELECT a."variantId",a.grading FROM "ExamAttempt" a
+        WHERE a."schoolId"=${r.actor.schoolId} AND a.state='GRADED'
+          AND a."variantId" IN (${Prisma.join(variants.map((v) => Prisma.sql`${v.id}::uuid`))})
+          AND EXISTS(SELECT 1 FROM "ExamParticipant" p JOIN "ExamScope" s ON s.id=p."scopeId" AND s."schoolId"=p."schoolId"
+            WHERE p."schoolId"=a."schoolId" AND p."examId"=a."examId" AND p."studentId"=a."studentId" AND s."teacherId"=${a.staffId}::uuid)
+        ORDER BY a.id LIMIT 10001`);
       if (attempts.length > 10000)
         examFail(
           "Statistika chegarasi oshdi. Fan/davr tanlovini toraytiring.",

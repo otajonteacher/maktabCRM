@@ -4,8 +4,6 @@ import {
   ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
-import { Worker } from "node:worker_threads";
-import { join } from "node:path";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { ExamCore, examJson } from "./exam-core";
@@ -48,38 +46,14 @@ export class ExamBankImport {
     if (
       !file ||
       file.size > 2 * 1024 * 1024 ||
-      !/^([^\x00-\x1f/\\]{1,190})\.(xlsx|docx)$/i.test(file.originalname)
+      !/^([^\x00-\x1f/\\]{1,190})\.xlsx$/i.test(file.originalname)
     )
-      examFail("2 MiBgacha .xlsx yoki .docx shablonini tanlang.", 400);
+      examFail("2 MiBgacha .xlsx shablonini tanlang.", 400);
     if (active.has(r.actor.id) || active.size >= 2)
       examFail("Import qayta ishlanmoqda.", 429);
     active.add(r.actor.id);
     try {
-      let raw: string[][];
-      if (/\.xlsx$/i.test(file.originalname))
-        raw = await parseInWorker(file.buffer, "exam-questions");
-      else {
-        raw = await new Promise<string[][]>((resolve, reject) => {
-          const w = new Worker(join(__dirname, "exam-word-worker.js"), {
-            workerData: { bytes: file!.buffer },
-            resourceLimits: { maxOldGenerationSizeMb: 128 },
-          });
-          let done = false;
-          const end = (rows?: string[][]) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            void w.terminate();
-            rows ? resolve(rows) : reject(Error());
-          };
-          const timer = setTimeout(() => end(), 6000);
-          w.once("message", (m) => end(m.error ? undefined : m.rows));
-          w.once("error", () => end());
-          w.once("exit", () => end());
-        });
-        if (JSON.stringify(raw.shift()) !== JSON.stringify(EXAM_BANK_HEADERS))
-          examFail("Word jadvali shablon sarlavhasiga mos emas.", 400);
-      }
+      const raw = await parseInWorker(file.buffer, "exam-questions");
       if (!raw.length || raw.length > 500)
         examFail("1–500 ta savol import qiling.", 400);
       return await this.core.journal.transaction(r, async (tx) => {
