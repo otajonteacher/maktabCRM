@@ -439,6 +439,8 @@ describe("reference examination workflow", () => {
       ),
     ).toBe(true);
     expect(d.stats.participated).toBe(0);
+    const summary = (await f.a.send("/exam-studio/list?tab=RESULTS")).data.resultSummary;
+    expect(summary).toMatchObject({ total: 2, participated: 0, unexcusedAbsent: 2, grading: 1 });
   });
   it("scores all automatic question kinds and preserves a multi-question manual grading queue", async () => {
     const f = fixture;
@@ -496,6 +498,10 @@ describe("reference examination workflow", () => {
     let d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail"))
       .data;
     expect(d.queue).toHaveLength(2);
+    expect(d.queue.map((q: any) => q.number)).toEqual([4, 5]);
+    expect(d.gradingQueue).toHaveLength(2);
+    expect(d.questionAnalysis.map((q: any) => q.number)).toEqual([1, 2, 3, 4, 5]);
+    expect(d.correctionRequired).toBe(false);
     expect(
       (
         await f.a.send("/exams/" + e.id + "/approve", "POST", {
@@ -517,6 +523,8 @@ describe("reference examination workflow", () => {
     );
     d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
     expect(d.queue).toHaveLength(1);
+    expect(d.gradingQueue).toHaveLength(2);
+    expect(d.gradingQueue[0]).toMatchObject({ number: 4, graded: true, points: 4 });
     const second = d.queue[0];
     await post(
       "/exam-studio/" + e.id + "/grade",
@@ -531,12 +539,39 @@ describe("reference examination workflow", () => {
     d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
     expect(d.queue).toHaveLength(0);
     expect(d.rows[0].percent ?? d.rows[1].percent).toBe(88);
+    expect(d.gradingQueue.map((q: any) => q.points)).toEqual([4, 3]);
+    // Previous can revisit a completed answer without deleting the other mark.
+    const previous = d.gradingQueue[0];
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/grade", "POST", { attemptId: previous.attemptId, questionId: previous.questionId, version: first.version, points: 5 })).status).toBe(409);
+    await post("/exam-studio/" + e.id + "/grade", { attemptId: previous.attemptId, questionId: previous.questionId, version: previous.version, points: 5 }, f.teacherAgent);
+    d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.queue).toHaveLength(0);
+    expect(d.gradingQueue.map((q: any) => q.points)).toEqual([5, 3]);
+    expect(d.rows[0].percent ?? d.rows[1].percent).toBe(92);
+    const audit = await fixtures.auditEvent.findFirst({ where: { action: "EXAM_ATTEMPT_GRADED", entityId: previous.attemptId, after: { path: ["version"], equals: previous.version + 1 } }, orderBy: { createdAt: "desc" } });
+    expect(audit.before).toMatchObject({ points: 4, state: "GRADED", version: previous.version });
+    expect(audit.after).toMatchObject({ points: 5, state: "GRADED", version: previous.version + 1 });
+    // Approval closes grading; reopening requires an explicit correction reason.
+    await decision(e, "approve");
+    let review = d.gradingQueue[0];
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/grade", "POST", { attemptId: review.attemptId, questionId: review.questionId, version: review.version, points: 4 })).status).toBe(409);
+    await decision(e, "reopen");
+    d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.correctionRequired).toBe(true);
+    review = d.gradingQueue[0];
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/grade", "POST", { attemptId: review.attemptId, questionId: review.questionId, version: review.version, points: 4 })).status).toBe(400);
+    await post("/exam-studio/" + e.id + "/grade", { attemptId: review.attemptId, questionId: review.questionId, version: review.version, points: 4, reason }, f.teacherAgent);
     const own = (await f.student.send("/exams/" + e.id)).data;
     expect(own.results[0].percent).toBe(88);
     expect(own.results).toHaveLength(1);
     expect(
       (await f.student.send("/exam-studio/" + e.id + "/detail")).status,
     ).toBe(403);
+    d = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    const prior = d.gradingQueue[0];
+    await post("/exams/" + e.id + "/retakes", { studentId: f.students[0].id, startsAt: f.d + "T12:10:00Z", endsAt: f.d + "T13:10:00Z", reason });
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/grade", "POST", { attemptId: prior.attemptId, questionId: prior.questionId, version: prior.version, points: 5, reason })).status).toBe(409);
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data.gradingQueue).toEqual([]);
   });
   it("round trips private XLSX, keeps private Word exports and rejects Word imports", async () => {
     const f = fixture;
@@ -657,6 +692,10 @@ describe("exam studio publication, review and reporting invariants", () => {
       average: 79,
       pending: 0,
     });
+    const emptyPage = await f.a.send("/exam-studio/list?tab=RESULTS&page=2");
+    expect(emptyPage.status).toBe(200);
+    expect(emptyPage.data.items).toHaveLength(0);
+    expect(emptyPage.data.resultSummary).toEqual(report.data.resultSummary);
     const x = await f.a.send("/exam-studio/results/export");
     expect(x.status, JSON.stringify(x.data)).toBe(200);
     expect(x.data.subarray(0, 2).toString()).toBe("PK");
@@ -851,6 +890,7 @@ describe("exam studio publication, review and reporting invariants", () => {
     expect(
       d.rows.find((r: any) => r.studentId === f.students[1].id),
     ).toMatchObject({ state: "ABSENT", excused: false, retake: "DEPUTY" });
+    expect((await f.a.send("/exam-studio/list?tab=RESULTS")).data.resultSummary).toMatchObject({ total: 2, unexcusedAbsent: 1 });
     await post("/exam-studio/" + e.id + "/transfer", {
       version: d.exam.version,
       reason,
@@ -2298,5 +2338,132 @@ describe("question batches and Excel topic destinations", () => {
     expect(parts["xl/worksheets/sheet1.xml"]).not.toContain(other.code);
     expect(parts["xl/worksheets/sheet1.xml"]).not.toContain(other.name);
     expect(parts["xl/worksheets/sheet3.xml"]).toContain("Tenglamalar");
+  });
+});
+describe("results reference metadata and permissions", () => {
+  it("limits teacher question analysis to allocated variants and keeps real snapshot positions", async () => {
+    const f = fixture;
+    const qs = [];
+    for (let i = 0; i < 3; i++)
+      qs.push(await question({ text: "Synthetic results variant " + i }));
+    const e = await exam({ questions: [qs[0]] });
+    for (let i = 1; i < 3; i++) {
+      const d = await detail(e);
+      await post("/exams/" + e.id + "/variants", {
+        version: d.exam.version,
+        name: "Synthetic variant " + i,
+        questionIds: [qs[i].id],
+      });
+    }
+    await plan(e);
+    const allocated = await fixtures.examParticipant.findMany({
+      where: { examId: e.id },
+    });
+    const variants = await fixtures.examVariant.findMany({
+      where: { examId: e.id },
+    });
+    const ownIds = variants
+      .filter((v: any) => allocated.some((p: any) => p.variantId === v.id))
+      .flatMap((v: any) => v.questions.map((q: any) => q.id));
+    const own = await f.teacherAgent.send("/exam-studio/" + e.id + "/detail");
+    expect(own.status, JSON.stringify(own.data)).toBe(200);
+    expect(own.data.questionAnalysis.map((q: any) => q.id).sort()).toEqual(
+      ownIds.sort(),
+    );
+    expect(
+      own.data.questionAnalysis.every(
+        (q: any) => q.number === 1 && !("answer" in q) && !("answerData" in q),
+      ),
+    ).toBe(true);
+    expect(
+      (await f.a.send("/exam-studio/" + e.id + "/detail")).data
+        .questionAnalysis,
+    ).toHaveLength(3);
+    await grading(e);
+    expect((await f.teacherAgent.send("/exam-studio/list?tab=RESULTS")).data.resultSummary.total).toBe(2);
+    await fixtures.staffSubject.deleteMany();
+    const revoked = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(revoked.rows).toEqual([]);
+    expect(revoked.gradingQueue).toEqual([]);
+    expect(revoked.queue).toEqual([]);
+    expect(revoked.questionAnalysis).toEqual([]);
+    expect(revoked.canGrade).toBe(false);
+    const revokedList = await f.teacherAgent.send("/exam-studio/list?tab=RESULTS");
+    expect(revokedList.status).toBe(200);
+    expect(revokedList.data.resultSummary).toMatchObject({ exams: 0, total: 0, pending: 0, grading: 0, average: null });
+    expect(revokedList.data.items[0].stats.total).toBe(0);
+    expect((await f.teacherAgent.send("/exam-studio/" + e.id + "/grade", "POST", { attemptId: randomUUID(), questionId: qs[0].id, version: 0, points: 5 })).status).toBe(403);
+    for (const a of [
+      new Agent(),
+      f.parent,
+      f.student,
+      f.accountant,
+      f.assistant,
+    ]) {
+      const denied = await a.send("/exam-studio/" + e.id + "/detail");
+      expect([401, 403]).toContain(denied.status);
+      expect(denied.data).not.toHaveProperty("gradingQueue");
+    }
+  });
+  it("retains selected questions for a teacher's unpublished draft", async () => {
+    const f = fixture,
+      q = await question();
+    const e = await post(
+      "/exam-studio/create",
+      {
+        ...examBody(),
+        selection: "MANUAL",
+        questionIds: [q.id],
+        publishNow: false,
+      },
+      f.teacherAgent,
+    );
+    const d = await f.teacherAgent.send("/exam-studio/" + e.id + "/detail");
+    expect(d.status, JSON.stringify(d.data)).toBe(200);
+    expect(d.data.selectedQuestionIds).toEqual([q.id]);
+    expect(d.data.questionCount).toBe(1);
+    expect(d.data.gradingQueue).toEqual([]);
+  });
+  it("uses ended excuse ordinals consistently in detail and aggregate unexcused counts", async () => {
+    const f = fixture,
+      q = await question();
+    await tick(f.d + "T03:00:00Z");
+    const e = await post("/exam-studio/create", {
+      ...examBody({
+        startsAt: f.d + "T04:00:00Z",
+        endsAt: f.d + "T04:30:00Z",
+        conflictReason: reason,
+      }),
+      selection: "MANUAL",
+      questionIds: [q.id],
+      mode: "ONLINE",
+      publishNow: true,
+    });
+    for (const [i, endedOrdinal] of [2, 1].entries())
+      await fixtures.studentExcuse.create({
+        data: {
+          schoolId: "school",
+          studentId: f.students[i].id,
+          startDate: add(f.d, 0),
+          endDate: add(f.d, 0),
+          ordinals: [1],
+          endedOn: add(f.d, 0),
+          endedOrdinal,
+          reason: "FAMILY",
+          status: "ENDED",
+          createdById: f.users.DIRECTOR.id,
+        },
+      });
+    await grading(e);
+    const d = (await f.a.send("/exam-studio/" + e.id + "/detail")).data;
+    expect(d.rows.filter((r: any) => r.excused)).toHaveLength(1);
+    const summary = await f.a.send("/exam-studio/list?tab=RESULTS");
+    expect(summary.status, JSON.stringify(summary.data)).toBe(200);
+    expect(summary.data.resultSummary).toMatchObject({
+      total: 2,
+      participated: 0,
+      unexcusedAbsent: 1,
+      grading: 1,
+    });
   });
 });

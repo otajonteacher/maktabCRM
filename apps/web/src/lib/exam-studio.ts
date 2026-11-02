@@ -100,6 +100,8 @@ export type StudioPage = {
     participated: number;
     average: number | null;
     pending: number;
+    grading?: number;
+    unexcusedAbsent?: number;
   };
   items: StudioRow[];
   total: number;
@@ -139,16 +141,33 @@ export type StudioDetail = {
   };
   rows: (ExamResult & {
     focusEvents?: number;
+    timedOut?: boolean;
     minutes: number | null;
     excused: boolean;
     retake: string | null;
   })[];
+  gradingQueue?: {
+    attemptId: string;
+    studentId: string;
+    student: string;
+    classCode: string;
+    questionId: string;
+    number: number;
+    text: string;
+    maxPoints: number;
+    answer: string;
+    version: number;
+    graded: boolean;
+    points: number | null;
+  }[];
   queue: {
     attemptId: string;
     studentId: string;
     student: string;
     classCode: string;
     questionId: string;
+    number?: number;
+    points?: number | null;
     text: string;
     maxPoints: number;
     answer: string;
@@ -156,6 +175,7 @@ export type StudioDetail = {
   }[];
   questionAnalysis: {
     id: string;
+    number?: number | null;
     text: string;
     correctPercent: number | null;
   }[];
@@ -165,6 +185,7 @@ export type StudioDetail = {
   questionCount: number;
   maxPoints: number;
   manage: boolean;
+  correctionRequired?: boolean;
   canGrade: boolean;
   transferred: boolean;
   scopes: { id: string; sourceId: string; name: string }[];
@@ -189,6 +210,8 @@ export const failure = (e: unknown) =>
   e instanceof Error ? e.message : "Amal bajarilmadi.";
 export const number = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : String(n).replace(".", ",");
+export const averageNumber = (n: number | null | undefined) =>
+  n === null || n === undefined ? "—" : n.toFixed(1).replace(".", ",");
 export function dateTime(s: string, full = false) {
   const d = new Date(new Date(s).getTime() + 5 * 3600000),
     v = d.toISOString();

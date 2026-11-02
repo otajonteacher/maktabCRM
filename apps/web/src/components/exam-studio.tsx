@@ -16,6 +16,7 @@ import {
   bankStates,
   failure,
   number,
+  averageNumber,
   dateTime,
   post,
   bankDownload,
@@ -68,7 +69,10 @@ export function MiniBars({ values }: { values: number[] }) {
       {values.map((v, i) => (
         <i
           key={i}
-          style={{ background: colors[i], height: Math.max(3, (v / max) * 30) }}
+          style={{
+            background: colors[i],
+            height: `calc(${v / max} * var(--mini-height, 30px))`,
+          }}
         />
       ))}
     </span>
@@ -83,6 +87,7 @@ function Legend() {
           {b}
         </span>
       ))}
+      <span>(taqsimot)</span>
     </div>
   );
 }
@@ -139,6 +144,9 @@ export function ExamStudioManager({
     [busy, setBusy] = useState(false),
     [score, setScore] = useState<number | null>(null),
     [queueIndex, setQueueIndex] = useState(0),
+    [detailLoading, setDetailLoading] = useState(false),
+    [queueReason, setQueueReason] = useState(""),
+    [studentsVisible, setStudentsVisible] = useState(8),
     [studentClass, setStudentClass] = useState(""),
     [studentStatus, setStudentStatus] = useState(""),
     [legacyDetail, setLegacyDetail] = useState<ExamDetail | null>(null),
@@ -149,6 +157,18 @@ export function ExamStudioManager({
       label: string;
     } | null>(null),
     [reason, setReason] = useState("");
+  const manualQueue = detail?.gradingQueue?.length
+    ? detail.gradingQueue
+    : detail?.queue || [];
+  const currentManual = manualQueue[queueIndex];
+  useEffect(() => {
+    setScore(currentManual?.points ?? null);
+    setQueueReason("");
+  }, [
+    currentManual?.attemptId,
+    currentManual?.questionId,
+    currentManual?.version,
+  ]);
   useEffect(() => {
     setShowAll(false);
   }, [page, tab, subject, purpose, status, term, classId, search]);
@@ -182,7 +202,7 @@ export function ExamStudioManager({
             new Date(t.startDate).getTime() <= now &&
             new Date(t.endDate).getTime() + 86400000 > now,
         );
-        if (!catalog && current && view === "list") setTerm(current.id);
+        if (!catalog && current && view !== "questions") setTerm(current.id);
       })
       .catch((e) => setError(failure(e)));
     return () => c.abort();
@@ -258,18 +278,26 @@ export function ExamStudioManager({
   useEffect(() => {
     if (!selected) return;
     const c = new AbortController();
+    setDetailLoading(true);
     api<StudioDetail>("/exam-studio/" + selected + "/detail", {
       signal: c.signal,
     })
       .then((d) => {
         if (!c.signal.aborted) {
           setDetail(d);
-          setScore(null);
-          setQueueIndex((n) => Math.min(n, Math.max(0, d.queue.length - 1)));
+          setQueueIndex((n) =>
+            Math.min(
+              n,
+              Math.max(0, (d.gradingQueue?.length || d.queue.length) - 1),
+            ),
+          );
         }
       })
       .catch((e) => {
         if (!c.signal.aborted) setError(failure(e));
+      })
+      .finally(() => {
+        if (!c.signal.aborted) setDetailLoading(false);
       });
     return () => c.abort();
   }, [selected, revision]);
@@ -311,6 +339,10 @@ export function ExamStudioManager({
     search,
     revision,
   ]);
+  useEffect(
+    () => setStudentsVisible(8),
+    [selected, studentClass, studentStatus],
+  );
   async function perform(fn: () => Promise<unknown>, message = "Saqlandi.") {
     if (busy) return;
     setBusy(true);
@@ -331,6 +363,7 @@ export function ExamStudioManager({
     setStudentClass("");
     setStudentStatus("");
     setQueueIndex(0);
+    setQueueReason("");
     setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -372,47 +405,30 @@ export function ExamStudioManager({
         : "Imtihonlar ro‘yxati";
   const e = detail?.exam,
     stats = detail?.stats,
-    queue = detail?.queue[queueIndex],
+    queue = currentManual,
     all = data?.items || [],
     sum = data?.summary,
     resultsAverage = all.filter((e) => e.stats.average !== null),
+    filteredStudents = (detail?.rows || []).filter(
+      (r) =>
+        (!studentClass || r.classCode === studentClass) &&
+        (!studentStatus || r.state === studentStatus),
+    ),
     avg = resultsAverage.length
       ? resultsAverage.reduce((n, e) => n + (e.stats.average || 0), 0) /
         resultsAverage.length
       : null;
+  const questionPosition = (q: StudioDetail["questionAnalysis"][number]) =>
+    q.number === null
+      ? ""
+      : `№${q.number ?? (detail?.questionAnalysis.findIndex((a) => a.id === q.id) ?? 0) + 1} · `;
   if (catalog && !catalog.canCreate) return <>{fallback}</>;
   return (
     <div
-      className={`${s.studio} ${(view === "list" && !selected) || view === "questions" ? s.referenceList : ""} ${view === "questions" ? s.referenceBank : ""}`}
+      className={`${s.studio} ${s.referenceList} ${view === "questions" ? s.referenceBank : ""} ${view === "results" || selected ? s.referenceResults : ""} ${selected ? s.referenceDetail : ""}`}
     >
-      {(view === "results" || selected) && (
-        <nav className={s.flow} aria-label="Imtihon bo‘limlari">
-          <Link
-            href="/dashboard/exams/questions"
-            aria-current={view === "questions" ? "page" : undefined}
-          >
-            Savollar banki
-          </Link>
-          <span>→</span>
-          <Link
-            href="/dashboard/exams"
-            aria-current={view === "list" ? "page" : undefined}
-          >
-            Imtihonlar ro‘yxati
-          </Link>
-          <span>→</span>
-          <Link
-            href="/dashboard/exams/results"
-            aria-current={view === "results" ? "page" : undefined}
-          >
-            Natijalar
-          </Link>
-          <span>→</span>
-          <Link href="/dashboard/journal">Elektron jurnal</Link>
-        </nav>
-      )}
       <div className={s.breadcrumb}>
-        <span>Imtihonlar</span>
+        <Link href="/dashboard/exams">Imtihonlar</Link>
         <span>›</span>
         {selected ? (
           <>
@@ -465,7 +481,7 @@ export function ExamStudioManager({
                 <h1>{e!.name}</h1>
                 <p>
                   {detail.scopes.map((c) => c.name).join(", ")} ·{" "}
-                  {dateTime(e!.startsAt, true)} ·{" "}
+                  {dateTime(e!.startsAt, true).split(" · ")[0]} ·{" "}
                   {e!.mode === "ONLINE" ? "onlayn" : "qog‘ozda"} ·{" "}
                   {detail.questionCount} savol · {detail.maxPoints} ball ·{" "}
                   {e!.duration} daqiqa
@@ -503,6 +519,7 @@ export function ExamStudioManager({
                   </div>
                 </details>
                 <StudioButton
+                  disabled={!manualQueue.length}
                   onClick={() =>
                     document
                       .getElementById("exam-manual-grading")
@@ -512,7 +529,7 @@ export function ExamStudioManager({
                       })
                   }
                 >
-                  Qo‘lda baholash ({detail.queue.length})
+                  Qo‘lda baholash ({manualQueue.length})
                 </StudioButton>
                 {e!.status === "DRAFT" && e!.settings.selection && (
                   <StudioButton onClick={() => setForm("edit")}>
@@ -538,6 +555,7 @@ export function ExamStudioManager({
                   <StudioButton
                     primary
                     disabled={
+                      detailLoading ||
                       !!detail.queue.length ||
                       detail.rows.some(
                         (r) => !["GRADED", "ABSENT"].includes(r.state),
@@ -567,6 +585,60 @@ export function ExamStudioManager({
                 ) : detail.transferred ? (
                   <Badge tone="green">Jurnalga o‘tkazildi ✓</Badge>
                 ) : null}
+                {(detail.manage ||
+                  (detail.canGrade &&
+                    ["APPROVED", "PUBLISHED"].includes(e!.status))) && (
+                  <details className={s.rowMenu}>
+                    <summary aria-label="Imtihon amallari">···</summary>
+                    <div className={`${s.menu} ${s.resultMenu}`}>
+                      <div className={s.actions}>
+                        {detail.canGrade &&
+                          ["APPROVED", "PUBLISHED"].includes(e!.status) && (
+                            <StudioButton
+                              onClick={() =>
+                                ask(
+                                  "reopen",
+                                  "Natijani tuzatish uchun qayta ochish",
+                                )
+                              }
+                            >
+                              Baho tuzatish
+                            </StudioButton>
+                          )}
+                        {detail.manage &&
+                          e!.purpose === "LEVEL" &&
+                          ["APPROVED", "PUBLISHED"].includes(e!.status) && (
+                            <StudioButton
+                              primary
+                              onClick={() => setForm("levels")}
+                            >
+                              Daraja guruhlariga uzatish
+                            </StudioButton>
+                          )}
+                        {detail.manage &&
+                          ["PUBLISHED", "APPROVED"].includes(e!.status) && (
+                            <StudioButton
+                              onClick={() =>
+                                ask("archive", "Imtihonni arxivlash")
+                              }
+                            >
+                              Arxivlash
+                            </StudioButton>
+                          )}
+                        {detail.manage &&
+                          !["CANCELLED", "ARCHIVED"].includes(e!.status) && (
+                            <StudioButton
+                              onClick={() =>
+                                ask("cancel", "Imtihonni bekor qilish")
+                              }
+                            >
+                              Bekor qilish
+                            </StudioButton>
+                          )}
+                      </div>
+                    </div>
+                  </details>
+                )}
               </div>
             </header>
             <div className={`${s.stats} ${s.five}`}>
@@ -576,7 +648,7 @@ export function ExamStudioManager({
               />
               <Stat
                 label="O‘rtacha ball"
-                value={number(stats!.average)}
+                value={averageNumber(stats!.average)}
                 tone="textBlue"
               />
               <Stat
@@ -611,10 +683,8 @@ export function ExamStudioManager({
                       <b>{v}</b>
                       <div
                         style={{
-                          height: Math.max(
-                            2,
-                            (v / Math.max(1, ...detail.distribution)) * 160,
-                          ),
+                          height: `calc(${v / Math.max(1, ...detail.distribution)} * var(--chart-max, 160px))`,
+                          minHeight: v ? undefined : 0,
                           background: colors[i],
                         }}
                       />
@@ -635,7 +705,7 @@ export function ExamStudioManager({
                           }}
                         />
                       </div>
-                      <span>{number(c.average)}</span>
+                      <span>{averageNumber(c.average)}</span>
                     </div>
                   ))}
                 </div>
@@ -653,11 +723,8 @@ export function ExamStudioManager({
                   .map((q, i) => (
                     <div className={s.analysisRow} key={q.id}>
                       <span>
-                        №
-                        {detail.questionAnalysis.findIndex(
-                          (a) => a.id === q.id,
-                        ) + 1}{" "}
-                        · {q.text}
+                        {questionPosition(q)}
+                        {q.text}
                       </span>
                       <Badge tone={q.correctPercent! < 40 ? "red" : "amber"}>
                         {q.correctPercent}%
@@ -672,11 +739,8 @@ export function ExamStudioManager({
                   .map((q) => (
                     <div className={s.analysisRow} key={q.id}>
                       <span>
-                        №
-                        {detail.questionAnalysis.findIndex(
-                          (a) => a.id === q.id,
-                        ) + 1}{" "}
-                        · {q.text}
+                        {questionPosition(q)}
+                        {q.text}
                       </span>
                       <Badge tone="green">{q.correctPercent}%</Badge>
                     </div>
@@ -696,13 +760,14 @@ export function ExamStudioManager({
                 <div className={s.panelHeading}>
                   <h2>Qo‘lda baholash</h2>
                   <Badge tone="amber">
-                    {queue ? queueIndex + 1 : 0} / {detail.queue.length}
+                    {queue ? queueIndex + 1 : 0} / {manualQueue.length}
                   </Badge>
                 </div>
                 {queue ? (
                   <>
                     <p className={s.muted}>
-                      Ochiq savol · {queue.maxPoints} ball
+                      {queue.number ? `№${queue.number} · ` : ""}Ochiq savol ·{" "}
+                      {queue.maxPoints} ball
                     </p>
                     <h3>{queue.text}</h3>
                     <strong className={s.muted}>
@@ -716,6 +781,8 @@ export function ExamStudioManager({
                           <button
                             key={n}
                             className={score === n ? s.chosen : ""}
+                            aria-pressed={score === n}
+                            disabled={busy || detailLoading}
                             onClick={() => setScore(n)}
                           >
                             {n}
@@ -724,6 +791,7 @@ export function ExamStudioManager({
                       ) : (
                         <input
                           aria-label="Javob bali"
+                          disabled={busy || detailLoading}
                           type="number"
                           min={0}
                           max={queue.maxPoints}
@@ -738,30 +806,57 @@ export function ExamStudioManager({
                         />
                       )}
                     </div>
+                    {detail.correctionRequired && (
+                      <label className={s.gradeReason}>
+                        Tuzatish sababi
+                        <input
+                          minLength={5}
+                          maxLength={300}
+                          value={queueReason}
+                          disabled={busy || detailLoading}
+                          onChange={(ev) => setQueueReason(ev.target.value)}
+                        />
+                      </label>
+                    )}
                     <div className={s.actions}>
                       <StudioButton
-                        disabled={queueIndex === 0 || busy}
+                        disabled={queueIndex === 0 || busy || detailLoading}
                         onClick={() => {
                           setQueueIndex((n) => n - 1);
                           setScore(null);
+                          setQueueReason("");
                         }}
                       >
                         ‹ Oldingi
                       </StudioButton>
                       <StudioButton
                         primary
-                        disabled={score === null || busy}
+                        disabled={
+                          e!.status !== "GRADING" ||
+                          !detail.canGrade ||
+                          score === null ||
+                          !Number.isInteger(score) ||
+                          score < 0 ||
+                          score > queue.maxPoints ||
+                          busy ||
+                          detailLoading ||
+                          (!!detail.correctionRequired &&
+                            queueReason.trim().length < 5)
+                        }
                         onClick={() =>
-                          void perform(
-                            () =>
-                              post("/exam-studio/" + e!.id + "/grade", {
-                                attemptId: queue.attemptId,
-                                questionId: queue.questionId,
-                                version: queue.version,
-                                points: score,
-                              }),
-                            "Javob baholandi.",
-                          )
+                          void perform(async () => {
+                            await post("/exam-studio/" + e!.id + "/grade", {
+                              attemptId: queue.attemptId,
+                              questionId: queue.questionId,
+                              version: queue.version,
+                              points: score,
+                              reason: queueReason.trim(),
+                            });
+                            setQueueIndex((n) =>
+                              Math.min(n + 1, manualQueue.length - 1),
+                            );
+                            setScore(null);
+                          }, "Javob baholandi.")
                         }
                       >
                         Saqlash va keyingi ›
@@ -773,7 +868,7 @@ export function ExamStudioManager({
                 )}
               </section>
             </div>
-            <section className={s.panel}>
+            <section className={`${s.panel} ${s.studentPanel}`}>
               <div className={s.panelHeading}>
                 <h2>O‘quvchilar natijasi</h2>
                 <div className={s.filters}>
@@ -801,6 +896,11 @@ export function ExamStudioManager({
               </div>
               <div className={s.tableWrap}>
                 <table className={s.studentTable}>
+                  <colgroup>
+                    {[52.2, 5.4, 7.3, 15, 18.5, 1.6].map((w, i) => (
+                      <col key={i} style={{ width: w + "%" }} />
+                    ))}
+                  </colgroup>
                   <thead>
                     <tr>
                       {["O‘quvchi", "Sinf", "Ball", "Vaqt", "Holat", ""].map(
@@ -811,80 +911,83 @@ export function ExamStudioManager({
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.rows
-                      .filter(
-                        (r) =>
-                          (!studentClass || r.classCode === studentClass) &&
-                          (!studentStatus || r.state === studentStatus),
-                      )
-                      .map((r) => (
-                        <tr key={r.studentId}>
-                          <td>
-                            <strong>{r.studentName}</strong>
-                          </td>
-                          <td>{r.classCode}</td>
-                          <td>
-                            <strong
-                              className={`${s.studentScore} ${r.percent === null ? "" : r.percent >= 80 ? s.textGreen : r.percent >= 70 ? s.textBlue : r.percent >= 56 ? s.textAmber : s.textRed}`}
+                    {filteredStudents.slice(0, studentsVisible).map((r) => (
+                      <tr key={r.studentId}>
+                        <td>
+                          <strong>{r.studentName}</strong>
+                        </td>
+                        <td>{r.classCode}</td>
+                        <td>
+                          <strong
+                            className={`${s.studentScore} ${r.percent === null ? "" : r.percent >= 80 ? s.textGreen : r.percent >= 70 ? s.textBlue : r.percent >= 56 ? s.textAmber : s.textRed}`}
+                          >
+                            {number(r.percent)}
+                          </strong>
+                        </td>
+                        <td className={s.muted}>
+                          {r.minutes === null ? "—" : r.minutes + " daq"}
+                          {r.timedOut ? " · vaqt tugadi" : ""}
+                          {!!r.focusEvents && (
+                            <span
+                              className={s.focusNote}
+                              title="Boshqa oynaga o‘tish qaydlari"
                             >
-                              {number(r.percent)}
-                            </strong>
-                          </td>
-                          <td className={s.muted}>
-                            {r.minutes === null ? "—" : r.minutes + " daq"}
-                            {!!r.focusEvents && (
-                              <span
-                                className={s.focusNote}
-                                title="Boshqa oynaga o‘tish qaydlari"
-                              >
-                                <Badge tone="amber">
-                                  Oyna: {r.focusEvents}
-                                </Badge>
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <ResultBadge row={r} />
-                          </td>
-                          <td>
-                            {detail.canGrade && (
-                              <details className={s.rowMenu}>
-                                <summary
-                                  aria-label={r.studentName + " amallari"}
+                              <Badge tone="amber">Oyna: {r.focusEvents}</Badge>
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <ResultBadge row={r} />
+                        </td>
+                        <td>
+                          {detail.canGrade && (
+                            <details className={s.rowMenu}>
+                              <summary aria-label={r.studentName + " amallari"}>
+                                ···
+                              </summary>
+                              <div className={s.menu}>
+                                <button
+                                  onClick={() => void rowAction(r, "grade")}
                                 >
-                                  ···
-                                </summary>
-                                <div className={s.menu}>
-                                  <button
-                                    onClick={() => void rowAction(r, "grade")}
-                                  >
-                                    {e!.status === "GRADING"
-                                      ? "Baholash / holat"
-                                      : "Urinishlar tarixi"}
-                                  </button>
-                                  {detail.manage &&
-                                    e!.status === "GRADING" &&
-                                    ["ABSENT", "GRADED"].includes(r.state) && (
-                                      <button
-                                        onClick={() =>
-                                          void rowAction(r, "retake")
-                                        }
-                                      >
-                                        Qayta topshirish
-                                      </button>
-                                    )}
-                                </div>
-                              </details>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                                  {e!.status === "GRADING"
+                                    ? "Baholash / holat"
+                                    : "Urinishlar tarixi"}
+                                </button>
+                                {detail.manage &&
+                                  e!.status === "GRADING" &&
+                                  ["ABSENT", "GRADED"].includes(r.state) && (
+                                    <button
+                                      onClick={() =>
+                                        void rowAction(r, "retake")
+                                      }
+                                    >
+                                      Qayta topshirish
+                                    </button>
+                                  )}
+                              </div>
+                            </details>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
-              {!detail.rows.length && (
+              {filteredStudents.length > studentsVisible && (
+                <div className={s.moreStudents}>
+                  <button
+                    type="button"
+                    onClick={() => setStudentsVisible(filteredStudents.length)}
+                  >
+                    ⋮ yana {filteredStudents.length - studentsVisible} o‘quvchi
+                  </button>
+                </div>
+              )}
+              {!filteredStudents.length && (
                 <p className={s.empty}>
-                  Nashr etilgach o‘quvchilar ro‘yxati shakllanadi.
+                  {detail.rows.length
+                    ? "Filtrga mos o‘quvchi topilmadi."
+                    : "Nashr etilgach o‘quvchilar ro‘yxati shakllanadi."}
                 </p>
               )}
               {detail.rows.some((r) => r.state === "ABSENT") && (
@@ -903,52 +1006,6 @@ export function ExamStudioManager({
                 </p>
               )}
             </section>
-            <div className={s.foot}>
-              <button
-                className={s.subtle}
-                onClick={() => {
-                  setSelected("");
-                  setDetail(null);
-                }}
-              >
-                ‹ Ro‘yxatga qaytish
-              </button>
-              <div className={s.actions}>
-                {detail.canGrade &&
-                  ["APPROVED", "PUBLISHED"].includes(e!.status) && (
-                    <StudioButton
-                      onClick={() =>
-                        ask("reopen", "Natijani tuzatish uchun qayta ochish")
-                      }
-                    >
-                      Baho tuzatish
-                    </StudioButton>
-                  )}
-                {detail.manage &&
-                  e!.purpose === "LEVEL" &&
-                  ["APPROVED", "PUBLISHED"].includes(e!.status) && (
-                    <StudioButton primary onClick={() => setForm("levels")}>
-                      Daraja guruhlariga uzatish
-                    </StudioButton>
-                  )}
-                {detail.manage &&
-                  ["PUBLISHED", "APPROVED"].includes(e!.status) && (
-                    <StudioButton
-                      onClick={() => ask("archive", "Imtihonni arxivlash")}
-                    >
-                      Arxivlash
-                    </StudioButton>
-                  )}
-                {detail.manage &&
-                  !["CANCELLED", "ARCHIVED"].includes(e!.status) && (
-                    <StudioButton
-                      onClick={() => ask("cancel", "Imtihonni bekor qilish")}
-                    >
-                      Bekor qilish
-                    </StudioButton>
-                  )}
-              </div>
-            </div>
             <p className={s.note}>
               {detail.queue.length
                 ? `“Jurnalga o‘tkazish” ${detail.queue.length} ta ochiq javob baholanmaguncha faol bo‘lmaydi. `
@@ -1515,12 +1572,16 @@ export function ExamStudioManager({
                 ) : (
                   <>
                     <Stat
-                      label="O‘tkazilgan imtihonlar"
+                      label={
+                        term
+                          ? "O‘tkazilgan imtihonlar (chorak)"
+                          : "O‘tkazilgan imtihonlar"
+                      }
                       value={data?.resultSummary?.exams ?? data?.total ?? 0}
                     />
                     <Stat
                       label="O‘rtacha ball"
-                      value={number(
+                      value={averageNumber(
                         data?.resultSummary?.average ??
                           (avg === null ? null : Math.round(avg * 10) / 10),
                       )}
@@ -1547,11 +1608,17 @@ export function ExamStudioManager({
                               ) + "%"
                             : "—"
                       }
+                      note={
+                        data?.resultSummary?.total &&
+                        data.resultSummary.unexcusedAbsent !== undefined
+                          ? `sababsiz ${Math.round((data.resultSummary.unexcusedAbsent * 100) / data.resultSummary.total)}%`
+                          : undefined
+                      }
                       tone="textGreen"
                     />
                     <Stat
                       label="Baholash kutilmoqda"
-                      value={sum?.grading ?? 0}
+                      value={data?.resultSummary?.grading ?? sum?.grading ?? 0}
                       note={`${data?.resultSummary?.pending ?? all.reduce((n, e) => n + e.stats.pending, 0)} ta ochiq javob`}
                       tone="textAmber"
                       warning
@@ -1586,12 +1653,14 @@ export function ExamStudioManager({
                       resetPage(() => setSearch(ev.target.value))
                     }
                   />
-                  <Select
-                    label="Tur"
-                    value={purpose}
-                    values={purposes}
-                    change={(v) => resetPage(() => setPurpose(v))}
-                  />
+                  {view === "list" && (
+                    <Select
+                      label="Tur"
+                      value={purpose}
+                      values={purposes}
+                      change={(v) => resetPage(() => setPurpose(v))}
+                    />
+                  )}
                   <Select
                     label="Fan"
                     value={subject}
@@ -1615,6 +1684,14 @@ export function ExamStudioManager({
                     )}
                     change={(v) => resetPage(() => setClassId(v))}
                   />
+                  {view === "results" && (
+                    <Select
+                      label="Tur"
+                      value={purpose}
+                      values={purposes}
+                      change={(v) => resetPage(() => setPurpose(v))}
+                    />
+                  )}
                   {view === "list" && (
                     <Select
                       label="Holat"
@@ -1686,6 +1763,13 @@ export function ExamStudioManager({
                               <col key={i} style={{ width: width + "%" }} />
                             ),
                           )}
+                        </colgroup>
+                      )}
+                      {view === "results" && (
+                        <colgroup>
+                          {[31, 7.3, 5.8, 8.6, 6.5, 7, 26.8, 7].map((w, i) => (
+                            <col key={i} style={{ width: w + "%" }} />
+                          ))}
                         </colgroup>
                       )}
                       <thead>
@@ -1779,7 +1863,7 @@ export function ExamStudioManager({
                                           : s.textGreen
                                     }
                                   >
-                                    {number(row.stats.average)}
+                                    {averageNumber(row.stats.average)}
                                   </strong>
                                 </td>
                                 <td>
@@ -1889,7 +1973,7 @@ export function ExamStudioManager({
             {view === "questions"
               ? "Tizim savol statistikasini avtomatik yig‘adi: nechta imtihonda ishlatilgan va necha foiz o‘quvchi to‘g‘ri javob bergan. Ishlatilgan savollar arxivlanadi, tarixi saqlanadi."
               : view === "results"
-                ? "Natija “Jurnalga o‘tkazish” bosilgach imtihon turiga mos baho sifatida Elektron jurnalga tushadi. Ochiq javoblar baholanmaguncha o‘tkazib bo‘lmaydi."
+                ? "Natija “Jurnalga o‘tkazish” bosilgach imtihon turiga mos baho sifatida Elektron jurnalga tushadi va o‘quvchi, ota-onaga ko‘rinadi. Ochiq javoblar baholanmaguncha o‘tkazib bo‘lmaydi."
                 : "Imtihon “Nashr etish” bosilgach o‘quvchi va ota-onalarga ko‘rinadi. Natijalar tanlangan baho turi bo‘yicha Elektron jurnalga o‘tkaziladi."}
           </p>
         </>
