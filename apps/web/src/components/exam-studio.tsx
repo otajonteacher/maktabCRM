@@ -1767,7 +1767,7 @@ export function ExamStudioManager({
                       )}
                       {view === "results" && (
                         <colgroup>
-                          {[31, 7.3, 5.8, 8.6, 6.5, 7, 26.8, 7].map((w, i) => (
+                          {[29, 7, 6, 10, 8, 8, 24, 8].map((w, i) => (
                             <col key={i} style={{ width: w + "%" }} />
                           ))}
                         </colgroup>
