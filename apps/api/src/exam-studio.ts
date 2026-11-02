@@ -1012,7 +1012,9 @@ export class ExamStudio {
       where: {
         examId: e.id,
         schoolId: r.actor.schoolId,
-        ...(!a.manage ? { teacherId: a.staffId! } : {}),
+        ...(!a.manage
+          ? { teacherId: a.staffId!, exam: { subjectId: { in: a.subjects } } }
+          : {}),
       },
       select: scopesSelect,
     });
@@ -1031,12 +1033,43 @@ export class ExamStudio {
         schoolId: r.actor.schoolId,
         studentId: { in: rows.map((p) => p.studentId) },
       },
-      orderBy: { number: "desc" },
+      orderBy: [{ number: "desc" }, { studentId: "asc" }, { id: "asc" }],
       take: 25001,
     });
     if (attempts.length > 25000) examFail("Natijalar chegarasi oshdi.", 413);
+    const assigned =
+      a.manage ||
+      (e.status === "DRAFT" &&
+        e.createdById === r.actor.id &&
+        a.subjects.includes(e.subjectId))
+        ? null
+        : await tx.examParticipant.findMany({
+            where: {
+              examId: e.id,
+              schoolId: r.actor.schoolId,
+              scopeId: { in: scopes.map((s) => s.id) },
+            },
+            select: { variantId: true },
+            distinct: ["variantId"],
+          });
     const variants = await tx.examVariant.findMany({
-      where: { examId: e.id, schoolId: r.actor.schoolId },
+      where: {
+        examId: e.id,
+        schoolId: r.actor.schoolId,
+        ...(assigned
+          ? {
+              id: {
+                in: [
+                  ...new Set([
+                    ...assigned.map((p) => p.variantId),
+                    ...attempts.map((p) => p.variantId),
+                  ]),
+                ],
+              },
+            }
+          : {}),
+      },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       select: { id: true, name: true, questions: true, maxPoints: true },
     });
     const graded = rows.filter((p) => p.state === "GRADED");
@@ -1060,19 +1093,26 @@ export class ExamStudio {
       },
       select: { ordinal: true },
     });
-    const queue = attempts
-      .filter((p) => p.state === "SUBMITTED")
+    const latestNumbers = new Map<string, number>();
+    for (const attempt of attempts)
+      latestNumbers.set(
+        attempt.studentId,
+        Math.max(latestNumbers.get(attempt.studentId) || 0, attempt.number),
+      );
+    const gradingQueue = attempts
+      .filter(
+        (p) =>
+          p.state === "SUBMITTED" ||
+          (e.status === "GRADING" &&
+            p.state === "GRADED" &&
+            latestNumbers.get(p.studentId) === p.number),
+      )
       .flatMap((p) => {
         const variant = variants.find((v) => v.id === p.variantId);
-        return ((variant?.questions || []) as any[])
-          .filter(
-            (q) =>
-              q.kind === "WRITTEN" &&
-              !(p.grading as any[]).some(
-                (g) => g.questionId === q.id && g.manual === true,
-              ),
-          )
-          .map((q, i) => ({
+        return ((variant?.questions || []) as ExamQuestionSnapshot[])
+          .map((q, i) => ({ q, number: i + 1 }))
+          .filter(({ q }) => q.kind === "WRITTEN")
+          .map(({ q, number }) => ({
             attemptId: p.id,
             studentId: p.studentId,
             student:
@@ -1086,31 +1126,54 @@ export class ExamStudio {
               (p.answers as any[]).find((a) => a.questionId === q.id)?.text ||
               "Javob berilmagan",
             version: p.version,
-            number: i + 1,
+            number,
+            graded: (
+              p.grading as { questionId: string; manual?: boolean }[]
+            ).some((g) => g.questionId === q.id && g.manual),
+            points:
+              (
+                p.grading as {
+                  questionId: string;
+                  manual?: boolean;
+                  points: number;
+                }[]
+              ).find((g) => g.questionId === q.id && g.manual)?.points ?? null,
           }));
       });
-    const questions = [
-      ...new Map(
-        variants.flatMap((v) => v.questions as any[]).map((q) => [q.id, q]),
-      ).values(),
-    ].map((q) => {
-      const responses = graded.flatMap((row) => {
-        const p = attempts.find((p) => p.id === row.attemptId);
-        return ((p?.grading as any[]) || []).filter(
-          (g) => g.questionId === q.id,
-        );
-      });
-      return {
-        id: q.id,
-        text: q.text,
-        correctPercent: responses.length
-          ? Math.round(
-              (responses.filter((g) => g.points >= q.maxPoints).length * 100) /
-                responses.length,
-            )
-          : null,
-      };
-    });
+    const questionMap = new Map<
+      string,
+      { question: ExamQuestionSnapshot; numbers: Set<number> }
+    >();
+    for (const variant of variants)
+      for (const [i, q] of (
+        variant.questions as unknown as ExamQuestionSnapshot[]
+      ).entries()) {
+        const entry = questionMap.get(q.id);
+        if (entry) entry.numbers.add(i + 1);
+        else questionMap.set(q.id, { question: q, numbers: new Set([i + 1]) });
+      }
+    const questions = [...questionMap.values()].map(
+      ({ question: q, numbers }) => {
+        const responses = graded.flatMap((row) => {
+          const p = attempts.find((p) => p.id === row.attemptId);
+          return ((p?.grading as any[]) || []).filter(
+            (g) => g.questionId === q.id,
+          );
+        });
+        return {
+          id: q.id,
+          number: numbers.size === 1 ? [...numbers][0] : null,
+          text: q.text,
+          correctPercent: responses.length
+            ? Math.round(
+                (responses.filter((g) => g.points >= q.maxPoints).length *
+                  100) /
+                  responses.length,
+              )
+            : null,
+        };
+      },
+    );
     const focus = await tx.auditEvent.groupBy({
       by: ["entityId"],
       where: {
@@ -1139,6 +1202,11 @@ export class ExamStudio {
               n + (focus.find((f) => f.entityId === a.id)?._count._all || 0),
             0,
           ),
+        timedOut:
+          e.mode === "ONLINE" &&
+          !!attempt?.deadline &&
+          !!attempt.submittedAt &&
+          attempt.submittedAt >= attempt.deadline,
         minutes:
           attempt?.startedAt && attempt.submittedAt
             ? Math.max(
@@ -1156,7 +1224,8 @@ export class ExamStudio {
     });
     return {
       rows: enhanced,
-      queue,
+      queue: gradingQueue.filter((q) => !q.graded),
+      gradingQueue: e.status === "GRADING" ? gradingQueue : [],
       questionAnalysis: questions,
       distribution: distribution(values),
       stats: {
@@ -1173,7 +1242,7 @@ export class ExamStudio {
         highest: values.length ? Math.max(...values) : null,
         lowest: values.length ? Math.min(...values) : null,
         passed: values.filter((p) => p >= 56).length,
-        pending: queue.length,
+        pending: gradingQueue.filter((q) => !q.graded).length,
       },
       classes: [...new Set(rows.map((p) => p.classCode))].map((code) => {
         const vs = graded
@@ -1301,7 +1370,9 @@ export class ExamStudio {
         where: {
           schoolId: r.actor.schoolId,
           examId: { in: all.map((e) => e.id) },
-          ...(!a.manage ? { teacherId: a.staffId! } : {}),
+          ...(!a.manage
+            ? { teacherId: a.staffId!, exam: { subjectId: { in: a.subjects } } }
+            : {}),
         },
         select: { examId: true, sourceId: true, name: true },
       });
@@ -1343,8 +1414,14 @@ export class ExamStudio {
             q.tab === examListState(e, now)),
       );
       const resultIds = filtered
-        .filter((e) =>
-          ["GRADING", "APPROVED", "PUBLISHED", "ARCHIVED"].includes(e.status),
+        .filter(
+          (e) =>
+            ["GRADING", "APPROVED", "PUBLISHED", "ARCHIVED"].includes(
+              e.status,
+            ) &&
+            (a.manage ||
+              (a.subjects.includes(e.subjectId) &&
+                scopes.some((scope) => scope.examId === e.id))),
         )
         .map((e) => e.id);
       let resultSummary = {
@@ -1353,6 +1430,10 @@ export class ExamStudio {
         participated: 0,
         average: null as number | null,
         pending: 0,
+        grading: filtered.filter(
+          (e) => e.status === "GRADING" && resultIds.includes(e.id),
+        ).length,
+        unexcusedAbsent: 0,
       };
       if (resultIds.length) {
         const ids = Prisma.join(resultIds.map((id) => Prisma.sql`${id}::uuid`));
@@ -1362,15 +1443,38 @@ export class ExamStudio {
             participated: number;
             average: number | null;
             pending: number;
+            unexcusedAbsent: number;
           }[]
         >(Prisma.sql`
-   WITH pupils AS (SELECT p."examId",p."studentId",e."retakeRule" FROM "ExamParticipant" p JOIN "ExamScope" sc ON sc.id=p."scopeId" AND sc."schoolId"=p."schoolId" JOIN "Exam" e ON e.id=p."examId" AND e."schoolId"=p."schoolId" WHERE p."schoolId"=${r.actor.schoolId} AND p."examId" IN (${ids}) ${a.manage ? Prisma.empty : Prisma.sql`AND sc."teacherId"=${a.staffId}::uuid`}), scored AS (
-    SELECT p.*,EXISTS(SELECT 1 FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state NOT IN('GRADED','ABSENT')) AS pending,
-    EXISTS(SELECT 1 FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state NOT IN('CREATED','ABSENT')) AS participated,
-    (SELECT a.percent FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state='GRADED' ORDER BY CASE WHEN p."retakeRule"='BEST' THEN a.percent ELSE 0 END DESC,a.number DESC LIMIT 1) AS percent FROM pupils p)
+   WITH periods AS (
+    SELECT e.id,e."retakeRule",(e."startsAt" AT TIME ZONE 'Asia/Tashkent')::date AS day,
+      ARRAY(SELECT DISTINCT b.ordinal FROM "BellSlot" b WHERE b."schoolId"=e."schoolId"
+        AND b.weekday=extract(isodow FROM e."startsAt" AT TIME ZONE 'Asia/Tashkent')
+        AND b."startMinute"<=extract(hour FROM e."startsAt" AT TIME ZONE 'Asia/Tashkent')*60+extract(minute FROM e."startsAt" AT TIME ZONE 'Asia/Tashkent')
+        AND b."endMinute">extract(hour FROM e."startsAt" AT TIME ZONE 'Asia/Tashkent')*60+extract(minute FROM e."startsAt" AT TIME ZONE 'Asia/Tashkent')) AS ordinals
+    FROM "Exam" e WHERE e."schoolId"=${r.actor.schoolId} AND e.id IN (${ids})
+   ), pupils AS (
+    SELECT p."examId",p."studentId",e."retakeRule",e.day,e.ordinals FROM "ExamParticipant" p
+    JOIN "ExamScope" sc ON sc.id=p."scopeId" AND sc."schoolId"=p."schoolId" JOIN periods e ON e.id=p."examId"
+    WHERE p."schoolId"=${r.actor.schoolId} ${a.manage ? Prisma.empty : Prisma.sql`AND sc."teacherId"=${a.staffId}::uuid`}
+   ), scored AS (
+    SELECT p.*,
+      EXISTS(SELECT 1 FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state NOT IN('GRADED','ABSENT')) AS pending,
+      EXISTS(SELECT 1 FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state NOT IN('CREATED','ABSENT')) AS participated,
+      EXISTS(SELECT 1 FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state='ABSENT') AS absent,
+      EXISTS(SELECT 1 FROM "StudentExcuse" x CROSS JOIN LATERAL unnest(CASE WHEN cardinality(p.ordinals)=0 THEN ARRAY[1000] ELSE p.ordinals END) o(ordinal)
+        WHERE x."schoolId"=${r.actor.schoolId} AND x."studentId"=p."studentId" AND x.status IN('APPROVED','ENDED') AND x."cancelledAt" IS NULL
+        AND x."startDate"<=p.day AND x."endDate">=p.day AND (cardinality(x.ordinals)=0 OR o.ordinal=ANY(x.ordinals))
+        AND (x."endedOn" IS NULL OR x."endedOn">p.day OR x."endedOn"=p.day AND x."endedOrdinal">o.ordinal)) AS excused,
+      (SELECT a.percent FROM "ExamAttempt" a WHERE a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} AND a.state='GRADED'
+        ORDER BY CASE WHEN p."retakeRule"='BEST' THEN a.percent ELSE 0 END DESC,a.number DESC LIMIT 1) AS percent FROM pupils p
+   )
    SELECT count(*)::int AS total,count(*) FILTER(WHERE participated)::int AS participated,round(avg(percent) FILTER(WHERE NOT pending),1)::float8 AS average,
-    (SELECT count(*)::int FROM pupils p JOIN "ExamAttempt" a ON a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId} JOIN "ExamVariant" v ON v.id=a."variantId" AND v."schoolId"=a."schoolId" CROSS JOIN LATERAL jsonb_array_elements(v.questions) question WHERE a.state='SUBMITTED' AND question->>'kind'='WRITTEN' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(a.grading) g WHERE g->>'questionId'=question->>'id' AND g->>'manual'='true')) AS pending FROM scored`);
-        resultSummary = { exams: resultIds.length, ...aggregate };
+    count(*) FILTER(WHERE NOT pending AND percent IS NULL AND absent AND NOT excused)::int AS "unexcusedAbsent",
+    (SELECT count(*)::int FROM pupils p JOIN "ExamAttempt" a ON a."examId"=p."examId" AND a."studentId"=p."studentId" AND a."schoolId"=${r.actor.schoolId}
+      JOIN "ExamVariant" v ON v.id=a."variantId" AND v."schoolId"=a."schoolId" CROSS JOIN LATERAL jsonb_array_elements(v.questions) question
+      WHERE a.state='SUBMITTED' AND question->>'kind'='WRITTEN' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(a.grading) g WHERE g->>'questionId'=question->>'id' AND g->>'manual'='true')) AS pending FROM scored`);
+        resultSummary = { ...resultSummary, ...aggregate };
       }
       if (q.tab !== "RESULTS") {
         const order = [
@@ -1455,6 +1559,11 @@ export class ExamStudio {
         },
         ...rest,
         manage: a.manage,
+        correctionRequired:
+          e.status === "GRADING" &&
+          !!(await tx.examDecision.count({
+            where: { schoolId: r.actor.schoolId, examId: id, kind: "APPROVED" },
+          })),
         canGrade:
           a.manage ||
           (!!a.staffId &&
@@ -1473,11 +1582,30 @@ export class ExamStudio {
         attempt = await tx.examAttempt.findFirst({
           where: { id: b.attemptId, examId: id, schoolId: r.actor.schoolId },
         });
+      if (!a.manage && !a.subjects.includes(e.subjectId))
+        throw new ForbiddenException();
       if (!attempt) throw new NotFoundException();
       await this.attempts.pupil(tx, r, e, a, attempt.studentId, true);
       await this.core.openPeriod(tx, e);
-      if (e.status !== "GRADING" || attempt.state !== "SUBMITTED")
+      if (
+        e.status !== "GRADING" ||
+        !["SUBMITTED", "GRADED"].includes(attempt.state)
+      )
         examFail("Baholash navbati ochiq emas.");
+      if (
+        attempt.state === "GRADED" &&
+        (await tx.examAttempt.count({
+          where: {
+            schoolId: r.actor.schoolId,
+            examId: id,
+            studentId: attempt.studentId,
+            number: { gt: attempt.number },
+          },
+        }))
+      )
+        examFail(
+          "Eski urinishni o‘zgartirib bo‘lmaydi. Joriy urinishni oching.",
+        );
       this.core.version(attempt, b.version);
       const variant = await tx.examVariant.findFirstOrThrow({
           where: {
@@ -1533,8 +1661,20 @@ export class ExamStudio {
         r,
         "EXAM_ATTEMPT_GRADED",
         attempt.id,
-        { examId: id, questionId: q.id, points: b.points, state: saved.state },
-        undefined,
+        {
+          examId: id,
+          questionId: q.id,
+          points: b.points,
+          state: saved.state,
+          version: saved.version,
+        },
+        {
+          points:
+            grading.find((g) => g.questionId === q.id && g.manual)?.points ??
+            null,
+          state: attempt.state,
+          version: attempt.version,
+        },
         b.reason,
       );
       return { ok: true };

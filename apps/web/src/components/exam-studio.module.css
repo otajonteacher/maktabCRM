@@ -2571,3 +2571,368 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Results references: list and detail share the studio scale, scoped to results. */
+.referenceResults .filters select {
+  width: calc(120 * var(--u));
+}
+.referenceResults .filters select:nth-of-type(2) {
+  width: calc(128 * var(--u));
+}
+.referenceResults .filters select:last-child {
+  width: calc(184 * var(--u));
+}
+.referenceResults .filters {
+  margin-bottom: calc(28 * var(--u));
+}
+.referenceResults .listTable {
+  min-width: max(1000px, calc(2092 * var(--u)));
+}
+.referenceResults .listTable th {
+  padding: calc(12 * var(--u)) calc(6 * var(--u)) calc(18 * var(--u)) 0;
+  white-space: nowrap;
+}
+.referenceResults .listTable td {
+  padding: calc(18 * var(--u)) calc(8 * var(--u)) calc(18 * var(--u)) 0;
+}
+.referenceResults .listTable td:nth-child(5) strong {
+  font-size: calc(32 * var(--u));
+}
+.referenceResults .listTable .badge {
+  white-space: nowrap;
+}
+.referenceResults .listTable td:last-child {
+  text-align: right;
+}
+.referenceResults .miniBars {
+  --mini-height: calc(52 * var(--u));
+  width: calc(114 * var(--u));
+  height: calc(54 * var(--u));
+  gap: calc(6 * var(--u));
+}
+.referenceResults .miniBars i {
+  width: calc(18 * var(--u));
+  border-radius: calc(4 * var(--u)) calc(4 * var(--u)) 0 0;
+}
+.referenceResults .legend {
+  gap: calc(16 * var(--u));
+  font-size: calc(26 * var(--u));
+  color: var(--muted);
+  align-items: center;
+}
+.referenceResults .legend span {
+  gap: calc(8 * var(--u));
+}
+.referenceResults .legend i {
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
+}
+.referenceResults .foot {
+  align-items: center;
+}
+.referenceResults .header .rowMenu > summary {
+  font-size: calc(28 * var(--u));
+  color: var(--ink);
+}
+.referenceResults .menu {
+  top: 100%;
+  min-width: calc(280 * var(--u));
+  padding: calc(8 * var(--u));
+  border-radius: calc(16 * var(--u));
+}
+.referenceResults .menu button {
+  font-size: calc(24 * var(--u));
+  padding: calc(12 * var(--u));
+  border-radius: calc(10 * var(--u));
+}
+.referenceResults .resultMenu .actions {
+  display: block;
+}
+.referenceResults .resultMenu .button {
+  display: block;
+  width: 100%;
+  font-size: calc(24 * var(--u));
+  padding: calc(12 * var(--u));
+  min-height: 0;
+  text-align: left;
+  white-space: normal;
+  border: 0;
+  background: white;
+}
+.referenceDetail .five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.referenceDetail .detailGrid {
+  grid-template-columns: 1.105fr 1.105fr 1fr;
+  gap: calc(28 * var(--u));
+  margin-bottom: calc(32 * var(--u));
+}
+.referenceDetail h2 {
+  font-size: calc(32 * var(--u));
+  line-height: 1.35;
+}
+.referenceDetail h3 {
+  font-size: calc(28 * var(--u));
+  line-height: 1.4;
+  margin-bottom: calc(16 * var(--u));
+}
+.referenceDetail small {
+  font-size: calc(26 * var(--u));
+}
+.referenceDetail .panelHeading {
+  gap: calc(20 * var(--u));
+  margin-bottom: calc(28 * var(--u));
+}
+.referenceDetail .panelHeading > small {
+  white-space: nowrap;
+}
+.referenceDetail .chart {
+  --chart-max: calc(220 * var(--u));
+  height: calc(254 * var(--u));
+  gap: calc(28 * var(--u));
+  margin: calc(64 * var(--u)) 0 calc(80 * var(--u));
+  padding: 0 calc(16 * var(--u));
+  border-bottom-width: calc(2 * var(--u));
+}
+.referenceDetail .chartCol > div {
+  border-radius: calc(18 * var(--u)) calc(18 * var(--u)) 0 0;
+}
+.referenceDetail .chartCol b {
+  font-size: calc(24 * var(--u));
+  top: calc(-48 * var(--u));
+}
+.referenceDetail .chartCol span {
+  font-size: calc(22 * var(--u));
+  bottom: calc(-44 * var(--u));
+  font-weight: 650;
+}
+.referenceDetail .classCompare {
+  margin-top: calc(80 * var(--u));
+}
+.referenceDetail .classCompare h3 {
+  font-size: calc(26 * var(--u));
+  margin: 0 0 calc(16 * var(--u));
+}
+.referenceDetail .classBar {
+  gap: calc(16 * var(--u));
+  margin: calc(12 * var(--u)) 0;
+  font-size: calc(26 * var(--u));
+}
+.referenceDetail .classBar > span:first-child {
+  min-width: calc(60 * var(--u));
+}
+.referenceDetail .classBar > div {
+  height: calc(16 * var(--u));
+  border-radius: calc(20 * var(--u));
+}
+.referenceDetail .analysisLabel {
+  font-size: calc(26 * var(--u));
+  margin: calc(28 * var(--u)) 0 calc(16 * var(--u)) !important;
+}
+.referenceDetail .analysisRow {
+  font-size: calc(26 * var(--u));
+  gap: calc(16 * var(--u));
+  margin: calc(16 * var(--u)) 0;
+  align-items: flex-start;
+}
+.referenceDetail .analysisRow .badge {
+  white-space: nowrap;
+  min-width: calc(88 * var(--u));
+  text-align: center;
+}
+.referenceDetail .analysisRow > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.referenceDetail .detailGrid .note {
+  margin-top: calc(24 * var(--u));
+}
+.referenceDetail .grading {
+  padding: calc(40 * var(--u));
+  border: calc(4 * var(--u)) solid var(--ink);
+}
+.referenceDetail .grading > .muted {
+  margin: calc(24 * var(--u)) 0 calc(12 * var(--u));
+}
+.referenceDetail .grading > strong {
+  display: block;
+  line-height: 1.4;
+}
+.referenceDetail .answerBox {
+  font-size: calc(28 * var(--u));
+  padding: calc(26 * var(--u)) calc(28 * var(--u));
+  border-radius: calc(20 * var(--u));
+  margin: calc(16 * var(--u)) 0;
+  line-height: 1.5;
+}
+.referenceDetail .scores {
+  gap: calc(12 * var(--u));
+  margin: calc(12 * var(--u)) 0 calc(28 * var(--u));
+}
+.referenceDetail .scores button {
+  font-size: calc(28 * var(--u));
+  padding: calc(12 * var(--u)) calc(22 * var(--u));
+  min-width: calc(72 * var(--u));
+  height: calc(68 * var(--u));
+  border-width: calc(2 * var(--u));
+  border-radius: calc(16 * var(--u));
+}
+.referenceDetail .scores input {
+  max-width: calc(220 * var(--u));
+}
+.referenceDetail .grading .actions {
+  gap: calc(16 * var(--u));
+  flex-wrap: nowrap;
+}
+.referenceDetail .grading .actions .button {
+  font-size: calc(28 * var(--u));
+  padding: calc(16 * var(--u)) calc(24 * var(--u));
+  min-height: calc(76 * var(--u));
+}
+.referenceDetail .grading .actions .primary {
+  flex: 1;
+}
+.referenceDetail .gradeReason {
+  display: grid;
+  gap: calc(12 * var(--u));
+  margin-bottom: calc(20 * var(--u));
+}
+.referenceDetail .gradeReason input {
+  font: inherit;
+  min-height: calc(60 * var(--u));
+}
+.referenceDetail .studentPanel {
+  margin-bottom: calc(32 * var(--u));
+}
+.referenceDetail .studentPanel .filters {
+  margin: 0;
+}
+.referenceDetail .studentPanel .filters select {
+  width: calc(128 * var(--u));
+}
+.referenceDetail .studentPanel .filters select:last-child {
+  width: calc(144 * var(--u));
+}
+.referenceDetail .studentTable {
+  table-layout: fixed;
+  min-width: max(850px, calc(2092 * var(--u)));
+}
+.referenceDetail .studentTable th {
+  font-size: calc(22 * var(--u));
+  padding: calc(12 * var(--u)) calc(8 * var(--u)) calc(24 * var(--u)) 0;
+}
+.referenceDetail .studentTable td {
+  font-size: inherit;
+  padding: calc(20 * var(--u)) calc(8 * var(--u)) calc(20 * var(--u)) 0;
+  height: calc(102 * var(--u));
+  border-bottom-width: calc(2 * var(--u));
+}
+.referenceDetail .studentTable td:first-child {
+  width: auto;
+}
+.referenceDetail .studentTable td:first-child strong {
+  font-size: inherit;
+}
+.referenceDetail .studentTable td:last-child {
+  text-align: right;
+}
+.referenceDetail .studentTable .studentScore {
+  font-size: calc(32 * var(--u));
+}
+.referenceDetail .studentTable .badge {
+  width: 100%;
+  white-space: normal;
+}
+.referenceDetail .studentTable .rowMenu > summary {
+  font-size: calc(26 * var(--u));
+}
+.referenceDetail .moreStudents {
+  text-align: center;
+  margin: calc(16 * var(--u)) 0 calc(24 * var(--u));
+  color: var(--muted);
+}
+.moreStudents button {
+  background: transparent;
+  border: 0;
+  padding: calc(8 * var(--u));
+  color: inherit;
+}
+.referenceDetail .absence {
+  font-size: calc(26 * var(--u));
+  border-radius: calc(20 * var(--u));
+  padding: calc(20 * var(--u)) calc(28 * var(--u));
+  margin-top: calc(24 * var(--u)) !important;
+}
+.referenceDetail .focusNote .badge {
+  font-size: calc(18 * var(--u));
+}
+@media (min-width: 901px) {
+  .referenceResults > * {
+    --u: clamp(0.45px, calc(100cqi / 2176), 1.15px);
+  }
+}
+@container (max-width:1000px) {
+  .referenceResults .listTable {
+    min-width: 1000px;
+  }
+  .referenceDetail .studentTable {
+    min-width: 850px;
+  }
+  .referenceDetail .detailGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .referenceDetail .grading {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  .referenceDetail .five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .referenceDetail .detailGrid {
+    grid-template-columns: 1fr;
+  }
+  .referenceDetail .grading {
+    grid-column: auto;
+  }
+  .referenceDetail .five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .referenceDetail .panelHeading {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 700px) {
+  .referenceResults .filters {
+    flex-wrap: wrap;
+  }
+  .referenceResults .filters input {
+    flex-basis: 100%;
+  }
+  .referenceResults .filters select {
+    flex: 1 1 40%;
+    width: auto !important;
+  }
+  .referenceDetail .five {
+    grid-template-columns: 1fr;
+  }
+  .referenceDetail .grading .actions {
+    flex-wrap: wrap;
+  }
+  .referenceDetail .grading .actions .button {
+    font-size: 16px;
+  }
+  .referenceDetail .studentPanel .filters {
+    width: 100%;
+  }
+  .referenceDetail .studentPanel .filters select {
+    flex: 1;
+  }
+  .referenceResults .listTable {
+    min-width: 1000px;
+  }
+  .referenceDetail .studentTable {
+    min-width: 850px;
+  }
+}
