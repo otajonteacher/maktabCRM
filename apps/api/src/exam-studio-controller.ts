@@ -33,6 +33,7 @@ import {
   TransferLevel,
   ImportConfirm,
   TopicInput,
+  QuestionBatch,
 } from "./exam-studio-dto";
 import { IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 class SimilarInput {
@@ -48,6 +49,12 @@ export class ExamStudioController {
     private s: ExamStudio,
     private imports: ExamBankImport,
   ) {}
+  @Post("questions/batch") saveQuestions(
+    @Req() r: AuthRequest,
+    @Body() b: QuestionBatch,
+  ) {
+    return this.s.core.saveQuestionBatch(r, b);
+  }
   @Post("bank/import")
   @UseGuards(ExamStaffGuard)
   @UseInterceptors(

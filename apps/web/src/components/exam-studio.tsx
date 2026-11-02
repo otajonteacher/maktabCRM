@@ -1936,9 +1936,15 @@ export function ExamStudioManager({
           requiresApproval={bank?.policy.requireApproval}
           defaults={{ subjectId: subject, grade: Number(grade) || 5, topic }}
           close={() => setForm(null)}
-          saved={(again, code) => {
+          saved={(again, code, count) => {
             refresh();
-            setNotice(code ? "Savol saqlandi: " + code : "Savol saqlandi.");
+            setNotice(
+              count && count > 1
+                ? `${count} ta savol saqlandi.`
+                : code
+                  ? "Savol saqlandi: " + code
+                  : "Savol saqlandi.",
+            );
             if (!again) {
               setForm(null);
               setEditing(undefined);

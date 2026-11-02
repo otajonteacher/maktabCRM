@@ -13,6 +13,7 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -102,6 +103,39 @@ export class TopicInput {
   @IsUUID() subjectId!: string;
   @IsInt() @Min(1) @Max(11) grade!: number;
   @IsString() @MaxLength(100) topic!: string;
+}
+export class QuestionBatchItem {
+  @IsIn(["CHOICE", "MULTI", "BOOLEAN", "SHORT", "WRITTEN"]) kind!: string;
+  @IsString() @MinLength(1) @MaxLength(4000) text!: string;
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsString({ each: true })
+  @MaxLength(1000, { each: true })
+  options!: string[];
+  @IsOptional() @IsInt() @Min(0) @Max(5) answer?: number;
+  @IsArray()
+  @ArrayMaxSize(6)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(5, { each: true })
+  answers: number[] = [];
+  @IsString() @MaxLength(300) shortAnswer = "";
+  @IsIn(["TEXT", "NUMBER"]) answerMode = "TEXT";
+  @IsIn(["EASY", "MEDIUM", "HARD"]) difficulty!: string;
+  @IsInt() @Min(1) @Max(1000) maxPoints!: number;
+  @IsString() @MaxLength(2000) explanation = "";
+  @IsOptional() @IsString() @MaxLength(400000) image?: string;
+}
+export class QuestionBatch extends TopicInput {
+  @IsUUID() requestKey!: string;
+  @IsIn(["DRAFT", "REVIEW"]) status = "DRAFT";
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => QuestionBatchItem)
+  questions!: QuestionBatchItem[];
 }
 export class StudioUpdate extends StudioDraft {
   @IsInt() @Min(0) version = -1;

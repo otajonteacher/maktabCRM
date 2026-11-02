@@ -1843,3 +1843,460 @@ describe("reference question bank and XLSX-only imports", () => {
     expect(all.correctPercent).toBe(67);
   });
 });
+describe("question batches and Excel topic destinations", () => {
+  const item = (extra: any = {}) => ({
+    kind: "CHOICE",
+    text: "Synthetic first batch question",
+    options: ["One", "Two"],
+    answer: 0,
+    difficulty: "EASY",
+    maxPoints: 1,
+    ...extra,
+  });
+  const batch = (extra: any = {}) => ({
+    requestKey: randomUUID(),
+    subjectId: fixture.subject.id,
+    grade: 8,
+    topic: "Synthetic batch topic",
+    status: "DRAFT",
+    questions: [item(), item({ text: "Synthetic second batch question" })],
+    ...extra,
+  });
+  const path = "/exam-studio/questions/batch";
+  async function upload(rows: string[][], a = fixture.a) {
+    const {
+        zipParts,
+        templateParts,
+      } = require("../apps/api/dist/teacher-xlsx"),
+      body = new FormData();
+    body.append(
+      "file",
+      new Blob([await zipParts(templateParts(rows, "exam-questions"))]),
+      "synthetic.xlsx",
+    );
+    const response = await fetch(base + "/api/exam-studio/bank/import", {
+      method: "POST",
+      headers: {
+        cookie: [...a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+        origin: process.env.APP_ORIGIN!,
+        "x-csrf-token": a.csrf,
+      },
+      body,
+    });
+    const data = await response.json();
+    expect(response.status, JSON.stringify(data)).toBe(201);
+    return data;
+  }
+  const excelRow = (
+    subject: string,
+    grade: string,
+    topic: string,
+    text: string,
+  ) => [
+    subject,
+    grade,
+    topic,
+    "CHOICE",
+    text,
+    "One",
+    "Two",
+    "",
+    "",
+    "",
+    "",
+    "A",
+    "EASY",
+    "2",
+    "",
+  ];
+  it("atomically creates all five question types with distinct server codes and no answer data in the completion receipt", async () => {
+    const body = batch({
+      questions: [
+        item(),
+        item({
+          kind: "MULTI",
+          text: "Synthetic multiple",
+          answer: undefined,
+          answers: [0, 1],
+        }),
+        item({
+          kind: "BOOLEAN",
+          text: "Synthetic boolean",
+          options: ["To‘g‘ri", "Noto‘g‘ri"],
+          answer: 1,
+        }),
+        item({
+          kind: "SHORT",
+          text: "Synthetic numeric",
+          options: [],
+          answer: undefined,
+          shortAnswer: "1,50",
+          answerMode: "NUMBER",
+        }),
+        item({
+          kind: "WRITTEN",
+          text: "Synthetic written",
+          options: [],
+          answer: undefined,
+          maxPoints: 5,
+        }),
+      ],
+    });
+    const result = await post(path, body);
+    expect(result.created).toBe(5);
+    expect(new Set(result.items.map((q: any) => q.code)).size).toBe(5);
+    for (const q of result.items) {
+      expect(Object.keys(q).sort()).toEqual(["code", "id", "status"]);
+      expect(q.code).toMatch(/^q\d{5,}$/);
+      expect(q.status).toBe("DRAFT");
+    }
+    const saved = await fixtures.examQuestion.findMany();
+    expect(saved).toHaveLength(5);
+    for (const q of saved)
+      expect(q).toMatchObject({
+        subjectId: body.subjectId,
+        grade: 8,
+        topic: body.topic,
+        status: "DRAFT",
+        active: false,
+      });
+    expect(saved.find((q: any) => q.kind === "SHORT").answerData).toEqual({
+      mode: "NUMBER",
+      value: "1,50",
+    });
+    const receipt = await fixtures.auditEvent.findFirst({
+      where: { action: "EXAM_QUESTION_BATCH_SAVED" },
+    });
+    expect(JSON.stringify(receipt.after)).not.toContain("Synthetic numeric");
+    expect(JSON.stringify(receipt.after)).not.toContain("answer");
+  });
+  it("enforces actor, subject, CSRF, nested fields, shared destination and size boundaries", async () => {
+    const body = batch(),
+      anonymous = new Agent();
+    await anonymous.prepare();
+    expect((await anonymous.send(path, "POST", body)).status).toBe(401);
+    for (const a of [
+      fixture.student,
+      fixture.parent,
+      fixture.accountant,
+      fixture.assistant,
+    ])
+      expect((await a.send(path, "POST", body)).status).toBe(403);
+    expect(
+      (await fixture.a.send(path, "POST", body, { "x-csrf-token": "" })).status,
+    ).toBe(403);
+    const other = await fixtures.subject.create({
+      data: {
+        schoolId: "school",
+        code: "BATCH_OTHER",
+        name: "Synthetic other subject",
+      },
+    });
+    expect(
+      (
+        await fixture.teacherAgent.send(path, "POST", {
+          ...body,
+          subjectId: other.id,
+        })
+      ).status,
+    ).toBe(403);
+    for (const extra of [
+      { schoolId: "foreign" },
+      { status: "APPROVED" },
+      { grade: 12 },
+      { questions: [] },
+      {
+        questions: Array.from({ length: 51 }, (_, i) =>
+          item({ text: "Synthetic " + i }),
+        ),
+      },
+    ])
+      expect(
+        (await fixture.a.send(path, "POST", { ...body, ...extra })).status,
+      ).toBe(400);
+    for (const forged of [
+      { code: "q00001" },
+      { subjectId: other.id },
+      { topic: "Other" },
+      { status: "APPROVED" },
+      { createdById: fixture.users.DIRECTOR.id },
+      { maxPoints: 0 },
+    ])
+      expect(
+        (
+          await fixture.a.send(path, "POST", {
+            ...body,
+            questions: [item(forged)],
+          })
+        ).status,
+      ).toBe(400);
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    const sent = await fixture.teacherAgent.send(path, "POST", {
+      ...body,
+      status: "REVIEW",
+    });
+    expect(sent.status, JSON.stringify(sent.data)).toBe(201);
+    expect(sent.data.items.every((q: any) => q.status === "REVIEW")).toBe(true);
+    expect(await fixtures.examQuestion.count({ where: { active: true } })).toBe(
+      0,
+    );
+  });
+  it("rolls back an earlier valid question when a later answer is invalid and retains no success receipt", async () => {
+    const r = await fixture.a.send(
+      path,
+      "POST",
+      batch({
+        questions: [
+          item(),
+          item({ text: "Synthetic invalid later answer", answer: 5 }),
+        ],
+      }),
+    );
+    expect(r.status).toBe(400);
+    expect(r.data.message).toContain("2-savol");
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    expect(
+      await fixtures.auditEvent.count({
+        where: {
+          actorId: fixture.users.DIRECTOR.id,
+          action: { in: ["EXAM_QUESTION_SAVED", "EXAM_QUESTION_BATCH_SAVED"] },
+        },
+      }),
+    ).toBe(0);
+  });
+  it("rolls back every question when the completion audit fails and permits a clean retry", async () => {
+    const body = batch(),
+      core = app.get(require("../apps/api/dist/exam-core").ExamCore),
+      record = core.record.bind(core);
+    const spy = vi
+      .spyOn(core, "record")
+      .mockImplementation(async (...args: any[]) => {
+        if (args[2] === "EXAM_QUESTION_BATCH_SAVED")
+          throw Error("Synthetic completion failure");
+        return record(...args);
+      });
+    expect((await fixture.a.send(path, "POST", body)).status).toBe(500);
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    expect(
+      await fixtures.auditEvent.count({
+        where: {
+          actorId: fixture.users.DIRECTOR.id,
+          action: "EXAM_QUESTION_SAVED",
+        },
+      }),
+    ).toBe(0);
+    spy.mockRestore();
+    expect((await post(path, body)).created).toBe(2);
+  });
+  it("returns the same result for concurrent retries, rejects changed reuse and rechecks a revoked subject assignment", async () => {
+    const subject = await fixtures.subject.create({
+      data: {
+        schoolId: "school",
+        code: "BATCH_REVOKE",
+        name: "Synthetic revocable subject",
+      },
+    });
+    await fixtures.staffSubject.create({
+      data: {
+        schoolId: "school",
+        staffId: fixture.teacher.id,
+        subjectId: subject.id,
+      },
+    });
+    const body = batch({ subjectId: subject.id }),
+      a = fixture.teacherAgent;
+    const responses = await Promise.all([
+      a.send(path, "POST", body),
+      a.send(path, "POST", body),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([201, 201]);
+    expect(responses[0].data).toEqual(responses[1].data);
+    expect(await fixtures.examQuestion.count()).toBe(2);
+    expect(
+      await fixtures.auditEvent.count({
+        where: {
+          actorId: fixture.users.TEACHER.id,
+          action: "EXAM_QUESTION_BATCH_SAVED",
+        },
+      }),
+    ).toBe(1);
+    expect(
+      (await a.send(path, "POST", { ...body, topic: "Changed topic" })).status,
+    ).toBe(409);
+    await fixtures.staffSubject.updateMany({
+      where: { staffId: fixture.teacher.id, subjectId: subject.id },
+      data: { active: false, endedAt: new Date() },
+    });
+    expect((await a.send(path, "POST", body)).status).toBe(403);
+    expect(await fixtures.examQuestion.count()).toBe(2);
+  });
+  it("rejects duplicate text, active images and oversized batches without partial writes and accepts 50 distinct questions", async () => {
+    expect(
+      (
+        await fixture.a.send(
+          path,
+          "POST",
+          batch({
+            questions: [
+              item(),
+              item({ text: " SYNTHETIC FIRST BATCH QUESTION " }),
+            ],
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fixture.a.send(
+          path,
+          "POST",
+          batch({
+            questions: [item({ image: "data:image/svg+xml;base64,PHN2Zy8+" })],
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await fixture.a.send(
+          path,
+          "POST",
+          batch({
+            questions: Array.from({ length: 8 }, (_, i) =>
+              item({ text: "Synthetic huge " + i, image: "x".repeat(399999) }),
+            ),
+          }),
+        )
+      ).status,
+    ).toBe(413);
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    const result = await post(
+      path,
+      batch({
+        questions: Array.from({ length: 50 }, (_, i) =>
+          item({ text: "Synthetic volume " + i }),
+        ),
+      }),
+    );
+    expect(result.created).toBe(50);
+    expect(await fixtures.examQuestion.count()).toBe(50);
+  });
+  it("previews exact subject/grade/topic destinations, marks new topics and confirms all rows as drafts", async () => {
+    const f = fixture,
+      other = await fixtures.subject.create({
+        data: {
+          schoolId: "school",
+          code: "BATCH_EN",
+          name: "Synthetic English",
+        },
+      });
+    await post("/exam-studio/topics", {
+      subjectId: f.subject.id,
+      grade: 8,
+      topic: "Synthetic existing topic",
+    });
+    const rows = [
+      excelRow(
+        f.subject.code,
+        "8",
+        "  synthetic   EXISTING topic  ",
+        "Synthetic routed one",
+      ),
+      excelRow(
+        f.subject.code,
+        "9",
+        "Synthetic new topic",
+        "Synthetic routed two",
+      ),
+      excelRow(other.code, "5", "Synthetic grammar", "Synthetic routed three"),
+    ];
+    const p = await upload(rows);
+    expect(p.counts).toMatchObject({ new: 3, errors: 0 });
+    expect(p.items[0].destination).toEqual({
+      subject: f.subject.name,
+      subjectCode: f.subject.code,
+      grade: 8,
+      topic: "Synthetic existing topic",
+      newTopic: false,
+    });
+    expect(p.items[1].destination).toMatchObject({
+      grade: 9,
+      topic: "Synthetic new topic",
+      newTopic: true,
+    });
+    expect(p.items[2].destination).toMatchObject({
+      subject: other.name,
+      grade: 5,
+      newTopic: true,
+    });
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    const teacher = await upload([rows[2]], f.teacherAgent);
+    expect(teacher.counts.errors).toBe(1);
+    expect(teacher.items[0].message).toContain("biriktirilmagan");
+    expect(JSON.stringify(teacher)).not.toContain(other.name);
+    expect(
+      (
+        await f.teacherAgent.send("/exam-studio/bank/confirm", "POST", {
+          previewId: p.id,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await post("/exam-studio/bank/confirm", { previewId: p.id })).created,
+    ).toBe(3);
+    const saved = await fixtures.examQuestion.findMany();
+    expect(saved).toHaveLength(3);
+    expect(saved.every((q: any) => q.status === "DRAFT" && !q.active)).toBe(
+      true,
+    );
+    expect(
+      saved.find((q: any) => q.text === "Synthetic routed three"),
+    ).toMatchObject({
+      subjectId: other.id,
+      grade: 5,
+      topic: "Synthetic grammar",
+    });
+    const tree = (await f.a.send("/exam-studio/bank")).data.tree;
+    expect(
+      tree.find((s: any) => s.id === other.id).grades[0].topics,
+    ).toContainEqual({ name: "Synthetic grammar", count: 1 });
+  });
+  it("blocks the whole import on an invalid destination and includes only authorized codes in template instructions", async () => {
+    const f = fixture,
+      other = await fixtures.subject.create({
+        data: {
+          schoolId: "school",
+          code: "PRIVATE_BATCH",
+          name: "Private unassigned subject",
+        },
+      });
+    const p = await upload([
+      excelRow(
+        f.subject.code,
+        "8",
+        "Synthetic valid",
+        "Synthetic valid import",
+      ),
+      excelRow(
+        "UNKNOWN",
+        "5",
+        "Synthetic invalid",
+        "Synthetic bad destination",
+      ),
+    ]);
+    expect(p.counts).toMatchObject({ new: 1, errors: 1 });
+    expect(
+      (await f.a.send("/exam-studio/bank/confirm", "POST", { previewId: p.id }))
+        .status,
+    ).toBe(400);
+    expect(await fixtures.examQuestion.count()).toBe(0);
+    const x = await f.teacherAgent.send(
+        "/exam-studio/bank/export?template=true&format=xlsx",
+      ),
+      parts = await readXlsx(x.data);
+    expect(parts["xl/worksheets/sheet1.xml"]).toContain(f.subject.code);
+    expect(parts["xl/worksheets/sheet1.xml"]).not.toContain(other.code);
+    expect(parts["xl/worksheets/sheet1.xml"]).not.toContain(other.name);
+    expect(parts["xl/worksheets/sheet3.xml"]).toContain("Tenglamalar");
+  });
+});

@@ -2253,6 +2253,62 @@
 .referenceQuestionDialog {
   width: min(1640px, 71.2vw);
 }
+.questionFormFields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.referenceQuestionDialog .questionFormFields > .section:first-child {
+  margin-top: 0;
+}
+.batchNavigation {
+  margin-top: calc(32 * var(--d));
+  padding: calc(20 * var(--d));
+  border: 1px solid var(--line);
+  background: #f4f6fb;
+  border-radius: calc(20 * var(--d));
+}
+.batchNavigation .labelLine {
+  margin: 0 0 calc(12 * var(--d));
+  flex-wrap: wrap;
+}
+.batchNavigation .labelLine:last-child {
+  margin: calc(16 * var(--d)) 0 0;
+}
+.batchTabs {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: calc(10 * var(--d));
+  overflow-x: auto;
+  padding-bottom: calc(8 * var(--d));
+}
+.batchToolbar {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--d));
+}
+.batchTabs button,
+.batchToolbar > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: calc(10 * var(--d)) calc(18 * var(--d));
+  border: 1px solid #cbd6e9;
+  border-radius: calc(12 * var(--d));
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+.batchTabs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+.batchNavigation .subtle {
+  font-size: inherit;
+}
 .referenceQuestionDialog .modal {
   font-size: calc(26 * var(--d));
   line-height: 1.4;
