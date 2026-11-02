@@ -20,6 +20,8 @@ import {
 } from "./teacher-xlsx";
 import { workbookParts, worksheet } from "./xlsx-workbook";
 const active = new Set<string>();
+const topicKey = (subjectId: string, grade: number, topic: string) =>
+  `${subjectId}:${grade}:${topic.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("uz")}`;
 const escape = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -66,6 +68,31 @@ export class ExamBankImport {
           },
           select: { id: true, code: true, name: true },
         });
+        const scope = {
+          schoolId: r.actor.schoolId,
+          ...(!a.manage ? { subjectId: { in: a.subjects } } : {}),
+        };
+        const [declared, used] = await Promise.all([
+          tx.examBankTopic.findMany({
+            where: scope,
+            select: { subjectId: true, grade: true, name: true },
+            take: 10001,
+          }),
+          tx.examQuestion.findMany({
+            where: visible,
+            select: { subjectId: true, grade: true, topic: true },
+            distinct: ["subjectId", "grade", "topic"],
+            take: 10001,
+          }),
+        ]);
+        if (declared.length > 10000 || used.length > 10000)
+          examFail("Mavzular chegarasi oshdi.", 413);
+        const knownTopics = new Map<string, string>();
+        for (const t of declared)
+          knownTopics.set(topicKey(t.subjectId, t.grade, t.name), t.name);
+        for (const t of used)
+          if (!knownTopics.has(topicKey(t.subjectId, t.grade, t.topic)))
+            knownTopics.set(topicKey(t.subjectId, t.grade, t.topic), t.topic);
         const parsed = [];
         const seen = new Set<string>();
         for (const [i, cells] of raw.entries()) {
@@ -76,6 +103,15 @@ export class ExamBankImport {
           const subject = subjects.find(
             (s) => s.code === c[0] || s.name === c[0],
           );
+          const enteredTopic = c[2]
+              .normalize("NFKC")
+              .trim()
+              .replace(/\s+/g, " "),
+            matchedTopic = subject
+              ? knownTopics.get(
+                  topicKey(subject.id, Number(c[1]), enteredTopic),
+                )
+              : undefined;
           const kind =
             (
               {
@@ -95,7 +131,7 @@ export class ExamBankImport {
           const body = plainToInstance(QuestionBody, {
             subjectId: subject?.id,
             grade: Number(c[1]),
-            topic: c[2],
+            topic: matchedTopic || enteredTopic,
             kind,
             text: c[4],
             options: ["SHORT", "WRITTEN"].includes(kind)
@@ -126,7 +162,13 @@ export class ExamBankImport {
             whitelist: true,
             forbidNonWhitelisted: true,
           });
-          let error = errors.length ? "Maydonlar yoki fan kodi noto‘g‘ri." : "";
+          let error = !subject
+            ? "Fan kodi topilmadi yoki sizga biriktirilmagan."
+            : errors.length
+              ? "Maydonlar noto‘g‘ri: sinf, mavzu, tur, qiyinlik va ballni tekshiring."
+              : "";
+          if (!error && /[\x00-\x1f\x7f]/.test(c[2]))
+            error = "Mavzu nomini bitta qatorda kiriting.";
           if (
             !error &&
             (((kind === "CHOICE" || kind === "BOOLEAN") &&
@@ -186,6 +228,13 @@ export class ExamBankImport {
                   ? "Faylda takrorlangan"
                   : "Yangi savol"),
             body,
+            destination: {
+              subject: subject?.name || c[0],
+              subjectCode: subject?.code || c[0],
+              grade: body.grade,
+              topic: body.topic,
+              newTopic: !!subject && !matchedTopic && !error,
+            },
           });
         }
         const job = await tx.examBankImport.create({
@@ -208,6 +257,7 @@ export class ExamBankImport {
             state: p.state,
             message: p.message,
             text: p.body.text,
+            destination: p.destination,
           })),
           counts: {
             new: parsed.filter((p) => p.state === "NEW").length,
@@ -268,7 +318,7 @@ export class ExamBankImport {
             schoolId: r.actor.schoolId,
             subjectId: b.subjectId,
             grade: b.grade,
-            text: b.text,
+            text: { equals: b.text, mode: "insensitive" },
           },
         });
         if (existing) continue;
@@ -318,47 +368,53 @@ export class ExamBankImport {
     template = false,
     filter: Partial<BankQuery> = {},
   ) {
-    const data = await this.core.journal.read(r, async (tx) => {
-      await this.studio.staff(tx, r);
-      if (template) return [];
+    const { data, subjects } = await this.core.journal.read(r, async (tx) => {
+      const a = await this.studio.staff(tx, r);
+      const subjects = await tx.subject.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          ...(!a.manage ? { id: { in: a.subjects } } : {}),
+          ...(template ? { active: true } : {}),
+        },
+        select: { id: true, code: true, name: true },
+        orderBy: { name: "asc" },
+      });
+      if (template) return { data: [], subjects };
       const { rows } = await this.studio.bankRows(
         tx,
         r,
         filter.subjectId,
         filter,
       );
-      const subjects = await tx.subject.findMany({
-        where: { schoolId: r.actor.schoolId },
-        select: { id: true, code: true },
-      });
       if (!template)
         await this.core.record(tx, r, "EXAM_BANK_EXPORTED", r.actor.schoolId, {
           rows: rows.length,
         });
-      return template
-        ? []
-        : rows.map((q) => [
-            subjects.find((s) => s.id === q.subjectId)?.code || "",
-            String(q.grade),
-            q.topic,
-            q.kind === "SHORT" && (q.answerData as any)?.mode === "NUMBER"
-              ? "SHORT_NUMBER"
-              : q.kind,
-            q.text,
-            ...(q.options as string[])
-              .concat(["", "", "", "", "", ""])
-              .slice(0, 6),
-            q.kind === "SHORT"
-              ? (q.answerData as any).value
-              : q.kind === "MULTI"
-                ? (q.answerData as number[]).map((n) => "ABCDEF"[n]).join(",")
-                : "ABCDEF"[q.answer ?? 0],
-            q.difficulty,
-            String(q.maxPoints),
-            q.explanation,
-          ]);
+      return {
+        subjects,
+        data: rows.map((q) => [
+          subjects.find((s) => s.id === q.subjectId)?.code || "",
+          String(q.grade),
+          q.topic,
+          q.kind === "SHORT" && (q.answerData as any)?.mode === "NUMBER"
+            ? "SHORT_NUMBER"
+            : q.kind,
+          q.text,
+          ...(q.options as string[])
+            .concat(["", "", "", "", "", ""])
+            .slice(0, 6),
+          q.kind === "SHORT"
+            ? (q.answerData as any).value
+            : q.kind === "MULTI"
+              ? (q.answerData as number[]).map((n) => "ABCDEF"[n]).join(",")
+              : "ABCDEF"[q.answer ?? 0],
+          q.difficulty,
+          String(q.maxPoints),
+          q.explanation,
+        ]),
+      };
     });
-    if (!word) return zipParts(templateParts(data, "exam-questions"));
+    if (!word) return zipParts(templateParts(data, "exam-questions", subjects));
     const table = [EXAM_BANK_HEADERS, ...data]
       .map(
         (row) =>

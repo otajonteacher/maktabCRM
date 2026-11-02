@@ -1,4 +1,6 @@
 import { CanActivate, ExecutionContext } from "@nestjs/common";
+import { canonical, digest } from "./crypto";
+import { QuestionBatch } from "./exam-studio-dto";
 import { schoolToday, dateOnly } from "./student-rules";
 import { brandImage } from "./branding";
 import {
@@ -712,7 +714,7 @@ export class ExamCore {
       };
     });
   }
-  async saveQuestion(r: AuthRequest, b: QuestionBody, id?: string) {
+  async prepareQuestion(r: AuthRequest, b: QuestionBody) {
     let image: string | undefined = b.image;
     // Authenticate and establish subject scope before processing any uploaded content.
     await this.journal.read(r, async (tx) => {
@@ -742,137 +744,233 @@ export class ExamCore {
         questionImages.delete(r.actor.id);
       }
     }
+    return { ...b, image };
+  }
+  async saveQuestion(r: AuthRequest, b: QuestionBody, id?: string) {
+    const prepared = await this.prepareQuestion(r, b);
+    return this.journal.transaction(r, (tx) =>
+      this.savePreparedQuestion(tx, r, prepared, id),
+    );
+  }
+  async savePreparedQuestion(
+    tx: ExamTx,
+    r: AuthRequest,
+    b: QuestionBody,
+    id?: string,
+  ) {
+    const image = b.image;
+    const a = await this.access(tx, r);
+    if (!a.manage && (!a.staffId || !a.subjects.includes(b.subjectId)))
+      throw new ForbiddenException();
+    if (
+      !(await tx.subject.count({
+        where: { id: b.subjectId, schoolId: r.actor.schoolId, active: true },
+      }))
+    )
+      throw new NotFoundException();
+    const old = id
+      ? await tx.examQuestion.findFirst({
+          where: { id, schoolId: r.actor.schoolId },
+        })
+      : null;
+    if (id && !old) throw new NotFoundException();
+    if (old) {
+      this.version(old, b.version ?? -1);
+      if (
+        !a.manage &&
+        (old.createdById !== r.actor.id || !a.subjects.includes(old.subjectId))
+      )
+        throw new ForbiddenException();
+    }
+    let status = b.status ?? (old?.status || (a.manage ? "APPROVED" : "DRAFT"));
+    const approvalDisabled =
+      (
+        await tx.examBankPolicy.findUnique({
+          where: { schoolId: r.actor.schoolId },
+        })
+      )?.requireApproval === false;
+    if (approvalDisabled && status === "REVIEW") status = "APPROVED";
+    const leader = a.staffId
+      ? !!(await tx.staffSubject.count({
+          where: {
+            schoolId: r.actor.schoolId,
+            staffId: a.staffId,
+            subjectId: b.subjectId,
+            active: true,
+            approveQuestions: true,
+          },
+        }))
+      : false;
+    if (
+      !a.manage &&
+      !leader &&
+      !approvalDisabled &&
+      old?.status === "APPROVED" &&
+      status !== "ARCHIVED"
+    )
+      status = "REVIEW";
+    if (status === "APPROVED" && !a.manage && !leader && !approvalDisabled)
+      throw new ForbiddenException();
+    if (
+      (b.kind === "CHOICE" &&
+        (b.options.length < 2 ||
+          b.answer === undefined ||
+          b.answer >= b.options.length)) ||
+      (b.kind === "BOOLEAN" &&
+        (b.options.length !== 2 || ![0, 1].includes(b.answer ?? -1))) ||
+      (b.kind === "MULTI" &&
+        (b.options.length < 2 ||
+          !b.answers.length ||
+          b.answers.some((n) => n >= b.options.length))) ||
+      (["SHORT", "WRITTEN"].includes(b.kind) &&
+        (b.options.length || b.answer !== undefined)) ||
+      b.options.some((v) => !v.trim()) ||
+      new Set(b.options.map((v) => v.trim())).size !== b.options.length
+    )
+      examFail("Savol va to‘g‘ri javob mos emas.", 400);
+    if (
+      b.kind === "SHORT" &&
+      (!b.shortAnswer.trim() ||
+        (b.answerMode === "NUMBER" &&
+          !/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(b.shortAnswer.trim())))
+    )
+      examFail("Qisqa javobni kiriting.", 400);
+    const answerData =
+      b.kind === "MULTI"
+        ? b.answers
+        : b.kind === "SHORT"
+          ? { mode: b.answerMode, value: b.shortAnswer.trim() }
+          : null;
+    const data = {
+      subjectId: b.subjectId,
+      grade: b.grade,
+      topic: b.topic,
+      difficulty: b.difficulty,
+      kind: b.kind,
+      text: b.text,
+      options: b.options,
+      answer: ["CHOICE", "BOOLEAN"].includes(b.kind) ? b.answer! : null,
+      answerData: examJson(answerData),
+      explanation: b.explanation,
+      status,
+      active:
+        status === "APPROVED" &&
+        (b.active || (approvalDisabled && b.status === "REVIEW")),
+      maxPoints: b.maxPoints,
+      ...(image !== undefined ? { image: image || null } : {}),
+    };
+    const question = old
+      ? await tx.examQuestion.update({
+          where: { id: old.id },
+          select: bankSelect,
+          data: { ...data, version: { increment: 1 } },
+        })
+      : await tx.examQuestion.create({
+          select: bankSelect,
+          data: {
+            ...data,
+            schoolId: r.actor.schoolId,
+            createdById: r.actor.id,
+          },
+        });
+    await this.record(
+      tx,
+      r,
+      "EXAM_QUESTION_SAVED",
+      question.id,
+      { subjectId: b.subjectId, version: question.version, status },
+      old ? { version: old.version, status: old.status } : undefined,
+      b.reason,
+    );
+    return {
+      ...legacyBank(question),
+      id: question.id,
+      code: question.code,
+      status: question.status,
+    };
+  }
+  async saveQuestionBatch(r: AuthRequest, b: QuestionBatch) {
+    const requestHash = digest(canonical(b));
+    if (Buffer.byteLength(JSON.stringify(b)) > 3 * 1024 * 1024)
+      examFail("Savollar va rasmlar jami 3 MiBdan oshmasin.", 413);
+    const seen = new Set<string>();
+    const prepared: QuestionBody[] = [];
+    for (const [i, item] of b.questions.entries()) {
+      const text = item.text.normalize("NFKC").trim().toLocaleLowerCase("uz");
+      if (seen.has(text))
+        examFail(`${i + 1}-savol to‘plamda takrorlangan.`, 400);
+      seen.add(text);
+      if (!text || !b.topic.trim() || /[\x00-\x1f\x7f]/.test(b.topic))
+        examFail(`${i + 1}-savol matni va mavzusini tekshiring.`, 400);
+      try {
+        prepared.push(
+          await this.prepareQuestion(r, {
+            ...item,
+            text: item.text.trim(),
+            subjectId: b.subjectId,
+            grade: b.grade,
+            topic: b.topic.trim(),
+            status: b.status,
+            active: false,
+            reason: "Savollar to‘plami saqlandi",
+          }),
+        );
+      } catch (e) {
+        if (e instanceof ExamError && e.getStatus() === 400)
+          examFail(`${i + 1}-savol: ${e.message}`, 400);
+        throw e;
+      }
+    }
     return this.journal.transaction(r, async (tx) => {
       const a = await this.access(tx, r);
       if (!a.manage && (!a.staffId || !a.subjects.includes(b.subjectId)))
         throw new ForbiddenException();
-      if (
-        !(await tx.subject.count({
-          where: { id: b.subjectId, schoolId: r.actor.schoolId, active: true },
-        }))
-      )
-        throw new NotFoundException();
-      const old = id
-        ? await tx.examQuestion.findFirst({
-            where: { id, schoolId: r.actor.schoolId },
-          })
-        : null;
-      if (id && !old) throw new NotFoundException();
-      if (old) {
-        this.version(old, b.version ?? -1);
+      // The school write lock serializes retries. The immutable, signed completion
+      // audit doubles as a receipt; no question text or answer key is stored in it.
+      const previous = await tx.auditEvent.findFirst({
+        where: {
+          actorId: r.actor.id,
+          action: "EXAM_QUESTION_BATCH_SAVED",
+          entityId: b.requestKey,
+        },
+        select: { after: true },
+      });
+      if (previous) {
+        const receipt = previous.after as unknown as {
+          schoolId: string;
+          requestHash: string;
+          result: {
+            created: number;
+            items: { id: string; code: string; status: string }[];
+          };
+        };
         if (
-          !a.manage &&
-          (old.createdById !== r.actor.id ||
-            !a.subjects.includes(old.subjectId))
+          receipt.schoolId !== r.actor.schoolId ||
+          receipt.requestHash !== requestHash
         )
-          throw new ForbiddenException();
+          examFail(
+            "Bu saqlash so‘rovi boshqa savollar uchun ishlatilgan. Oynani qayta oching.",
+          );
+        return receipt.result;
       }
-      let status =
-        b.status ?? (old?.status || (a.manage ? "APPROVED" : "DRAFT"));
-      const approvalDisabled =
-        (
-          await tx.examBankPolicy.findUnique({
-            where: { schoolId: r.actor.schoolId },
-          })
-        )?.requireApproval === false;
-      if (approvalDisabled && status === "REVIEW") status = "APPROVED";
-      const leader = a.staffId
-        ? !!(await tx.staffSubject.count({
-            where: {
-              schoolId: r.actor.schoolId,
-              staffId: a.staffId,
-              subjectId: b.subjectId,
-              active: true,
-              approveQuestions: true,
-            },
-          }))
-        : false;
-      if (
-        !a.manage &&
-        !leader &&
-        !approvalDisabled &&
-        old?.status === "APPROVED" &&
-        status !== "ARCHIVED"
-      )
-        status = "REVIEW";
-      if (status === "APPROVED" && !a.manage && !leader && !approvalDisabled)
-        throw new ForbiddenException();
-      if (
-        (b.kind === "CHOICE" &&
-          (b.options.length < 2 ||
-            b.answer === undefined ||
-            b.answer >= b.options.length)) ||
-        (b.kind === "BOOLEAN" &&
-          (b.options.length !== 2 || ![0, 1].includes(b.answer ?? -1))) ||
-        (b.kind === "MULTI" &&
-          (b.options.length < 2 ||
-            !b.answers.length ||
-            b.answers.some((n) => n >= b.options.length))) ||
-        (["SHORT", "WRITTEN"].includes(b.kind) &&
-          (b.options.length || b.answer !== undefined)) ||
-        b.options.some((v) => !v.trim()) ||
-        new Set(b.options.map((v) => v.trim())).size !== b.options.length
-      )
-        examFail("Savol va to‘g‘ri javob mos emas.", 400);
-      if (
-        b.kind === "SHORT" &&
-        (!b.shortAnswer.trim() ||
-          (b.answerMode === "NUMBER" &&
-            !/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(b.shortAnswer.trim())))
-      )
-        examFail("Qisqa javobni kiriting.", 400);
-      const answerData =
-        b.kind === "MULTI"
-          ? b.answers
-          : b.kind === "SHORT"
-            ? { mode: b.answerMode, value: b.shortAnswer.trim() }
-            : null;
-      const data = {
-        subjectId: b.subjectId,
-        grade: b.grade,
-        topic: b.topic,
-        difficulty: b.difficulty,
-        kind: b.kind,
-        text: b.text,
-        options: b.options,
-        answer: ["CHOICE", "BOOLEAN"].includes(b.kind) ? b.answer! : null,
-        answerData: examJson(answerData),
-        explanation: b.explanation,
-        status,
-        active:
-          status === "APPROVED" &&
-          (b.active || (approvalDisabled && b.status === "REVIEW")),
-        maxPoints: b.maxPoints,
-        ...(image !== undefined ? { image: image || null } : {}),
-      };
-      const question = old
-        ? await tx.examQuestion.update({
-            where: { id: old.id },
-            select: bankSelect,
-            data: { ...data, version: { increment: 1 } },
-          })
-        : await tx.examQuestion.create({
-            select: bankSelect,
-            data: {
-              ...data,
-              schoolId: r.actor.schoolId,
-              createdById: r.actor.id,
-            },
-          });
-      await this.record(
-        tx,
-        r,
-        "EXAM_QUESTION_SAVED",
-        question.id,
-        { subjectId: b.subjectId, version: question.version, status },
-        old ? { version: old.version, status: old.status } : undefined,
-        b.reason,
-      );
-      return {
-        ...legacyBank(question),
-        code: question.code,
-        status: question.status,
-      };
+      const items: { id: string; code: string; status: string }[] = [];
+      for (const [i, item] of prepared.entries()) {
+        try {
+          const q = await this.savePreparedQuestion(tx, r, item);
+          items.push({ id: q.id, code: q.code, status: q.status });
+        } catch (e) {
+          if (e instanceof ExamError && e.getStatus() === 400)
+            examFail(`${i + 1}-savol: ${e.message}`, 400);
+          throw e;
+        }
+      }
+      const result = { created: items.length, items };
+      await this.record(tx, r, "EXAM_QUESTION_BATCH_SAVED", b.requestKey, {
+        schoolId: r.actor.schoolId,
+        requestHash,
+        result,
+      });
+      return result;
     });
   }
 }

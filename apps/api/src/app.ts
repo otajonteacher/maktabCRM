@@ -48,7 +48,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
-import { Response } from 'express';
+import { Request, Response, NextFunction, json } from 'express';
 import {AcademicController, AcademicError, AcademicService} from './academic';
 import {TeacherImportController, TeacherImportService, ImportError} from './teacher-import';
 import {StaffController, StaffService, StaffError} from './staff';
@@ -97,6 +97,12 @@ export async function createApp() {
   const app = await NestFactory.create(AppModule, {logger: false});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.setGlobalPrefix('api');
+  // Bound the multi-question editor separately; other JSON routes retain their limits.
+  const batchJson=json({limit:'3mb'});
+  // Wrap the route parser so Nest still registers its ordinary JSON parser.
+  app.use('/api/exam-studio/questions/batch',(req:Request,res:Response,next:NextFunction)=>batchJson(req,res,(error?:{type?:string})=>{
+    next(error ? new ExamError(error.type==='entity.too.large'?'Savollar va rasmlar jami 3 MiBdan oshmasin.':'Savollar so‘rovi noto‘g‘ri.',error.type==='entity.too.large'?413:400) : undefined);
+  }));
   app.use(helmet()); app.use(cookieParser());
   app.use((_req: unknown, res: Response, next: () => void) => {res.setHeader('Cache-Control', 'no-store'); next();});
   app.useGlobalPipes(new ValidationPipe({whitelist: true, forbidNonWhitelisted: true, transform: true, validationError: {target: false, value: false}, disableErrorMessages: true}));
