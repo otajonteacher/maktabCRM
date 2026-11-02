@@ -109,7 +109,7 @@ export function Dialog({
       }}
     >
       <div className="card-heading">
-        <h2>{title}</h2>
+        <h2 data-ui-title="dialog">{title}</h2>
         <Button secondary onClick={close} aria-label="Yopish">
           <X size={18} />
         </Button>

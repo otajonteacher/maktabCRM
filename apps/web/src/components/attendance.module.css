@@ -3,7 +3,7 @@
   --muted: #7586a5;
   --line: #e0e7f2;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--font-body);
   line-height: 1.45;
   min-width: 0;
   container: attendance/inline-size;
@@ -13,19 +13,19 @@
   box-sizing: border-box;
 }
 .workspace h1 {
-  font-size: 2em;
+  font-size: var(--font-page-title);
   line-height: 1.2;
   margin: 0;
   font-weight: 750;
   letter-spacing: -0.4px;
 }
 .workspace h2 {
-  font-size: 1.15em;
+  font-size: var(--font-section-title);
   font-weight: 700;
   margin: 0;
 }
 .workspace h3 {
-  font-size: 1.1em;
+  font-size: var(--font-subheading);
 }
 .breadcrumb {
   color: #7586a5;
@@ -108,7 +108,7 @@
   background: none;
   color: #677b9d;
   padding: 0.9em 0.25em 1em;
-  font-size: 1.1em;
+  font-size: var(--font-body);
   font-weight: 700;
   border-bottom: 3px solid transparent;
 }
@@ -135,7 +135,7 @@
   margin-left: auto;
 }
 .cardHeading > .muted {
-  font-size: 0.94em;
+  font-size: var(--font-body);
 }
 .card > p:last-child {
   margin-bottom: 0;
@@ -146,7 +146,7 @@
 }
 .help {
   margin: 12px 0;
-  font-size: 0.94em;
+  font-size: var(--font-body);
   line-height: 1.6;
 }
 .datebar {
@@ -189,7 +189,7 @@
   min-height: 2.65em;
 }
 .datebar input {
-  font-size: 0.9em;
+  font-size: var(--font-body);
   max-width: 145px;
 }
 .filters input {
@@ -223,7 +223,7 @@
 }
 .lessonPill small {
   margin-top: 2px;
-  font-size: 0.87em;
+  font-size: var(--font-small);
 }
 .lessonPill.done {
   background: #e7f5ee;
@@ -255,7 +255,7 @@
   color: #677b9d;
   border-radius: 999px;
   padding: 3px 12px;
-  font-size: 0.86em;
+  font-size: var(--font-small);
   font-weight: 650;
   line-height: 1.3;
   white-space: nowrap;
@@ -283,7 +283,7 @@
   table-layout: auto;
 }
 .workspace th {
-  font-size: 0.76em;
+  font-size: var(--font-small);
   font-weight: 700;
   color: #677b9d;
   text-transform: uppercase;
@@ -311,10 +311,10 @@
   white-space: nowrap;
 }
 .markTable strong {
-  font-size: 0.94em;
+  font-size: var(--font-body);
 }
 .code {
-  font-size: 0.76em;
+  font-size: var(--font-small);
   font-weight: 600;
   color: #7586a5;
   white-space: nowrap;
@@ -331,7 +331,7 @@
   border-radius: 10px;
   background: #fff;
   color: #8d9bb3;
-  font-size: 0.94em;
+  font-size: var(--font-body);
   font-weight: 700;
   padding: 0;
 }
@@ -376,7 +376,7 @@
   flex-wrap: wrap;
   gap: 5px;
   min-width: 110px;
-  font-size: 0.9em;
+  font-size: var(--font-body);
 }
 .workspace .noteInput {
   padding: 4px 6px;
@@ -384,7 +384,7 @@
   border-color: transparent;
   width: 100%;
   max-width: 170px;
-  font-size: 0.94em;
+  font-size: var(--font-body);
   border-radius: 7px;
 }
 .noteInput::placeholder {
@@ -436,7 +436,7 @@
   border-radius: 999px;
   padding: 5px 16px;
   font-weight: 600;
-  font-size: 0.9em;
+  font-size: var(--font-body);
 }
 .excuseReasons button[aria-pressed="true"] {
   background: #e1e9fa;
@@ -483,7 +483,7 @@
   padding-top: 20px;
 }
 .editorFooter span {
-  font-size: 0.86em;
+  font-size: var(--font-small);
 }
 .reasonField {
   display: flex;
@@ -502,7 +502,7 @@
   margin: 0 0 4px;
 }
 .stats .card > strong {
-  font-size: 2.1em;
+  font-size: var(--font-stat);
   line-height: 1.3;
   display: block;
 }
@@ -527,7 +527,7 @@
   text-align: center;
 }
 .schoolTable tbody th {
-  font-size: 1em;
+  font-size: var(--font-small);
   color: #17243f;
   text-transform: none;
   text-align: left;
@@ -543,7 +543,7 @@
   min-height: 44px;
   width: 100%;
   padding: 8px 5px;
-  font-size: 0.9em !important;
+  font-size: var(--font-body);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -577,7 +577,7 @@
   padding-top: 16px;
   margin-top: 15px;
   color: #7586a5;
-  font-size: 0.9em;
+  font-size: var(--font-small);
 }
 .reminder {
   display: flex;
@@ -589,7 +589,7 @@
 }
 .reminder strong {
   font-weight: 500;
-  font-size: 0.93em;
+  font-size: var(--font-body);
 }
 .reminder small {
   display: block;
@@ -613,7 +613,7 @@
 .monthTable thead th {
   text-align: center;
   text-transform: none;
-  font-size: 0.85em;
+  font-size: var(--font-small);
   line-height: 1.5;
 }
 .monthTable thead th:first-child {
@@ -623,7 +623,7 @@
   text-transform: none;
   min-width: 230px;
   color: #17243f;
-  font-size: 0.94em;
+  font-size: var(--font-small);
   padding-right: 20px;
   position: sticky;
   left: 0;
@@ -640,7 +640,7 @@
 .monthTable td {
   text-align: center;
   padding: 0;
-  font-size: 0.94em;
+  font-size: var(--font-small);
 }
 .dayCell {
   display: block;
@@ -701,10 +701,10 @@
 .monthStats span {
   color: #7586a5;
   display: block;
-  font-size: 0.93em;
+  font-size: var(--font-body);
 }
 .monthStats strong {
-  font-size: 1.7em;
+  font-size: var(--font-stat);
   display: block;
   line-height: 1.3;
   margin-top: 6px;
@@ -714,7 +714,7 @@
   border: 1px solid #ffc5be;
 }
 .risk strong {
-  font-size: 1.05em;
+  font-size: var(--font-body);
   color: #b92318;
 }
 .more {
@@ -774,7 +774,7 @@
   background: rgba(24, 43, 77, 0.48);
 }
 .dialog h2 {
-  font-size: 1.5em;
+  font-size: var(--font-section-title);
 }
 .dialog fieldset {
   padding: 0;
@@ -841,7 +841,7 @@
 }
 @container attendance (max-width:1200px) {
   .workspace {
-    font-size: 14px;
+    font-size: var(--font-body);
   }
   .columns {
     grid-template-columns: minmax(0, 2.6fr) minmax(240px, 1fr);
@@ -893,7 +893,7 @@
 }
 @container attendance (max-width:620px) {
   .workspace h1 {
-    font-size: 1.8em;
+    font-size: var(--font-page-title);
   }
   .heading {
     align-items: flex-start;
@@ -906,7 +906,7 @@
     gap: 16px;
   }
   .tabs button {
-    font-size: 1em;
+    font-size: var(--font-body);
   }
   .datebar .actions {
     justify-content: flex-start;
@@ -956,7 +956,7 @@
     align-items: flex-start;
   }
   .datebar .dateButton {
-    font-size: 0.9em;
+    font-size: var(--font-body);
   }
   .personal > main {
     padding: 16px;
@@ -1064,7 +1064,7 @@
 }
 .markTable .code {
   display: inline;
-  font-size: 0.76em;
+  font-size: var(--font-small);
 }
 .markTable td {
   padding-top: 12px;
@@ -1074,7 +1074,7 @@
   display: inline;
 }
 .editorFooter {
-  font-size: 1em;
+  font-size: var(--font-body);
 }
 .lessonPill small {
   color: inherit;

@@ -55,7 +55,7 @@ export function StudioDialog({
       <div className={s.modal}>
         <header className={s.modalHeader}>
           <div>
-            <h2 id={heading.current}>{title}</h2>
+            <h2 data-ui-title="dialog" id={heading.current}>{title}</h2>
             {subtitle && <p className={s.muted}>{subtitle}</p>}
           </div>
           <div className={s.actions}>

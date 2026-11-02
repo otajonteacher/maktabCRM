@@ -6,7 +6,7 @@
   min-width: 0;
   color: var(--ink);
   font-family: 'Inter Variable', Inter, system-ui, sans-serif;
-  font-size: 14px;
+  font-size: var(--font-body);
   background: #f4f6fa;
   padding: 8px 8px 32px;
 }
@@ -20,18 +20,18 @@
   margin: 0;
 }
 .workspace h1 {
-  font-size: 30px;
+  font-size: var(--font-page-title);
   line-height: 1.2;
   font-weight: 700;
   letter-spacing: -0.7px;
 }
 .workspace h2 {
-  font-size: 19px;
+  font-size: var(--font-section-title);
   line-height: 1.45;
   font-weight: 700;
 }
 .workspace h3 {
-  font-size: 15px;
+  font-size: var(--font-subheading);
 }
 .workspace button,
 .workspace select,
@@ -90,7 +90,7 @@
 .breadcrumb {
   color: var(--muted);
   margin-bottom: 0 !important;
-  font-size: 14px;
+  font-size: var(--font-nav);
 }
 .breadcrumbRow {
   display: flex;
@@ -106,7 +106,7 @@
   height: 24px;
   color: var(--muted);
   text-decoration: none;
-  font-size: 23px;
+  font-size: var(--font-body);
   line-height: 1;
 }
 .back:hover { color: var(--ink); }
@@ -143,7 +143,7 @@
   background: transparent;
   color: #627594;
   white-space: nowrap;
-  font-size: 16px;
+  font-size: var(--font-body);
   border-bottom: 2px solid transparent;
 }
 .workspace .tabs button[aria-current="page"] {
@@ -163,7 +163,7 @@
 }
 .toolbar select:first-of-type {
   font-weight: 700;
-  font-size: 16px;
+  font-size: var(--font-body);
 }
 .toolbarEnd {
   margin-left: auto;
@@ -198,7 +198,7 @@
   gap: 4px;
   flex-wrap: wrap;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-small);
 }
 .pill {
   display: inline-flex;
@@ -209,7 +209,7 @@
   line-height: 1.1;
   background: #eef1f7;
   color: #233149;
-  font-size: 12px;
+  font-size: var(--font-small);
   font-weight: 600;
 }
 .green {
@@ -254,7 +254,7 @@
   background: transparent;
   color: #627594;
   text-transform: none;
-  font-size: 12px;
+  font-size: var(--font-small);
   line-height: 1.25;
   font-weight: 700;
   padding: 0 0 3px;
@@ -267,7 +267,7 @@
   border: 0;
   vertical-align: middle;
   line-height: 1.4;
-  font-size: 14px;
+  font-size: var(--font-body);
 }
 .workspace td strong {
   font-size: inherit;
@@ -324,7 +324,7 @@
   width: 100%;
   border: 0;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--font-body);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -355,7 +355,7 @@
   outline-offset: 0;
 }
 .grade sup {
-  font-size: 10px;
+  font-size: var(--font-small);
 }
 .more {
   text-align: center;
@@ -387,11 +387,11 @@
 .fieldBox small {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-small);
   margin-bottom: 3px;
 }
 .bigNumber {
-  font-size: 25px;
+  font-size: var(--font-stat);
 }
 .notice {
   border-radius: 11px;
@@ -405,7 +405,7 @@
   padding: 4px 0;
   color: #344f91;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-body);
 }
 .stats {
   display: grid;
@@ -425,7 +425,7 @@
   margin-bottom: 8px;
 }
 .stat > strong {
-  font-size: 32px;
+  font-size: var(--font-stat);
 }
 .redOutline {
   border-color: #ffbfb8;
@@ -526,7 +526,7 @@
 .policyColumns td {
   padding: 17px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--font-body);
 }
 .policyColumns th {
   text-align: left;
@@ -569,7 +569,7 @@
   justify-content: center;
   min-width: 0;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 .weightBar span:nth-child(1) {
   background: #344f91;
@@ -613,7 +613,7 @@
   background: #eef1f7;
   border: 0;
   border-radius: 20px;
-  font-size: 13px;
+  font-size: var(--font-body);
   font-weight: 600;
 }
 .workspace .switch {
@@ -644,10 +644,10 @@
   left: 18px;
 }
 .policyColumns .card > .muted {
-  font-size: 13px;
+  font-size: var(--font-body);
 }
 .workspace footer {
-  font-size: 13px;
+  font-size: var(--font-body);
   color: var(--muted);
   line-height: 1.8;
   padding: 0;
@@ -662,7 +662,7 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-body);
 }
 .weightsInputs input {
   width: 54px;
@@ -700,11 +700,11 @@
     gap: 12px;
   }
   .header h1 {
-    font-size: 28px;
+    font-size: var(--font-page-title);
   }
   .header .actions button {
     padding: 9px 12px;
-    font-size: 12px;
+    font-size: var(--font-body);
   }
   .threeCards {
     grid-template-columns: 1fr;
@@ -716,7 +716,7 @@
     grid-template-columns: 1fr;
   }
   .legend {
-    font-size: 11px;
+    font-size: var(--font-small);
   }
   .cardTitle {
     flex-wrap: wrap;
@@ -731,7 +731,7 @@
 @media (max-width: 600px) {
   .workspace {
     padding: 0 0 20px;
-    font-size: 13px;
+    font-size: var(--font-body);
   }
   .header {
     display: block;
@@ -741,13 +741,13 @@
     margin-top: 15px;
   }
   .workspace h1 {
-    font-size: 25px;
+    font-size: var(--font-page-title);
   }
   .tabs {
     gap: 16px;
   }
   .workspace .tabs button {
-    font-size: 14px;
+    font-size: var(--font-body);
   }
   .toolbar {
     padding: 12px;
@@ -757,7 +757,7 @@
     width: 100%;
   }
   .toolbar select {
-    font-size: 13px !important;
+    font-size: var(--font-body);
     min-width: 0;
     max-width: calc(100vw - 150px);
     padding: 10px;
@@ -768,7 +768,7 @@
   .toolbarEnd button {
     flex: 1;
     padding: 10px 8px;
-    font-size: 12px;
+    font-size: var(--font-body);
   }
   .card {
     padding: 16px;
@@ -781,10 +781,10 @@
     border-radius: 14px;
   }
   .stat p {
-    font-size: 12px;
+    font-size: var(--font-small);
   }
   .stat > strong {
-    font-size: 25px;
+    font-size: var(--font-stat);
   }
   .legend {
     justify-content: flex-start;
@@ -905,7 +905,7 @@
   margin: 10mm;
 }
 
-.rule label{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:13px}.policyColumns .textButton{font:inherit;color:inherit;padding:0;font-weight:400}
+.rule label{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:var(--font-body)}.policyColumns .textButton{font:inherit;color:inherit;padding:0;font-weight:400}
 
 
 .screenHidden { display: none; }
@@ -922,7 +922,7 @@
   position: relative;
   margin: -12px 0 24px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   width: fit-content;
   max-width: 100%;
 }
@@ -947,7 +947,7 @@
   background: #eef1f7;
   padding: 4px 10px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-body);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -962,14 +962,14 @@
 }
 @media (min-width: 1600px) {
   .workspace {
-    font-size: 18px;
+    font-size: var(--font-body);
     padding: 12px 12px 40px;
   }
   .workspace h1 {
-    font-size: 38px;
+    font-size: var(--font-page-title);
   }
   .workspace h2 {
-    font-size: 22px;
+    font-size: var(--font-section-title);
   }
   .header {
     margin-bottom: 30px;
@@ -979,10 +979,10 @@
   }
   .workspace td,
   .workspace .grade {
-    font-size: 17px;
+    font-size: var(--font-subheading);
   }
   .workspace th {
-    font-size: 13px;
+    font-size: var(--font-body);
   }
   .workspace .grade {
     height: 45px;
@@ -996,32 +996,32 @@
   }
   .workspace .classTable .grade {
     height: 49px;
-  }.policyColumns td{font-size:16px}
+  }.policyColumns td{font-size:var(--font-body)}
   .workspace button, .workspace input, .workspace select { padding: 13px 18px; }
   .workspace .columnButton, .workspace .grade, .workspace .moreButton { padding: 0; }
   .workspace .weightBar, .workspace .switch { padding: 0; }
-  .workspace .tabs button { font-size: 19px; padding: 14px 4px 18px; }
-  .breadcrumb { font-size: 16px; }
-  .legend { font-size: 15px; }
-  .pill { font-size: 14px; padding: 5px 12px; }
+  .workspace .tabs button { font-size: var(--font-body); padding: 14px 4px 18px; }
+  .breadcrumb { font-size: var(--font-nav); }
+  .legend { font-size: var(--font-small); }
+  .pill { font-size: var(--font-body); padding: 5px 12px; }
   .toolbar { gap: 12px; padding: 20px 24px; }
-  .toolbar select:first-of-type { font-size: 19px; }
+  .toolbar select:first-of-type { font-size: var(--font-body); }
   .stat { padding: 24px; }
-  .stat > strong { font-size: 36px; }
-  .policyColumns td { padding: 20px 0; font-size: 18px; }
-  .policyColumns th { font-size: 14px; padding: 12px 0 16px; }
-  .policyColumns .card > .muted { font-size: 16px; margin-top: 14px; }
+  .stat > strong { font-size: var(--font-stat); }
+  .policyColumns td { padding: 20px 0; font-size: var(--font-body); }
+  .policyColumns th { font-size: var(--font-body); padding: 12px 0 16px; }
+  .policyColumns .card > .muted { font-size: var(--font-subheading); margin-top: 14px; }
   .workspace .weightBar { height: 46px; }
-  .weightBar span { font-size: 17px; }
+  .weightBar span { font-size: var(--font-subheading); }
   .rule { padding: 17px 0; }
-  .rule small { font-size: 15px; }
-  .workspace .numberPill { font-size: 15px; }
+  .rule small { font-size: var(--font-small); }
+  .workspace .numberPill { font-size: var(--font-body); }
   .workspace .numberPill input { padding: 0; }
-  .workspace .textButton { font-size: 14px; }
+  .workspace .textButton { font-size: var(--font-body); }
   .policyColumns .textButton { font-size: inherit; }
-  .fieldBox small { font-size: 15px; }
-  .bigNumber { font-size: 30px; }
-  .workspace footer { font-size: 16px; }
+  .fieldBox small { font-size: var(--font-small); }
+  .bigNumber { font-size: var(--font-stat); }
+  .workspace footer { font-size: var(--font-subheading); }
 }
 @media (max-width: 1000px) {
   .policyContext .policyMeta { width: min(600px, calc(100vw - 64px)); }
@@ -1036,14 +1036,14 @@
   .breadcrumbRow .back { display: none; }
 }
 
-.stat .statDetail { display: block; margin: 8px 0 0; color: var(--muted); font-size: .9em; }
+.stat .statDetail { display: block; margin: 8px 0 0; color: var(--muted); font-size: var(--font-body); }
 
 @media (min-width: 1001px) and (max-width: 1599px) {
   .toolbar { gap: 8px; padding: 16px; }
-  .toolbar > .muted { font-size: 12px; }
+  .toolbar > .muted { font-size: var(--font-small); }
   .toolbarEnd { gap: 8px; }
   .toolbar button, .toolbar select { padding: 10px 12px; }
-  .toolbar select:first-of-type { font-size: 15px; }
+  .toolbar select:first-of-type { font-size: var(--font-body); }
   .toolbarEnd > span.muted { display: none; }
 }
 
