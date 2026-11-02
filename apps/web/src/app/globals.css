@@ -810,3 +810,5 @@ a.metric small{padding-right:18px}
 
 .content.exam-list-content,.exam-workspace .journal-workspace-main.exam-list-content{max-width:none;padding:clamp(20px,2.78vw,64px);background:#f4f6fb}
 @media(max-width:700px){.content.exam-list-content,.exam-workspace .journal-workspace-main.exam-list-content{padding:20px 12px}}
+
+.exam-question-content{font-size:14px;line-height:1.8;margin:14px 0}

@@ -24,6 +24,7 @@ import {
 import {
   StudioExamForm,
   StudioQuestionForm,
+  StudioTopicForm,
   StudioImport,
   StudioDialog,
   StudioPolicy,
@@ -31,6 +32,7 @@ import {
 } from "./exam-studio-forms";
 import { ExamGradeDialog, RetakeDialog } from "./exam-attempt";
 import s from "./exam-studio.module.css";
+import { QuestionInline, QuestionContent } from "./question-content";
 import { Badge, StudioButton } from "./exam-studio-controls";
 export const colors = ["#b92318", "#e38b81", "#e2ac00", "#334e91", "#176a45"];
 const bins = ["0–40", "41–55", "56–70", "71–85", "86–100"];
@@ -119,7 +121,14 @@ export function ExamStudioManager({
       new Date(new Date().getTime() + 5 * 3600000).toISOString().slice(0, 7),
     );
   const [form, setForm] = useState<
-      "exam" | "edit" | "question" | "import" | "policy" | "levels" | null
+      | "exam"
+      | "edit"
+      | "question"
+      | "topic"
+      | "import"
+      | "policy"
+      | "levels"
+      | null
     >(null),
     [editing, setEditing] = useState<BankQuestion>(),
     [expanded, setExpanded] = useState(""),
@@ -143,6 +152,23 @@ export function ExamStudioManager({
   useEffect(() => {
     setShowAll(false);
   }, [page, tab, subject, purpose, status, term, classId, search]);
+  useEffect(() => {
+    if (view === "questions") {
+      setChecked([]);
+      setExpanded("");
+    }
+  }, [
+    view,
+    page,
+    subject,
+    grade,
+    topic,
+    kind,
+    difficulty,
+    status,
+    search,
+    revision,
+  ]);
   const refresh = () => setRevision((n) => n + 1);
   useEffect(() => {
     const c = new AbortController();
@@ -357,9 +383,9 @@ export function ExamStudioManager({
   if (catalog && !catalog.canCreate) return <>{fallback}</>;
   return (
     <div
-      className={`${s.studio} ${view === "list" && !selected ? s.referenceList : ""}`}
+      className={`${s.studio} ${(view === "list" && !selected) || view === "questions" ? s.referenceList : ""} ${view === "questions" ? s.referenceBank : ""}`}
     >
-      {(view !== "list" || selected) && (
+      {(view === "results" || selected) && (
         <nav className={s.flow} aria-label="Imtihon bo‘limlari">
           <Link
             href="/dashboard/exams/questions"
@@ -950,7 +976,7 @@ export function ExamStudioManager({
               {view === "questions" ? (
                 <>
                   <StudioButton onClick={() => setForm("import")}>
-                    Word / Excel import
+                    Excel import
                   </StudioButton>
                   <details className={s.rowMenu}>
                     <summary className={s.button}>Eksport</summary>
@@ -1040,40 +1066,57 @@ export function ExamStudioManager({
             <div className={s.bankLayout}>
               <aside className={`${s.panel} ${s.tree}`}>
                 <div className={s.treeTitle}>
-                  <h2>Fanlar</h2>
+                  <h2>
+                    <button
+                      type="button"
+                      className={s.treeReset}
+                      title="Barcha savollarni ko‘rsatish"
+                      onClick={() =>
+                        resetPage(() => {
+                          setSubject("");
+                          setGrade("");
+                          setTopic("");
+                        })
+                      }
+                    >
+                      Fanlar
+                    </button>
+                  </h2>
                   <small>{bank?.totalBank ?? 0} savol</small>
                 </div>
-                <button
-                  className={s.subtle}
-                  onClick={() =>
-                    resetPage(() => {
-                      setSubject("");
-                      setGrade("");
-                      setTopic("");
-                    })
-                  }
-                >
-                  Barcha savollar
-                </button>
                 {(bank?.tree || []).map((f) => (
-                  <details key={f.id} open={subject === f.id || !subject}>
-                    <summary>
+                  <details key={f.id} open={subject === f.id}>
+                    <summary
+                      onClick={(ev) => {
+                        ev.preventDefault();
+                        resetPage(() => {
+                          setSubject(subject === f.id ? "" : f.id);
+                          setGrade("");
+                          setTopic("");
+                        });
+                      }}
+                    >
                       <span>{f.name}</span>
                       <span>{f.count}</span>
                     </summary>
                     {f.grades.map((g) => (
                       <details
                         key={g.grade}
-                        open={grade === String(g.grade) || !grade}
+                        open={subject === f.id && grade === String(g.grade)}
                       >
                         <summary
-                          onClick={() =>
+                          onClick={(ev) => {
+                            ev.preventDefault();
                             resetPage(() => {
                               setSubject(f.id);
-                              setGrade(String(g.grade));
+                              setGrade(
+                                grade === String(g.grade)
+                                  ? ""
+                                  : String(g.grade),
+                              );
                               setTopic("");
-                            })
-                          }
+                            });
+                          }}
                         >
                           <span>{g.grade}-sinf</span>
                           <span>{g.count}</span>
@@ -1108,23 +1151,10 @@ export function ExamStudioManager({
                 ))}
                 <StudioButton
                   className={s.treeAdd}
-                  onClick={() => {
-                    setEditing(undefined);
-                    setForm("question");
-                  }}
+                  onClick={() => setForm("topic")}
                 >
                   + Mavzu qo‘shish
                 </StudioButton>
-                {bank?.manage && (
-                  <div className={s.section}>
-                    <button
-                      className={s.subtle}
-                      onClick={() => setForm("policy")}
-                    >
-                      Tasdiqlash sozlamalari
-                    </button>
-                  </div>
-                )}
               </aside>
               <section className={s.panel}>
                 <div className={s.bankHeading}>
@@ -1141,6 +1171,16 @@ export function ExamStudioManager({
                     {bank?.total ?? 0} savol · tasdiqlangan{" "}
                     {bank?.approved ?? 0} · qoralama {bank?.drafts ?? 0}
                   </small>
+                  {bank?.manage && (
+                    <details className={`${s.rowMenu} ${s.bankSettings}`}>
+                      <summary aria-label="Bank sozlamalari">···</summary>
+                      <div className={s.menu}>
+                        <button onClick={() => setForm("policy")}>
+                          Tasdiqlash sozlamalari
+                        </button>
+                      </div>
+                    </details>
+                  )}
                 </div>
                 <div className={s.filters}>
                   <input
@@ -1173,6 +1213,11 @@ export function ExamStudioManager({
                 </div>
                 <div className={s.tableWrap}>
                   <table className={s.bankTable}>
+                    <colgroup>
+                      {[2, 8, 37, 12, 8, 4, 12, 15, 2].map((width, i) => (
+                        <col key={i} style={{ width: width + "%" }} />
+                      ))}
+                    </colgroup>
                     <thead>
                       <tr>
                         {[
@@ -1198,6 +1243,9 @@ export function ExamStudioManager({
                               <input
                                 type="checkbox"
                                 aria-label={q.code + " ni belgilash"}
+                                disabled={
+                                  !q.canEdit || q.status === "ARCHIVED" || busy
+                                }
                                 checked={checked.includes(q.id)}
                                 onChange={(ev) =>
                                   setChecked((v) =>
@@ -1217,7 +1265,7 @@ export function ExamStudioManager({
                                   setExpanded((v) => (v === q.id ? "" : q.id))
                                 }
                               >
-                                {q.text}
+                                <QuestionInline text={q.text} />
                               </button>
                             </td>
                             <td className={s.muted}>{questionKinds[q.kind]}</td>
@@ -1328,6 +1376,9 @@ export function ExamStudioManager({
                                 <div className={s.preview}>
                                   <div>
                                     <h3>Savol ko‘rinishi</h3>
+                                    {/\|\s*:?-{3,}/.test(q.text) && (
+                                      <QuestionContent text={q.text} />
+                                    )}
                                     {q.image && (
                                       <img src={q.image} alt="Savol rasmi" />
                                     )}
@@ -1427,7 +1478,7 @@ export function ExamStudioManager({
                         })
                       }
                     >
-                      Belgilanganlarni: arxivlash
+                      Belgilanganlarni: arxivlash ▾
                     </StudioButton>
                     <Pager
                       page={page}
@@ -1864,15 +1915,30 @@ export function ExamStudioManager({
           }}
         />
       )}
+      {catalog && form === "topic" && (
+        <StudioTopicForm
+          catalog={catalog}
+          defaults={{ subjectId: subject, grade: Number(grade) || 5 }}
+          close={() => setForm(null)}
+          saved={(data) => {
+            setSubject(data.subjectId);
+            setGrade(String(data.grade));
+            setTopic(data.topic);
+            setPage(1);
+            done();
+          }}
+        />
+      )}
       {catalog && form === "question" && (
         <StudioQuestionForm
           catalog={catalog}
           question={editing}
+          requiresApproval={bank?.policy.requireApproval}
           defaults={{ subjectId: subject, grade: Number(grade) || 5, topic }}
           close={() => setForm(null)}
-          saved={(again) => {
+          saved={(again, code) => {
             refresh();
-            setNotice("Savol saqlandi.");
+            setNotice(code ? "Savol saqlandi: " + code : "Savol saqlandi.");
             if (!again) {
               setForm(null);
               setEditing(undefined);

@@ -1752,3 +1752,14 @@ model ExamBankImport {
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@index([schoolId,actorId,expiresAt])
 }
+
+model ExamBankTopic {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  subjectId String @db.Uuid
+  grade Int
+  name String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([schoolId,subjectId,grade,name])
+}
