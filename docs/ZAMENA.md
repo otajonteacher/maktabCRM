@@ -45,3 +45,11 @@ Migratsiya: `202610290002_substitutions`. Avval bazaning odatiy zaxira nusxasi o
 API yo‘li: `/api/substitutions`. DTOlar ortiqcha maydonlarni rad etadi. Barcha yozishlarda mavjud sessiya, CSRF va Origin himoyasi ishlaydi. Huquqlar controller guardida va tranzaksiyada qayta tekshiriladi.
 
 Sinovlar `tests/director.test.ts`dagi `substitutions: dated decisions...` to‘plamida: ruxsatlar, CSRF, takroriy/parallel so‘rovlar, nomzod bandligi, guruh chegaralari, sanali ko‘chirish, jurnal huquqi va 20:00, audit xatosida rollback, ota-ona qamrovi va hujjat maxfiyligi.
+
+## CI sanasini barqarorlashtirish — 2026-11-02
+
+PR #93 da 9-bosqichning 4 ta zamena testi dushanba kuni dars boshlanganidan keyin yiqildi. `scheduleFixture()` kelajakdagi dars uchun bugungi dushanbani qaytargan: 08:30 dan keyin mavjud himoyalar almashtiruvchi o‘qituvchining boshlangan darsini bekor qilishga yo‘l qo‘ymaydi va tugagan dars kelajak resursi sifatida bloklanmaydi. Muammo test shartida qayta hosil qilindi (4 failed / 89 passed), server qoidalari o‘zgartirilmadi.
+
+Umumiy fixture endi sukutda qat’iy kelajakdagi dushanbani oladi (1–7 kun oldinda). Bugungi darsni tekshiradigan holatlar avvalgidek `forceStart` bilan sanani aniq beradi. Assertion, timeout, audit triggeri yoki vakolat himoyasi olib tashlanmadi; testlar o‘chirilmadi. Dars vaqti o‘tgan mahalliy UTC muhitida ayni bosqich qayta bajarilib, 93 ta test o‘tdi.
+
+Yakuniy tekshiruv: to‘liq `npm test` 13 ketma-ket bosqichda 974 ta testning barchasini bajardi, yakuniy qamrovda chetda qolgan test yo‘q. Prisma generate, API build, ikkala workspace typecheck, `git diff --check` va npm audit (0 zaiflik) o‘tdi. Faqat test sanasi/hujjat o‘zgargani uchun web build va brauzer sinovi takrorlanmadi. GitHub job logini API orqali olish `Forbidden` bilan bloklandi; mahalliy xato aynan 4 failed / 89 passed bilan qayta hosil qilindi. Pushdan keyingi masofaviy CI natijasi alohida tekshirilishi kerak; main’ga merge bajarilmadi.

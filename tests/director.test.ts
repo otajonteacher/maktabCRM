@@ -1979,7 +1979,10 @@ const scheduleToday=()=>require('../apps/api/dist/student-rules').schoolToday();
 const scheduleAdd=(d:string,n:number)=>new Date(new Date(d+'T00:00:00Z').getTime()+n*86400000).toISOString().slice(0,10);
 const scheduleSlots=(days=5,count=2,start=510)=>Array.from({length:days},(_,d)=>Array.from({length:count},(_,i)=>({weekday:d+1,ordinal:i+1,startMinute:start+i*55,endMinute:start+i*55+45}))).flat();
 async function scheduleFixture(forceStart?:string){
- const {a}=await enrolled(),now=scheduleToday(),start=forceStart??scheduleAdd(now,(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7),end=scheduleAdd(start,50);
+ // Future-lesson tests must stay in the future after Monday's first bell too.
+ // Tests of today's lessons opt in explicitly with forceStart.
+ const {a}=await enrolled(),now=scheduleToday(),daysToMonday=(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7||7,
+  start=forceStart??scheduleAdd(now,daysToMonday),end=scheduleAdd(start,50);
  const post=async(path:string,body:unknown)=>{const r=await a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data;};
  // Catalog/staff creation has dedicated API suites. Prepare those prerequisites
  // in one guarded fixture transaction; plan/bell creation and every schedule
