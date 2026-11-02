@@ -740,53 +740,6 @@ export function StudioQuestionForm({
               </label>
             </div>
           </section>
-          {!question && (
-            <div className={s.batchNavigation}>
-              <div className={s.labelLine}>
-                <strong>
-                  {drafts.length} ta savol · bitta fan, sinf va mavzu
-                </strong>
-                <small>50 tagacha</small>
-              </div>
-              <div className={s.batchToolbar}>
-                <div
-                  ref={draftTabs}
-                  className={s.batchTabs}
-                  aria-label="Kiritilayotgan savollar"
-                >
-                  {drafts.map((d, i) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      disabled={busy}
-                      aria-pressed={i === draftIndex}
-                      onClick={() => selectDraft(i)}
-                    >
-                      {i + 1}-savol
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  disabled={busy || drafts.length >= 50}
-                  onClick={addDraft}
-                >
-                  + Yana savol
-                </button>
-              </div>
-              <div className={s.labelLine}>
-                <strong>{draftIndex + 1}-savol</strong>
-                <button
-                  type="button"
-                  className={s.subtle}
-                  disabled={busy || drafts.length === 1}
-                  onClick={removeDraft}
-                >
-                  Savolni olib tashlash
-                </button>
-              </div>
-            </div>
-          )}
           <section className={s.section}>
             <Tag tone="purple">SAVOL</Tag>
             <div className={s.labelLine}>
@@ -970,6 +923,53 @@ export function StudioQuestionForm({
               </p>
             )}
           </section>
+          {!question && (
+            <div className={s.batchNavigation}>
+              <div className={s.labelLine}>
+                <strong>
+                  {drafts.length} ta savol · bitta fan, sinf va mavzu
+                </strong>
+                <small>50 tagacha</small>
+              </div>
+              <div className={s.batchToolbar}>
+                <div
+                  ref={draftTabs}
+                  className={s.batchTabs}
+                  aria-label="Kiritilayotgan savollar"
+                >
+                  {drafts.map((d, i) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={i === draftIndex}
+                      onClick={() => selectDraft(i)}
+                    >
+                      {i + 1}-savol
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || drafts.length >= 50}
+                  onClick={addDraft}
+                >
+                  + Yana savol
+                </button>
+              </div>
+              <div className={s.labelLine}>
+                <strong>{draftIndex + 1}-savol</strong>
+                <button
+                  type="button"
+                  className={s.subtle}
+                  disabled={busy || drafts.length === 1}
+                  onClick={removeDraft}
+                >
+                  Savolni olib tashlash
+                </button>
+              </div>
+            </div>
+          )}
           <section className={`${s.section} ${s.additionalQuestion}`}>
             <div className={s.questionExtraHeader}>
               {["CHOICE", "MULTI"].includes(kind) && (
