@@ -21,7 +21,7 @@ export function AuditTable({items, full = false}: {items: Audit[]; full?: boolea
       {!items.length && <p className="empty">Bu mezonlarga mos yozuvlar topilmadi.</p>}
     </div>
     <dialog ref={dialog} className="audit-dialog" onClose={() => setSelected(null)} onClick={e => {if (e.target === e.currentTarget) setSelected(null);}}>
-      {selected && <><div className="card-heading"><div><span className="eyebrow">O‘ZGARISH TAFSILOTI</span><h2 data-ui-title="dialog">{actionNames[selected.action] ?? selected.action}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Tafsilotlarni yopish"><X size={20}/></button></div>
+      {selected && <><div className="card-heading"><div><span className="eyebrow">O‘ZGARISH TAFSILOTI</span><h2>{actionNames[selected.action] ?? selected.action}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Tafsilotlarni yopish"><X size={20}/></button></div>
         <p className="muted">{selected.actorName} · {roleNames[selected.actorRole] ?? selected.actorRole} · {auditDate(selected.createdAt)}</p>
         <dl className="event-meta"><dt>Obyekt</dt><dd>{selected.entityId}</dd></dl>
         {selected.reason&&<dl className="event-meta"><dt>Sabab</dt><dd>{selected.reason}</dd></dl>}
