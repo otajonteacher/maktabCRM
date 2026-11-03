@@ -1,4 +1,6 @@
 "use client";
+import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tag as UiTag, Textarea as UiTextarea } from "./compact-ui";
+
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Dialog } from "./student-controls";
@@ -179,8 +181,8 @@ export function GradingSettings() {
     setError("");
   }
   return (
-    <div className={s.workspace}>
-      <header className={s.header}>
+    <div data-ui="workspace" className={s.workspace}>
+      <UiPageHeader className={s.header}>
         <div>
           <div className={s.breadcrumbRow}>
             <a href="/dashboard/journal" className={s.back} aria-label="Jurnalga qaytish">‹</a>
@@ -188,7 +190,7 @@ export function GradingSettings() {
           </div>
           <h1>Baholash siyosati</h1>
         </div>
-        <button
+        <UiButton
           className={s.primary}
           disabled={!settings || busy || !editable || sum !== 100}
           onClick={() => {
@@ -197,8 +199,8 @@ export function GradingSettings() {
           }}
         >
           Saqlash
-        </button>
-      </header>
+        </UiButton>
+      </UiPageHeader>
       {error && (
         <p className={s.error} role="alert">
           {error}
@@ -214,7 +216,7 @@ export function GradingSettings() {
         <div className={s.policyMeta}>
         <label>
           O‘quv yili
-          <select
+          <UiSelect
             aria-label="O‘quv yili"
             value={year}
             onChange={(e) => {
@@ -228,11 +230,11 @@ export function GradingSettings() {
                 {y.name}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <label>
           Amal qilish choragi
-          <select
+          <UiSelect
             aria-label="Amal qilish choragi"
             value={term}
             onChange={(e) => setTerm(e.target.value)}
@@ -244,7 +246,7 @@ export function GradingSettings() {
                 {t.name} · {t.startDate.slice(0, 10)}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <p className={s.muted}>
           {editable
@@ -259,15 +261,15 @@ export function GradingSettings() {
       {settings && (
         <div className={s.policyColumns}>
           <div>
-            <section className={s.card}>
+            <UiCard as="section" className={s.card}>
               <div className={s.cardTitle}>
                 <h2>Shkala va o‘tish bali</h2>
-                <span className={s.pill + " " + s.green}>100 ballik</span>
+                <UiTag className={s.pill + " " + s.green}>100 ballik</UiTag>
               </div>
               <div className={s.twoFields}>
                 <label>
                   Eng yuqori ball
-                  <input
+                  <UiInput
                     type="number"
                     value={100}
                     readOnly
@@ -276,7 +278,7 @@ export function GradingSettings() {
                 </label>
                 <label>
                   O‘tish bali
-                  <input
+                  <UiInput
                     type="number"
                     value={56}
                     readOnly
@@ -284,14 +286,14 @@ export function GradingSettings() {
                   />
                 </label>
               </div>
-              <table>
+              <UiTable kind="default">
                 <thead>
-                  <tr>
-                    <th>Ball</th>
-                    <th>Daraja</th>
-                    <th>5 ballik</th>
-                    <th>Rang</th>
-                  </tr>
+                  <UiTableRow>
+                    <UiTableHeadCell>Ball</UiTableHeadCell>
+                    <UiTableHeadCell>Daraja</UiTableHeadCell>
+                    <UiTableHeadCell>5 ballik</UiTableHeadCell>
+                    <UiTableHeadCell>Rang</UiTableHeadCell>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {[
@@ -300,25 +302,25 @@ export function GradingSettings() {
                     ["56 – 70", "Qoniqarli", "3", "sariq", s.yellow],
                     ["0 – 55", "Qoniqarsiz", "2", "qizil", s.red],
                   ].map(([range, name, n, label, c]) => (
-                    <tr key={n}>
-                      <td>{range}</td>
-                      <td>{name}</td>
-                      <td>{n}</td>
-                      <td>
-                        <span className={s.pill + " " + c}>{label}</span>
-                      </td>
-                    </tr>
+                    <UiTableRow key={n}>
+                      <UiTableCell>{range}</UiTableCell>
+                      <UiTableCell>{name}</UiTableCell>
+                      <UiTableCell>{n}</UiTableCell>
+                      <UiTableCell>
+                        <UiTag className={s.pill + " " + c}>{label}</UiTag>
+                      </UiTableCell>
+                    </UiTableRow>
                   ))}
                 </tbody>
-              </table>
+              </UiTable>
               <p className={s.muted}>
                 5 ballik qiymat faqat hujjatlar va hisobotlar uchun (ixtiyoriy).
               </p>
-            </section>
-            <section className={s.card}>
+            </UiCard>
+            <UiCard as="section" className={s.card}>
               <div className={s.cardTitle}>
                 <h2>Baho turlari</h2>
-                <button
+                <UiButton
                   disabled={!editable || settings.types.length >= 20}
                   onClick={() =>
                     setTypeEdit({
@@ -328,25 +330,25 @@ export function GradingSettings() {
                   }
                 >
                   + Yangi tur
-                </button>
+                </UiButton>
               </div>
-              <table>
+              <UiTable kind="default">
                 <thead>
-                  <tr>
-                    <th>Kod</th>
-                    <th>Nomi</th>
-                    <th>Guruh</th>
-                    <th>Eng ko‘p</th>
-                  </tr>
+                  <UiTableRow>
+                    <UiTableHeadCell>Kod</UiTableHeadCell>
+                    <UiTableHeadCell>Nomi</UiTableHeadCell>
+                    <UiTableHeadCell>Guruh</UiTableHeadCell>
+                    <UiTableHeadCell>Eng ko‘p</UiTableHeadCell>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {settings.types.map((t, i) => (
-                    <tr key={t.code}>
-                      <td>
-                        <span className={s.pill}>{t.code}</span>
-                      </td>
-                      <td>
-                        <button
+                    <UiTableRow key={t.code}>
+                      <UiTableCell>
+                        <UiTag className={s.pill}>{t.code}</UiTag>
+                      </UiTableCell>
+                      <UiTableCell>
+                        <UiButton
                           className={s.textButton}
                           disabled={!editable}
                           onClick={() =>
@@ -354,31 +356,31 @@ export function GradingSettings() {
                           }
                         >
                           {t.name}
-                        </button>
-                      </td>
-                      <td>
-                        <span className={s.pill + " " + color[t.group]}>
+                        </UiButton>
+                      </UiTableCell>
+                      <UiTableCell>
+                        <UiTag className={s.pill + " " + color[t.group]}>
                           {groups[t.group]}
-                        </span>
-                      </td>
-                      <td>100</td>
-                    </tr>
+                        </UiTag>
+                      </UiTableCell>
+                      <UiTableCell>100</UiTableCell>
+                    </UiTableRow>
                   ))}
                 </tbody>
-              </table>
-            </section>
+              </UiTable>
+            </UiCard>
           </div>
           <div>
-            <section className={s.card}>
+            <UiCard as="section" className={s.card}>
               <div className={s.cardTitle}>
                 <h2>Chorak bahosi qanday hisoblanadi</h2>
-                <span
+                <UiTag
                   className={s.pill + " " + (sum === 100 ? s.green : s.red)}
                 >
                   Yig‘indi {sum}% {sum === 100 ? "✓" : ""}
-                </span>
+                </UiTag>
               </div>
-              <button className={s.weightBar} type="button" aria-label="Vaznlarni sozlash" aria-expanded={weightsOpen} onClick={() => setWeightsOpen((v) => !v)}>
+              <UiButton plain className={s.weightBar} type="button" aria-label="Vaznlarni sozlash" aria-expanded={weightsOpen} onClick={() => setWeightsOpen((v) => !v)}>
                 <span style={{ width: settings.currentWeight + "%" }}>
                   Joriy {settings.currentWeight}%
                 </span>
@@ -388,7 +390,7 @@ export function GradingSettings() {
                 <span style={{ width: settings.finalWeight + "%" }}>
                   Yakuniy {settings.finalWeight}%
                 </span>
-              </button>
+              </UiButton>
               {weightsOpen && <div className={s.weightsInputs}>
                   {[
                     ["currentWeight", "Joriy"],
@@ -397,7 +399,7 @@ export function GradingSettings() {
                   ].map(([key, name]) => (
                     <label key={key}>
                       {name}
-                      <input
+                      <UiInput
                         type="number"
                         aria-label={name + " vazni"}
                         min={0}
@@ -440,23 +442,23 @@ export function GradingSettings() {
                 <span>
                   Yaxlitlash<small>Eng yaqin butun songa</small>
                 </span>
-                <span className={s.pill}>Butun son</span>
+                <UiTag className={s.pill}>Butun son</UiTag>
               </div>
               <div className={s.rule}>
                 <span>
                   Yillik baho<small>To‘rtta chorak ballining o‘rtachasi</small>
                 </span>
-                <span className={s.pill}>O‘rtacha</span>
+                <UiTag className={s.pill}>O‘rtacha</UiTag>
               </div>
-            </section>
-            <section className={s.card}>
+            </UiCard>
+            <UiCard as="section" className={s.card}>
               <h2>Qoidalar</h2>
               <div className={s.rule}>
                 <span>
                   Chorak bahosi uchun joriy baholarning minimal soni
                   <small>Kamroq bo‘lsa, baho “taxminiy” deb belgilanadi</small>
                 </span>
-                <label className={s.numberPill}><input
+                <label className={s.numberPill}><UiInput
                   aria-label="Minimal joriy baholar soni"
                   type="number"
                   min={1}
@@ -471,14 +473,14 @@ export function GradingSettings() {
                   “Qatnashmadi” (A) nazorat ishida
                   <small>Hisobga olinmaydi, qayta topshirish belgilanadi</small>
                 </span>
-                <span className={s.pill}>Hisobga olinmaydi</span>
+                <UiTag className={s.pill}>Hisobga olinmaydi</UiTag>
               </div>
               <div className={s.rule}>
                 <span>
                   Qayta topshirish
                   <small>Yangi baho eskisini almashtiradi</small>
                 </span>
-                <span className={s.pill}>Almashtiradi</span>
+                <UiTag className={s.pill}>Almashtiradi</UiTag>
               </div>
               <div className={s.rule}>
                 <span>
@@ -486,7 +488,7 @@ export function GradingSettings() {
                   <small>Keyin zavuch tasdig‘i bilan, sabab yozib</small>
                 </span>
                 <label className={s.numberPill}>
-                  <input
+                  <UiInput
                     aria-label="Bahoni tuzatish muddati"
                     type="number"
                     min={0}
@@ -530,7 +532,7 @@ export function GradingSettings() {
                   onChange={() => {}}
                 />
               </div>
-            </section>
+            </UiCard>
           </div>
         </div>
       )}
@@ -553,7 +555,7 @@ export function GradingSettings() {
             </p>
             <label>
               O‘zgarish sababi
-              <textarea
+              <UiTextarea
                 autoFocus
                 required
                 minLength={5}
@@ -568,16 +570,16 @@ export function GradingSettings() {
               </p>
             )}
             <div className={s.actions}>
-              <button
+              <UiButton
                 type="button"
                 disabled={busy}
                 onClick={() => setConfirm(false)}
               >
                 Bekor qilish
-              </button>
-              <button className={s.primary} disabled={busy}>
+              </UiButton>
+              <UiButton className={s.primary} disabled={busy}>
                 Saqlash
-              </button>
+              </UiButton>
             </div>
           </form>
         </Dialog>
@@ -593,7 +595,7 @@ export function GradingSettings() {
           <form onSubmit={applyType}>
             <label>
               Kod
-              <input
+              <UiInput
                 autoFocus
                 required
                 pattern="[A-Z][A-Z0-9]{0,7}"
@@ -612,7 +614,7 @@ export function GradingSettings() {
             </label>
             <label>
               Nomi
-              <input
+              <UiInput
                 required
                 maxLength={60}
                 value={typeEdit.type.name}
@@ -626,7 +628,7 @@ export function GradingSettings() {
             </label>
             <label>
               Guruh
-              <select
+              <UiSelect
                 value={typeEdit.type.group}
                 onChange={(e) =>
                   setTypeEdit({
@@ -640,9 +642,9 @@ export function GradingSettings() {
                     {v}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
-            <button className={s.primary}>Qo‘llash</button>
+            <UiButton className={s.primary}>Qo‘llash</UiButton>
             {error && <p role="alert">{error}</p>}
           </form>
         </Dialog>
@@ -662,7 +664,7 @@ function Switch({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <button
+    <UiButton plain
       type="button"
       role="switch"
       aria-label={label}

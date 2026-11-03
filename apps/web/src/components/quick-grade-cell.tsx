@@ -1,4 +1,6 @@
 'use client';
+import { Button as UiButton, Input as UiInput } from "./compact-ui";
+
 import { Check, LoaderCircle, TriangleAlert, Ellipsis } from 'lucide-react';
 import type { JournalColumn, JournalGrid, JournalPerson } from '@/lib/journal';
 import { journalName } from '@/lib/journal';
@@ -16,7 +18,7 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
     const draft = controller.get(key, seed);
     const label = journalName(pupil) + ', ' + column.date + ', ' + column.ordinal + '-dars, joriy ball';
     return <div className={'journal-quick-cell ' + draft.phase}>
-        <div className="journal-quick-input-wrap"><input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={3} autoComplete="off" aria-label={label} aria-invalid={draft.phase === 'error'}
+        <div className="journal-quick-input-wrap"><UiInput type="text" inputMode="numeric" pattern="[0-9]*" maxLength={3} autoComplete="off" aria-label={label} aria-invalid={draft.phase === 'error'}
             data-quick-row={pupil.id} data-quick-column={column.key} data-quick-view={mobile ? 'mobile' : 'desktop'}
             disabled={!column.quickEditable} value={draft.value} placeholder={mark?.status === 'NOT_SUBMITTED' ? 'T' : mark?.status === 'VOIDED' ? '×' : '＋'}
             title={!column.quickEditable ? 'Bu darsni tez tahrirlash yopiq. Tafsilotlardan holatini ko‘ring.' : label + ' · 0–100'}
@@ -39,7 +41,7 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
                 {draft.phase === 'saving' ? <LoaderCircle size={10}/> : draft.phase === 'saved' ? <Check size={10}/> : draft.phase === 'error' ? <TriangleAlert size={10}/> : null}
             </span>
         </div>
-        {extras.length > 0 && <button type="button" disabled={detailsDisabled} className="journal-extra-marks" onClick={details} title={'Nazorat va boshqa baholar: ' + extras.map(m => m.status === 'SCORED' ? m.score : m.status === 'NOT_SUBMITTED' ? 'T' : '·').join(' / ')} aria-label={label + ', yana ' + extras.length + ' ta baho: tafsilotlar'}>+{extras.length}</button>}
-        <button type="button" className="journal-cell-details" disabled={detailsDisabled} onClick={details} aria-label={label + ', tafsilotlar'} title="Mavzu, nazorat ishi, izoh va tarix"><Ellipsis size={12}/></button>
+        {extras.length > 0 && <UiButton type="button" disabled={detailsDisabled} className="journal-extra-marks" onClick={details} title={'Nazorat va boshqa baholar: ' + extras.map(m => m.status === 'SCORED' ? m.score : m.status === 'NOT_SUBMITTED' ? 'T' : '·').join(' / ')} aria-label={label + ', yana ' + extras.length + ' ta baho: tafsilotlar'}>+{extras.length}</UiButton>}
+        <UiButton type="button" className="journal-cell-details" disabled={detailsDisabled} onClick={details} aria-label={label + ', tafsilotlar'} title="Mavzu, nazorat ishi, izoh va tarix"><Ellipsis size={12}/></UiButton>
     </div>;
 }

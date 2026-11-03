@@ -8,7 +8,9 @@ import './staff.css';
 import './students.css';
 import './class-groups.css';
 import './group-directory.css';
+import './design-tokens.css';
 import './typography.css';
+import './compact.css';
 export const metadata: Metadata = {title: 'MaktabCRM', description: 'Xususiy maktab boshqaruvi', robots: {index: false, follow: false}, icons:{icon:'/api/branding/logo?kind=favicon'}};
 export const dynamic = 'force-dynamic';
 export default function Layout({children}: {children: React.ReactNode}) {return <html lang="uz"><body><BrandControls/>{children}</body></html>;}

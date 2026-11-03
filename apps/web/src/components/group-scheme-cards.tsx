@@ -1,4 +1,6 @@
 "use client";
+import { Button as UiButton, Input as UiInput, Tag as UiTag } from "./compact-ui";
+
 import {
   ArrowRight,
   BookOpen,
@@ -51,7 +53,7 @@ export function GroupSchemeCards({
     );
   return (
     <div className="scheme-catalog" aria-busy={busy}>
-      <div className="scheme-catalog-toolbar">
+      <div data-ui="filters" className="scheme-catalog-toolbar">
         <p className="muted" role="status">
           {busy
             ? "Sxemalar yuklanmoqda…"
@@ -61,7 +63,7 @@ export function GroupSchemeCards({
         {!!schemes.length && (
           <label className="scheme-search">
             <Search size={16} aria-hidden="true" />
-            <input
+            <UiInput
               aria-label="Sxemalarni qidirish"
               type="search"
               placeholder="Fan, sinf yoki sxema kodi"
@@ -88,7 +90,7 @@ export function GroupSchemeCards({
             )
             .map((p) => p.schoolClass.code);
           return (
-            <button
+            <UiButton
               type="button"
               key={s.id}
               className={`scheme-choice ${selected ? "is-selected" : ""}`}
@@ -107,9 +109,9 @@ export function GroupSchemeCards({
                   ))}
                   {classes.length > 2 && <span>+{classes.length - 2}</span>}
                 </span>
-                <span className={`scheme-state ${s.active ? "is-active" : ""}`}>
+                <UiTag className={`scheme-state ${s.active ? "is-active" : ""}`}>
                   {s.active ? "Faol" : "Arxiv"}
-                </span>
+                </UiTag>
                 <span className="scheme-choice-check" aria-hidden="true">
                   {selected && <Check size={14} />}
                 </span>
@@ -138,7 +140,7 @@ export function GroupSchemeCards({
                 </span>
                 <ArrowRight size={15} aria-hidden="true" />
               </span>
-            </button>
+            </UiButton>
           );
         })}
       </div>
@@ -149,13 +151,13 @@ export function GroupSchemeCards({
           <p className="muted">
             Boshqa fan, sinf yoki kod bilan qidirib ko‘ring.
           </p>
-          <button
+          <UiButton
             type="button"
             className="text-button"
             onClick={() => onQuery("")}
           >
             Barcha sxemalarni ko‘rsatish
-          </button>
+          </UiButton>
         </div>
       )}
     </div>

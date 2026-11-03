@@ -1,4 +1,19 @@
 "use client";
+import {
+  StatCard as UiStatCard,
+  Button as UiButton,
+  Card as UiCard,
+  Input as UiInput,
+  PageHeader as UiPageHeader,
+  Select as UiSelect,
+  Table as UiTable,
+  TableCell as UiTableCell,
+  TableHeadCell as UiTableHeadCell,
+  TableRow as UiTableRow,
+  Tabs as UiTabs,
+  Tag as UiTag,
+} from "./compact-ui";
+
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Pencil, X, Upload } from "lucide-react";
@@ -36,11 +51,11 @@ function Badge({
   tone?: string;
 }) {
   return (
-    <span
+    <UiTag
       className={`${s.badge} ${tone === "red" ? s.redBadge : tone === "green" ? s.greenBadge : tone === "yellow" ? s.yellowBadge : ""}`}
     >
       {children}
-    </span>
+    </UiTag>
   );
 }
 function Bar({
@@ -164,7 +179,7 @@ export function TimetableAssignments() {
   }
   if (!data)
     return (
-      <section className={s.workspace}>
+      <section data-ui="workspace" className={s.workspace}>
         <p role={error ? "alert" : "status"} className={error ? s.error : ""}>
           {error || "Biriktirishlar yuklanmoqda…"}
         </p>
@@ -315,58 +330,79 @@ export function TimetableAssignments() {
           })
           .sort((a, b) => a.teacher.load - b.teacher.load)[0]
       : null;
+  const viewTabs = (
+    <UiTabs
+      as="div"
+      className={s.tabs}
+      role="tablist"
+      aria-label="Biriktirish ko‘rinishlari"
+    >
+      {[
+        ["MATRIX", "Sinf bo‘yicha (matritsa)"],
+        ["TEACHER", "O‘qituvchi bo‘yicha"],
+        ["RECORDS", "Biriktirish yozuvlari"],
+      ].map(([value, label]) => (
+        <UiButton
+          plain
+          key={value}
+          role="tab"
+          aria-selected={tab === value}
+          onClick={() => changeTab(value)}
+        >
+          {label}
+        </UiButton>
+      ))}
+    </UiTabs>
+  );
   return (
-    <section className={s.workspace} aria-busy={busy}>
-      <p className={s.breadcrumb}>
-        <Link href="/dashboard/schedule" aria-label="Ortga: dars jadvali">
-          <ArrowLeft size={15} />
-          Dars jadvali
-        </Link>{" "}
-        › Fan va o‘qituvchi biriktirish
-      </p>
-      <header className={s.heading}>
+    <section data-ui="workspace" className={s.workspace} aria-busy={busy}>
+      <UiPageHeader className={s.heading}>
         <div>
-          <h1>Fan va o‘qituvchi biriktirish</h1>
-          <p>
-            Kim qaysi sinfda qaysi fandan haftasiga necha soat dars beradi ·{" "}
-            <select
-              aria-label="Biriktirish o‘quv yili"
-              value={year}
-              onChange={(e) => {
-                setData(null);
-                setYear(e.target.value);
-                setAt("");
-                setLimit(25);
-              }}
-            >
-              {meta?.years.map((y) => (
-                <option value={y.id} key={y.id}>
-                  {y.name}
-                </option>
-              ))}
-            </select>
+          <p className={s.breadcrumb}>
+            <Link href="/dashboard/schedule" aria-label="Ortga: dars jadvali">
+              <ArrowLeft size={15} />
+              Dars jadvali
+            </Link>{" "}
+            › Fan va o‘qituvchi biriktirish
           </p>
+          <h1>Fan va o‘qituvchi biriktirish</h1>
         </div>
         <div className={s.actions}>
+          <UiSelect
+            aria-label="Biriktirish o‘quv yili"
+            value={year}
+            onChange={(e) => {
+              setData(null);
+              setYear(e.target.value);
+              setAt("");
+              setLimit(25);
+            }}
+          >
+            {meta?.years.map((y) => (
+              <option value={y.id} key={y.id}>
+                {y.name}
+              </option>
+            ))}
+          </UiSelect>
           {tab === "MATRIX" ? (
             <>
-              <button
+              <UiButton
                 className={s.secondary}
                 disabled={!data.editable}
                 onClick={() => setCopy(true)}
               >
                 O‘tgan yildan nusxa
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 className={s.secondary}
                 disabled={!data.editable}
                 onClick={() => setImport((v) => !v)}
               >
                 Excel import
-              </button>
+              </UiButton>
             </>
           ) : (
-            <button
+            <UiButton
               className={s.secondary}
               disabled={busy}
               onClick={() => {
@@ -381,37 +417,19 @@ export function TimetableAssignments() {
               }}
             >
               Eksport
-            </button>
+            </UiButton>
           )}
-          <button
+          <UiButton
             className={s.primary}
             disabled={!data.editable}
             onClick={() => setEdit({ classIds: [], subjectId: "" })}
           >
             + Biriktirish
-          </button>
+          </UiButton>
         </div>
-      </header>
-      <div
-        className={s.tabs}
-        role="tablist"
-        aria-label="Biriktirish ko‘rinishlari"
-      >
-        {[
-          ["MATRIX", "Sinf bo‘yicha (matritsa)"],
-          ["TEACHER", "O‘qituvchi bo‘yicha"],
-          ["RECORDS", "Biriktirish yozuvlari"],
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => changeTab(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      </UiPageHeader>
+      {tab !== "MATRIX" && viewTabs}
+
       {error && (
         <p role="alert" className={s.error}>
           {error}
@@ -425,35 +443,36 @@ export function TimetableAssignments() {
       {tab === "MATRIX" && (
         <>
           <div className={s.stats}>
-            <article className={s.card}>
+            <UiStatCard as="article" className={s.card}>
               <span>Biriktirilgan</span>
               <strong className={s.green}>
                 {done} <small>/ {needed.size}</small>
               </strong>
               <Bar value={done} max={needed.size} tone="green" />
-            </article>
-            <article className={`${s.card} ${s.redCard}`}>
+            </UiStatCard>
+            <UiStatCard as="article" className={`${s.card} ${s.redCard}`}>
               <span>Biriktirilmagan (fan va sinf)</span>
               <strong className={s.red}>{needed.size - done}</strong>
-            </article>
-            <article className={`${s.card} ${s.yellowCard}`}>
+            </UiStatCard>
+            <UiStatCard as="article" className={`${s.card} ${s.yellowCard}`}>
               <span>Yuklamasi oshgan o‘qituvchilar</span>
               <strong className={s.amber}>{overloaded.length}</strong>
-            </article>
-            <article className={s.card}>
+            </UiStatCard>
+            <UiStatCard as="article" className={s.card}>
               <span>Soat mos kelmaydi (reja ≠ biriktirish)</span>
               <strong>{mismatches}</strong>
-            </article>
+            </UiStatCard>
           </div>
-          <div className={s.card}>
-            <div className={s.matrixTools}>
+          <UiCard as="div" className={s.card}>
+            <div data-ui="filters" className={s.matrixTools}>
+              {viewTabs}
               <div className={s.actions}>
                 {[
                   ["ALL", "Hamma sinf"],
                   ["MISSING", "Biriktirilmagan bor"],
                   ["OVER", "Yuklama oshgan"],
                 ].map(([id, label]) => (
-                  <button
+                  <UiButton
                     key={id}
                     className={s.pill}
                     aria-pressed={quick === id}
@@ -463,9 +482,9 @@ export function TimetableAssignments() {
                     }}
                   >
                     {label}
-                  </button>
+                  </UiButton>
                 ))}
-                <select
+                <UiSelect
                   aria-label="Sinf bosqichi"
                   value={grade}
                   onChange={(e) => {
@@ -481,32 +500,23 @@ export function TimetableAssignments() {
                         {n}-sinflar
                       </option>
                     ))}
-                </select>
-              </div>
-              <div className={s.legend}>
-                <span>Biriktirilgan</span>
-                <span>Sinf guruhi</span>
-                <span>Daraja guruhi</span>
-                <span>Yo‘q yoki oshgan</span>
+                </UiSelect>
               </div>
             </div>
-            <div className={s.matrixScroll}>
-              <table
-                className={s.matrix}
-                style={{ minWidth: 85 + subjects.length * 140 }}
-              >
+            <div data-ui="table-scroll" className={s.matrixScroll}>
+              <UiTable kind="matrix" scroll={false} className={s.matrix}>
                 <thead>
-                  <tr>
-                    <th>Sinf</th>
+                  <UiTableRow>
+                    <UiTableHeadCell>Sinf</UiTableHeadCell>
                     {subjects.map((sub) => (
-                      <th key={sub.id}>{sub.name}</th>
+                      <UiTableHeadCell key={sub.id}>{sub.name}</UiTableHeadCell>
                     ))}
-                  </tr>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {classes.slice(0, limit).map((c) => (
-                    <tr key={c.id}>
-                      <th scope="row">{c.code}</th>
+                    <UiTableRow key={c.id}>
+                      <UiTableHeadCell scope="row">{c.code}</UiTableHeadCell>
                       {subjects.map((sub) => {
                         const key = c.id + ":" + sub.id,
                           ps = cells.get(key) ?? [],
@@ -532,8 +542,9 @@ export function TimetableAssignments() {
                             )
                             .map((c) => c.grade);
                         return (
-                          <td key={sub.id}>
-                            <button
+                          <UiTableCell key={sub.id}>
+                            <UiButton
+                              plain
                               aria-label={`${c.code} · ${sub.name} biriktirish`}
                               disabled={!data.editable}
                               className={`${s.cell} ${type === "INTERNAL_GROUP" ? s.groupCell : type === "LEVEL_GROUP" ? s.levelCell : ""} ${!p ? s.missingCell : ""} ${over ? s.overCell : ""}`}
@@ -588,26 +599,32 @@ export function TimetableAssignments() {
                                   </span>
                                 </>
                               )}
-                            </button>
-                          </td>
+                            </UiButton>
+                          </UiTableCell>
                         );
                       })}
-                    </tr>
+                    </UiTableRow>
                   ))}
                 </tbody>
-              </table>
+              </UiTable>
             </div>
             {classes.length > limit && (
-              <button
+              <UiButton
                 className={s.more}
                 onClick={() => setLimit((v) => v + 25)}
               >
                 ⋮ yana {classes.length - limit} ta sinf
-              </button>
+              </UiButton>
             )}
             {!classes.length && (
               <p className={s.empty}>Tanlangan shartlarga mos sinf yo‘q.</p>
             )}
+          </UiCard>
+          <div className={s.legend}>
+            <span>Biriktirilgan</span>
+            <span>Sinf guruhi</span>
+            <span>Daraja guruhi</span>
+            <span>Yo‘q yoki oshgan</span>
           </div>
           <p className={s.footnote}>
             Katakni bossangiz, “Fan va o‘qituvchi biriktirish” oynasi shu sinf
@@ -619,15 +636,15 @@ export function TimetableAssignments() {
       )}
       {tab === "TEACHER" && (
         <div className={s.teacherLayout}>
-          <div className={s.card}>
-            <div className={s.filters}>
-              <input
+          <UiCard as="div" className={s.card}>
+            <div data-ui="filters" className={s.filters}>
+              <UiInput
                 aria-label="O‘qituvchi qidirish"
                 placeholder="O‘qituvchi ismi bo‘yicha qidirish…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <select
+              <UiSelect
                 aria-label="O‘qituvchi fani"
                 value={subjectFilter}
                 onChange={(e) => setSubjectFilter(e.target.value)}
@@ -638,8 +655,8 @@ export function TimetableAssignments() {
                     {sub.name}
                   </option>
                 ))}
-              </select>
-              <select
+              </UiSelect>
+              <UiSelect
                 aria-label="O‘qituvchi yuklamasi"
                 value={loadFilter}
                 onChange={(e) => setLoadFilter(e.target.value)}
@@ -648,27 +665,31 @@ export function TimetableAssignments() {
                 <option value="OVER">Oshgan</option>
                 <option value="NORMAL">Me’yorida</option>
                 <option value="LOW">Kam</option>
-              </select>
+              </UiSelect>
             </div>
-            <div className={s.tableScroll}>
-              <table className={`${s.table} ${s.teacherTable}`}>
+            <div data-ui="table-scroll" className={s.tableScroll}>
+              <UiTable
+                kind="default"
+                scroll={false}
+                className={`${s.table} ${s.teacherTable}`}
+              >
                 <thead>
-                  <tr>
-                    <th>O‘qituvchi</th>
-                    <th>Haftalik yuklama</th>
-                    <th>Soat</th>
-                    <th>Holat</th>
-                  </tr>
+                  <UiTableRow>
+                    <UiTableHeadCell>O‘qituvchi</UiTableHeadCell>
+                    <UiTableHeadCell>Haftalik yuklama</UiTableHeadCell>
+                    <UiTableHeadCell>Soat</UiTableHeadCell>
+                    <UiTableHeadCell>Holat</UiTableHeadCell>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {teacherRows.slice(0, teacherLimit).map((t) => (
-                    <tr
+                    <UiTableRow
                       key={t.id}
                       className={chosen === t.id ? s.selectedRow : ""}
                       onClick={() => setChosen(t.id)}
                     >
-                      <td>
-                        <button
+                      <UiTableCell>
+                        <UiButton
                           className={s.teacherName}
                           onClick={() => setChosen(t.id)}
                           aria-pressed={chosen === t.id}
@@ -680,9 +701,9 @@ export function TimetableAssignments() {
                               .filter(Boolean)
                               .join(", ") || "Fan belgilanmagan"}
                           </small>
-                        </button>
-                      </td>
-                      <td>
+                        </UiButton>
+                      </UiTableCell>
+                      <UiTableCell>
                         <Bar
                           value={t.load}
                           max={t.limit}
@@ -694,13 +715,13 @@ export function TimetableAssignments() {
                                 : ""
                           }
                         />
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         <strong>
                           {t.load} / {t.limit}
                         </strong>
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         <Badge
                           tone={
                             t.load > t.limit
@@ -720,33 +741,33 @@ export function TimetableAssignments() {
                                 ? "Kam"
                                 : "Me’yorida"}
                         </Badge>
-                      </td>
-                    </tr>
+                      </UiTableCell>
+                    </UiTableRow>
                   ))}
                 </tbody>
-              </table>
+              </UiTable>
             </div>
             {teacherRows.length > teacherLimit ? (
-              <button
+              <UiButton
                 className={s.more}
                 onClick={() => setTeacherLimit((v) => v + 25)}
               >
                 ⋮ yana {teacherRows.length - teacherLimit} o‘qituvchi · me’yor:
                 haftasiga 18 soat (stavka)
-              </button>
+              </UiButton>
             ) : (
               <p className={s.centerNote}>Me’yor: haftasiga 18 soat (stavka)</p>
             )}
             {!teacherRows.length && (
               <p className={s.empty}>O‘qituvchi topilmadi.</p>
             )}
-          </div>
+          </UiCard>
           {selectedTeacher && (
             <aside
               className={s.teacherPanel}
               aria-label="O‘qituvchi biriktirishlari"
             >
-              <div className={s.cardHeading}>
+              <UiPageHeader level="card" as="div" className={s.cardHeading}>
                 <h2>{teachingShort(selectedTeacher)}</h2>
                 <Badge
                   tone={
@@ -762,7 +783,7 @@ export function TimetableAssignments() {
                       " soat"
                     : ""}
                 </Badge>
-              </div>
+              </UiPageHeader>
               <p className={s.muted}>
                 O‘qituvchi ·{" "}
                 {selectedTeacher.subjects
@@ -773,31 +794,35 @@ export function TimetableAssignments() {
                   ? " · sinf rahbari " + selectedTeacher.homeroom
                   : ""}
               </p>
-              <div className={s.tableScroll}>
-                <table className={s.table}>
+              <div data-ui="table-scroll" className={s.tableScroll}>
+                <UiTable kind="default" scroll={false} className={s.table}>
                   <thead>
-                    <tr>
-                      <th>Sinf</th>
-                      <th>Fan</th>
-                      <th>Soat</th>
-                      <th>Davr</th>
-                      <th />
-                    </tr>
+                    <UiTableRow>
+                      <UiTableHeadCell>Sinf</UiTableHeadCell>
+                      <UiTableHeadCell>Fan</UiTableHeadCell>
+                      <UiTableHeadCell>Soat</UiTableHeadCell>
+                      <UiTableHeadCell>Davr</UiTableHeadCell>
+                      <UiTableHeadCell />
+                    </UiTableRow>
                   </thead>
                   <tbody>
                     {selectedPlans.map((p) => (
-                      <tr key={p.id}>
-                        <td>
+                      <UiTableRow key={p.id}>
+                        <UiTableCell>
                           <strong>
                             {data.classes.find((c) => c.id === p.classId)?.code}
                           </strong>
-                        </td>
-                        <td>{subjectMap.get(p.subjectId)?.name}</td>
-                        <td>{p.weeklyHours}</td>
-                        <td className={s.muted}>{periodName(data, p)}</td>
-                        <td>
+                        </UiTableCell>
+                        <UiTableCell>
+                          {subjectMap.get(p.subjectId)?.name}
+                        </UiTableCell>
+                        <UiTableCell>{p.weeklyHours}</UiTableCell>
+                        <UiTableCell className={s.muted}>
+                          {periodName(data, p)}
+                        </UiTableCell>
+                        <UiTableCell>
                           <div className={s.rowActions}>
-                            <button
+                            <UiButton
                               className={s.iconButton}
                               disabled={!data.editable}
                               aria-label={`${p.id} biriktirishni tahrirlash`}
@@ -809,21 +834,21 @@ export function TimetableAssignments() {
                               }
                             >
                               <Pencil size={15} />
-                            </button>
-                            <button
+                            </UiButton>
+                            <UiButton
                               className={`${s.iconButton} ${s.red}`}
                               disabled={!data.editable}
                               aria-label={`${p.id} biriktirishni tugatish`}
                               onClick={() => setEnd(p)}
                             >
                               <X size={18} />
-                            </button>
+                            </UiButton>
                           </div>
-                        </td>
-                      </tr>
+                        </UiTableCell>
+                      </UiTableRow>
                     ))}
                   </tbody>
-                </table>
+                </UiTable>
               </div>
               {data.groups.some((g) =>
                 g.teachers.some(
@@ -859,7 +884,7 @@ export function TimetableAssignments() {
                 </p>
               )}
               <div className={s.actions}>
-                <button
+                <UiButton
                   className={s.secondary}
                   disabled={!data.editable}
                   onClick={() =>
@@ -871,8 +896,8 @@ export function TimetableAssignments() {
                   }
                 >
                   + Sinf qo‘shish
-                </button>
-                <button
+                </UiButton>
+                <UiButton
                   className={s.primary}
                   disabled={!recommendation || !data.editable}
                   onClick={() => {
@@ -885,7 +910,7 @@ export function TimetableAssignments() {
                   }}
                 >
                   Yuklamani qayta taqsimlash
-                </button>
+                </UiButton>
               </div>
               <p className={s.footnote}>
                 Chorak o‘rtasida o‘qituvchi almashsa, davr bo‘yicha yangi yozuv
@@ -896,15 +921,15 @@ export function TimetableAssignments() {
         </div>
       )}
       {tab === "RECORDS" && (
-        <div className={s.card}>
-          <div className={s.filters}>
-            <input
+        <UiCard as="div" className={s.card}>
+          <div data-ui="filters" className={s.filters}>
+            <UiInput
               placeholder="Sinf, fan yoki o‘qituvchi…"
               aria-label="Biriktirish yozuvlarini qidirish"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <select
+            <UiSelect
               value={subjectFilter}
               aria-label="Yozuv fani"
               onChange={(e) => setSubjectFilter(e.target.value)}
@@ -915,10 +940,10 @@ export function TimetableAssignments() {
                   {sub.name}
                 </option>
               ))}
-            </select>
+            </UiSelect>
             <label className={s.dateFilter}>
               Ko‘rish sanasi
-              <input
+              <UiInput
                 type="date"
                 value={at}
                 min={data.year.startDate.slice(0, 10)}
@@ -929,10 +954,10 @@ export function TimetableAssignments() {
               />
             </label>
           </div>
-          <div className={s.tableScroll}>
-            <table className={s.table}>
+          <div data-ui="table-scroll" className={s.tableScroll}>
+            <UiTable kind="default" scroll={false} className={s.table}>
               <thead>
-                <tr>
+                <UiTableRow>
                   {[
                     "Sinf",
                     "Fan",
@@ -942,43 +967,43 @@ export function TimetableAssignments() {
                     "Holat",
                     "Amallar",
                   ].map((h) => (
-                    <th key={h}>{h}</th>
+                    <UiTableHeadCell key={h}>{h}</UiTableHeadCell>
                   ))}
-                </tr>
+                </UiTableRow>
               </thead>
               <tbody>
                 {recordRows.slice(0, limit).map((p) => (
-                  <tr
+                  <UiTableRow
                     key={p.id}
                     className={
                       p.endDate.slice(0, 10) <= data.startDate ? s.dim : ""
                     }
                   >
-                    <td>
+                    <UiTableCell>
                       {data.classes.find((c) => c.id === p.classId)?.code ??
                         p.classCode ??
                         "—"}
-                    </td>
-                    <td>
+                    </UiTableCell>
+                    <UiTableCell>
                       {subjectMap.get(p.subjectId)?.name ??
                         p.subjectName ??
                         "—"}
-                    </td>
-                    <td>
+                    </UiTableCell>
+                    <UiTableCell>
                       {p.mode === "WHOLE_CLASS"
                         ? (teacherMap.get(p.teacherId ?? "")?.name ??
                           p.teacherName ??
                           "O‘qituvchi")
                         : "Guruhlarda belgilanadi"}
-                    </td>
-                    <td>{p.weeklyHours}</td>
-                    <td>
+                    </UiTableCell>
+                    <UiTableCell>{p.weeklyHours}</UiTableCell>
+                    <UiTableCell>
                       {teachingDate(p.startDate)} —{" "}
                       {p.startDate === p.endDate
                         ? "Tugatilgan"
                         : teachingDate(teachingEnd(p.endDate))}
-                    </td>
-                    <td>
+                    </UiTableCell>
+                    <UiTableCell>
                       <Badge tone={teachingActive(p, at) ? "green" : ""}>
                         {teachingActive(p, at)
                           ? "Faol"
@@ -986,10 +1011,10 @@ export function TimetableAssignments() {
                             ? "Rejalashtirilgan"
                             : "Tugagan"}
                       </Badge>
-                    </td>
-                    <td>
+                    </UiTableCell>
+                    <UiTableCell>
                       {p.mode === "WHOLE_CLASS" ? (
-                        <button
+                        <UiButton
                           className={s.textButton}
                           disabled={
                             !data.editable ||
@@ -1008,26 +1033,29 @@ export function TimetableAssignments() {
                           }
                         >
                           Tahrirlash
-                        </button>
+                        </UiButton>
                       ) : (
                         <Link href="/dashboard/groups/list">Guruhlar →</Link>
                       )}
-                    </td>
-                  </tr>
+                    </UiTableCell>
+                  </UiTableRow>
                 ))}
               </tbody>
-            </table>
+            </UiTable>
           </div>
           {recordRows.length > limit && (
-            <button className={s.more} onClick={() => setLimit((v) => v + 25)}>
+            <UiButton
+              className={s.more}
+              onClick={() => setLimit((v) => v + 25)}
+            >
               Keyingi 25 ta →
-            </button>
+            </UiButton>
           )}
           <p className={s.centerNote}>
             {Math.min(limit, recordRows.length)} / {recordRows.length} ta
             biriktirish
           </p>
-        </div>
+        </UiCard>
       )}
       <div ref={importRef} className={s.importAnchor}>
         {importing && (
@@ -1345,7 +1373,7 @@ function AssignmentDialog({
           </div>
           <div className={s.classPills}>
             <span className={s.gradeControl}>
-              <button
+              <UiButton
                 className={s.gradeShortcut}
                 type="button"
                 onClick={() =>
@@ -1360,8 +1388,8 @@ function AssignmentDialog({
                 }
               >
                 {grade}-sinflar
-              </button>
-              <select
+              </UiButton>
+              <UiSelect
                 aria-label="Biriktirish sinf bosqichi"
                 value={grade}
                 onChange={(e) => setGrade(e.target.value)}
@@ -1373,23 +1401,23 @@ function AssignmentDialog({
                       {n}-sinflar
                     </option>
                   ))}
-              </select>
+              </UiSelect>
             </span>
             {data.classes.map((c) => (
-              <button
+              <UiButton
                 type="button"
                 key={c.id}
                 aria-pressed={classIds.includes(c.id)}
                 onClick={() => selectClass(c.id)}
               >
                 {c.code}
-              </button>
+              </UiButton>
             ))}
           </div>
           <div className={s.twoFields}>
             <label className={s.field}>
               Fan
-              <select
+              <UiSelect
                 required
                 aria-label="Biriktirish fani"
                 value={subjectId}
@@ -1401,7 +1429,7 @@ function AssignmentDialog({
                     {su.name} · {su.code}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
             <div className={s.field}>
               Guruh turi
@@ -1415,14 +1443,14 @@ function AssignmentDialog({
                   ["INTERNAL_GROUP", "Sinf guruhi"],
                   ["LEVEL_GROUP", "Daraja"],
                 ].map(([id, label]) => (
-                  <button
+                  <UiButton
                     type="button"
                     key={id}
                     aria-pressed={mode === id}
                     onClick={() => setMode(id)}
                   >
                     {label}
-                  </button>
+                  </UiButton>
                 ))}
               </div>
             </div>
@@ -1487,7 +1515,7 @@ function AssignmentDialog({
                 >
                   {candidates.map((t, index) => (
                     <div key={t.id} className={s.candidateEntry}>
-                      <button
+                      <UiButton
                         type="button"
                         disabled={
                           !t.eligible || (split && t.id === secondTeacher)
@@ -1532,7 +1560,7 @@ function AssignmentDialog({
                             </strong>
                           </>
                         )}
-                      </button>
+                      </UiButton>
                       {!t.subjects.includes(subjectId) &&
                         data.canManageStaff && (
                           <Link
@@ -1573,7 +1601,7 @@ function AssignmentDialog({
                       ) && <Badge tone="green">Fan rejasidan</Badge>}
                     </span>
                     <span className={s.unitInput}>
-                      <input
+                      <UiInput
                         required
                         type="number"
                         aria-label="Har sinf haftalik soati"
@@ -1597,7 +1625,7 @@ function AssignmentDialog({
                         ...data.terms.map((t) => [t.id, t.name]),
                         ["CUSTOM", "Sana"],
                       ].map(([id, label]) => (
-                        <button
+                        <UiButton
                           type="button"
                           key={id}
                           disabled={
@@ -1622,7 +1650,7 @@ function AssignmentDialog({
                           }}
                         >
                           {label}
-                        </button>
+                        </UiButton>
                       ))}
                     </div>
                   </div>
@@ -1631,7 +1659,7 @@ function AssignmentDialog({
                   <div className={s.twoFields}>
                     <label className={s.field}>
                       Boshlanish sanasi
-                      <input
+                      <UiInput
                         type="date"
                         required
                         aria-label="Biriktirish boshlanish sanasi"
@@ -1643,7 +1671,7 @@ function AssignmentDialog({
                     </label>
                     <label className={s.field}>
                       Tugash sanasi
-                      <input
+                      <UiInput
                         type="date"
                         required
                         aria-label="Biriktirish tugash sanasi"
@@ -1655,7 +1683,7 @@ function AssignmentDialog({
                     </label>
                   </div>
                 )}
-                <button
+                <UiButton
                   type="button"
                   className={s.textButton}
                   onClick={() => setSplit((v) => !v)}
@@ -1664,12 +1692,12 @@ function AssignmentDialog({
                     ? "− Ikkinchi o‘qituvchini olib tashlash"
                     : "+ Soatni ikkinchi o‘qituvchi bilan bo‘lish"}{" "}
                   <span className={s.muted}>(masalan, 3 + 2)</span>
-                </button>
+                </UiButton>
                 {split && (
                   <div className={`${s.twoFields} ${s.splitBox}`}>
                     <label className={s.field}>
                       Ikkinchi o‘qituvchi
-                      <select
+                      <UiSelect
                         required
                         aria-label="Ikkinchi o‘qituvchi"
                         value={secondTeacher}
@@ -1683,11 +1711,11 @@ function AssignmentDialog({
                               {teachingShort(t)}
                             </option>
                           ))}
-                      </select>
+                      </UiSelect>
                     </label>
                     <label className={s.field}>
                       Ikkinchi o‘qituvchining soati
-                      <input
+                      <UiInput
                         type="number"
                         required
                         aria-label="Ikkinchi o‘qituvchi soati"
@@ -1816,7 +1844,7 @@ function AssignmentDialog({
                     ) : null;
                   })()}
                   <label className={s.check}>
-                    <input
+                    <UiInput
                       type="checkbox"
                       checked={ack}
                       onChange={(e) => setAck(e.target.checked)}
@@ -1845,7 +1873,7 @@ function AssignmentDialog({
                     .join("; ")}
                   . Biriktirish: har sinfga {hours} soat.
                   <label className={s.check}>
-                    <input
+                    <UiInput
                       type="checkbox"
                       checked={updatePlan}
                       onChange={(e) => setUpdatePlan(e.target.checked)}
@@ -1882,16 +1910,16 @@ function AssignmentDialog({
           )}
         </fieldset>
         <footer className={s.formActions}>
-          <button
+          <UiButton
             type="button"
             className={s.secondary}
             disabled={busy}
             onClick={close}
           >
             Bekor qilish
-          </button>
+          </UiButton>
           {mode === "WHOLE_CLASS" && (
-            <button
+            <UiButton
               className={s.primary}
               disabled={
                 busy ||
@@ -1902,7 +1930,7 @@ function AssignmentDialog({
               }
             >
               {busy ? "Saqlanmoqda…" : "Biriktirish"}
-            </button>
+            </UiButton>
           )}
         </footer>
       </form>
@@ -1963,7 +1991,7 @@ function EndAssignment({
         </p>
         <label className={s.field}>
           Amal qilmaydigan birinchi sana
-          <input
+          <UiInput
             type="date"
             required
             min={data.startDate}
@@ -1978,17 +2006,17 @@ function EndAssignment({
           </p>
         )}
         <footer className={s.formActions}>
-          <button
+          <UiButton
             className={s.secondary}
             type="button"
             disabled={busy}
             onClick={close}
           >
             Ortga
-          </button>
-          <button className={s.primary} disabled={busy}>
+          </UiButton>
+          <UiButton className={s.primary} disabled={busy}>
             Biriktirishni tugatish
-          </button>
+          </UiButton>
         </footer>
       </form>
     </Dialog>
@@ -2009,24 +2037,24 @@ function AssignmentImport({
     [busy, setBusy] = useState(false);
   return (
     <section className={s.importCard}>
-      <div className={s.cardHeading}>
+      <UiPageHeader level="card" as="div" className={s.cardHeading}>
         <h2>Excel orqali biriktirish</h2>
-        <button
+        <UiButton
           className={s.iconButton}
           aria-label="Importni yopish"
           disabled={busy}
           onClick={close}
         >
           <X size={20} />
-        </button>
-      </div>
+        </UiButton>
+      </UiPageHeader>
       <p className={s.muted}>
         Namunadagi sinf, fan va xodim kodlaridan foydalaning. Sana YYYY-MM-DD
         shaklida; 200 qatorgacha. Formulalar va makroslar qabul qilinmaydi.
         Avval natija ko‘rsatiladi, tasdiqlamaguncha biriktirish yaratilmaydi.
       </p>
       <div className={s.actions}>
-        <button
+        <UiButton
           className={s.secondary}
           disabled={busy}
           onClick={() =>
@@ -2038,11 +2066,11 @@ function AssignmentImport({
           }
         >
           Excel namunasini yuklab olish
-        </button>
+        </UiButton>
         <label className={s.uploadLabel}>
           <Upload size={18} />
           {file?.name ?? "Excel faylini tanlash"}
-          <input
+          <UiInput
             type="file"
             aria-label="Biriktirish Excel fayli"
             accept=".xlsx"
@@ -2063,7 +2091,7 @@ function AssignmentImport({
             }}
           />
         </label>
-        <button
+        <UiButton
           className={s.primary}
           disabled={!file || busy}
           onClick={async () => {
@@ -2087,7 +2115,7 @@ function AssignmentImport({
           }}
         >
           {busy ? "Tekshirilmoqda…" : "Tekshirish"}
-        </button>
+        </UiButton>
       </div>
     </section>
   );
@@ -2141,7 +2169,7 @@ function CopyAssignments({
         </p>
         <label className={s.field}>
           Manba o‘quv yili
-          <select
+          <UiSelect
             required
             value={source}
             onChange={(e) => setSource(e.target.value)}
@@ -2151,11 +2179,11 @@ function CopyAssignments({
                 {y.name}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </label>
         <label className={s.field}>
           Sinflarni moslashtirish
-          <select
+          <UiSelect
             aria-label="Nusxalash sinf tartibi"
             value={mapping}
             onChange={(e) => setMapping(e.target.value)}
@@ -2164,7 +2192,7 @@ function CopyAssignments({
             <option value="NEXT_GRADE">
               O‘quvchilar bilan davom (5A → 6A)
             </option>
-          </select>
+          </UiSelect>
         </label>
         {!previous.length && (
           <p className={s.warning}>Oldingi o‘quv yili topilmadi.</p>
@@ -2175,17 +2203,17 @@ function CopyAssignments({
           </p>
         )}
         <footer className={s.formActions}>
-          <button
+          <UiButton
             type="button"
             className={s.secondary}
             disabled={busy}
             onClick={close}
           >
             Bekor qilish
-          </button>
-          <button className={s.primary} disabled={busy || !source}>
+          </UiButton>
+          <UiButton className={s.primary} disabled={busy || !source}>
             {busy ? "Tekshirilmoqda…" : "Natijani ko‘rish"}
-          </button>
+          </UiButton>
         </footer>
       </form>
     </Dialog>
@@ -2233,28 +2261,28 @@ function JobDialog({
           {job.rows.length} ta biriktirish · {job.issues.length} ta xato ·
           muddati 15 daqiqa
         </p>
-        <div className={s.tableScroll}>
-          <table className={s.table}>
+        <div data-ui="table-scroll" className={s.tableScroll}>
+          <UiTable kind="default" scroll={false} className={s.table}>
             <thead>
-              <tr>
-                <th>Sinf</th>
-                <th>Fan</th>
-                <th>O‘qituvchi · soat</th>
-                <th>Davr</th>
-              </tr>
+              <UiTableRow>
+                <UiTableHeadCell>Sinf</UiTableHeadCell>
+                <UiTableHeadCell>Fan</UiTableHeadCell>
+                <UiTableHeadCell>O‘qituvchi · soat</UiTableHeadCell>
+                <UiTableHeadCell>Davr</UiTableHeadCell>
+              </UiTableRow>
             </thead>
             <tbody>
               {job.rows.map((r, i) => (
-                <tr key={i}>
-                  <td>
+                <UiTableRow key={i}>
+                  <UiTableCell>
                     {r.classIds
                       .map((id) => data.classes.find((c) => c.id === id)?.code)
                       .join(", ")}
-                  </td>
-                  <td>
+                  </UiTableCell>
+                  <UiTableCell>
                     {data.subjects.find((s) => s.id === r.subjectId)?.name}
-                  </td>
-                  <td>
+                  </UiTableCell>
+                  <UiTableCell>
                     {r.parts
                       .map(
                         (p) =>
@@ -2264,14 +2292,14 @@ function JobDialog({
                           p.hours,
                       )
                       .join(" + ")}
-                  </td>
-                  <td>
+                  </UiTableCell>
+                  <UiTableCell>
                     {teachingDate(r.startDate)} — {teachingDate(r.endDate)}
-                  </td>
-                </tr>
+                  </UiTableCell>
+                </UiTableRow>
               ))}
             </tbody>
-          </table>
+          </UiTable>
         </div>
         {job.issues.map((issue, i) => (
           <p className={s.error} key={i}>
@@ -2285,7 +2313,7 @@ function JobDialog({
               .map((id) => data.teachers.find((t) => t.id === id)?.name)
               .join(", ")}
             <label className={s.check}>
-              <input
+              <UiInput
                 type="checkbox"
                 checked={ack}
                 onChange={(e) => setAck(e.target.checked)}
@@ -2304,15 +2332,15 @@ function JobDialog({
           </p>
         )}
         <footer className={s.formActions}>
-          <button
+          <UiButton
             className={s.secondary}
             type="button"
             disabled={busy}
             onClick={close}
           >
             Bekor qilish
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             className={s.primary}
             disabled={
               busy ||
@@ -2322,7 +2350,7 @@ function JobDialog({
             }
           >
             {busy ? "Saqlanmoqda…" : "Tasdiqlab saqlash"}
-          </button>
+          </UiButton>
         </footer>
       </form>
     </Dialog>

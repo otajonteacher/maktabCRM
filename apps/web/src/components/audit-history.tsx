@@ -1,4 +1,6 @@
 'use client';
+import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Pagination as UiPagination, Select as UiSelect } from "./compact-ui";
+
 import {FormEvent, useEffect, useState} from 'react';
 import {ChevronLeft, ChevronRight, Filter, RefreshCw} from 'lucide-react';
 import {Button} from '@/components/button';
@@ -29,17 +31,17 @@ export function AuditHistory() {
   }, [filters, cursors, revision]);
   function submit(e: FormEvent) {e.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) {setError('Boshlanish sanasi tugash sanasidan keyin bo‘lmasin.'); return;} setBusy(true); setFilters({...draft}); setCursors([null]);}
   function reset() {setBusy(true); setDraft(emptyFilters); setFilters({...emptyFilters}); setCursors([null]);}
-  return <section className="card audit-history">
-    <div className="card-heading"><div><h2>Barcha o‘zgarishlar</h2><p className="muted">Maktab vaqti bo‘yicha · Har sahifada 20 tagacha yozuv</p></div><Button secondary disabled={busy} onClick={() => {setBusy(true); setCursors([null]); setRevision(value => value + 1);}}><RefreshCw size={16}/>Yangilash</Button></div>
-    <form className="audit-filters" onSubmit={submit}>
-      <label>Boshlanish sanasi<input type="date" min="2000-01-01" max="2099-12-31" value={draft.from} onChange={e => setDraft({...draft, from: e.target.value})}/></label>
-      <label>Tugash sanasi<input type="date" min="2000-01-01" max="2099-12-31" value={draft.to} onChange={e => setDraft({...draft, to: e.target.value})}/></label>
-      <label>Foydalanuvchi<select aria-label="Foydalanuvchi" value={draft.actorId} onChange={e => setDraft({...draft, actorId: e.target.value})}><option value="">Barchasi</option>{actors.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}</select></label>
-      <label>Amal<select aria-label="Amal" value={draft.action} onChange={e => setDraft({...draft, action: e.target.value})}><option value="">Barcha amallar</option>{Object.entries(actionNames).map(([action, name]) => <option key={action} value={action}>{name}</option>)}</select></label>
-      <div className="filter-actions"><Button disabled={busy}><Filter size={16}/>Filtrlash</Button><button type="button" className="text-button" onClick={reset} disabled={busy}>Tozalash</button></div>
+  return <UiCard as="section" className="card audit-history">
+    <UiPageHeader level="card" as="div" className="card-heading"><div><h2>Barcha o‘zgarishlar</h2><p className="muted">Maktab vaqti bo‘yicha · Har sahifada 20 tagacha yozuv</p></div><Button secondary disabled={busy} onClick={() => {setBusy(true); setCursors([null]); setRevision(value => value + 1);}}><RefreshCw size={16}/>Yangilash</Button></UiPageHeader>
+    <form data-ui="filters" className="audit-filters" onSubmit={submit}>
+      <label>Boshlanish sanasi<UiInput type="date" min="2000-01-01" max="2099-12-31" value={draft.from} onChange={e => setDraft({...draft, from: e.target.value})}/></label>
+      <label>Tugash sanasi<UiInput type="date" min="2000-01-01" max="2099-12-31" value={draft.to} onChange={e => setDraft({...draft, to: e.target.value})}/></label>
+      <label>Foydalanuvchi<UiSelect aria-label="Foydalanuvchi" value={draft.actorId} onChange={e => setDraft({...draft, actorId: e.target.value})}><option value="">Barchasi</option>{actors.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}</UiSelect></label>
+      <label>Amal<UiSelect aria-label="Amal" value={draft.action} onChange={e => setDraft({...draft, action: e.target.value})}><option value="">Barcha amallar</option>{Object.entries(actionNames).map(([action, name]) => <option key={action} value={action}>{name}</option>)}</UiSelect></label>
+      <div className="filter-actions"><Button disabled={busy}><Filter size={16}/>Filtrlash</Button><UiButton type="button" className="text-button" onClick={reset} disabled={busy}>Tozalash</UiButton></div>
     </form>
     {error && <p role="alert" className="alert error">{error}</p>}
     <div aria-busy={busy}>{busy ? <p className="empty" role="status">Tarix yuklanmoqda…</p> : <AuditTable items={page.items} full/>}</div>
-    <div className="pagination"><p className="muted" aria-live="polite">{cursors.length}-sahifa · {busy ? '…' : page.items.length} ta yozuv</p><div><Button secondary disabled={busy || cursors.length === 1} onClick={() => {setBusy(true); setCursors(value => value.slice(0, -1));}}><ChevronLeft size={16}/>Oldingi</Button><Button secondary disabled={busy || !page.nextCursor} onClick={() => {setBusy(true); setCursors(value => [...value, page.nextCursor]);}}>Keyingi<ChevronRight size={16}/></Button></div></div>
-  </section>;
+    <UiPagination as="div" className="pagination"><p className="muted" aria-live="polite">{cursors.length}-sahifa · {busy ? '…' : page.items.length} ta yozuv</p><div><Button secondary disabled={busy || cursors.length === 1} onClick={() => {setBusy(true); setCursors(value => value.slice(0, -1));}}><ChevronLeft size={16}/>Oldingi</Button><Button secondary disabled={busy || !page.nextCursor} onClick={() => {setBusy(true); setCursors(value => [...value, page.nextCursor]);}}>Keyingi<ChevronRight size={16}/></Button></div></UiPagination>
+  </UiCard>;
 }

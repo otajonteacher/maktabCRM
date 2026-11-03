@@ -1,4 +1,6 @@
 "use client";
+import { StatCard as UiStatCard, Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Pagination as UiPagination, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tabs as UiTabs, Tag as UiTag, Textarea as UiTextarea } from "./compact-ui";
+
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -47,12 +49,12 @@ const message = (e: unknown) =>
 export function SubstitutionWorkspace({ name }: { name: string }) {
   return (
     <div className="journal-personal">
-      <header className="topbar">
+      <UiPageHeader level="topbar" className="topbar">
         <strong>MaktabCRM</strong>
         <span>{name}</span>
         <Link href="/dashboard">Kabinet</Link>
         <Link href="/dashboard/inbox">Xabarlar</Link>
-        <button
+        <UiButton
           aria-label="Tizimdan chiqish"
           onClick={() =>
             void api("/auth/logout", ttPost({})).then(() =>
@@ -61,8 +63,8 @@ export function SubstitutionWorkspace({ name }: { name: string }) {
           }
         >
           <LogOut size={18} />
-        </button>
-      </header>
+        </UiButton>
+      </UiPageHeader>
       <main>
         <Substitutions />
       </main>
@@ -256,35 +258,35 @@ export function Substitutions() {
   }
   function pager(total: number, hasNext: boolean) {
     return (
-      <footer className={s.pagination}>
+      <UiPagination as="footer" className={s.pagination}>
         <span>
           {total ? (page - 1) * 25 + 1 : 0}–{Math.min(page * 25, total)} /{" "}
           {total} {tab === "ABSENCES" ? "yo‘qlik" : "zamena"}
         </span>
         <div>
           {page > 1 && (
-            <button
+            <UiButton
               className={s.secondary}
               disabled={busy}
               onClick={() => setPage((p) => p - 1)}
             >
               Oldingi
-            </button>
+            </UiButton>
           )}
-          <button
+          <UiButton
             className={s.secondary}
             disabled={!hasNext || busy}
             onClick={() => setPage((p) => p + 1)}
           >
             Keyingi 25 ta <ChevronRight size={15} />
-          </button>
+          </UiButton>
         </div>
-      </footer>
+      </UiPagination>
     );
   }
   if (!access)
     return (
-      <section className={s.workspace}>
+      <section data-ui="workspace" className={s.workspace}>
         <p role={error ? "alert" : "status"} className={error ? s.error : ""}>
           {error || "Zamena bo‘limi yuklanmoqda…"}
         </p>
@@ -294,13 +296,13 @@ export function Substitutions() {
     return access.personal ? (
       <MySubstitutions />
     ) : (
-      <section className={s.workspace}>
+      <section data-ui="workspace" className={s.workspace}>
         <p className={s.error}>Bu bo‘lim uchun ruxsat yo‘q.</p>
       </section>
     );
   const selectedGroup = day?.groups.find((g) => g.id === selected?.absenceId);
   return (
-    <section className={s.workspace} aria-busy={busy}>
+    <section data-ui="workspace" className={s.workspace} aria-busy={busy}>
       <p className={s.breadcrumb}>
         <Link href="/dashboard/schedule" aria-label="Ortga: dars jadvali">
           <ArrowLeft size={15} />
@@ -308,29 +310,29 @@ export function Substitutions() {
         </Link>
         <span>›</span>Dars almashtirish
       </p>
-      <header className={s.heading}>
+      <UiPageHeader className={s.heading}>
         <h1>Dars almashtirish</h1>
         <div className={s.actions}>
           {tab === "DAY" && access.manage && (
             <>
-              <button
+              <UiButton
                 className={s.secondary}
                 disabled={busy || !day}
                 onClick={() => window.print()}
               >
                 Zamena varag‘ini chop etish
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 className={s.secondary}
                 disabled={busy || !day?.stats.unresolved}
                 onClick={() => void automatic()}
               >
                 Hammasiga avtomatik tanlash
-              </button>
+              </UiButton>
             </>
           )}
           {tab === "REPORT" ? (
-            <button
+            <UiButton
               className={s.secondary}
               disabled={busy || !report}
               onClick={() =>
@@ -348,25 +350,25 @@ export function Substitutions() {
               }
             >
               Eksport
-            </button>
+            </UiButton>
           ) : (
             access.manage && (
-              <button
+              <UiButton
                 className={s.primary}
                 disabled={busy || !meta}
                 onClick={() => setForm("NEW")}
               >
                 + Yo‘qlik qo‘shish
-              </button>
+              </UiButton>
             )
           )}
         </div>
-      </header>
+      </UiPageHeader>
       <p className={s.printDate}>
         {date.split("-").reverse().join(".")} · Bir kunlik zamena varag‘i
       </p>
       <div className={s.tabbar}>
-        <div className={s.tabs} role="tablist" aria-label="Zamena bo‘limlari">
+        <UiTabs as="div" className={s.tabs} role="tablist" aria-label="Zamena bo‘limlari">
           {(access.manage
             ? [
                 ["DAY", "Kun bo‘yicha"],
@@ -375,19 +377,19 @@ export function Substitutions() {
               ]
             : [["REPORT", "Hisobot"]]
           ).map(([id, label]) => (
-            <button
+            <UiButton plain
               key={id}
               role="tab"
               aria-selected={tab === id}
               onClick={() => changeTab(id)}
             >
               {label}
-            </button>
+            </UiButton>
           ))}
-        </div>
+        </UiTabs>
         {tab === "DAY" ? (
           <div className={s.datebar}>
-            <button
+            <UiButton
               aria-label="Oldingi kun"
               className={s.secondary}
               onClick={() => {
@@ -396,7 +398,7 @@ export function Substitutions() {
               }}
             >
               <ChevronLeft size={18} />
-            </button>
+            </UiButton>
             <FilterPopover
               label={
                 (date === subToday() ? "Bugun · " : "") +
@@ -416,7 +418,7 @@ export function Substitutions() {
             >
               <label className={s.field}>
                 Sana
-                <input
+                <UiInput
                   type="date"
                   aria-label="Zamena sanasi"
                   value={date}
@@ -428,7 +430,7 @@ export function Substitutions() {
                   }}
                 />
               </label>
-              <button
+              <UiButton
                 className={s.secondary}
                 onClick={() => {
                   setDate(subToday());
@@ -436,9 +438,9 @@ export function Substitutions() {
                 }}
               >
                 Bugun
-              </button>
+              </UiButton>
             </FilterPopover>
-            <button
+            <UiButton
               aria-label="Keyingi kun"
               className={s.secondary}
               onClick={() => {
@@ -447,7 +449,7 @@ export function Substitutions() {
               }}
             >
               <ChevronRight size={18} />
-            </button>
+            </UiButton>
           </div>
         ) : tab === "REPORT" ? (
           <div className={s.actions}>
@@ -471,7 +473,7 @@ export function Substitutions() {
                 }{" "}
                 {date.slice(0, 4)} <span aria-hidden="true">⌄</span>
               </span>
-              <input
+              <UiInput
                 type="month"
                 aria-label="Hisobot oyi"
                 value={date.slice(0, 7)}
@@ -485,7 +487,7 @@ export function Substitutions() {
             </label>
             {meta && (
               <>
-                <select
+                <UiSelect
                   aria-label="Hisobot sinfi"
                   value={classId}
                   onChange={(e) => {
@@ -499,11 +501,11 @@ export function Substitutions() {
                       {c.code}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </>
             )}
             {access.manage && (
-              <select
+              <UiSelect
                 aria-label="Zamena holati"
                 value={status}
                 onChange={(e) => {
@@ -517,7 +519,7 @@ export function Substitutions() {
                     {subStatuses[k]}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             )}
           </div>
         ) : null}
@@ -543,13 +545,13 @@ export function Substitutions() {
                   ["Hal qilingan", day.stats.resolved, s.green],
                   ["Hal qilinmagan", day.stats.unresolved, s.red],
                 ].map(([label, value, tone]) => (
-                  <article
+                  <UiStatCard as="article"
                     className={`${s.card} ${tone === s.red ? s.redCard : ""}`}
                     key={String(label)}
                   >
                     <span>{label}</span>
                     <strong className={String(tone)}>{value}</strong>
-                  </article>
+                  </UiStatCard>
                 ))}
               </div>
               {day.reminder.count > 0 && (
@@ -562,7 +564,7 @@ export function Substitutions() {
               <div
                 className={`${s.dailyLayout} ${selected ? s.withPanel : ""}`}
               >
-                <div className={`${s.card} ${s.dailyList}`}>
+                <UiCard as="div" className={`${s.card} ${s.dailyList}`}>
                   {!day.groups.some((g) => g.lessons.length) ? (
                     <div className={s.empty}>
                       Bu sana uchun zamena kerak bo‘lgan dars yo‘q. Yo‘qlik
@@ -574,7 +576,7 @@ export function Substitutions() {
                       .filter((g) => g.lessons.length)
                       .map((g) => (
                         <article key={g.id} className={s.teacherGroup}>
-                          <header className={s.groupHeading}>
+                          <UiPageHeader className={s.groupHeading}>
                             <span className={s.avatar}>
                               {g.teacher
                                 .split(" ")
@@ -610,7 +612,7 @@ export function Substitutions() {
                                 </Badge>
                               )}
                             </div>
-                          </header>
+                          </UiPageHeader>
                           {g.lessons.map((l) => (
                             <div
                               key={l.sourceId}
@@ -648,7 +650,7 @@ export function Substitutions() {
                               <div className={s.rowActions}>
                                 {l.substitution &&
                                 l.substitution.status !== "DRAFT" ? (
-                                  <button
+                                  <UiButton
                                     className={s.statusButton}
                                     aria-label={
                                       l.scopeName +
@@ -659,17 +661,17 @@ export function Substitutions() {
                                     onClick={() => setSelected(l)}
                                   >
                                     <Badge tone="green">✓ Hal</Badge>
-                                  </button>
+                                  </UiButton>
                                 ) : l.substitution ? (
-                                  <button
+                                  <UiButton
                                     className={s.confirm}
                                     disabled={busy}
                                     onClick={() => setSelected(l)}
                                   >
                                     Tasdiqlash
-                                  </button>
+                                  </UiButton>
                                 ) : (
-                                  <button
+                                  <UiButton
                                     className={
                                       selected?.sourceId === l.sourceId
                                         ? s.dark
@@ -681,7 +683,7 @@ export function Substitutions() {
                                     {selected?.sourceId === l.sourceId
                                       ? "Tanlanmoqda…"
                                       : "Zamena tanlash"}
-                                  </button>
+                                  </UiButton>
                                 )}
                               </div>
                             </div>
@@ -689,7 +691,7 @@ export function Substitutions() {
                         </article>
                       ))
                   )}
-                </div>
+                </UiCard>
                 {selected && meta && (
                   <SelectionPanel
                     key={
@@ -729,9 +731,9 @@ export function Substitutions() {
       )}
       {tab === "ABSENCES" && (
         <>
-          <div className={s.card}>
-            <div className={s.filters}>
-              <input
+          <UiCard as="div" className={s.card}>
+            <div data-ui="filters" className={s.filters}>
+              <UiInput
                 aria-label="Xodim ismi bo‘yicha qidirish"
                 placeholder="Xodim ismi bo‘yicha qidirish…"
                 value={q}
@@ -740,7 +742,7 @@ export function Substitutions() {
                   setPage(1);
                 }}
               />
-              <select
+              <UiSelect
                 aria-label="Yo‘qlik sababi"
                 value={reason}
                 onChange={(e) => {
@@ -754,7 +756,7 @@ export function Substitutions() {
                     {label}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
               <FilterPopover
                 label={
                   from || to
@@ -765,7 +767,7 @@ export function Substitutions() {
                 <div className={s.twoFields}>
                   <label className={s.field}>
                     Sanadan{" "}
-                    <input
+                    <UiInput
                       type="date"
                       aria-label="Yo‘qlik sanadan"
                       value={from}
@@ -777,7 +779,7 @@ export function Substitutions() {
                   </label>
                   <label className={s.field}>
                     Sanagacha{" "}
-                    <input
+                    <UiInput
                       type="date"
                       aria-label="Yo‘qlik sanagacha"
                       min={from || undefined}
@@ -789,7 +791,7 @@ export function Substitutions() {
                     />
                   </label>
                 </div>
-                <button
+                <UiButton
                   className={s.secondary}
                   onClick={() => {
                     setFrom("");
@@ -798,9 +800,9 @@ export function Substitutions() {
                   }}
                 >
                   Sanalarni tozalash
-                </button>
+                </UiButton>
               </FilterPopover>
-              <select
+              <UiSelect
                 aria-label="Yo‘qlik holati"
                 value={status}
                 onChange={(e) => {
@@ -816,12 +818,12 @@ export function Substitutions() {
                       : (subStatuses[k] ?? "Yakunlangan")}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </div>
-            <div className={s.tableScroll}>
-              <table className={s.table}>
+            <div data-ui="table-scroll" className={s.tableScroll}>
+              <UiTable kind="default" scroll={false} className={s.table}>
                 <thead>
-                  <tr>
+                  <UiTableRow>
                     {[
                       "Xodim",
                       "Sabab",
@@ -832,13 +834,13 @@ export function Substitutions() {
                       "Hujjat",
                       "",
                     ].map((h) => (
-                      <th key={h}>{h}</th>
+                      <UiTableHeadCell key={h}>{h}</UiTableHeadCell>
                     ))}
-                  </tr>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {absences?.items.map((a) => (
-                    <tr
+                    <UiTableRow
                       key={a.id}
                       className={
                         ["COMPLETED", "CANCELLED"].includes(a.status)
@@ -846,14 +848,14 @@ export function Substitutions() {
                           : ""
                       }
                     >
-                      <td>
+                      <UiTableCell>
                         <strong>{a.teacher}</strong>
                         <small>{a.subjects}</small>
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         <Badge>{subReasons[a.reason]}</Badge>
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         {subDate(a.startDate)}
                         {a.startDate !== a.endDate
                           ? " – " + subDate(a.endDate)
@@ -861,10 +863,10 @@ export function Substitutions() {
                         {!!a.ordinals.length && (
                           <small>{a.ordinals.join(", ")}-darslar</small>
                         )}
-                      </td>
-                      <td>{a.days}</td>
-                      <td>{a.count} ta</td>
-                      <td className={s.progressCell}>
+                      </UiTableCell>
+                      <UiTableCell>{a.days}</UiTableCell>
+                      <UiTableCell>{a.count} ta</UiTableCell>
+                      <UiTableCell className={s.progressCell}>
                         <Progress value={a.resolved} total={a.count} />
                         <small>
                           {a.status === "PENDING"
@@ -873,20 +875,20 @@ export function Substitutions() {
                               ? "Bekor qilingan"
                               : `${a.resolved} / ${a.count} ${a.status === "COMPLETED" ? "· yakunlangan" : "hal qilingan"}`}
                         </small>
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         {a.hasDocument ? (
-                          <button
+                          <UiButton
                             className={s.linkButton}
                             onClick={() => void openDocument(a.id, setError)}
                           >
                             Hujjat ↗
-                          </button>
+                          </UiButton>
                         ) : (
                           "—"
                         )}
-                      </td>
-                      <td>
+                      </UiTableCell>
+                      <UiTableCell>
                         <FilterPopover
                           label={a.teacher + ": amallar"}
                           menu
@@ -895,7 +897,7 @@ export function Substitutions() {
                           )}
                         >
                           {a.status === "PENDING" && (
-                            <button
+                            <UiButton
                               className={s.mini}
                               disabled={busy}
                               onClick={() =>
@@ -912,18 +914,18 @@ export function Substitutions() {
                               }
                             >
                               Tasdiqlash
-                            </button>
+                            </UiButton>
                           )}
                           {!["CANCELLED", "COMPLETED"].includes(a.status) && (
                             <>
-                              <button
+                              <UiButton
                                 className={s.mini}
                                 disabled={busy}
                                 onClick={() => setForm(a)}
                               >
                                 Tahrirlash
-                              </button>
-                              <button
+                              </UiButton>
+                              <UiButton
                                 className={s.mini}
                                 disabled={busy}
                                 onClick={() =>
@@ -936,15 +938,15 @@ export function Substitutions() {
                                 }
                               >
                                 Bekor qilish
-                              </button>
+                              </UiButton>
                             </>
                           )}
                         </FilterPopover>
-                      </td>
-                    </tr>
+                      </UiTableCell>
+                    </UiTableRow>
                   ))}
                 </tbody>
-              </table>
+              </UiTable>
             </div>
             {!absences ? (
               <p role="status">Yo‘qliklar yuklanmoqda…</p>
@@ -953,7 +955,7 @@ export function Substitutions() {
             ) : (
               pager(absences.total, absences.hasNext)
             )}
-          </div>
+          </UiCard>
           <p className={s.footnote}>
             Yo‘qlik qisqartirilsa yoki bekor qilinsa, qaytishdan keyingi
             zamenalar bekor qilinadi va tegishli kabinetlarga xabar yoziladi.
@@ -978,22 +980,22 @@ export function Substitutions() {
                     "",
                   ],
                 ].map(([label, value, tone]) => (
-                  <article key={String(label)} className={s.card}>
+                  <UiStatCard as="article" key={String(label)} className={s.card}>
                     <span>{label}</span>
                     <strong
                       className={`${tone} ${typeof value === "string" ? s.smallStat : ""}`}
                     >
                       {value}
                     </strong>
-                  </article>
+                  </UiStatCard>
                 ))}
               </div>
-              <div className={s.card}>
-                <div className={s.cardHeading}>
+              <UiCard as="div" className={s.card}>
+                <UiPageHeader level="card" as="div" className={s.cardHeading}>
                   <h2>O‘qituvchilar bo‘yicha hisobot</h2>
                   <div className={s.reportTools}>
                     {meta && (
-                      <select
+                      <UiSelect
                         aria-label="Hisobot o‘qituvchisi"
                         value={teacher}
                         onChange={(e) => {
@@ -1007,15 +1009,15 @@ export function Substitutions() {
                             {t.name}
                           </option>
                         ))}
-                      </select>
+                      </UiSelect>
                     )}
                     <span>Ish haqi va KPI uchun asos</span>
                   </div>
-                </div>
-                <div className={s.tableScroll}>
-                  <table className={`${s.table} ${s.teacherReport}`}>
+                </UiPageHeader>
+                <div data-ui="table-scroll" className={s.tableScroll}>
+                  <UiTable kind="default" scroll={false} className={`${s.table} ${s.teacherReport}`}>
                     <thead>
-                      <tr>
+                      <UiTableRow>
                         {[
                           "O‘qituvchi",
                           "Taqsimot",
@@ -1024,17 +1026,17 @@ export function Substitutions() {
                           "Jami soat",
                           "Qo‘shimcha to‘lov",
                         ].map((h) => (
-                          <th key={h}>{h}</th>
+                          <UiTableHeadCell key={h}>{h}</UiTableHeadCell>
                         ))}
-                      </tr>
+                      </UiTableRow>
                     </thead>
                     <tbody>
                       {report.teachers.map((t) => (
-                        <tr key={t.id}>
-                          <td>
+                        <UiTableRow key={t.id}>
+                          <UiTableCell>
                             <strong>{t.teacher}</strong>
-                          </td>
-                          <td className={s.progressCell}>
+                          </UiTableCell>
+                          <UiTableCell className={s.progressCell}>
                             <Progress
                               value={t.taken}
                               total={Math.max(
@@ -1043,21 +1045,21 @@ export function Substitutions() {
                               )}
                               blue
                             />
-                          </td>
-                          <td>{t.taken}</td>
-                          <td>{t.given}</td>
-                          <td>
+                          </UiTableCell>
+                          <UiTableCell>{t.taken}</UiTableCell>
+                          <UiTableCell>{t.given}</UiTableCell>
+                          <UiTableCell>
                             <span title={t.minutes + " daqiqa"}>{t.hours}</span>
-                          </td>
-                          <td>
+                          </UiTableCell>
+                          <UiTableCell>
                             <Badge tone={t.hours ? "green" : ""}>
                               {t.hours} soat
                             </Badge>
-                          </td>
-                        </tr>
+                          </UiTableCell>
+                        </UiTableRow>
                       ))}
                     </tbody>
-                  </table>
+                  </UiTable>
                 </div>
                 {!report.teachers.length && (
                   <p className={s.empty}>
@@ -1068,19 +1070,19 @@ export function Substitutions() {
                   “Berdi” = o‘z darsi boshqaga o‘tgan (yo‘qlik sababli). Jami
                   soat faqat o‘tkazilgan zamenalar.
                 </p>
-              </div>
+              </UiCard>
               {!report.accountant && (
-                <div className={s.card}>
-                  <div className={s.cardHeading}>
+                <UiCard as="div" className={s.card}>
+                  <UiPageHeader level="card" as="div" className={s.cardHeading}>
                     <h2>Zamenalar tarixi</h2>
                     <span>
                       Hamma o‘zgarish “O‘zgarishlar jurnali”ga yoziladi
                     </span>
-                  </div>
-                  <div className={s.tableScroll}>
-                    <table className={s.table}>
+                  </UiPageHeader>
+                  <div data-ui="table-scroll" className={s.tableScroll}>
+                    <UiTable kind="default" scroll={false} className={s.table}>
                       <thead>
-                        <tr>
+                        <UiTableRow>
                           {[
                             "Sana · dars",
                             "Fan",
@@ -1090,23 +1092,23 @@ export function Substitutions() {
                             "Holat",
                             "",
                           ].map((h, i) => (
-                            <th key={i}>{h}</th>
+                            <UiTableHeadCell key={i}>{h}</UiTableHeadCell>
                           ))}
-                        </tr>
+                        </UiTableRow>
                       </thead>
                       <tbody>
                         {report.items.map((sub) => (
-                          <tr key={sub.id}>
-                            <td>
+                          <UiTableRow key={sub.id}>
+                            <UiTableCell>
                               {subDate(sub.targetDate)} · {sub.ordinal}
-                            </td>
-                            <td>{sub.subject}</td>
-                            <td>{sub.scopeName}</td>
-                            <td>
+                            </UiTableCell>
+                            <UiTableCell>{sub.subject}</UiTableCell>
+                            <UiTableCell>{sub.scopeName}</UiTableCell>
+                            <UiTableCell>
                               {sub.originalTeacher} → {sub.teacher || "—"}
-                            </td>
-                            <td>{subDecisions[sub.decision]}</td>
-                            <td>
+                            </UiTableCell>
+                            <UiTableCell>{subDecisions[sub.decision]}</UiTableCell>
+                            <UiTableCell>
                               <Badge
                                 tone={
                                   sub.status === "CONFIRMED"
@@ -1120,14 +1122,14 @@ export function Substitutions() {
                               >
                                 {subStatuses[sub.status]}
                               </Badge>
-                            </td>
-                            <td>
+                            </UiTableCell>
+                            <UiTableCell>
                               {sub.status !== "CANCELLED" && (
                                 <FilterPopover
                                   label={sub.code + ": amallar"}
                                   menu
                                 >
-                                  <button
+                                  <UiButton
                                     className={s.mini}
                                     disabled={busy}
                                     onClick={() =>
@@ -1140,14 +1142,14 @@ export function Substitutions() {
                                     }
                                   >
                                     Bekor qilish
-                                  </button>
+                                  </UiButton>
                                 </FilterPopover>
                               )}
-                            </td>
-                          </tr>
+                            </UiTableCell>
+                          </UiTableRow>
                         ))}
                       </tbody>
-                    </table>
+                    </UiTable>
                   </div>
                   {!report.items.length && (
                     <p className={s.empty}>
@@ -1155,7 +1157,7 @@ export function Substitutions() {
                     </p>
                   )}
                   {pager(report.total, report.hasNext)}
-                </div>
+                </UiCard>
               )}
             </>
           ) : (
@@ -1214,7 +1216,7 @@ function FilterPopover({
     popup = useRef<HTMLDivElement>(null);
   return (
     <>
-      <button
+      <UiButton
         type="button"
         className={menu ? s.menuButton : plain ? s.today : s.secondary}
         popoverTarget={id}
@@ -1245,7 +1247,7 @@ function FilterPopover({
             {!plain && <span aria-hidden="true">⌄</span>}
           </>
         )}
-      </button>
+      </UiButton>
       <div
         id={id}
         ref={popup}
@@ -1270,7 +1272,7 @@ function DateInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
           : "kk.oo.yyyy"}
       </span>
       <CalendarDays size={16} aria-hidden="true" />
-      <input
+      <UiInput
         {...props}
         type="date"
         onClick={(e) => e.currentTarget.showPicker?.()}
@@ -1286,11 +1288,11 @@ function Badge({
   tone?: string;
 }) {
   return (
-    <span
+    <UiTag
       className={`${s.badge} ${tone === "green" ? s.greenBadge : tone === "red" ? s.redBadge : tone === "yellow" ? s.yellowBadge : tone === "blue" ? s.blueBadge : ""}`}
     >
       {children}
-    </span>
+    </UiTag>
   );
 }
 function Progress({
@@ -1451,17 +1453,17 @@ function SelectionPanel({
       ref={panel}
       aria-label="Zamena tanlash"
     >
-      <div className={s.cardHeading}>
+      <UiPageHeader level="card" as="div" className={s.cardHeading}>
         <h2>Zamena tanlash</h2>
-        <button
+        <UiButton
           className={s.iconButton}
           aria-label="Zamena panelini yopish"
           disabled={saving}
           onClick={close}
         >
           <X size={18} />
-        </button>
-      </div>
+        </UiButton>
+      </UiPageHeader>
       <div className={s.lessonInfo}>
         <strong>
           {l.ordinal}-dars · {ttTime(l.startMinute)}–{ttTime(l.endMinute)}
@@ -1487,19 +1489,19 @@ function SelectionPanel({
             {subDate(sub!.targetDate)} · {sub!.ordinal}-dars
           </p>
           <p>{sub!.note}</p>
-          <button className={s.secondary} onClick={() => cancel(sub!)}>
+          <UiButton className={s.secondary} onClick={() => cancel(sub!)}>
             Zamenani bekor qilish
-          </button>
+          </UiButton>
         </>
       ) : (
         <>
-          <div
+          <UiTabs as="div"
             className={s.segmented}
             role="tablist"
             aria-label="Zamena qarori"
           >
             {Object.entries(subDecisions).map(([id, label]) => (
-              <button
+              <UiButton plain
                 key={id}
                 role="tab"
                 aria-selected={decision === id}
@@ -1509,13 +1511,13 @@ function SelectionPanel({
                 }}
               >
                 {label === "Dars bekor" ? "Bekor" : label}
-              </button>
+              </UiButton>
             ))}
-          </div>
+          </UiTabs>
           {decision === "SUBJECT" && (
             <label className={s.field}>
               Boshqa fan
-              <select
+              <UiSelect
                 value={subject}
                 onChange={(e) => {
                   setSubject(e.target.value);
@@ -1527,14 +1529,14 @@ function SelectionPanel({
                     {sub.name}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
           )}
           {decision === "MOVE" && (
             <div className={s.twoFields}>
               <label className={s.field}>
                 Yangi sana
-                <input
+                <UiInput
                   type="date"
                   value={targetDate}
                   min={subToday()}
@@ -1543,7 +1545,7 @@ function SelectionPanel({
               </label>
               <label className={s.field}>
                 Dars raqami
-                <input
+                <UiInput
                   type="number"
                   min="1"
                   max="30"
@@ -1561,7 +1563,7 @@ function SelectionPanel({
               ) : (
                 <div className={s.candidates}>
                   {candidates.map((t) => (
-                    <button
+                    <UiButton
                       key={t.id}
                       type="button"
                       disabled={
@@ -1607,7 +1609,7 @@ function SelectionPanel({
                               ? "Eng mos"
                               : "Bo‘sh"}
                       </Badge>
-                    </button>
+                    </UiButton>
                   ))}
                   {!candidates.length && !error && (
                     <p className={s.empty}>Mos nomzod yo‘q.</p>
@@ -1616,18 +1618,18 @@ function SelectionPanel({
               )}
               <label className={s.field}>
                 Xona
-                <select value={room} onChange={(e) => setRoom(e.target.value)}>
+                <UiSelect value={room} onChange={(e) => setRoom(e.target.value)}>
                   {meta.rooms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.code}
                       {r.id === l.roomId ? " (asl xona)" : ""}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
               </label>
               {!!chosen?.warnings.length && (
                 <label className={s.check}>
-                  <input
+                  <UiInput
                     type="checkbox"
                     checked={ack}
                     onChange={(e) => setAck(e.target.checked)}
@@ -1646,7 +1648,7 @@ function SelectionPanel({
             <summary>Izoh qo‘shish</summary>{" "}
             <label className={s.field}>
               Izoh <small>ixtiyoriy</small>
-              <textarea
+              <UiTextarea
                 maxLength={500}
                 rows={2}
                 value={note}
@@ -1656,7 +1658,7 @@ function SelectionPanel({
           </details>
           {["CANCEL", "SUBJECT", "MOVE"].includes(decision) && (
             <label className={s.check}>
-              <input
+              <UiInput
                 type="checkbox"
                 checked={notify}
                 onChange={(e) => setNotify(e.target.checked)}
@@ -1673,10 +1675,10 @@ function SelectionPanel({
             </p>
           )}
           <div className={s.panelActions}>
-            <button className={s.secondary} disabled={saving} onClick={close}>
+            <UiButton className={s.secondary} disabled={saving} onClick={close}>
               Bekor qilish
-            </button>
-            <button
+            </UiButton>
+            <UiButton
               className={s.primary}
               disabled={
                 saving ||
@@ -1702,7 +1704,7 @@ function SelectionPanel({
                       : chosen
                         ? chosen.name + " ni tayinlash"
                         : "Nomzod tanlang"}
-            </button>
+            </UiButton>
           </div>
         </>
       )}
@@ -1857,7 +1859,7 @@ function AbsenceForm({
           <legend className={s.sectionLabel}>Xodim va sabab</legend>
           <label className={s.field}>
             Xodim
-            <select
+            <UiSelect
               autoFocus
               required
               disabled={own || !!row}
@@ -1869,19 +1871,19 @@ function AbsenceForm({
                   {t.name} · O‘qituvchi · {t.subjects}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <p className={s.label}>Sabab</p>
           <div className={s.pills}>
             {Object.entries(subReasons).map(([id, label]) => (
-              <button
+              <UiButton
                 key={id}
                 type="button"
                 aria-pressed={reason === id}
                 onClick={() => setReason(id)}
               >
                 {label}
-              </button>
+              </UiButton>
             ))}
           </div>
         </fieldset>
@@ -1913,20 +1915,20 @@ function AbsenceForm({
           </div>
           <div className={s.formMode}>
             <div className={s.segmented}>
-              <button
+              <UiButton
                 type="button"
                 aria-pressed={!partial}
                 onClick={() => setPartial(false)}
               >
                 Butun kun
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 type="button"
                 aria-pressed={partial}
                 onClick={() => setPartial(true)}
               >
                 Ma’lum darslar
-              </button>
+              </UiButton>
             </div>
             <span className={`${s.sectionLabel} ${s.purpleLabel}`}>
               Qo‘shimcha
@@ -1935,7 +1937,7 @@ function AbsenceForm({
           {partial && (
             <div className={s.pills} aria-label="Yo‘q bo‘ladigan darslar">
               {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-                <button
+                <UiButton
                   type="button"
                   key={n}
                   aria-pressed={ordinals.includes(n)}
@@ -1948,7 +1950,7 @@ function AbsenceForm({
                   }
                 >
                   {n}-dars
-                </button>
+                </UiButton>
               ))}
             </div>
           )}
@@ -1965,7 +1967,7 @@ function AbsenceForm({
                       : "Hujjatni yuklash")}
                 </span>
                 <span aria-hidden="true">↑</span>{" "}
-                <input
+                <UiInput
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   disabled={busy}
@@ -1985,7 +1987,7 @@ function AbsenceForm({
           )}
           <label className={s.field}>
             Izoh <small>ixtiyoriy</small>
-            <input
+            <UiInput
               maxLength={500}
               disabled={busy || !!uploadId}
               placeholder="Masalan: gripp"
@@ -2038,7 +2040,7 @@ function AbsenceForm({
         </div>
         {!own && (
           <label className={s.check}>
-            <input
+            <UiInput
               type="checkbox"
               checked={choose}
               onChange={(e) => setChoose(e.target.checked)}
@@ -2052,7 +2054,7 @@ function AbsenceForm({
           </p>
         )}
         {uploadId && error && (
-          <button
+          <UiButton
             type="button"
             className={s.secondary}
             disabled={busy}
@@ -2061,18 +2063,18 @@ function AbsenceForm({
             {row?.hasDocument
               ? "Hujjatni o‘zgartirmay yakunlash"
               : "Hujjatsiz yakunlash"}
-          </button>
+          </UiButton>
         )}
         <footer className={s.formActions}>
-          <button
+          <UiButton
             type="button"
             className={s.secondary}
             disabled={busy}
             onClick={leave}
           >
             Bekor qilish
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             className={s.primary}
             disabled={
               busy || previewBusy || !impact || (partial && !ordinals.length)
@@ -2085,7 +2087,7 @@ function AbsenceForm({
                 : choose
                   ? "Saqlash va zamena tanlash"
                   : "Saqlash"}
-          </button>
+          </UiButton>
         </footer>
       </form>
     </Dialog>
@@ -2139,7 +2141,7 @@ function CancelDialog({
         </p>
         <label className={s.field}>
           Bekor qilish sababi
-          <textarea
+          <UiTextarea
             required
             minLength={5}
             maxLength={500}
@@ -2153,20 +2155,20 @@ function CancelDialog({
           </p>
         )}
         <footer className={s.formActions}>
-          <button
+          <UiButton
             className={s.secondary}
             type="button"
             disabled={busy}
             onClick={close}
           >
             Ortga
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             className={s.primary}
             disabled={busy || reason.trim().length < 5}
           >
             Bekor qilish
-          </button>
+          </UiButton>
         </footer>
       </form>
     </Dialog>
@@ -2220,15 +2222,15 @@ function MySubstitutions() {
     return () => c.abort();
   }, [date, rev]);
   return (
-    <section className={s.workspace}>
+    <section data-ui="workspace" className={s.workspace}>
       <Link className={s.back} href="/dashboard/schedule">
         <ArrowLeft size={15} />
         Ortga qaytish
       </Link>
-      <header className={s.heading}>
+      <UiPageHeader className={s.heading}>
         <h1>Menga berilgan zamenalar</h1>
         <div className={s.actions}>
-          <input
+          <UiInput
             type="date"
             aria-label="Mening zamenalarim sanasi"
             value={date}
@@ -2236,21 +2238,21 @@ function MySubstitutions() {
               if (e.target.value) setDate(e.target.value);
             }}
           />
-          <button
+          <UiButton
             className={s.primary}
             disabled={!data}
             onClick={() => setForm(true)}
           >
             Yo‘qlikni bildirish
-          </button>
+          </UiButton>
         </div>
-      </header>
+      </UiPageHeader>
       {error && (
         <p role="alert" className={s.error}>
           {error}
         </p>
       )}
-      <div className={s.card}>
+      <UiCard as="div" className={s.card}>
         {data?.items.map((sub) => (
           <article className={s.personalLesson} key={sub.id}>
             <strong>
@@ -2269,8 +2271,8 @@ function MySubstitutions() {
             {data ? "Bu kun uchun tasdiqlangan zamena yo‘q." : "Yuklanmoqda…"}
           </p>
         )}
-      </div>
-      <div className={s.card}>
+      </UiCard>
+      <UiCard as="div" className={s.card}>
         <h2>Mening yo‘qliklarim</h2>
         {data?.absences.map((a) => (
           <div className={s.impactRow} key={a.id}>
@@ -2281,7 +2283,7 @@ function MySubstitutions() {
             <Badge>{subStatuses[a.status]}</Badge>
           </div>
         ))}
-      </div>
+      </UiCard>
       {form && data && (
         <AbsenceForm
           meta={{
@@ -2316,11 +2318,11 @@ export function TodaySubstitutions() {
   }, []);
   if (!data) return null;
   return (
-    <section className="dh-card">
-      <div className="dh-card-heading">
+    <UiCard as="section" className="dh-card">
+      <UiPageHeader level="card" as="div" className="dh-card-heading">
         <h2>Bugungi zamenalar</h2>
         <Link href="/dashboard/schedule/substitutions">Barchasi →</Link>
-      </div>
+      </UiPageHeader>
       <p>
         {data.stats.total} ta dars · {data.stats.resolved} ta hal qilingan ·{" "}
         <strong>{data.stats.unresolved} ta hal qilinmagan</strong>
@@ -2330,6 +2332,6 @@ export function TodaySubstitutions() {
           Ertangi kun uchun {data.reminder.count} ta dars tasdiqlanishi kerak.
         </p>
       )}
-    </section>
+    </UiCard>
   );
 }

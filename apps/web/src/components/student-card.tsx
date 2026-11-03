@@ -1,4 +1,6 @@
 "use client";
+import { Button as UiButton, Input as UiInput, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tabs as UiTabs } from "./compact-ui";
+
 import { useEffect, useState } from "react";
 import { GraduationCap, Pencil, History } from "lucide-react";
 import { api } from "@/lib/api";
@@ -102,7 +104,7 @@ export function StudentCard({
               <span className="status-pill">{statusNames[row.status]}</span>
             </div>
           </div>
-          <div
+          <UiTabs as="div"
             className="academic-tabs student-tabs"
             role="tablist"
             aria-label="O‘quvchi kartasi bo‘limlari"
@@ -112,7 +114,7 @@ export function StudentCard({
               ["classes", "Sinf va tarix"],
               ["guardians", "Ota-ona / vasiy"],
             ].map(([key, name]) => (
-              <button
+              <UiButton plain
                 key={key}
                 className={tab === key ? "selected" : ""}
                 role="tab"
@@ -155,9 +157,9 @@ export function StudentCard({
                 }}
               >
                 {name}
-              </button>
+              </UiButton>
             ))}
-          </div>
+          </UiTabs>
           <div
             role="tabpanel"
             id={`student-panel-${tab}`}
@@ -286,7 +288,7 @@ function StateForm({
           <div className="staff-form-grid">
             <label>
               Yangi holat
-              <select
+              <UiSelect
                 aria-label="Yangi holat"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as StudentStatus)}
@@ -296,11 +298,11 @@ function StateForm({
                     {statusNames[value]}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </label>
             <label>
               Amal sanasi
-              <input
+              <UiInput
                 type="date"
                 required
                 min="2000-01-01"
@@ -419,7 +421,7 @@ function EnrollmentPanel({
               <div className="staff-form-grid">
                 <label>
                   O‘quv yili
-                  <select
+                  <UiSelect
                     aria-label="O‘quv yili"
                     required
                     value={yearId}
@@ -433,11 +435,11 @@ function EnrollmentPanel({
                           {y.name}
                         </option>
                       ))}
-                  </select>
+                  </UiSelect>
                 </label>
                 <label>
                   Yangi sinf
-                  <select
+                  <UiSelect
                     aria-label="Yangi sinf"
                     required
                     value={classId}
@@ -449,11 +451,11 @@ function EnrollmentPanel({
                         {c.code} · {c.capacity} o‘rin
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </label>
                 <label>
                   Qabul / o‘tish sanasi
-                  <input
+                  <UiInput
                     required
                     type="date"
                     min={
@@ -488,27 +490,27 @@ function EnrollmentPanel({
           Tugash sanasi a’zolikka kirmaydi. Bir kunda bekor qilingan qabul ham
           tarixda qoladi.
         </p>
-        <div className="table-scroll">
-          <table>
+        <div data-ui="table-scroll" className="table-scroll">
+          <UiTable kind="default" scroll={false}>
             <thead>
-              <tr>
-                <th>Sinf</th>
-                <th>O‘quv yili</th>
-                <th>Boshlanish</th>
-                <th>Tugash</th>
-              </tr>
+              <UiTableRow>
+                <UiTableHeadCell>Sinf</UiTableHeadCell>
+                <UiTableHeadCell>O‘quv yili</UiTableHeadCell>
+                <UiTableHeadCell>Boshlanish</UiTableHeadCell>
+                <UiTableHeadCell>Tugash</UiTableHeadCell>
+              </UiTableRow>
             </thead>
             <tbody>
               {history.items.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.schoolClass.code}</td>
-                  <td>{item.schoolClass.academicYear.name}</td>
-                  <td>{shortDate(item.startDate)}</td>
-                  <td>{shortDate(item.endDate)}</td>
-                </tr>
+                <UiTableRow key={item.id}>
+                  <UiTableCell>{item.schoolClass.code}</UiTableCell>
+                  <UiTableCell>{item.schoolClass.academicYear.name}</UiTableCell>
+                  <UiTableCell>{shortDate(item.startDate)}</UiTableCell>
+                  <UiTableCell>{shortDate(item.endDate)}</UiTableCell>
+                </UiTableRow>
               ))}
             </tbody>
-          </table>
+          </UiTable>
         </div>
         {!history.items.length && (
           <p className="empty">Sinfga hali biriktirilmagan.</p>
