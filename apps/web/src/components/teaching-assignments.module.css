@@ -3,7 +3,7 @@
   --muted: #7586a5;
   --line: #e0e7f2;
   color: var(--ink);
-  font-size: var(--font-body);
+  font-size: 16px;
   line-height: 1.45;
   min-width: 0;
   container: assignment / inline-size;
@@ -46,20 +46,20 @@
   outline-offset: 3px;
 }
 .workspace h1 {
-  font-size: var(--font-page-title);
+  font-size: 2em;
   line-height: 1.25;
   letter-spacing: -0.4px;
   font-weight: 700;
   margin: 0 0 0.2em;
 }
 .workspace h2 {
-  font-size: var(--font-section-title);
+  font-size: 1.25em;
   margin: 0;
   font-weight: 700;
 }
 .breadcrumb {
   color: #7586a5;
-  font-size: var(--font-nav);
+  font-size: 0.95em;
   margin: 0 0 0.8em;
 }
 .breadcrumb a {
@@ -145,7 +145,7 @@
   background: none;
   color: #687c9d;
   font: inherit;
-  font-size: var(--font-body);
+  font-size: 1.1em;
   font-weight: 600;
   white-space: nowrap;
   padding: 0.9em 0.3em 0.85em;
@@ -178,15 +178,15 @@
 }
 .stats .card > span {
   color: #7586a5;
-  font-size: var(--font-body);
+  font-size: 0.95em;
 }
 .stats .card > strong {
-  font-size: var(--font-stat);
+  font-size: 2em;
   line-height: 1.2;
 }
 .stats .card small {
   display: inline;
-  font-size: var(--font-small);
+  font-size: 0.6em;
   color: #647694;
 }
 .stats .bar {
@@ -237,7 +237,7 @@
   display: flex;
   gap: 0.7em;
   color: #7586a5;
-  font-size: var(--font-small);
+  font-size: 0.9em;
   flex-wrap: wrap;
 }
 .legend span::before {
@@ -262,7 +262,7 @@
   scrollbar-width: thin;
 }
 .matrix {
-  font-size: var(--font-body);
+  font-size: 1em;
   width: 100%;
   border-collapse: separate;
   border-spacing: 7px;
@@ -272,7 +272,7 @@
   background: #fff;
   color: #6b7d9c;
   text-transform: uppercase;
-  font-size: var(--font-small);
+  font-size: 0.82em;
   font-weight: 700;
   padding: 0.1em 0 0.5em;
   text-align: center;
@@ -294,7 +294,7 @@
 }
 .matrix tbody th {
   color: #17243f;
-  font-size: var(--font-small);
+  font-size: 1.1em;
   text-transform: none;
 }
 .matrix td {
@@ -320,11 +320,11 @@
   font: inherit;
   text-align: left;
   color: #17243f;
-  font-size: var(--font-small);
+  font-size: 0.88em;
   line-height: 1.35;
 }
 .cell strong {
-  font-size: var(--font-body);
+  font-size: 1em;
   font-weight: 650;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -368,7 +368,7 @@
   cursor: pointer;
 }
 .footnote {
-  font-size: var(--font-small);
+  font-size: 0.95em;
   color: #7586a5;
   line-height: 1.6;
   margin: 1.2em 0 0;
@@ -400,7 +400,7 @@
 .table {
   border-collapse: collapse;
   width: 100%;
-  font-size: var(--font-body);
+  font-size: 1em;
 }
 .table th {
   background: #fff;
@@ -408,7 +408,7 @@
   border-bottom: 1px solid #e5ebf5;
   border-radius: 0;
   padding: 0.8em 0.8em 0.8em 0;
-  font-size: var(--font-small);
+  font-size: 0.82em;
   text-transform: uppercase;
   font-weight: 700;
   white-space: nowrap;
@@ -452,7 +452,7 @@
   padding: 0;
 }
 .teacherName small {
-  font-size: var(--font-small);
+  font-size: 0.9em;
   color: #7586a5;
   display: block;
   line-height: 1.35;
@@ -501,7 +501,7 @@
   padding: 0.25em 0.8em;
   background: #e9eef6;
   color: #637796;
-  font-size: var(--font-small);
+  font-size: 0.85em;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -535,7 +535,7 @@
 }
 .cardHeading h2 {
   margin: 0;
-  font-size: var(--font-section-title);
+  font-size: 1.25em;
   font-weight: 700;
 }
 .muted {
@@ -546,13 +546,13 @@
   margin: 0 0 1em;
 }
 .teacherPanel .table {
-  font-size: var(--font-body);
+  font-size: 0.95em;
 }
 .teacherPanel .table td {
   padding: 1.1em 0.5em 1.1em 0;
 }
 .teacherPanel .table th {
-  font-size: var(--font-small);
+  font-size: 0.85em;
 }
 .rowActions {
   display: flex;
@@ -589,7 +589,7 @@
   background: none;
   color: #345594;
   font: inherit;
-  font-size: var(--font-body);
+  font-size: 0.95em;
   font-weight: 600;
   padding: 0.45em 0;
   text-align: left;
@@ -598,7 +598,7 @@
   text-align: center;
   color: #7586a5;
   margin: 1em 0 0;
-  font-size: var(--font-body);
+  font-size: 0.95em;
 }
 .dim {
   opacity: 0.58;
@@ -613,7 +613,7 @@
 .info {
   padding: 0.8em 1em;
   border-radius: 13px;
-  font-size: var(--font-body);
+  font-size: 0.95em;
   line-height: 1.6;
   margin: 1em 0;
 }
@@ -634,7 +634,7 @@
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: var(--font-small);
+  font-size: 0.85em;
   color: #7586a5;
 }
 .dateFilter input {
@@ -681,7 +681,7 @@
   padding: 38px 40px !important;
   border-radius: 24px !important;
   color: #17243f !important;
-  font-size: var(--font-body);
+  font-size: 18px !important;
   line-height: 1.45;
 }
 .modal::backdrop {
@@ -696,7 +696,7 @@
   align-items: center;
 }
 .modal > div:first-child h2 {
-  font-size: var(--font-section-title);
+  font-size: 26px !important;
   margin: 0 !important;
   line-height: 1.3;
 }
@@ -721,14 +721,14 @@
 }
 .modalSubtitle {
   color: #7586a5;
-  font-size: var(--font-body);
+  font-size: 0.9em;
   margin: 4px 0 28px;
 }
 .sectionLabel {
   display: inline-block;
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  font-size: var(--font-small);
+  font-size: 0.8em;
   font-weight: 700;
   border-radius: 10px;
   background: #edf3ff;
@@ -754,7 +754,7 @@
 .labelLine small {
   font-weight: 400;
   color: #7586a5;
-  font-size: var(--font-small);
+  font-size: 0.9em;
 }
 .classPills {
   display: flex;
@@ -766,7 +766,7 @@
 }
 .classPills button {
   font: inherit;
-  font-size: var(--font-body);
+  font-size: 0.95em;
   font-weight: 600;
   padding: 0.6em 1em;
   border: 1px solid #cbd7eb;
@@ -780,7 +780,7 @@
   border-color: #17243f;
 }
 .classPills select {
-  font-size: var(--font-body);
+  font-size: 0.95em;
   padding: 0.6em 0.8em;
   min-height: 0;
 }
@@ -789,12 +789,12 @@
   flex-direction: column;
   gap: 0.5em;
   font-weight: 600;
-  font-size: var(--font-body);
+  font-size: 1em;
   min-width: 0;
   margin: 18px 0 0;
 }
 .modal .field {
-  font-size: var(--font-body);
+  font-size: 1em !important;
 }
 .field > input,
 .field > select {
@@ -811,7 +811,7 @@
 .field small {
   font-weight: 400;
   color: #7586a5;
-  font-size: var(--font-small);
+  font-size: 0.8em;
 }
 .twoFields {
   display: grid;
@@ -837,7 +837,7 @@
   color: #637796;
   font: inherit;
   font-weight: 600;
-  font-size: var(--font-body);
+  font-size: 0.9em;
 }
 .segmented [aria-pressed="true"] {
   color: #fff;
@@ -847,7 +847,7 @@
   margin-top: 28px;
 }
 .formSection > .muted {
-  font-size: var(--font-body);
+  font-size: 0.9em;
   margin: 16px 0 10px;
 }
 .candidates {
@@ -876,12 +876,12 @@
   min-width: 0;
 }
 .candidate strong {
-  font-size: var(--font-body);
+  font-size: 1em;
   font-weight: 650;
 }
 .candidate small {
   display: block;
-  font-size: var(--font-small);
+  font-size: 0.85em;
   color: #7586a5;
   margin-top: 3px;
 }
@@ -892,7 +892,7 @@
 }
 .candidate > strong {
   white-space: nowrap;
-  font-size: var(--font-body);
+  font-size: 0.95em;
 }
 .candidate:disabled {
   opacity: 0.55;
@@ -917,7 +917,7 @@
   position: absolute;
   right: 18px;
   color: #7586a5;
-  font-size: var(--font-body);
+  font-size: 0.9em;
   font-weight: 400;
   pointer-events: none;
 }
@@ -939,19 +939,19 @@
   display: block;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  font-size: var(--font-small);
+  font-size: 0.8em;
   font-weight: 700;
   color: #36548e;
   margin-bottom: 8px;
 }
 .result > strong {
   display: block;
-  font-size: var(--font-body);
+  font-size: 1.05em;
   margin-bottom: 14px;
 }
 .result p {
   margin: 6px 0;
-  font-size: var(--font-body);
+  font-size: 0.95em;
 }
 .modal .check {
   display: flex;
@@ -981,7 +981,7 @@
 }
 @media (min-width: 1800px) {
   .workspace {
-    font-size: var(--font-body);
+    font-size: 18px;
   }
 }
 @container assignment (max-width:1200px) {
@@ -997,16 +997,16 @@
     padding: 20px;
   }
   .teacherPanel {
-    font-size: var(--font-body);
+    font-size: 15px;
   }
   .teacherTable {
-    font-size: var(--font-body);
+    font-size: 14px;
   }
   .stats .card {
     padding: 18px;
   }
   .stats .card > span {
-    font-size: var(--font-body);
+    font-size: 13px;
   }
 }
 @container assignment (max-width:900px) {
@@ -1023,7 +1023,7 @@
     gap: 12px;
   }
   .teacherTable {
-    font-size: var(--font-subheading);
+    font-size: 16px;
   }
 }
 @media (max-width: 1100px) {
@@ -1033,7 +1033,7 @@
 }
 @media (max-width: 600px) {
   .workspace {
-    font-size: var(--font-body);
+    font-size: 14px;
   }
   .stats {
     grid-template-columns: 1fr 1fr;
@@ -1052,18 +1052,18 @@
     gap: 12px;
   }
   .tabs button {
-    font-size: var(--font-body);
+    font-size: 14px;
   }
   .filters > input {
     flex-basis: 100%;
   }
   .modal {
     padding: 24px !important;
-    font-size: var(--font-body);
+    font-size: 15px !important;
     max-height: calc(100dvh - 24px) !important;
   }
   .modal > div:first-child h2 {
-    font-size: var(--font-section-title);
+    font-size: 23px !important;
   }
   .twoFields {
     grid-template-columns: 1fr;
@@ -1087,7 +1087,7 @@
     flex-wrap: wrap;
   }
   .teacherPanel .table {
-    font-size: var(--font-body);
+    font-size: 14px;
   }
   .result {
     padding: 18px;
@@ -1104,12 +1104,12 @@
   border: 1px solid #e0e7f2;
   border-radius: 14px;
   background: #f8faff;
-  font-size: var(--font-body);
+  font-size: 14px;
   color: #17243f;
 }
 .staffSummary h3 {
   margin: 0 0 12px;
-  font-size: var(--font-subheading);
+  font-size: 17px;
 }
 .staffSummary .table th {
   background: transparent;
@@ -1126,7 +1126,7 @@
   right: 18px;
   bottom: 18px;
   color: #345594;
-  font-size: var(--font-small);
+  font-size: 0.85em;
   font-weight: 600;
 }
 .candidateEntry:has(.addSubject) .candidate {
