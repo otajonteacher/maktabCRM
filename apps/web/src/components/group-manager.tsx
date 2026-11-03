@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
-
 import { FormEvent, MouseEvent, useEffect, useState } from "react";
 import {
   History,
@@ -93,8 +91,8 @@ function LegacyGroupManager({
           {error}
         </p>
       )}
-      <UiCard as="section" className="card academic-card">
-        <UiPageHeader level="card" as="div" className="card-heading">
+      <section className="card academic-card">
+        <div className="card-heading">
           <div>
             <h2>
               {plansOnly
@@ -121,10 +119,10 @@ function LegacyGroupManager({
           >
             <RefreshCw size={16} />
           </Button>
-        </UiPageHeader>
+        </div>
         <label className="year-select">
           O‘quv yili
-          <UiSelect
+          <select
             disabled={loading}
             aria-label="O‘quv yili"
             value={yearId}
@@ -143,14 +141,14 @@ function LegacyGroupManager({
                     : "Yopilgan / arxiv"}
               </option>
             ))}
-          </UiSelect>
+          </select>
         </label>
         <p className="muted student-note">
           {plansOnly
             ? "Butun sinf rejasi shu sahifada yaratiladi. Guruhli reja sxema yaratishda avtomatik qo‘shiladi; o‘qituvchi guruhlarda belgilanadi."
             : "O‘quvchining asosiy sinfi va ichki raqami saqlanadi. Har bir fan sxemasida bir davrda bitta guruhga biriktirish mumkin."}
         </p>
-      </UiCard>
+      </section>
       {year &&
         (plansOnly ? (
           <PlanWorkspace key={yearId + ":" + revision} year={year} />
@@ -292,8 +290,8 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
           kiritilmaydi.
         </p>
       )}
-      <UiCard as="section" className="card academic-card">
-        <UiPageHeader level="card" as="div" className="card-heading">
+      <section className="card academic-card">
+        <div className="card-heading">
           <div>
             <h2>Guruh sxemalari</h2>
             <p className="muted">
@@ -309,7 +307,7 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
             <Plus size={16} />
             Sxema yaratish
           </Button>
-        </UiPageHeader>
+        </div>
         <GroupSchemeCards
           schemes={schemes}
           selectedId={schemeId}
@@ -360,11 +358,11 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
             yarating.
           </p>
         )}
-      </UiCard>
+      </section>
       {scheme && (
         <>
-          <UiCard as="section" className="card academic-card">
-            <UiPageHeader level="card" as="div" className="card-heading">
+          <section className="card academic-card">
+            <div className="card-heading">
               <div>
                 <h2>{schemeHeading(scheme)}</h2>
                 <p className="muted">
@@ -378,43 +376,43 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                 <Plus size={16} />
                 Guruh yaratish
               </Button>
-            </UiPageHeader>
-            <div data-ui="table-scroll" className="table-scroll">
-              <UiTable kind="default" scroll={false} className="data-table group-compact-table">
+            </div>
+            <div className="table-scroll">
+              <table className="data-table group-compact-table">
                 <thead>
-                  <UiTableRow>
-                    <UiTableHeadCell>Kod / nom</UiTableHeadCell>
-                    <UiTableHeadCell>Daraja</UiTableHeadCell>
-                    <UiTableHeadCell>Sig‘im</UiTableHeadCell>
-                    <UiTableHeadCell>Davr</UiTableHeadCell>
-                    <UiTableHeadCell>Holat</UiTableHeadCell>
-                    <UiTableHeadCell>Amallar</UiTableHeadCell>
-                  </UiTableRow>
+                  <tr>
+                    <th>Kod / nom</th>
+                    <th>Daraja</th>
+                    <th>Sig‘im</th>
+                    <th>Davr</th>
+                    <th>Holat</th>
+                    <th>Amallar</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {groups.map((g) => (
-                    <UiTableRow key={g.id}>
-                      <UiTableCell>
+                    <tr key={g.id}>
+                      <td>
                         <strong>{g.code}</strong>
                         <br />
                         {g.name}
-                      </UiTableCell>
-                      <UiTableCell>{g.level || "—"}</UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>{g.level || "—"}</td>
+                      <td>
                         <GroupOccupancy
                           capacity={g.capacity}
                           members={g.members}
                         />
-                      </UiTableCell>
-                      <UiTableCell>{periodText(g.startDate, g.endDate)}</UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>{periodText(g.startDate, g.endDate)}</td>
+                      <td>
                         <span className={"badge " + (g.active ? "active" : "")}>
                           {g.active ? "Faol" : "Arxiv"}
                         </span>
-                      </UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>
                         <div className="group-icon-actions">
-                          <UiButton
+                          <button
                             className="text-button"
                             aria-label={g.code + " · Tahrirlash"}
                             title="Tahrirlash"
@@ -424,8 +422,8 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                             }
                           >
                             <Pencil size={15} />
-                          </UiButton>
-                          <UiButton
+                          </button>
+                          <button
                             className="text-button"
                             disabled={
                               locked ||
@@ -438,16 +436,16 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                             title="O‘qituvchini almashtirish"
                           >
                             <UserRoundCog size={18} />
-                          </UiButton>
-                          <UiButton
+                          </button>
+                          <button
                             className="text-button"
                             aria-label={g.code + " · Tarix"}
                             title="Tarix"
                             onClick={() => setHistory(g.id)}
                           >
                             <History size={18} />
-                          </UiButton>
-                          <UiButton
+                          </button>
+                          <button
                             className="text-button danger"
                             aria-label={g.code + " · O‘chirish"}
                             title="Guruhni o‘chirish"
@@ -455,13 +453,13 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                             onClick={() => setDeleteGroup(g)}
                           >
                             <Trash2 size={18} />
-                          </UiButton>
+                          </button>
                         </div>
-                      </UiTableCell>
-                    </UiTableRow>
+                      </td>
+                    </tr>
                   ))}
                 </tbody>
-              </UiTable>
+              </table>
             </div>
             {groupsBusy && (
               <p className="empty" role="status">
@@ -474,7 +472,7 @@ function GroupWorkspace({ year, mode }: { year: SchoolYear; mode: GroupMode }) {
                 birinchi guruhni oching.
               </p>
             )}
-          </UiCard>
+          </section>
           <GroupRoster
             key={"roster:" + schemeId}
             scheme={scheme}
@@ -689,7 +687,7 @@ function GroupRosterTable({
           : "Biriktirilmagan o‘quvchilar"
       }
     >
-      <UiPageHeader className="group-roster-heading">
+      <header className="group-roster-heading">
         <div>
           <h3>
             {tableGroup
@@ -709,7 +707,7 @@ function GroupRosterTable({
             members={rows?.members}
           />
         )}
-      </UiPageHeader>
+      </header>
       {error && (
         <p className="alert error" role="alert">
           {error}
@@ -727,7 +725,7 @@ function GroupRosterTable({
           <div className="group-assignment-bar">
             <label>
               Maqsad guruh
-              <UiSelect
+              <select
                 disabled={!editable}
                 aria-label="Maqsad guruh"
                 value={target}
@@ -745,7 +743,7 @@ function GroupRosterTable({
                     {g.code} · {g.name}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             </label>
             <div className="inline-actions">
               <span className="muted">{selected.length} ta tanlangan</span>
@@ -792,15 +790,15 @@ function GroupRosterTable({
               />
             </div>
           </div>
-          <div data-ui="table-scroll" className="table-scroll">
-            <UiTable kind="default" scroll={false}
+          <div className="table-scroll">
+            <table
               id={"group-table-" + (tableGroup?.id || "unassigned")}
               className="data-table group-compact-table"
             >
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>
-                    <UiInput
+                <tr>
+                  <th>
+                    <input
                       type="checkbox"
                       aria-label="Ko‘rinayotgan o‘quvchilarni tanlash"
                       disabled={!editable || !visibleRows.length}
@@ -814,39 +812,39 @@ function GroupRosterTable({
                         )
                       }
                     />
-                  </UiTableHeadCell>
-                  <UiTableHeadCell>Ichki raqam</UiTableHeadCell>
-                  <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
-                  <UiTableHeadCell>Sinf</UiTableHeadCell>
-                  <UiTableHeadCell>Guruh</UiTableHeadCell>
-                </UiTableRow>
+                  </th>
+                  <th>Ichki raqam</th>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>Guruh</th>
+                </tr>
               </thead>
               <tbody>
                 {visibleRows.map((r) => (
-                  <UiTableRow
+                  <tr
                     key={r.id}
                     className={`group-selectable-row ${selected.includes(r.id) ? "is-selected" : ""}`}
                     aria-selected={selected.includes(r.id)}
                     data-selectable={editable ? "true" : "false"}
                     onClick={(e) => selectRow(e, r.id)}
                   >
-                    <UiTableCell>
-                      <UiInput
+                    <td>
+                      <input
                         type="checkbox"
                         disabled={!editable}
                         aria-label={r.studentNo + " ni tanlash"}
                         checked={selected.includes(r.id)}
                         onChange={() => toggleRow(r.id)}
                       />
-                    </UiTableCell>
-                    <UiTableCell>{r.studentNo}</UiTableCell>
-                    <UiTableCell>{fullName(r)}</UiTableCell>
-                    <UiTableCell>{r.classCode}</UiTableCell>
-                    <UiTableCell>{r.groupCode || "Biriktirilmagan"}</UiTableCell>
-                  </UiTableRow>
+                    </td>
+                    <td>{r.studentNo}</td>
+                    <td>{fullName(r)}</td>
+                    <td>{r.classCode}</td>
+                    <td>{r.groupCode || "Biriktirilmagan"}</td>
+                  </tr>
                 ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
 
           {(rows?.items.length || 0) > 8 && (
@@ -917,8 +915,8 @@ function GroupRoster(props: {
     [draft, setDraft] = useState(query),
     [exportError, setExportError] = useState("");
   return (
-    <UiCard as="section" className="card academic-card">
-      <UiPageHeader level="card" as="div" className="card-heading">
+    <section className="card academic-card">
+      <div className="card-heading">
         <div>
           <h2>O‘quvchilarni taqsimlash</h2>
           <p className="muted">
@@ -933,13 +931,13 @@ function GroupRoster(props: {
           scope="ALL"
           onError={setExportError}
         />
-      </UiPageHeader>
+      </div>
       {exportError && (
         <p className="alert error" role="alert">
           {exportError}
         </p>
       )}
-      <form data-ui="filters"
+      <form
         className="group-roster-filters group-partition-filters"
         onSubmit={(e) => {
           e.preventDefault();
@@ -948,7 +946,7 @@ function GroupRoster(props: {
       >
         <label>
           Sana
-          <UiInput
+          <input
             type="date"
             required
             min={dateValue(props.scheme.startDate)}
@@ -959,7 +957,7 @@ function GroupRoster(props: {
         </label>
         <label>
           Qidirish
-          <UiInput
+          <input
             maxLength={100}
             placeholder="Ism yoki ichki raqam"
             value={draft.q}
@@ -984,6 +982,6 @@ function GroupRoster(props: {
           tableGroup={g}
         />
       ))}
-    </UiCard>
+    </section>
   );
 }

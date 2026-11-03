@@ -1,6 +1,4 @@
 'use client';
-import { Card as UiCard, PageHeader as UiPageHeader, Select as UiSelect } from "./compact-ui";
-
 import Link from 'next/link';
 import {DashboardAuditSnapshot} from './dashboard-audit';
 import {DashboardLeaders,DashboardClassPoints} from './dashboard-leaders';
@@ -14,7 +12,7 @@ import {roleNames} from '@/lib/audit';
 import {auditDate,schoolDate} from '@/lib/dates';
 import {formatMoney,financeNames} from '@/lib/finance';
 import {compactMoney,remainingDays,dashboardMonth,dashboardScore} from '@/lib/dashboard-format';
-function Card({title,meta,children,className=''}:{title:string;meta?:ReactNode;children:ReactNode;className?:string}){return <UiCard as="section" className={'dh-card '+className}><UiPageHeader level="card" as="div" className="dh-card-heading"><h2>{title}</h2>{meta&&<div className="dh-card-meta">{meta}</div>}</UiPageHeader>{children}</UiCard>}
+function Card({title,meta,children,className=''}:{title:string;meta?:ReactNode;children:ReactNode;className?:string}){return <section className={'dh-card '+className}><div className="dh-card-heading"><h2>{title}</h2>{meta&&<div className="dh-card-meta">{meta}</div>}</div>{children}</section>}
 function More({href,children}:{href:string;children:ReactNode}){return <Link className="dh-more" href={href} prefetch={false}>{children}<ArrowRight size={14}/></Link>}
 function Badge({children,tone='neutral'}:{children:ReactNode;tone?:'good'|'danger'|'amber'|'neutral'}){return <span className={'dh-badge '+tone}>{children}</span>}
 function Empty({children}:{children:ReactNode}){return <p className="dh-empty">{children}</p>}
@@ -31,7 +29,7 @@ export function DashboardEducation({data,summary,students,journalLink,revision}:
    <div className="dh-list">{at.slice(0,4).map(c=><div className="dh-list-row" key={c.id}><strong>{c.code}</strong><span className="dh-secondary">{c.known+c.unknown?`${c.present} / ${c.known+c.unknown}`:'—'}</span><Badge tone={c.unknown?'danger':c.known?'good':'neutral'}>{c.unknown?'Belgilanmagan':c.known?'Belgilandi':'Yozuv yo‘q'}</Badge></div>)}</div>
    {!at.length&&<Empty>Faol sinflar hali kiritilmagan.</Empty>}<p className="dh-caption">Ochilgan va boshlangan darslar bo‘yicha. Sonlar dars-o‘quvchi yozuvlaridir.</p><More href="/dashboard/attendance">Barcha sinflar</More>
   </Card>
-  <Card title="Hozir davom etayotgan darslar" meta={<UiSelect className="dh-scope-select" aria-label="Bugungi darslar uchun sinf yoki guruh" value={scope} onChange={e=>setScope(e.target.value)}><option value="">Barcha</option>{[...new Set(lessons.map(l=>l.scopeName))].map(s=><option key={s} value={s}>{s}</option>)}</UiSelect>}>
+  <Card title="Hozir davom etayotgan darslar" meta={<select className="dh-scope-select" aria-label="Bugungi darslar uchun sinf yoki guruh" value={scope} onChange={e=>setScope(e.target.value)}><option value="">Barcha</option>{[...new Set(lessons.map(l=>l.scopeName))].map(s=><option key={s} value={s}>{s}</option>)}</select>}>
    <div className="dh-list">{selected.slice(0,4).map(l=><div className="dh-list-row dh-lesson-row" key={l.seriesId}><span className="dh-lesson-scope">{l.scopeName}</span><div><strong>{l.subjectName}</strong><small>{l.teacherName}</small></div><span className="dh-secondary">{l.roomName}</span></div>)}</div>
    {!selected.length&&<Empty>{summary?'Hozir davom etayotgan dars yo‘q.':'Jadval yuklanmoqda…'}</Empty>}{summary&&<p className="dh-caption">Jami {summary.ongoing.total} ta dars · Toshkent vaqti {summary.time}{summary.ongoing.total>50?' · dastlabki 50 tasidan ko‘rsatilmoqda':''}</p>}<More href="/dashboard/schedule">Butun maktab jadvali</More>
   </Card>
@@ -70,8 +68,8 @@ export function DashboardFinance({data,months,setMonths}:{data:FinanceWidgets;mo
  const chart=data.trend.map(x=>({...x,month:monthLabel(x.month).split(' ')[0],netAmount:Number(x.net)}));
  const positive=chart.some(c=>c.netAmount!==0);
  return <div className="dh-grid dh-finance-grid">
-  <Card title="Oylik tushum va xarajat" meta={<UiSelect aria-label="Moliyaviy grafik davri" className="dh-scope-select" value={months} onChange={e=>setMonths(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>Oxirgi {n} oy</option>)}</UiSelect>} className="dh-finance-trend">
-   {positive?<div className="dh-money-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} margin={{top:15,right:4,left:2,bottom:0}}><CartesianGrid vertical={false} stroke="#e7edf5"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{fontSize:12,fill:'#6b7d9b'}}/><YAxis hide/><Tooltip formatter={value=>formatMoney(String(value??0))+' so‘m'}/><Bar name="Sof tushum" dataKey="netAmount" fill="#324e91" radius={[7,7,0,0]} maxBarSize={42} isAnimationActive={false}/></BarChart></ResponsiveContainer></div>:<Empty>Tanlangan davrda pul harakati yo‘q.</Empty>}
+  <Card title="Oylik tushum va xarajat" meta={<select aria-label="Moliyaviy grafik davri" className="dh-scope-select" value={months} onChange={e=>setMonths(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>Oxirgi {n} oy</option>)}</select>} className="dh-finance-trend">
+   {positive?<div className="dh-money-chart"><ResponsiveContainer width="100%" height={240}><BarChart data={chart} margin={{top:15,right:4,left:2,bottom:0}}><CartesianGrid vertical={false} stroke="#e7edf5"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{fontSize:12,fill:'#6b7d9b'}}/><YAxis hide/><Tooltip formatter={value=>formatMoney(String(value??0))+' so‘m'}/><Bar name="Sof tushum" dataKey="netAmount" fill="#324e91" radius={[7,7,0,0]} maxBarSize={42} isAnimationActive={false}/></BarChart></ResponsiveContainer></div>:<Empty>Tanlangan davrda pul harakati yo‘q.</Empty>}
    <div className="dh-chart-legend"><span className="dh-dot segment-0"/>Sof tushum · so‘m</div><p className="dh-caption">To‘lovlar − qaytarish va bekor qilish. Xarajatlar hisobi hali yaratilmagan; bu foyda yoki kassa qoldig‘i emas.</p>
   </Card>
   <Card title="Bugungi to‘lovlar" meta={data.today.count+' ta to‘lov'}><strong className="dh-big-number">{compactMoney(data.today.receipts)}</strong><p className="dh-caption">so‘m · tasdiqlangan to‘lovlar</p><div className="dh-list">{data.methods.map(m=><div className="dh-list-row" key={m.method}><strong>{financeNames[m.method]||'Boshqa'}</strong><b>{compactMoney(m.amount)}</b></div>)}</div><p className="dh-caption">Bugungi sof tushum: {formatMoney(data.today.net)} so‘m. Kassalar qoldig‘i alohida hisob talab qiladi.</p><More href="/dashboard/finance/payments">Barcha to‘lovlar</More></Card>

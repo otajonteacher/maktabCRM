@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Input as UiInput, Modal as UiModal, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Textarea as UiTextarea } from "./compact-ui";
-
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { examIso, examLocal } from "@/lib/exams";
@@ -45,7 +43,7 @@ export function StudioDialog({
     return () => d?.close();
   }, []);
   return (
-    <UiModal
+    <dialog
       ref={ref}
       aria-labelledby={heading.current}
       className={`${s.dialog} ${exam || question ? s.referenceDialog : ""} ${question ? s.referenceQuestionDialog : ""}`}
@@ -55,26 +53,26 @@ export function StudioDialog({
       }}
     >
       <div className={s.modal}>
-        <UiPageHeader className={s.modalHeader}>
+        <header className={s.modalHeader}>
           <div>
             <h2 data-ui-title="dialog" id={heading.current}>{title}</h2>
             {subtitle && <p className={s.muted}>{subtitle}</p>}
           </div>
           <div className={s.actions}>
             {extra}
-            <UiButton
+            <button
               type="button"
               className={s.close}
               aria-label="Oynani yopish"
               onClick={close}
             >
               ×
-            </UiButton>
+            </button>
           </div>
-        </UiPageHeader>
+        </header>
         {children}
       </div>
-    </UiModal>
+    </dialog>
   );
 }
 function Segments({
@@ -91,7 +89,7 @@ function Segments({
   return (
     <div className={s.segments} role="group" aria-label={label}>
       {Object.entries(values).map(([id, t]) => (
-        <UiButton
+        <button
           type="button"
           key={id}
           className={value === id ? s.segmentActive : ""}
@@ -99,7 +97,7 @@ function Segments({
           onClick={() => change(id)}
         >
           {t}
-        </UiButton>
+        </button>
       ))}
     </div>
   );
@@ -134,7 +132,7 @@ function Toggle({
         {label}
         {note && <small>{note}</small>}
       </div>
-      <UiButton plain
+      <button
         type="button"
         className={s.switch}
         role="switch"
@@ -143,7 +141,7 @@ function Toggle({
         onClick={() => change(!value)}
       >
         <span />
-      </UiButton>
+      </button>
     </div>
   );
 }
@@ -196,7 +194,7 @@ export function StudioTopicForm({
         <div className={s.fields}>
           <label>
             Fan
-            <UiSelect
+            <select
               aria-label="Fan"
               required
               value={subject}
@@ -207,11 +205,11 @@ export function StudioTopicForm({
                   {f.name}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             Sinf bosqichi
-            <UiSelect
+            <select
               aria-label="Sinf bosqichi"
               value={grade}
               onChange={(e) => setGrade(Number(e.target.value))}
@@ -221,11 +219,11 @@ export function StudioTopicForm({
                   {i + 1}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             Mavzu nomi
-            <UiInput
+            <input
               autoFocus
               required
               maxLength={100}
@@ -696,7 +694,7 @@ export function StudioQuestionForm({
             <div className={s.fields}>
               <label>
                 Fan
-                <UiSelect
+                <select
                   aria-label="Fan"
                   required
                   value={subject}
@@ -707,11 +705,11 @@ export function StudioQuestionForm({
                       {f.name}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
               <label>
                 Sinf bosqichi
-                <UiSelect
+                <select
                   aria-label="Sinf bosqichi"
                   value={grade}
                   onChange={(ev) => setGrade(Number(ev.target.value))}
@@ -721,11 +719,11 @@ export function StudioQuestionForm({
                       {n + 1}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
               <label>
                 Mavzu
-                <UiInput
+                <input
                   aria-label="Mavzu"
                   list="exam-topic-options"
                   required
@@ -758,7 +756,7 @@ export function StudioQuestionForm({
               <small>formula va rasm qo‘shish mumkin</small>
             </div>
             <div className={s.editor}>
-              <div data-ui="filters"
+              <div
                 className={s.toolbar}
                 role="toolbar"
                 aria-label="Formula uskunalari"
@@ -771,7 +769,7 @@ export function StudioQuestionForm({
                   ["∑", "∑", "Yig‘indi"],
                   ["√", "√", "Kvadrat ildiz"],
                 ].map(([label, v, title], i) => (
-                  <UiButton
+                  <button
                     type="button"
                     key={i}
                     title={title}
@@ -779,17 +777,17 @@ export function StudioQuestionForm({
                     onClick={() => insert(v, i < 2)}
                   >
                     {label}
-                  </UiButton>
+                  </button>
                 ))}
-                <UiButton
+                <button
                   type="button"
                   aria-label="Rasm qo‘shish"
                   title="Rasm qo‘shish"
                   onClick={() => file.current?.click()}
                 >
                   ▣
-                </UiButton>
-                <UiButton
+                </button>
+                <button
                   type="button"
                   aria-label="Jadval qo‘shish"
                   title="Jadval qo‘shish"
@@ -798,9 +796,9 @@ export function StudioQuestionForm({
                   }
                 >
                   ⊞
-                </UiButton>
+                </button>
               </div>
-              <UiTextarea
+              <textarea
                 ref={editor}
                 aria-label="Savol matni"
                 required
@@ -811,7 +809,7 @@ export function StudioQuestionForm({
                 onChange={(ev) => setText(ev.target.value)}
               />
             </div>
-            <UiInput
+            <input
               ref={file}
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -825,13 +823,13 @@ export function StudioQuestionForm({
                   alt="Savol rasmi"
                   className={s.questionImage}
                 />
-                <UiButton
+                <button
                   type="button"
                   className={s.subtle}
                   onClick={() => setImage("")}
                 >
                   Rasmni olib tashlash
-                </UiButton>
+                </button>
               </div>
             )}
             {["CHOICE", "MULTI", "BOOLEAN"].includes(kind) ? (
@@ -845,7 +843,7 @@ export function StudioQuestionForm({
                 {options.map((v, i) => (
                   <div key={i} className={s.answerRow}>
                     <span>{String.fromCharCode(65 + i)}</span>
-                    <UiInput
+                    <input
                       aria-label={
                         String.fromCharCode(65 + i) + " to‘g‘ri javob"
                       }
@@ -862,7 +860,7 @@ export function StudioQuestionForm({
                         )
                       }
                     />
-                    <UiInput
+                    <input
                       aria-label={String.fromCharCode(65 + i) + " varianti"}
                       required
                       maxLength={1000}
@@ -875,7 +873,7 @@ export function StudioQuestionForm({
                       }
                     />
                     {kind !== "BOOLEAN" && (
-                      <UiButton
+                      <button
                         type="button"
                         aria-label={
                           String.fromCharCode(65 + i) + " variantini o‘chirish"
@@ -891,7 +889,7 @@ export function StudioQuestionForm({
                         }}
                       >
                         ×
-                      </UiButton>
+                      </button>
                     )}
                   </div>
                 ))}
@@ -900,17 +898,17 @@ export function StudioQuestionForm({
               <div className={`${s.fields} ${s.twoFields} ${s.section}`}>
                 <label>
                   Javob turi
-                  <UiSelect
+                  <select
                     value={answerMode}
                     onChange={(ev) => setAnswerMode(ev.target.value)}
                   >
                     <option value="TEXT">Matn</option>
                     <option value="NUMBER">Son</option>
-                  </UiSelect>
+                  </select>
                 </label>
                 <label>
                   To‘g‘ri javob
-                  <UiInput
+                  <input
                     required
                     maxLength={300}
                     value={shortAnswer}
@@ -933,14 +931,14 @@ export function StudioQuestionForm({
                 </strong>
                 <small>50 tagacha</small>
               </div>
-              <div data-ui="filters" className={s.batchToolbar}>
+              <div className={s.batchToolbar}>
                 <div
                   ref={draftTabs}
                   className={s.batchTabs}
                   aria-label="Kiritilayotgan savollar"
                 >
                   {drafts.map((d, i) => (
-                    <UiButton
+                    <button
                       key={d.id}
                       type="button"
                       disabled={busy}
@@ -948,41 +946,41 @@ export function StudioQuestionForm({
                       onClick={() => selectDraft(i)}
                     >
                       {i + 1}-savol
-                    </UiButton>
+                    </button>
                   ))}
                 </div>
-                <UiButton
+                <button
                   type="button"
                   disabled={busy || drafts.length >= 50}
                   onClick={addDraft}
                 >
                   + Yana savol
-                </UiButton>
+                </button>
               </div>
               <div className={s.labelLine}>
                 <strong>{draftIndex + 1}-savol</strong>
-                <UiButton
+                <button
                   type="button"
                   className={s.subtle}
                   disabled={busy || drafts.length === 1}
                   onClick={removeDraft}
                 >
                   Savolni olib tashlash
-                </UiButton>
+                </button>
               </div>
             </div>
           )}
           <section className={`${s.section} ${s.additionalQuestion}`}>
             <div className={s.questionExtraHeader}>
               {["CHOICE", "MULTI"].includes(kind) && (
-                <UiButton
+                <button
                   type="button"
                   className={s.subtle}
                   disabled={options.length >= 6}
                   onClick={() => setOptions((v) => [...v, ""])}
                 >
                   + Variant qo‘shish
-                </UiButton>
+                </button>
               )}
               <Tag tone="green">QO‘SHIMCHA</Tag>
             </div>
@@ -1023,7 +1021,7 @@ export function StudioQuestionForm({
               <strong>Tushuntirish</strong>
               <Badge>ixtiyoriy</Badge>
             </div>
-            <UiTextarea
+            <textarea
               aria-label="Tushuntirish"
               rows={2}
               maxLength={2000}
@@ -1069,7 +1067,7 @@ export function StudioQuestionForm({
             {question && (
               <label className={s.section}>
                 Tahrirlash sababi
-                <UiInput
+                <input
                   required
                   minLength={5}
                   maxLength={300}
@@ -1402,7 +1400,7 @@ export function StudioExamForm({
               <span className={s.labelLine} style={{ margin: 0 }}>
                 Nomi <Badge tone="green">avtomatik taklif</Badge>
               </span>
-              <UiInput
+              <input
                 aria-label="Nomi"
                 autoFocus
                 required
@@ -1416,7 +1414,7 @@ export function StudioExamForm({
             </label>
             <label>
               Fan
-              <UiSelect
+              <select
                 aria-label="Fan"
                 required
                 value={subject}
@@ -1433,11 +1431,11 @@ export function StudioExamForm({
                     {f.name}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             </label>
             <label>
               Davr
-              <UiSelect
+              <select
                 aria-label="Davr"
                 required
                 value={term}
@@ -1453,7 +1451,7 @@ export function StudioExamForm({
                       {t.name}
                     </option>
                   ))}
-              </UiSelect>
+              </select>
             </label>
           </div>
           <div className={s.labelLine}>
@@ -1477,7 +1475,7 @@ export function StudioExamForm({
                 (c) => c.subjectId === subject && c.academicYearId === year,
               )
               .map((c) => (
-                <UiButton
+                <button
                   key={c.id}
                   type="button"
                   aria-pressed={courses.includes(c.id)}
@@ -1503,7 +1501,7 @@ export function StudioExamForm({
                     : c.mode === "INTERNAL_GROUP"
                       ? " · guruh"
                       : ""}
-                </UiButton>
+                </button>
               ))}
             <span className={s.audienceHint}>
               Sinf guruhi yoki daraja guruhi ham tanlanadi
@@ -1548,7 +1546,7 @@ export function StudioExamForm({
           <div className={`${s.fields} ${s.fourFields}`}>
             <label>
               Sana
-              <UiInput
+              <input
                 required
                 type="date"
                 value={date}
@@ -1559,7 +1557,7 @@ export function StudioExamForm({
             </label>
             <label>
               Boshlanishi
-              <UiInput
+              <input
                 required
                 type="time"
                 value={time}
@@ -1596,7 +1594,7 @@ export function StudioExamForm({
             </div>
             <label>
               Kuzatuvchi
-              <UiSelect
+              <select
                 aria-label="Kuzatuvchi"
                 value={invigilator}
                 onChange={(ev) => setInvigilator(ev.target.value)}
@@ -1607,11 +1605,11 @@ export function StudioExamForm({
                     {t.name}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             </label>
             <label>
               Xona
-              <UiSelect
+              <select
                 aria-label="Xona"
                 value={room}
                 onChange={(ev) => setRoom(ev.target.value)}
@@ -1622,7 +1620,7 @@ export function StudioExamForm({
                     {r.name}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             </label>
             <label>
               Kechikib kirish
@@ -1651,7 +1649,7 @@ export function StudioExamForm({
               ["MANUAL", "Qo‘lda tanlash", "Savollar ro‘yxatidan"],
               ["NONE", "Savollarsiz (qog‘oz)", "Faqat natija kiritiladi"],
             ].map(([v, title, note]) => (
-              <UiButton
+              <button
                 type="button"
                 key={v}
                 className={selection === v ? s.choiceActive : ""}
@@ -1663,7 +1661,7 @@ export function StudioExamForm({
               >
                 <strong>{title}</strong>
                 <small>{note}</small>
-              </UiButton>
+              </button>
             ))}
           </div>
           {selection !== "NONE" && (
@@ -1692,22 +1690,22 @@ export function StudioExamForm({
           )}
           {selection === "AUTO" ? (
             <>
-              <div data-ui="table-scroll" className={s.tableWrap}>
-                <UiTable kind="default" scroll={false} className={s.recipe}>
+              <div className={s.tableWrap}>
+                <table className={s.recipe}>
                   <thead>
-                    <UiTableRow>
+                    <tr>
                       {["Mavzu", "Oson", "O‘rta", "Qiyin", "Bankda", ""].map(
                         (v, i) => (
-                          <UiTableHeadCell key={i}>{v}</UiTableHeadCell>
+                          <th key={i}>{v}</th>
                         ),
                       )}
-                    </UiTableRow>
+                    </tr>
                   </thead>
                   <tbody>
                     {recipe.map((r, i) => (
-                      <UiTableRow key={i}>
-                        <UiTableCell>
-                          <UiSelect
+                      <tr key={i}>
+                        <td>
+                          <select
                             required
                             aria-label={i + 1 + "-mavzu"}
                             value={r.topic}
@@ -1725,11 +1723,11 @@ export function StudioExamForm({
                             {topics.map((t) => (
                               <option key={t}>{t}</option>
                             ))}
-                          </UiSelect>
-                        </UiTableCell>
+                          </select>
+                        </td>
                         {(["easy", "medium", "hard"] as const).map(
                           (level, j) => (
-                            <UiTableCell key={level}>
+                            <td key={level}>
                               <ExamNumberInput
                                 aria-label={
                                   (r.topic || "Mavzu") +
@@ -1752,10 +1750,10 @@ export function StudioExamForm({
                                   )
                                 }
                               />
-                            </UiTableCell>
+                            </td>
                           ),
                         )}
-                        <UiTableCell>
+                        <td>
                           <Badge tone="green">
                             {bank?.tree
                               .find((f) => f.id === subject)
@@ -1768,9 +1766,9 @@ export function StudioExamForm({
                                 0,
                               ) ?? 0}
                           </Badge>
-                        </UiTableCell>
-                        <UiTableCell>
-                          <UiButton
+                        </td>
+                        <td>
+                          <button
                             type="button"
                             className={s.subtle}
                             aria-label="Mavzuni olib tashlash"
@@ -1780,12 +1778,12 @@ export function StudioExamForm({
                             }
                           >
                             ×
-                          </UiButton>
-                        </UiTableCell>
-                      </UiTableRow>
+                          </button>
+                        </td>
+                      </tr>
                     ))}
                   </tbody>
-                </UiTable>
+                </table>
               </div>
               <div className={s.total}>
                 <strong>
@@ -1801,7 +1799,7 @@ export function StudioExamForm({
                   />{" "}
                   ball = {questionCount * points} ball
                 </strong>
-                <UiButton
+                <button
                   type="button"
                   className={s.subtle}
                   disabled={recipe.length >= 30}
@@ -1813,26 +1811,26 @@ export function StudioExamForm({
                   }
                 >
                   + Mavzu qo‘shish
-                </UiButton>
+                </button>
               </div>
             </>
           ) : selection === "MANUAL" ? (
             <>
-              <div data-ui="table-scroll" className={s.tableWrap}>
-                <UiTable kind="default" scroll={false}>
+              <div className={s.tableWrap}>
+                <table>
                   <thead>
-                    <UiTableRow>
-                      <UiTableHeadCell></UiTableHeadCell>
-                      <UiTableHeadCell>Kod · savol</UiTableHeadCell>
-                      <UiTableHeadCell>Tur</UiTableHeadCell>
-                      <UiTableHeadCell>Qiyinlik</UiTableHeadCell>
-                    </UiTableRow>
+                    <tr>
+                      <th></th>
+                      <th>Kod · savol</th>
+                      <th>Tur</th>
+                      <th>Qiyinlik</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {bank?.items.map((q) => (
-                      <UiTableRow key={q.id}>
-                        <UiTableCell>
-                          <UiInput
+                      <tr key={q.id}>
+                        <td>
+                          <input
                             type="checkbox"
                             aria-label={q.code + " tanlash"}
                             checked={ids.includes(q.id)}
@@ -1844,16 +1842,16 @@ export function StudioExamForm({
                               )
                             }
                           />
-                        </UiTableCell>
-                        <UiTableCell>
+                        </td>
+                        <td>
                           <span className={s.code}>{q.code}</span> · {q.text}
-                        </UiTableCell>
-                        <UiTableCell>{questionKinds[q.kind]}</UiTableCell>
-                        <UiTableCell>{difficulties[q.difficulty]}</UiTableCell>
-                      </UiTableRow>
+                        </td>
+                        <td>{questionKinds[q.kind]}</td>
+                        <td>{difficulties[q.difficulty]}</td>
+                      </tr>
                     ))}
                   </tbody>
-                </UiTable>
+                </table>
               </div>
               <div className={s.foot}>
                 <strong>{ids.length} savol tanlangan</strong>
@@ -1957,7 +1955,7 @@ export function StudioExamForm({
           {preview?.warnings.length || conflictReason ? (
             <label className={s.section}>
               Jadval to‘qnashuvi bo‘yicha kelishuv sababi
-              <UiInput
+              <input
                 required
                 minLength={5}
                 maxLength={300}
@@ -2092,7 +2090,7 @@ export function StudioImport({
       <form onSubmit={upload}>
         <label>
           Fayl
-          <UiInput
+          <input
             required
             type="file"
             accept=".xlsx"
@@ -2120,19 +2118,19 @@ export function StudioImport({
             <Badge tone="amber">Mavjud {preview.counts.exists}</Badge>
             <Badge tone="red">Xato {preview.counts.errors}</Badge>
           </div>
-          <div data-ui="table-scroll" className={s.tableWrap}>
-            <UiTable kind="default" scroll={false} className={s.importTable}>
+          <div className={s.tableWrap}>
+            <table className={s.importTable}>
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>Qator</UiTableHeadCell>
-                  <UiTableHeadCell>Fan · sinf · mavzu</UiTableHeadCell>
-                  <UiTableHeadCell>Savol</UiTableHeadCell>
-                  <UiTableHeadCell>Tekshiruv</UiTableHeadCell>
-                </UiTableRow>
+                <tr>
+                  <th>Qator</th>
+                  <th>Fan · sinf · mavzu</th>
+                  <th>Savol</th>
+                  <th>Tekshiruv</th>
+                </tr>
               </thead>
               <tbody>
                 {preview.items.map((row) => (
-                  <UiTableRow
+                  <tr
                     key={row.row}
                     className={
                       row.state === "NEW"
@@ -2142,8 +2140,8 @@ export function StudioImport({
                           : s.importError
                     }
                   >
-                    <UiTableCell>{row.row}</UiTableCell>
-                    <UiTableCell>
+                    <td>{row.row}</td>
+                    <td>
                       <strong>{row.destination.subject}</strong>
                       <br />
                       {row.destination.grade}-sinf · {row.destination.topic}
@@ -2152,13 +2150,13 @@ export function StudioImport({
                           <Badge tone="amber">Yangi mavzu</Badge>
                         </div>
                       )}
-                    </UiTableCell>
-                    <UiTableCell>{row.text}</UiTableCell>
-                    <UiTableCell>{row.message}</UiTableCell>
-                  </UiTableRow>
+                    </td>
+                    <td>{row.text}</td>
+                    <td>{row.message}</td>
+                  </tr>
                 ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
           <footer className={s.modalFooter}>
             <small>
@@ -2224,7 +2222,7 @@ export function StudioPolicy({
               alignItems: "center",
             }}
           >
-            <UiInput
+            <input
               type="checkbox"
               checked={leaders.includes(key)}
               onChange={(ev) =>
@@ -2319,7 +2317,7 @@ export function StudioLevelTransfer({
       <div className={`${s.fields} ${s.twoFields}`}>
         <label>
           Daraja sxemasi
-          <UiSelect
+          <select
             value={scheme}
             onChange={(ev) => {
               setScheme(ev.target.value);
@@ -2332,11 +2330,11 @@ export function StudioLevelTransfer({
                 {c.name}
               </option>
             ))}
-          </UiSelect>
+          </select>
         </label>
         <label>
           Biriktirish sanasi
-          <UiInput
+          <input
             type="date"
             value={date}
             onChange={(ev) => {
@@ -2353,20 +2351,20 @@ export function StudioLevelTransfer({
             <Badge tone="amber">Mavjud {preview.existing ?? 0}</Badge>
             <Badge tone="red">Xato {preview.errors ?? 0}</Badge>
           </div>
-          <div data-ui="table-scroll" className={s.tableWrap}>
-            <UiTable kind="default" scroll={false} className={s.importTable}>
+          <div className={s.tableWrap}>
+            <table className={s.importTable}>
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
-                  <UiTableHeadCell>Sinf</UiTableHeadCell>
-                  <UiTableHeadCell>Ball</UiTableHeadCell>
-                  <UiTableHeadCell>Daraja / guruh</UiTableHeadCell>
-                  <UiTableHeadCell>Holat</UiTableHeadCell>
-                </UiTableRow>
+                <tr>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>Ball</th>
+                  <th>Daraja / guruh</th>
+                  <th>Holat</th>
+                </tr>
               </thead>
               <tbody>
                 {preview.rows?.map((r, i) => (
-                  <UiTableRow
+                  <tr
                     key={i}
                     className={
                       r.state === "NEW"
@@ -2376,15 +2374,15 @@ export function StudioLevelTransfer({
                           : s.importExists
                     }
                   >
-                    <UiTableCell>{r.name}</UiTableCell>
-                    <UiTableCell>{r.classCode}</UiTableCell>
-                    <UiTableCell>{r.score}</UiTableCell>
-                    <UiTableCell>{r.target}</UiTableCell>
-                    <UiTableCell>{r.message}</UiTableCell>
-                  </UiTableRow>
+                    <td>{r.name}</td>
+                    <td>{r.classCode}</td>
+                    <td>{r.score}</td>
+                    <td>{r.target}</td>
+                    <td>{r.message}</td>
+                  </tr>
                 ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
         </>
       )}

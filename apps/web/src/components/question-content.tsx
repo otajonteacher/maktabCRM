@@ -1,5 +1,3 @@
-
-import { Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
 import { Fragment, ReactNode } from "react";
 import s from "./exam-studio.module.css";
 
@@ -57,28 +55,28 @@ export function QuestionContent({ text }: { text: string }) {
         rows.push(cells(lines[++i]));
       blocks.push(
         <div className={s.questionTable} key={blocks.length}>
-          <UiTable kind="default">
+          <table>
             <thead>
-              <UiTableRow>
+              <tr>
                 {columns.map((c, n) => (
-                  <UiTableHeadCell key={n}>
+                  <th key={n}>
                     <QuestionInline text={c} />
-                  </UiTableHeadCell>
+                  </th>
                 ))}
-              </UiTableRow>
+              </tr>
             </thead>
             <tbody>
               {rows.map((row, n) => (
-                <UiTableRow key={n}>
+                <tr key={n}>
                   {columns.map((_, j) => (
-                    <UiTableCell key={j}>
+                    <td key={j}>
                       <QuestionInline text={row[j] || ""} />
-                    </UiTableCell>
+                    </td>
                   ))}
-                </UiTableRow>
+                </tr>
               ))}
             </tbody>
-          </UiTable>
+          </table>
         </div>,
       );
     } else plain.push(lines[i]);

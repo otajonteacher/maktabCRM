@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect } from "./compact-ui";
-
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Search, Link2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -229,7 +227,7 @@ export function GuardianPanel({
         </section>
       ) : links.activeCount === 0 ? (
         <section className="student-section">
-          <UiPageHeader level="card" as="div" className="card-heading">
+          <div className="card-heading">
             <h3>Vasiyni bog‘lash</h3>
             <Button
               secondary
@@ -239,7 +237,7 @@ export function GuardianPanel({
               <Plus size={16} />
               Vasiy qo‘shish
             </Button>
-          </UiPageHeader>
+          </div>
           <form
             aria-busy={action.busy}
             className="guardian-search"
@@ -250,7 +248,7 @@ export function GuardianPanel({
           >
             <label>
               Mavjud vasiyni qidirish
-              <UiInput
+              <input
                 maxLength={100}
                 placeholder="Ism yoki familiya"
                 value={q}
@@ -264,7 +262,7 @@ export function GuardianPanel({
           </form>
           <div className="guardian-results">
             {results.map((g) => (
-              <UiButton
+              <button
                 key={g.id}
                 className={selected?.id === g.id ? "selected" : ""}
                 disabled={action.busy}
@@ -275,7 +273,7 @@ export function GuardianPanel({
                 }
               >
                 {studentName(g)}
-              </UiButton>
+              </button>
             ))}
           </div>
           {selected && (
@@ -307,7 +305,7 @@ export function GuardianPanel({
               <fieldset disabled={action.busy} className="student-fields">
                 <label>
                   Qarindoshlik
-                  <UiSelect
+                  <select
                     aria-label="Qarindoshlik"
                     value={relationship}
                     onChange={(e) => setRelationship(e.target.value)}
@@ -319,11 +317,11 @@ export function GuardianPanel({
                           {name}
                         </option>
                       ))}
-                  </UiSelect>
+                  </select>
                 </label>
                 <div className="guardian-permissions">
                   <label>
-                    <UiInput
+                    <input
                       type="checkbox"
                       checked={financialAccess}
                       onChange={(e) => setFinancial(e.target.checked)}
@@ -331,7 +329,7 @@ export function GuardianPanel({
                     Moliyaviy ma’lumotlarni ko‘rish huquqi
                   </label>
                   <label>
-                    <UiInput
+                    <input
                       type="checkbox"
                       checked={notifications}
                       onChange={(e) => setNotifications(e.target.checked)}

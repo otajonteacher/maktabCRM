@@ -1,6 +1,4 @@
 "use client";
-import { Input as UiInput, Select as UiSelect } from "./compact-ui";
-
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   Download,
@@ -319,7 +317,7 @@ export function ScheduleImportForm({
               <div className="form-grid">
                 <label>
                   Sinf
-                  <UiSelect
+                  <select
                     aria-label="Import sinfi"
                     required
                     value={classId}
@@ -333,11 +331,11 @@ export function ScheduleImportForm({
                           {c.code}
                         </option>
                       ))}
-                  </UiSelect>
+                  </select>
                 </label>
                 <label>
                   Umumiy xona (ixtiyoriy)
-                  <UiSelect
+                  <select
                     aria-label="Import umumiy xonasi"
                     value={roomId}
                     onChange={(e) => setRoomId(e.target.value)}
@@ -352,11 +350,11 @@ export function ScheduleImportForm({
                           {r.code} · {r.name}
                         </option>
                       ))}
-                  </UiSelect>
+                  </select>
                 </label>
                 <label>
                   Boshlanish sanasi
-                  <UiInput
+                  <input
                     aria-label="Import boshlanish sanasi"
                     type="date"
                     required
@@ -368,7 +366,7 @@ export function ScheduleImportForm({
                 </label>
                 <label>
                   Tugash sanasi
-                  <UiInput
+                  <input
                     aria-label="Import tugash sanasi"
                     type="date"
                     required
@@ -411,7 +409,7 @@ export function ScheduleImportForm({
               </p>
               <label className="schedule-import-file">
                 To‘ldirilgan Excel (.xlsx, 5 MiBgacha)
-                <UiInput
+                <input
                   ref={input}
                   type="file"
                   accept=".xlsx"
@@ -497,7 +495,7 @@ export function ScheduleImportForm({
                     {cell.options.length > 0 && (
                       <label>
                         O‘qitish tartibi / guruh
-                        <UiSelect
+                        <select
                           aria-label={`${dayNames[cell.weekday - 1]} ${cell.ordinal}-dars guruhi`}
                           disabled={busy}
                           value={
@@ -535,7 +533,7 @@ export function ScheduleImportForm({
                               · {o.teacher}
                             </option>
                           ))}
-                        </UiSelect>
+                        </select>
                       </label>
                     )}
                     {choice.sources.map((sourceKey) => {
@@ -565,7 +563,7 @@ export function ScheduleImportForm({
                           </div>
                           <label>
                             Xona
-                            <UiSelect
+                            <select
                               aria-label={`${dayNames[cell.weekday - 1]} ${cell.ordinal}-dars ${option?.label || "guruh"} xonasi`}
                               disabled={busy}
                               value={
@@ -583,7 +581,7 @@ export function ScheduleImportForm({
                                   {r.code} · {r.name}
                                 </option>
                               ))}
-                            </UiSelect>
+                            </select>
                           </label>
                         </div>
                       );

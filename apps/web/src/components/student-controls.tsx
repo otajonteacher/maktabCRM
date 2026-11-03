@@ -1,6 +1,4 @@
 "use client";
-import { Input as UiInput, Modal as UiModal, PageHeader as UiPageHeader, Pagination as UiPagination, Select as UiSelect, Textarea as UiTextarea } from "./compact-ui";
-
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { api } from "@/lib/api";
@@ -66,7 +64,7 @@ export function Pagination({
   next?: () => void;
 }) {
   return (
-    <UiPagination as="div" className="pagination">
+    <div className="pagination">
       <span className="muted" aria-live="polite">
         {total} ta yozuv · {index}-sahifa · sahifada {count} ta
       </span>
@@ -80,7 +78,7 @@ export function Pagination({
           <ChevronRight size={16} />
         </Button>
       </div>
-    </UiPagination>
+    </div>
   );
 }
 export function Dialog({
@@ -102,7 +100,7 @@ export function Dialog({
     if (!ref.current?.querySelector('[aria-busy="true"]')) onClose();
   }
   return (
-    <UiModal
+    <dialog
       ref={ref}
       className={"academic-dialog student-dialog " + className}
       onCancel={(e) => {
@@ -110,14 +108,14 @@ export function Dialog({
         close();
       }}
     >
-      <UiPageHeader level="card" as="div" className="card-heading">
+      <div className="card-heading">
         <h2 data-ui-title="dialog">{title}</h2>
         <Button secondary onClick={close} aria-label="Yopish">
           <X size={18} />
         </Button>
-      </UiPageHeader>
+      </div>
       {children}
-    </UiModal>
+    </dialog>
   );
 }
 export function ProfileForm({
@@ -266,7 +264,7 @@ export function ProfileForm({
           </div>
           <label>
             Jins
-            <UiSelect
+            <select
               aria-label="Jins"
               value={draft.gender}
               onChange={(e) =>
@@ -278,12 +276,12 @@ export function ProfileForm({
                   {name}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           {(["lastName", "firstName", "middleName"] as const).map((key, i) => (
             <label key={key}>
               {["Familiya", "Ism", "Otasining ismi"][i]}
-              <UiInput
+              <input
                 required={i < 2}
                 maxLength={100}
                 value={draft[key]}
@@ -293,7 +291,7 @@ export function ProfileForm({
           ))}
           <label>
             Tug‘ilgan sana
-            <UiInput
+            <input
               type="date"
               required={!row && !!admission.classId}
               min="1900-01-01"
@@ -315,7 +313,7 @@ export function ProfileForm({
             <div className="staff-form-grid">
               <label>
                 O‘quv yili
-                <UiSelect
+                <select
                   aria-label="O‘quv yili"
                   value={admission.yearId}
                   disabled={!openYears.length}
@@ -336,11 +334,11 @@ export function ProfileForm({
                       {y.name} · {y.status === "ACTIVE" ? "Faol" : "Qoralama"}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
               <label>
                 Sinf
-                <UiSelect
+                <select
                   aria-label="Sinf"
                   value={admission.classId}
                   disabled={
@@ -371,11 +369,11 @@ export function ProfileForm({
                       {c.code}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
               <label>
                 Qabul sanasi
-                <UiInput
+                <input
                   type="date"
                   required={!!admission.classId}
                   disabled={!admission.classId}
@@ -463,7 +461,7 @@ export function Reason({
   return (
     <label className="student-reason">
       Sabab
-      <UiTextarea
+      <textarea
         required
         minLength={5}
         maxLength={300}

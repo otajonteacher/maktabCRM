@@ -1,6 +1,4 @@
 'use client';
-import { SidebarItem as UiSidebarItem } from "./compact-ui";
-
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -141,25 +139,25 @@ function NavigationEntry({ entry, onNavigate }: { entry: Entry; onNavigate: () =
   if (entry.children) {
     const submenuId = 'director-submenu-' + entry.id;
     return <div className="director-nav-group">
-      <UiSidebarItem type="button" className={'nav-item director-nav-parent' + (active ? ' is-current-group' : '')}
+      <button type="button" className={'nav-item director-nav-parent' + (active ? ' is-current-group' : '')}
         aria-expanded={open} aria-controls={submenuId} onClick={() => setOpen(value => !value)}>
         {Icon && <Icon size={18} aria-hidden="true" />}<span>{entry.label}</span>
         {open ? <ChevronDown className="nav-chevron" size={15} aria-hidden="true" /> : <ChevronRight className="nav-chevron" size={15} aria-hidden="true" />}
-      </UiSidebarItem>
+      </button>
       <div id={submenuId} className="nav-submenu director-nav-submenu" hidden={!open}>
         {entry.children.map(child => <NavigationEntry key={child.id} entry={child} onNavigate={onNavigate} />)}
       </div>
     </div>;
   }
-  if (entry.unavailable) return <UiSidebarItem type="button" className="nav-item director-nav-locked" disabled title={entry.unavailable}>
+  if (entry.unavailable) return <button type="button" className="nav-item director-nav-locked" disabled title={entry.unavailable}>
     {Icon && <Icon size={18} aria-hidden="true" />}<span>{entry.label}</span>
     <LockKeyhole className="director-nav-lock" size={13} aria-hidden="true" />
     <span className="sr-only"> — Hali tayyor emas</span>
-  </UiSidebarItem>;
-  return <UiSidebarItem asChild><Link href={entry.href!} prefetch={false} onNavigate={onNavigate}
+  </button>;
+  return <Link href={entry.href!} prefetch={false} onNavigate={onNavigate}
     className={'nav-item' + (entry.current ? ' active' : '')} aria-current={entry.current ? 'page' : undefined}>
     {Icon && <Icon size={18} aria-hidden="true" />}<span>{entry.label}</span>
-  </Link></UiSidebarItem>;
+  </Link>;
 }
 
 /** Director only: Dashboard checks the authenticated role before rendering this navigation. */

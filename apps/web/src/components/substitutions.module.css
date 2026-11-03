@@ -33,26 +33,26 @@
 .popover input {
   color: #17243f;
   background: #fff;
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-12);
+  border: 1px solid #cbd7eb;
+  border-radius: 12px;
   padding: 0.78em 1em;
   min-height: 2.9em;
   font: inherit;
   margin: 0;
   max-width: 100%;
-  outline-offset: var(--size-3);
+  outline-offset: 3px;
 }
 .workspace :is(input, select, textarea, button):focus-visible,
 .modal :is(input, select, textarea, button):focus-visible,
 .popover :is(input, button):focus-visible {
-  outline: var(--size-2) solid #17243f;
-  outline-offset: var(--size-3);
+  outline: 2px solid #17243f;
+  outline-offset: 3px;
 }
 .workspace h1 {
   font-size: var(--font-page-title);
   font-weight: 700;
   line-height: 1.25;
-  letter-spacing: calc(-1 * var(--size-0_5));
+  letter-spacing: -0.5px;
   margin: 0;
 }
 .workspace h2,
@@ -64,16 +64,16 @@
 .back {
   display: inline-flex;
   align-items: center;
-  gap: var(--size-6);
+  gap: 6px;
   color: #526a92;
   font-size: var(--font-small);
-  margin-bottom: var(--size-14);
+  margin-bottom: 14px;
   text-decoration: none;
 }
 .breadcrumb {
   display: flex;
   align-items: center;
-  gap: var(--size-6);
+  gap: 6px;
   color: var(--muted);
   margin: 0 0 0.8em;
   font-size: var(--font-nav);
@@ -81,7 +81,7 @@
 .breadcrumb a {
   display: inline-flex;
   align-items: center;
-  gap: var(--size-6);
+  gap: 6px;
   color: inherit;
   text-decoration: none;
 }
@@ -94,13 +94,13 @@
 }
 .breadcrumb a:hover svg,
 .breadcrumb a:focus-visible svg {
-  width: var(--size-15);
+  width: 15px;
 }
 .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-18);
+  gap: 18px;
   margin-bottom: 1.3em;
   flex-wrap: wrap;
 }
@@ -114,7 +114,7 @@
 .secondary,
 .dark,
 .confirm {
-  border-radius: var(--size-12);
+  border-radius: 12px;
   min-height: 3em;
   padding: 0.75em 1.3em;
   display: inline-flex;
@@ -125,7 +125,7 @@
   font-weight: 600;
   text-align: center;
   text-decoration: none;
-  border: var(--size-1) solid transparent;
+  border: 1px solid transparent;
   line-height: 1.3;
 }
 .primary {
@@ -150,14 +150,14 @@
   font-size: var(--font-body);
   padding: 0.25em 0.8em;
   min-height: 1.8em;
-  border-radius: var(--size-16);
+  border-radius: 20px;
 }
 .tabbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: var(--size-1) solid var(--line);
-  gap: var(--size-16);
+  border-bottom: 1px solid var(--line);
+  gap: 16px;
   margin: 0 0 1.3em;
   flex-wrap: wrap;
 }
@@ -169,7 +169,7 @@
 .tabs button {
   padding: 0.8em 0.3em 0.85em;
   border: 0;
-  border-bottom: var(--size-3) solid transparent;
+  border-bottom: 3px solid transparent;
   background: transparent;
   color: #687c9d;
   font: inherit;
@@ -206,8 +206,8 @@
   display: inline-flex;
   align-items: center;
   position: relative;
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-12);
+  border: 1px solid #cbd7eb;
+  border-radius: 12px;
   background: #fff;
   padding: 0.6em 0.9em;
   min-height: 2.7em;
@@ -224,8 +224,8 @@
   cursor: pointer;
 }
 .monthPicker:focus-within {
-  outline: var(--size-2) solid #17243f;
-  outline-offset: var(--size-3);
+  outline: 2px solid #17243f;
+  outline-offset: 3px;
 }
 .tabbar > .actions {
   padding-bottom: 0.55em;
@@ -243,8 +243,8 @@
 }
 .card {
   background: #fff;
-  border: var(--size-1) solid var(--line, #e0e7f2);
-  border-radius: var(--size-16);
+  border: 1px solid var(--line, #e0e7f2);
+  border-radius: 22px;
   padding: 1.65em;
   margin-bottom: 1.3em;
   min-width: 0;
@@ -302,7 +302,7 @@
   align-items: center;
   gap: 0.8em;
   background: #f4f6fa;
-  border-radius: var(--size-16);
+  border-radius: 16px;
   padding: 0.8em 1em;
   color: #71819f;
   margin-bottom: 0.2em;
@@ -335,7 +335,7 @@
 .badge {
   display: inline-flex;
   padding: 0.24em 0.8em;
-  border-radius: var(--size-16);
+  border-radius: 20px;
   background: #e9eef6;
   color: #637796;
   font-size: var(--font-small);
@@ -368,7 +368,7 @@
   align-items: center;
   padding: 0.85em 0.45em;
   min-height: 4.15em;
-  border-bottom: var(--size-1) solid #e9eef6;
+  border-bottom: 1px solid #e9eef6;
   line-height: 1.35;
 }
 .lessonRow:last-child {
@@ -409,13 +409,13 @@
 }
 .selected {
   background: #f4f7ff;
-  border-radius: var(--size-13);
+  border-radius: 13px;
 }
 .rowActions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--size-7);
+  gap: 7px;
 }
 .statusButton {
   border: 0;
@@ -425,11 +425,11 @@
 }
 .selection {
   background: #fff;
-  border: var(--size-2) solid #17243f;
-  border-radius: var(--size-16);
+  border: 2px solid #17243f;
+  border-radius: 21px;
   padding: 1.55em;
   position: sticky;
-  top: var(--size-85);
+  top: 85px;
   min-width: 0;
 }
 .selection:focus {
@@ -439,7 +439,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-14);
+  gap: 14px;
   margin-bottom: 1.2em;
 }
 .cardHeading > span,
@@ -450,13 +450,13 @@
 .iconButton {
   background: none;
   border: 0;
-  padding: var(--size-5);
+  padding: 5px;
   color: #7586a5;
   display: inline-flex;
 }
 .lessonInfo {
   background: #f4f6fa;
-  border-radius: var(--size-16);
+  border-radius: 16px;
   padding: 1em;
   margin: 0 0 1em;
 }
@@ -472,8 +472,8 @@
   display: flex;
   width: max-content;
   max-width: 100%;
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-12);
+  border: 1px solid #cbd7eb;
+  border-radius: 12px;
   overflow: hidden;
   margin: 1em 0;
 }
@@ -510,17 +510,17 @@
   display: flex;
   flex-direction: column;
   gap: 0.65em;
-  max-height: var(--size-560);
+  max-height: 560px;
   overflow: auto;
-  padding: var(--size-1);
+  padding: 1px;
 }
 .candidate {
   display: flex;
   align-items: center;
   gap: 0.6em;
   text-align: left;
-  border: var(--size-1) solid #e0e7f2;
-  border-radius: var(--size-16);
+  border: 1px solid #e0e7f2;
+  border-radius: 16px;
   padding: 1em;
   background: white;
   color: #17243f;
@@ -549,9 +549,9 @@
   opacity: 0.57;
 }
 .chosen {
-  border: var(--size-2) solid #196d49;
+  border: 2px solid #196d49;
   background: #f1faf5;
-  padding: calc(1em - var(--size-1));
+  padding: calc(1em - 1px);
 }
 .field {
   display: flex;
@@ -581,7 +581,7 @@
 .twoFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--size-18);
+  gap: 18px;
   align-items: start;
 }
 .twoFields .field > small:first-of-type {
@@ -598,13 +598,13 @@
   margin: 1em 0;
 }
 .check input {
-  width: var(--size-18);
-  min-width: var(--size-18);
-  min-height: var(--size-18);
-  height: var(--size-18);
-  margin: var(--size-3) 0 0;
+  width: 18px !important;
+  min-width: 18px;
+  min-height: 18px !important;
+  height: 18px;
+  margin: 3px 0 0;
   accent-color: #17243f;
-  padding: 0;
+  padding: 0 !important;
 }
 .panelActions {
   display: flex;
@@ -643,7 +643,7 @@
 }
 .filters > input:first-child {
   flex: 1;
-  min-width: var(--size-180);
+  min-width: 180px;
 }
 .filters > select,
 .filters > .secondary {
@@ -665,19 +665,19 @@
   text-transform: uppercase;
   color: #6b7d9c;
   font-size: var(--font-small);
-  letter-spacing: var(--size-0_25);
+  letter-spacing: 0.25px;
   padding: 0.85em 0.8em 0.85em 0;
-  border-bottom: var(--size-1) solid #e5ebf5;
+  border-bottom: 1px solid #e5ebf5;
   font-weight: 650;
 }
 .table td {
-  border-bottom: var(--size-1) solid #e5ebf5;
+  border-bottom: 1px solid #e5ebf5;
   padding: 1.1em 0.8em 1.1em 0;
   vertical-align: middle;
   white-space: nowrap;
 }
 .table td:first-child {
-  min-width: var(--size-140);
+  min-width: 140px;
 }
 .table td:last-child,
 .table th:last-child {
@@ -695,15 +695,15 @@
 }
 .teacherReport th:last-child {
   white-space: normal;
-  max-width: var(--size-140);
+  max-width: 140px;
 }
 .progressCell {
-  min-width: var(--size-180);
+  min-width: 180px;
   width: 32%;
 }
 .progress {
   height: 0.65em;
-  border-radius: var(--size-16);
+  border-radius: 20px;
   background: #e8edf5;
   overflow: hidden;
   width: 100%;
@@ -712,7 +712,7 @@
   display: block;
   height: 100%;
   background: #196d49;
-  border-radius: var(--size-16);
+  border-radius: 20px;
 }
 .blueProgress i {
   background: #344f95;
@@ -724,17 +724,17 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--size-14);
+  gap: 14px;
   padding-top: 1.3em;
   margin-top: 0.7em;
-  border-top: var(--size-1) solid #e5ebf5;
+  border-top: 1px solid #e5ebf5;
   color: #7586a5;
   font-size: var(--font-body);
   flex-wrap: wrap;
 }
 .pagination > div {
   display: flex;
-  gap: var(--size-8);
+  gap: 8px;
 }
 .mini,
 .linkButton {
@@ -743,18 +743,18 @@
   color: #637796;
   font: inherit;
   font-size: var(--font-body);
-  padding: var(--size-5) 0;
+  padding: 5px 0;
   cursor: pointer;
 }
 .empty {
-  padding: var(--size-16) var(--size-15);
+  padding: 35px 15px;
   text-align: center;
   color: #7586a5;
 }
 .error,
 .info,
 .warning {
-  border-radius: var(--size-12);
+  border-radius: 12px;
   padding: 0.8em 1em;
   font-size: var(--font-body);
   line-height: 1.6;
@@ -763,25 +763,25 @@
 .error {
   background: #ffe9e5;
   color: #ad2e20;
-  border: var(--size-1) solid #ffc5bc;
+  border: 1px solid #ffc5bc;
 }
 .info {
   background: #edf3ff;
   color: #36548e;
-  border: var(--size-1) solid #c9d8fc;
+  border: 1px solid #c9d8fc;
 }
 .warning {
   background: #fff6df;
   color: #956300;
-  border: var(--size-1) solid #ffe0a1;
+  border: 1px solid #ffe0a1;
 }
 .reportTools {
   display: flex;
   align-items: center;
-  gap: var(--size-12);
+  gap: 12px;
 }
 .reportTools select {
-  max-width: var(--size-170);
+  max-width: 170px;
   font-size: var(--font-body);
   padding: 0.4em 0.6em;
   min-height: 2em;
@@ -795,37 +795,37 @@
   padding: 0.3em;
   font: inherit;
   font-size: var(--font-body);
-  min-width: var(--size-30);
+  min-width: 30px;
 }
 .popover {
   position: fixed;
   margin: 0;
   inset: auto;
-  width: min(var(--size-360), calc(100vw - var(--size-32)));
-  max-height: calc(100dvh - var(--size-32));
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
   overflow: auto;
-  padding: var(--size-18);
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-14);
+  padding: 18px;
+  border: 1px solid #cbd7eb;
+  border-radius: 14px;
   color: #17243f;
   background: #fff;
   font: inherit;
   font-size: var(--font-subheading);
-  box-shadow: 0 var(--size-10) var(--size-32) #17243f26;
+  box-shadow: 0 10px 32px #17243f26;
 }
 .popover .field {
-  margin: 0 0 var(--size-16);
+  margin: 0 0 16px;
 }
 .menuPopover {
-  width: var(--size-230);
-  padding: var(--size-8);
+  width: 230px;
+  padding: 8px;
 }
 .menuPopover button {
   display: block;
   width: 100%;
   text-align: left;
-  padding: var(--size-10);
-  border-radius: var(--size-6);
+  padding: 10px;
+  border-radius: 6px;
   color: #17243f;
 }
 .menuPopover button:hover {
@@ -833,12 +833,12 @@
 }
 /* Own the modal styles: shared student-form selectors must not alter its layout. */
 .modal {
-  width: min(var(--size-1100), 64vw);
-  max-width: var(--size-1100);
-  max-height: calc(100dvh - var(--size-48));
-  padding: var(--size-16) var(--size-16);
+  width: min(1100px, 64vw) !important;
+  max-width: 1100px !important;
+  max-height: calc(100dvh - 48px) !important;
+  padding: 38px 40px !important;
   color: #17243f !important;
-  border-radius: var(--size-16);
+  border-radius: 24px !important;
   font-size: var(--font-body);
   line-height: 1.45;
 }
@@ -847,22 +847,22 @@
   backdrop-filter: none;
 }
 .modal > div:first-child {
-  margin-bottom: 0;
+  margin-bottom: 0 !important;
   align-items: center;
 }
 .modal > div:first-child h2 {
   font-size: var(--font-section-title);
   line-height: 1.3;
-  margin: 0;
+  margin: 0 !important;
 }
 .modal > div:first-child button {
   border: 0 !important;
-  border-radius: 50%;
+  border-radius: 50% !important;
   background: #f0f3fa !important;
-  width: var(--size-30);
-  height: var(--size-30);
-  min-height: var(--size-30);
-  padding: var(--size-5);
+  width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 5px !important;
 }
 .modal form {
   display: block !important;
@@ -871,24 +871,24 @@
 .modalSubtitle {
   color: #7586a5;
   font-size: var(--font-body);
-  margin: var(--size-3) 0 var(--size-16);
+  margin: 3px 0 28px;
 }
 .modal fieldset {
   border: 0;
   padding: 0;
-  margin: 0 0 var(--size-16);
+  margin: 0 0 28px;
   min-width: 0;
 }
 .modal fieldset:nth-of-type(2) { margin-bottom: 0; }
 .sectionLabel {
   display: inline-block;
-  border-radius: var(--size-10);
+  border-radius: 10px;
   background: #edf3ff;
   color: #36548e;
   text-transform: uppercase;
   font-weight: 700;
   font-size: var(--font-small);
-  letter-spacing: var(--size-0_4);
+  letter-spacing: 0.4px;
   padding: 0.5em 0.85em;
   margin: 0 0 0;
 }
@@ -902,38 +902,38 @@
 }
 .modal .field {
   font-size: var(--font-body);
-  gap: 0.5em;
-  margin: var(--size-16) 0 0;
+  gap: 0.5em !important;
+  margin: 16px 0 0;
 }
 .modal .field > input,
 .modal .field > select {
-  min-height: var(--size-54);
+  min-height: 54px;
 }
 .modal .check {
   font-size: var(--font-body);
 }
 .modal .label {
   color: #17243f;
-  margin-bottom: var(--size-8);
+  margin-bottom: 8px;
 }
 .modal .twoFields .field {
-  margin-top: var(--size-16);
+  margin-top: 16px;
 }
 .modal .segmented {
   margin-bottom: 0;
 }
 .pills {
   display: flex;
-  gap: var(--size-8);
+  gap: 8px;
   flex-wrap: wrap;
-  margin: var(--size-8) 0 0;
+  margin: 8px 0 0;
 }
 .pills button {
   font: inherit;
   background: #fff;
-  border: var(--size-1) solid #cbd7eb;
+  border: 1px solid #cbd7eb;
   padding: 0.7em 1em;
-  border-radius: var(--size-12);
+  border-radius: 12px;
   color: #6a7e9f;
   font-size: var(--font-body);
   font-weight: 600;
@@ -946,21 +946,21 @@
 .formMode {
   display: flex;
   align-items: center;
-  gap: var(--size-6);
+  gap: 6px;
   flex-wrap: wrap;
 }
 .formMode .sectionLabel {
   align-self: flex-end;
-  margin-bottom: var(--size-4);
+  margin-bottom: 4px;
 }
 .dateInput {
   display: flex;
   align-items: center;
   justify-content: space-between;
   position: relative;
-  min-height: var(--size-54);
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-12);
+  min-height: 54px;
+  border: 1px solid #cbd7eb;
+  border-radius: 12px;
   padding: 0.78em 1em;
   font-weight: 400;
   color: #17243f;
@@ -977,21 +977,21 @@
   cursor: pointer;
 }
 .dateInput:focus-within {
-  outline: var(--size-2) solid #17243f;
-  outline-offset: var(--size-3);
+  outline: 2px solid #17243f;
+  outline-offset: 3px;
 }
 .filePicker {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-12);
+  gap: 12px;
   position: relative;
   width: 100%;
-  min-height: var(--size-54);
+  min-height: 54px;
   color: #7586a5;
   font-weight: 400;
-  border: var(--size-1) solid #cbd7eb;
-  border-radius: var(--size-12);
+  border: 1px solid #cbd7eb;
+  border-radius: 12px;
   padding: 0.78em 1em;
 }
 .filePicker > span:first-child {
@@ -1008,40 +1008,40 @@
   cursor: pointer;
 }
 .filePicker:focus-within {
-  outline: var(--size-2) solid #17243f;
-  outline-offset: var(--size-3);
+  outline: 2px solid #17243f;
+  outline-offset: 3px;
 }
 .modal .filePicker + small {
   font-size: var(--font-small);
 }
 .impact {
   background: #edf3ff;
-  border: var(--size-1) solid #c9d8fc;
-  border-radius: var(--size-18);
-  padding: var(--size-24);
-  margin: var(--size-16) 0 var(--size-20);
+  border: 1px solid #c9d8fc;
+  border-radius: 18px;
+  padding: 24px;
+  margin: 28px 0 20px;
 }
 .sectionTitle {
   display: block;
   color: #36548e;
   font-size: var(--font-small);
-  letter-spacing: var(--size-0_5);
+  letter-spacing: 0.5px;
   font-weight: 700;
   text-transform: uppercase;
-  margin-bottom: var(--size-8);
+  margin-bottom: 8px;
 }
 .impact > strong {
   display: block;
-  margin-bottom: var(--size-12);
+  margin-bottom: 12px;
   font-size: var(--font-body);
 }
 .impactRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-14);
-  border-bottom: var(--size-1) solid #dde6f7;
-  padding: var(--size-10) 0;
+  gap: 14px;
+  border-bottom: 1px solid #dde6f7;
+  padding: 10px 0;
   font-size: var(--font-body);
 }
 .impactRow span + span {
@@ -1054,10 +1054,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-10);
+  gap: 10px;
   color: #7586a5;
   font-size: var(--font-body);
-  margin-top: var(--size-10);
+  margin-top: 10px;
 }
 .impactFooter .badge {
   margin-left: auto;
@@ -1066,18 +1066,18 @@
   font-size: inherit;
   display: flex;
   justify-content: flex-end;
-  gap: var(--size-12);
-  border-top: var(--size-1) solid #e5ebf5;
-  padding-top: var(--size-24);
-  margin-top: var(--size-16);
+  gap: 12px;
+  border-top: 1px solid #e5ebf5;
+  padding-top: 24px;
+  margin-top: 30px;
 }
 .personalLesson {
   display: flex;
   align-items: center;
-  gap: var(--size-15);
+  gap: 15px;
   flex-wrap: wrap;
-  padding: var(--size-17) 0;
-  border-bottom: var(--size-1) solid #e5ebf5;
+  padding: 17px 0;
+  border-bottom: 1px solid #e5ebf5;
 }
 .printDate {
   display: none;
@@ -1089,24 +1089,24 @@
 }
 @container substitutions (max-width:1200px) {
   .withPanel {
-    grid-template-columns: minmax(0, 1.65fr) minmax(var(--size-330), 1fr);
-    gap: var(--size-18);
+    grid-template-columns: minmax(0, 1.65fr) minmax(330px, 1fr);
+    gap: 18px;
   }
   .dailyList,
   .selection {
-    padding: var(--size-20);
+    padding: 20px;
   }
   .groupHeading {
     flex-wrap: wrap;
-    gap: var(--size-9);
+    gap: 9px;
   }
   .groupBadges {
     width: 100%;
     margin-left: 0;
   }
   .lessonRow {
-    grid-template-columns: var(--size-58) var(--size-65) 1fr 1.3fr var(--size-110);
-    gap: var(--size-8);
+    grid-template-columns: 58px 65px 1fr 1.3fr 110px;
+    gap: 8px;
     font-size: var(--font-body);
   }
   .lessonRow > code {
@@ -1128,10 +1128,10 @@
     grid-row: 1;
   }
   .stats {
-    gap: var(--size-12);
+    gap: 12px;
   }
   .stats .card {
-    padding: var(--size-16);
+    padding: 16px;
   }
   .stats .card > span {
     font-size: var(--font-body);
@@ -1155,7 +1155,7 @@
 }
 @media (max-width: 1100px) {
   .modal {
-    width: calc(100vw - var(--size-32));
+    width: calc(100vw - 32px) !important;
   }
 }
 @media (max-width: 600px) {
@@ -1164,14 +1164,14 @@
   }
   .heading .actions {
     width: 100%;
-    gap: var(--size-8);
+    gap: 8px;
   }
   .heading .actions > button {
     flex: 1;
-    padding: var(--size-10);
+    padding: 10px;
   }
   .tabs {
-    gap: var(--size-12);
+    gap: 12px;
   }
   .tabs button {
     font-size: var(--font-body);
@@ -1181,13 +1181,13 @@
   }
   .card,
   .dailyList {
-    padding: var(--size-16);
-    border-radius: var(--size-17);
+    padding: 16px;
+    border-radius: 17px;
   }
   .lessonRow {
-    grid-template-columns: var(--size-55) 1fr 1fr;
-    gap: var(--size-8);
-    padding: var(--size-15) var(--size-5);
+    grid-template-columns: 55px 1fr 1fr;
+    gap: 8px;
+    padding: 15px 5px;
   }
   .lessonRow > div:nth-child(5) {
     grid-column: 2;
@@ -1200,14 +1200,14 @@
   }
   .groupBadges {
     margin-left: 0;
-    gap: var(--size-6);
+    gap: 6px;
     width: 100%;
   }
   .badge {
     font-size: var(--font-small);
   }
   .datebar {
-    gap: var(--size-8);
+    gap: 8px;
     max-width: 100%;
   }
   .today {
@@ -1223,18 +1223,18 @@
   }
   .popover .twoFields {
     grid-template-columns: 1fr 1fr;
-    gap: var(--size-12);
+    gap: 12px;
   }
   .modal {
-    padding: var(--size-24);
+    padding: 24px !important;
     font-size: var(--font-body);
-    max-height: calc(100dvh - var(--size-24));
+    max-height: calc(100dvh - 24px) !important;
   }
   .modal > div:first-child h2 {
     font-size: var(--font-section-title);
   }
   .impact {
-    padding: var(--size-16);
+    padding: 16px;
   }
   .impactRow {
     align-items: flex-start;
@@ -1245,7 +1245,7 @@
   }
   .formActions .primary,
   .formActions .secondary {
-    padding: var(--size-10);
+    padding: 10px;
   }
   .table {
     font-size: var(--font-body);
