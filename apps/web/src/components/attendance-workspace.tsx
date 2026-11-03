@@ -1,4 +1,19 @@
 "use client";
+import {
+  StatCard as UiStatCard,
+  Button as UiButton,
+  Card as UiCard,
+  Input as UiInput,
+  PageHeader as UiPageHeader,
+  Select as UiSelect,
+  Table as UiTable,
+  TableCell as UiTableCell,
+  TableHeadCell as UiTableHeadCell,
+  TableRow as UiTableRow,
+  Tabs as UiTabs,
+  Tag as UiTag,
+} from "./compact-ui";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -46,16 +61,16 @@ function Badge({
   children: React.ReactNode;
   tone?: string;
 }) {
-  return <span className={`${s.badge} ${s[tone] ?? ""}`}>{children}</span>;
+  return <UiTag className={`${s.badge} ${s[tone] ?? ""}`}>{children}</UiTag>;
 }
 export function AttendanceWorkspace({ name: displayName }: { name: string }) {
   return (
     <div className={s.personal}>
-      <header>
+      <UiPageHeader>
         <Link href="/dashboard">‹ Kabinet</Link>
         <strong>{displayName}</strong>
         <InboxLink />
-      </header>
+      </UiPageHeader>
       <main>
         <Attendance />
       </main>
@@ -131,90 +146,155 @@ export function Attendance() {
     [exportExcuse, setExportExcuse] = useState(0);
   const active = tabs.find((t) => t[0] === tab)![1];
   return (
-    <section className={s.workspace}>
-      <p className={s.breadcrumb}>Davomat › {active}</p>
-      <div className={s.heading}>
-        <h1>Davomat</h1>
+    <section
+      data-ui="workspace"
+      data-ui-area="attendance"
+      className={s.workspace}
+    >
+      <UiPageHeader as="div" className={s.heading}>
+        <div>
+          <p className={s.breadcrumb}>Davomat › {active}</p>
+          <h1>Davomat</h1>
+        </div>
         <div className={s.actions}>
           {tab === "excuses" ? (
             <>
-              <button
+              <UiButton
                 className={s.secondary}
                 onClick={() => setExportExcuse((n) => n + 1)}
               >
                 Eksport
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 className={s.primary}
                 onClick={() => setAddExcuse((n) => n + 1)}
               >
                 + Yo‘qlik qo‘shish
-              </button>
+              </UiButton>
             </>
           ) : tab === "school" ? (
             <>
               <details className={s.exportMenu}>
                 <summary className={s.secondary}>Eksport ⌄</summary>
                 <div>
-                  <button
+                  <UiButton
                     disabled={exporting}
                     onClick={() => void exportSchool()}
                   >
                     Excel yuklab olish
-                  </button>
-                  <button onClick={() => window.print()}>
+                  </UiButton>
+                  <UiButton onClick={() => window.print()}>
                     Chop etish / PDF
-                  </button>
+                  </UiButton>
                 </div>
               </details>
-              <button className={s.primary} onClick={() => void remind()}>
+              <UiButton className={s.primary} onClick={() => void remind()}>
                 Hammasiga eslatma yuborish
-              </button>
+              </UiButton>
             </>
           ) : tab === "month" ? (
             <>
-              <button className={s.secondary} onClick={() => window.print()}>
+              <UiButton className={s.secondary} onClick={() => window.print()}>
                 Chop etish / PDF
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 className={s.secondary}
                 disabled={!classId || exporting}
                 onClick={() => void exportMonth()}
               >
                 Eksport (Excel)
-              </button>
+              </UiButton>
             </>
           ) : tab === "mark" ? (
-            <button className={s.secondary} onClick={() => window.print()}>
+            <UiButton className={s.secondary} onClick={() => window.print()}>
               Davomat varag‘ini chop etish
-            </button>
+            </UiButton>
           ) : null}
         </div>
+      </UiPageHeader>
+      <div className="attendance-toolbar">
+        <UiTabs className={s.tabs} aria-label="Davomat ko‘rinishlari">
+          {tabs
+            .filter(
+              ([id]) =>
+                id === "mark" ||
+                (id === "school" && meta?.access.manage) ||
+                (["month", "excuses"].includes(id) &&
+                  (meta?.access.manage || !!meta?.access.homerooms.length)),
+            )
+            .map(([id, label]) => (
+              <UiButton
+                key={id}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => {
+                  if (!mayNavigate()) return;
+                  setError("");
+                  setNotice("");
+                  setTab(id);
+                }}
+              >
+                {label}
+              </UiButton>
+            ))}
+        </UiTabs>
+        {meta && date && !["month", "excuses"].includes(tab) && (
+          <div data-ui="filters" className={s.datebar}>
+            <div className={s.actions}>
+              <UiButton
+                className={s.secondary}
+                aria-label="Oldingi kun"
+                onClick={() => mayNavigate() && setDate(dateShift(date, -1))}
+              >
+                ‹
+              </UiButton>
+              <UiButton
+                className={s.dateButton}
+                onClick={() => mayNavigate() && setDate(meta.date)}
+              >
+                {date === meta.date ? "Bugun · " : ""}
+                {
+                  [
+                    "Yakshanba",
+                    "Dushanba",
+                    "Seshanba",
+                    "Chorshanba",
+                    "Payshanba",
+                    "Juma",
+                    "Shanba",
+                  ][new Date(date + "T12:00:00Z").getUTCDay()]
+                }
+                , {civil(date)}
+              </UiButton>
+              <UiButton
+                className={s.secondary}
+                aria-label="Keyingi kun"
+                onClick={() => mayNavigate() && setDate(dateShift(date, 1))}
+              >
+                ›
+              </UiButton>
+              <UiInput
+                type="date"
+                aria-label="Davomat sanasi"
+                value={date}
+                onChange={(e) => {
+                  if (e.target.value && mayNavigate()) setDate(e.target.value);
+                }}
+              />
+            </div>
+            {tab === "school" && (
+              <span className={s.muted}>
+                Hozir:{" "}
+                {new Intl.DateTimeFormat("uz-UZ", {
+                  timeZone: "Asia/Tashkent",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                }).format(new Date())}
+              </span>
+            )}
+          </div>
+        )}
       </div>
-      <nav className={s.tabs} aria-label="Davomat ko‘rinishlari">
-        {tabs
-          .filter(
-            ([id]) =>
-              id === "mark" ||
-              (id === "school" && meta?.access.manage) ||
-              (["month", "excuses"].includes(id) &&
-                (meta?.access.manage || !!meta?.access.homerooms.length)),
-          )
-          .map(([id, label]) => (
-            <button
-              key={id}
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => {
-                if (!mayNavigate()) return;
-                setError("");
-                setNotice("");
-                setTab(id);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-      </nav>
+
       {error && (
         <p className={s.error} role="alert">
           {error}
@@ -229,63 +309,6 @@ export function Attendance() {
         <p role="status">Davomat yuklanmoqda…</p>
       ) : (
         <>
-          {!["month", "excuses"].includes(tab) && (
-            <div className={s.datebar}>
-              <div className={s.actions}>
-                <button
-                  className={s.secondary}
-                  aria-label="Oldingi kun"
-                  onClick={() => mayNavigate() && setDate(dateShift(date, -1))}
-                >
-                  ‹
-                </button>
-                <button
-                  className={s.dateButton}
-                  onClick={() => mayNavigate() && setDate(meta.date)}
-                >
-                  {date === meta.date ? "Bugun · " : ""}
-                  {
-                    [
-                      "Yakshanba",
-                      "Dushanba",
-                      "Seshanba",
-                      "Chorshanba",
-                      "Payshanba",
-                      "Juma",
-                      "Shanba",
-                    ][new Date(date + "T12:00:00Z").getUTCDay()]
-                  }
-                  , {civil(date)}
-                </button>
-                <button
-                  className={s.secondary}
-                  aria-label="Keyingi kun"
-                  onClick={() => mayNavigate() && setDate(dateShift(date, 1))}
-                >
-                  ›
-                </button>
-                <input
-                  type="date"
-                  aria-label="Davomat sanasi"
-                  value={date}
-                  onChange={(e) => {
-                    if (e.target.value && mayNavigate())
-                      setDate(e.target.value);
-                  }}
-                />
-              </div>
-              {tab === "school" && (
-                <span className={s.muted}>
-                  Hozir:{" "}
-                  {new Intl.DateTimeFormat("uz-UZ", {
-                    timeZone: "Asia/Tashkent",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).format(new Date())}
-                </span>
-              )}
-            </div>
-          )}
           {tab === "mark" && (
             <Marking
               key={date}
@@ -420,8 +443,25 @@ function Marking({
           {error}
         </p>
       )}
-      <section className={s.card}>
-        <div className={s.cardHeading}>
+
+      <UiCard
+        as="details"
+        data-ui-picker="lessons"
+        open={!source}
+        className={s.card}
+      >
+        <summary>
+          Bugungi darslarim{" "}
+          <span>
+            {filtered.find((l) => l.sourceId === source)?.ordinal ?? "—"}-dars ·{" "}
+            {filtered
+              .find((l) => l.sourceId === source)
+              ?.classes.map((c) => c.code)
+              .join(", ")}{" "}
+            · darsni tanlash
+          </span>
+        </summary>
+        <UiPageHeader level="card" as="div" className={s.cardHeading}>
           <h2>Bugungi darslarim</h2>
           <span className={s.muted}>
             {civil(date)} ·{" "}
@@ -429,9 +469,9 @@ function Marking({
               ? "Barcha o‘qituvchilar"
               : "O‘z darslaringiz va sinf rahbarligi"}
           </span>
-          <div className={s.filters}>
+          <div data-ui="filters" className={s.filters}>
             {meta.access.manage && (
-              <select
+              <UiSelect
                 aria-label="Dars o‘qituvchisi"
                 value={teacher}
                 onChange={(e) => {
@@ -449,10 +489,10 @@ function Marking({
                     {n}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             )}
             {meta.classes.length > 0 && (
-              <select
+              <UiSelect
                 aria-label="Dars sinfi"
                 value={classFilter}
                 onChange={(e) => {
@@ -465,13 +505,13 @@ function Marking({
                     {c.code}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             )}
           </div>
-        </div>
+        </UiPageHeader>
         <div className={s.lessonPills}>
           {filtered.map((l) => (
-            <button
+            <UiButton
               key={l.sourceId}
               aria-pressed={l.sourceId === source}
               className={`${s.lessonPill} ${l.finalized ? s.done : ""} ${l.sourceId === source ? s.active : ""}`}
@@ -487,7 +527,7 @@ function Marking({
                   : `${time(l.startMinute)}–${time(l.endMinute)}`}
                 {l.substitution ? " · Zamena" : ""}
               </small>
-            </button>
+            </UiButton>
           ))}
         </div>
         {loading ? (
@@ -499,7 +539,7 @@ function Marking({
             </p>
           )
         )}
-      </section>
+      </UiCard>
       {source && filtered.some((l) => l.sourceId === source) && (
         <LessonEditor
           key={source + date}
@@ -676,7 +716,7 @@ function LessonEditor({
       {error && (
         <p role="alert" className={s.error}>
           {error}{" "}
-          <button
+          <UiButton
             className={s.link}
             onClick={() => {
               setError("");
@@ -684,15 +724,19 @@ function LessonEditor({
             }}
           >
             Qayta saqlash
-          </button>
+          </UiButton>
         </p>
       )}
       {!detail ? (
         <p role="status">Dars ro‘yxati yuklanmoqda…</p>
       ) : (
         <div className={s.columns}>
-          <section className={s.card} data-attendance-pending={dirty || busy}>
-            <div className={s.cardHeading}>
+          <UiCard
+            as="section"
+            className={s.card}
+            data-attendance-pending={dirty || busy}
+          >
+            <UiPageHeader level="card" as="div" className={s.cardHeading}>
               <h2>
                 {detail.classes.map((c) => c.code).join(", ")} ·{" "}
                 {detail.subject}
@@ -702,7 +746,7 @@ function LessonEditor({
                 {detail.count} o‘quvchi · {detail.room}
               </span>
               <div className={s.actions}>
-                <button
+                <UiButton
                   className={s.secondary}
                   disabled={!detail.editable || busy}
                   onClick={() => {
@@ -725,8 +769,8 @@ function LessonEditor({
                   }}
                 >
                   Oldingi darsdan ko‘chirish
-                </button>
-                <button
+                </UiButton>
+                <UiButton
                   className={s.greenButton}
                   disabled={!detail.editable || busy}
                   onClick={() => {
@@ -748,18 +792,15 @@ function LessonEditor({
                   }}
                 >
                   Hammasi keldi
-                </button>
+                </UiButton>
               </div>
-            </div>
-            <p className={s.help}>
-              K keldi · L kechikdi · A kelmadi · S sababli. Tizim hammani
-              “Keldi” deb boshlaydi, faqat istisnolarni o‘zgartiring.
-            </p>
+            </UiPageHeader>
+
             {!detail.editable && <p className={s.warning}>{detail.lock}</p>}
             {past && detail.editable && (
               <label className={s.reasonField}>
                 Tuzatish sababi
-                <input
+                <UiInput
                   value={reason}
                   maxLength={500}
                   onChange={(e) => setReason(e.target.value)}
@@ -767,16 +808,21 @@ function LessonEditor({
                 />
               </label>
             )}
-            <div className={s.tableScroll}>
-              <table className={s.markTable}>
+            <div data-ui="table-scroll" className={s.tableScroll}>
+              <UiTable
+                kind="default"
+                data-ui-grid="attendance-mark"
+                scroll={false}
+                className={s.markTable}
+              >
                 <thead>
-                  <tr>
-                    <th>№</th>
-                    <th>O‘quvchi</th>
-                    <th>Holat</th>
-                    <th>Izoh</th>
-                    <th>Kun holati</th>
-                  </tr>
+                  <UiTableRow>
+                    <UiTableHeadCell>№</UiTableHeadCell>
+                    <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
+                    <UiTableHeadCell>Holat</UiTableHeadCell>
+                    <UiTableHeadCell>Izoh</UiTableHeadCell>
+                    <UiTableHeadCell>Kun holati</UiTableHeadCell>
+                  </UiTableRow>
                 </thead>
                 <tbody>
                   {detail.rows.map((p, i) => {
@@ -805,8 +851,12 @@ function LessonEditor({
                     );
                   })}
                 </tbody>
-              </table>
+              </UiTable>
             </div>
+            <p className={s.help}>
+              K keldi · L kechikdi · A kelmadi · S sababli. Tizim hammani
+              “Keldi” deb boshlaydi, faqat istisnolarni o‘zgartiring.
+            </p>
             <footer className={s.editorFooter}>
               <span className={s.muted}>
                 {busy
@@ -823,7 +873,7 @@ function LessonEditor({
                       : "Boshlang‘ich tanlovlar tayyor"}
                 {finalized ? " · ✓ Yakunlangan" : ""}
               </span>
-              <button
+              <UiButton
                 className={s.primary}
                 disabled={
                   !detail.editable ||
@@ -835,17 +885,17 @@ function LessonEditor({
                 onClick={() => void persist(true)}
               >
                 {busy ? "Saqlanmoqda…" : "Yakunlash"}
-              </button>
+              </UiButton>
             </footer>
-          </section>
+          </UiCard>
           <aside className={s.aside}>
-            <section className={s.card}>
-              <div className={s.cardHeading}>
+            <UiCard as="section" className={s.card}>
+              <UiPageHeader level="card" as="div" className={s.cardHeading}>
                 <h2>Shu dars xulosasi</h2>
                 <Badge tone="green">
                   {rows.length} / {detail.count} tanlangan
                 </Badge>
-              </div>
+              </UiPageHeader>
               <dl className={s.summary}>
                 {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
                   (status) => (
@@ -867,12 +917,12 @@ function LessonEditor({
                   %
                 </strong>
               </p>
-            </section>
-            <section className={`${s.card} ${s.attention}`}>
-              <div className={s.cardHeading}>
+            </UiCard>
+            <UiCard as="section" className={`${s.card} ${s.attention}`}>
+              <UiPageHeader level="card" as="div" className={s.cardHeading}>
                 <h2>Diqqat</h2>
                 <Badge tone="red">{skipped.length}</Badge>
-              </div>
+              </UiPageHeader>
               {skipped.length ? (
                 skipped.map((p) => (
                   <p key={p.studentId}>
@@ -884,15 +934,15 @@ function LessonEditor({
               ) : (
                 <p className={s.muted}>Dars qoldirish holati aniqlanmadi.</p>
               )}
-            </section>
-            <section className={s.card}>
+            </UiCard>
+            <UiCard as="section" className={s.card}>
               <h2>Xabarlar</h2>
               <p className={s.help}>
                 “Yakunlash” bosilgach, kelmagan va dars qoldirgan
                 o‘quvchilarning ota-onalariga xabarnoma sozlamalariga ko‘ra
                 xabar tayyorlanadi. SMS ulanishi mavjud bo‘lsa yuboriladi.
               </p>
-            </section>
+            </UiCard>
           </aside>
         </div>
       )}
@@ -916,14 +966,14 @@ function LessonEditor({
               </p>
             )}
             <div className={s.actions}>
-              <button
+              <UiButton
                 disabled={busy}
                 className={s.secondary}
                 onClick={() => setReturning(null)}
               >
                 Orqaga
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 disabled={busy}
                 className={s.primary}
                 onClick={async () => {
@@ -968,7 +1018,7 @@ function LessonEditor({
                 }}
               >
                 Yakunlash va “Keldi” belgilash
-              </button>
+              </UiButton>
             </div>
           </div>
         </Dialog>
@@ -986,10 +1036,10 @@ function LessonEditor({
             ettiring.
           </p>
           <div className={s.actions}>
-            <button className={s.secondary} onClick={() => setLeave(false)}>
+            <UiButton className={s.secondary} onClick={() => setLeave(false)}>
               Davom ettirish
-            </button>
-            <button
+            </UiButton>
+            <UiButton
               className={s.secondary}
               disabled={busy}
               onClick={() => {
@@ -1000,8 +1050,8 @@ function LessonEditor({
               }}
             >
               Tahrirni bekor qilish
-            </button>
-            <button
+            </UiButton>
+            <UiButton
               className={s.primary}
               disabled={busy || invalid || (past && reason.trim().length < 3)}
               onClick={async () => {
@@ -1009,7 +1059,7 @@ function LessonEditor({
               }}
             >
               Saqlash
-            </button>
+            </UiButton>
           </div>
         </Dialog>
       )}
@@ -1039,17 +1089,17 @@ function PupilRow({
 }) {
   return (
     <>
-      <tr className={skip ? s.skipRow : ""}>
-        <td>{number}</td>
-        <td>
+      <UiTableRow className={skip ? s.skipRow : ""}>
+        <UiTableCell>{number}</UiTableCell>
+        <UiTableCell>
           <strong>{name(p)}</strong>{" "}
           <small className={s.code}>{p.studentNo}</small>
-        </td>
-        <td>
+        </UiTableCell>
+        <UiTableCell>
           <div className={s.statusButtons}>
             {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
               (status) => (
-                <button
+                <UiButton
                   key={status}
                   aria-label={`${name(p)}: ${labels[status]}`}
                   aria-pressed={row.status === status}
@@ -1069,16 +1119,16 @@ function PupilRow({
                   }}
                 >
                   {letters[status]}
-                </button>
+                </UiButton>
               ),
             )}
           </div>
-        </td>
-        <td>
+        </UiTableCell>
+        <UiTableCell>
           <div className={s.inlineNote}>
             {row.status === "LATE" && (
               <label className={s.minutes}>
-                <input
+                <UiInput
                   type="number"
                   min={1}
                   max={300}
@@ -1099,10 +1149,14 @@ function PupilRow({
               </label>
             )}
             {row.status === "EXCUSED" && (
-              <button className={s.link} disabled={!editable} onClick={expand}>
+              <UiButton
+                className={s.link}
+                disabled={!editable}
+                onClick={expand}
+              >
                 {reasons[row.excuse ?? ""] ?? "Sababni tanlang"}
                 {p.excuse?.application ? " · ariza bor" : ""}
-              </button>
+              </UiButton>
             )}
             {row.status === "ABSENT" && (
               <span className={s.ABSENT}>
@@ -1113,7 +1167,7 @@ function PupilRow({
                     : ""}
               </span>
             )}
-            <input
+            <UiInput
               className={s.noteInput}
               aria-label={name(p) + " izohi"}
               placeholder="Izoh"
@@ -1123,8 +1177,8 @@ function PupilRow({
               onChange={(e) => change({ note: e.target.value })}
             />
           </div>
-        </td>
-        <td>
+        </UiTableCell>
+        <UiTableCell>
           {p.firstStatus && (
             <Badge tone={skip ? "red" : ""}>
               {p.firstOrdinal}-darsda{" "}
@@ -1135,29 +1189,29 @@ function PupilRow({
                   : "ham yo‘q"}
             </Badge>
           )}
-        </td>
-      </tr>
+        </UiTableCell>
+      </UiTableRow>
       {row.status === "EXCUSED" && expanded && (
-        <tr>
-          <td colSpan={5}>
+        <UiTableRow>
+          <UiTableCell colSpan={5}>
             <div className={s.excuseReasons}>
               <span>Sabab:</span>
               {Object.entries(reasons).map(([id, label]) => (
-                <button
+                <UiButton
                   key={id}
                   aria-pressed={row.excuse === id}
                   disabled={!editable || !!p.excuse}
                   onClick={() => change({ excuse: id })}
                 >
                   {label}
-                </button>
+                </UiButton>
               ))}
               {p.excuse?.application && (
                 <Badge tone="green">Ota-ona arizasi bor</Badge>
               )}
             </div>
-          </td>
-        </tr>
+          </UiTableCell>
+        </UiTableRow>
       )}
     </>
   );
@@ -1224,7 +1278,7 @@ function SchoolBoard({
   return (
     <>
       <div className={s.stats}>
-        <section className={s.card}>
+        <UiStatCard as="section" className={s.card}>
           <p>Maktab davomati (bugun)</p>
           <strong className={s.PRESENT}>
             {stats.rate ?? "—"}
@@ -1233,31 +1287,31 @@ function SchoolBoard({
           <small>
             {stats.present} / {stats.total} o‘quvchi · {stats.known} belgilangan
           </small>
-        </section>
-        <section className={`${s.card} ${s.attention}`}>
+        </UiStatCard>
+        <UiStatCard as="section" className={`${s.card} ${s.attention}`}>
           <p>Belgilanmagan darslar</p>
           <strong className={s.ABSENT}>{stats.missing}</strong>
           <small>15 daqiqadan kechikkan</small>
-        </section>
-        <section className={s.card}>
+        </UiStatCard>
+        <UiStatCard as="section" className={s.card}>
           <p>Kelmaganlar</p>
           <strong>{stats.absent + stats.excused}</strong>
           <small>
             sababli {stats.excused} · sababsiz {stats.absent}
           </small>
-        </section>
-        <section className={s.card}>
+        </UiStatCard>
+        <UiStatCard as="section" className={s.card}>
           <p>Dars qoldirganlar</p>
           <strong className={s.LATE}>{stats.skipped}</strong>
           <small>kelib, darsga kirmagan</small>
-        </section>
+        </UiStatCard>
       </div>
       <div className={s.schoolColumns}>
-        <section className={s.card}>
-          <div className={s.cardHeading}>
+        <UiCard as="section" className={s.card}>
+          <UiPageHeader level="card" as="div" className={s.cardHeading}>
             <h2>Sinflar × darslar</h2>
             <div className={s.actions}>
-              <select
+              <UiSelect
                 aria-label="Sinf bosqichi"
                 value={grade}
                 onChange={(e) => setGrade(e.target.value)}
@@ -1268,26 +1322,31 @@ function SchoolBoard({
                     {g}-sinflar
                   </option>
                 ))}
-              </select>
-              <button
+              </UiSelect>
+              <UiButton
                 aria-pressed={missingOnly}
                 className={s.secondary}
                 onClick={() => setMissing((v) => !v)}
               >
                 Faqat belgilanmaganlar
-              </button>
+              </UiButton>
             </div>
-          </div>
-          <div className={s.tableScroll}>
-            <table className={s.schoolTable}>
+          </UiPageHeader>
+          <div data-ui="table-scroll" className={s.tableScroll}>
+            <UiTable
+              kind="attendance"
+              data-ui-grid="school"
+              scroll={false}
+              className={s.schoolTable}
+            >
               <thead>
-                <tr>
-                  <th>Sinf</th>
+                <UiTableRow>
+                  <UiTableHeadCell>Sinf</UiTableHeadCell>
                   {ordinals.map((o) => (
-                    <th key={o}>{o}-dars</th>
+                    <UiTableHeadCell key={o}>{o}-dars</UiTableHeadCell>
                   ))}
-                  <th>Kun %</th>
-                </tr>
+                  <UiTableHeadCell>Kun %</UiTableHeadCell>
+                </UiTableRow>
               </thead>
               <tbody>
                 {classes.map((c) => {
@@ -1301,8 +1360,8 @@ function SchoolBoard({
                       .filter((l) => l.finalized)
                       .reduce((n, l) => n + l.present, 0);
                   return (
-                    <tr key={c.id}>
-                      <th>{c.code}</th>
+                    <UiTableRow key={c.id}>
+                      <UiTableHeadCell>{c.code}</UiTableHeadCell>
                       {ordinals.map((o) => {
                         const cell = ls.filter((l) => l.ordinal === o),
                           waiting =
@@ -1317,8 +1376,8 @@ function SchoolBoard({
                           total = cell.reduce((n, l) => n + l.count, 0),
                           p = cell.reduce((n, l) => n + l.present, 0);
                         return (
-                          <td key={o}>
-                            <button
+                          <UiTableCell key={o}>
+                            <UiButton
                               className={`${s.schoolCell} ${!cell.length || waiting ? s.future : done ? (p === total ? s.allPresent : s.someAbsent) : date < meta.date || started ? s.unmarked : s.progress}`}
                               disabled={!cell.length}
                               onClick={() => open(cell[0])}
@@ -1330,22 +1389,22 @@ function SchoolBoard({
                                   : date < meta.date || started
                                     ? "Belgilanmagan"
                                     : "Jarayonda"}
-                            </button>
-                          </td>
+                            </UiButton>
+                          </UiTableCell>
                         );
                       })}
-                      <td>
+                      <UiTableCell>
                         <strong>
                           {known
                             ? Math.round((present / known) * 100) + "%"
                             : "—"}
                         </strong>
-                      </td>
-                    </tr>
+                      </UiTableCell>
+                    </UiTableRow>
                   );
                 })}
               </tbody>
-            </table>
+            </UiTable>
           </div>
           <div className={s.legend}>
             <span>🟩 Hammasi keldi</span>
@@ -1353,12 +1412,12 @@ function SchoolBoard({
             <span>🟥 Belgilanmagan</span>
             <span>◻ Hali boshlanmagan</span>
           </div>
-        </section>
+        </UiCard>
         <aside className={`${s.card} ${s.attention}`}>
-          <div className={s.cardHeading}>
+          <UiPageHeader level="card" as="div" className={s.cardHeading}>
             <h2>Belgilanmagan darslar</h2>
             <Badge tone="red">{data.missing.length}</Badge>
-          </div>
+          </UiPageHeader>
           {data.missing.map((l) => (
             <div key={l.sourceId} className={s.reminder}>
               <div>
@@ -1368,12 +1427,12 @@ function SchoolBoard({
                 </strong>
                 <small>{l.teacher}</small>
               </div>
-              <button
+              <UiButton
                 className={s.link}
                 onClick={() => void remind(l.sourceId)}
               >
                 Eslatma
-              </button>
+              </UiButton>
             </div>
           ))}
           {!data.missing.length && (
@@ -1425,9 +1484,9 @@ function MonthlyBoard({
   }, [classId, month, revision]);
   if (!meta.classes.length)
     return (
-      <section className={s.card}>
+      <UiCard as="section" className={s.card}>
         <p>Sinf rahbarligingizga biriktirilgan sinf yo‘q.</p>
-      </section>
+      </UiCard>
     );
   const index = meta.classes.findIndex((c) => c.id === classId),
     days = data ? (all ? data.days : data.days.slice(-18)) : [],
@@ -1435,16 +1494,20 @@ function MonthlyBoard({
     day = pupil?.days.find((d) => d.date === selected?.date);
   return (
     <>
-      <section className={`${s.card} ${s.monthToolbar}`}>
+      <UiCard
+        as="section"
+        data-ui="filters"
+        className={`${s.card} ${s.monthToolbar}`}
+      >
         <div className={s.actions}>
-          <button
+          <UiButton
             className={s.secondary}
             disabled={index <= 0}
             onClick={() => setClass(meta.classes[index - 1].id)}
           >
             ‹ {meta.classes[index - 1]?.code ?? ""}
-          </button>
-          <select
+          </UiButton>
+          <UiSelect
             aria-label="Oylik jurnal sinfi"
             value={classId}
             onChange={(e) => setClass(e.target.value)}
@@ -1454,14 +1517,14 @@ function MonthlyBoard({
                 {c.code}
               </option>
             ))}
-          </select>
-          <button
+          </UiSelect>
+          <UiButton
             className={s.secondary}
             disabled={index < 0 || index >= meta.classes.length - 1}
             onClick={() => setClass(meta.classes[index + 1].id)}
           >
             {meta.classes[index + 1]?.code ?? ""} ›
-          </button>
+          </UiButton>
           <div className={s.monthPicker}>
             <span aria-hidden="true">
               {
@@ -1482,7 +1545,7 @@ function MonthlyBoard({
               }{" "}
               {month.slice(0, 4)} ⌄
             </span>
-            <input
+            <UiInput
               type="month"
               aria-label="Jurnal oyi"
               value={month}
@@ -1500,7 +1563,7 @@ function MonthlyBoard({
           <b className={s.ABSENT}>A</b> kelmadi · <b className={s.EXCUSED}>S</b>{" "}
           sababli · <b className={s.LATE}>L</b> kechikdi · · keldi
         </span>
-      </section>
+      </UiCard>
       {error && (
         <p className={s.error} role="alert">
           {error}
@@ -1509,21 +1572,21 @@ function MonthlyBoard({
       {!data ? (
         <p role="status">Oylik jurnal yuklanmoqda…</p>
       ) : (
-        <section className={s.card}>
-          <div className={s.cardHeading}>
+        <UiCard as="section" className={s.card}>
+          <UiPageHeader level="card" as="div" className={s.cardHeading}>
             <h2>Kunlik davomat jurnali</h2>
             <span className={s.muted}>
               Kun holati birinchi rejalashtirilgan darsdan; kechikish va dars
               qoldirish alohida hisoblanadi
             </span>
-          </div>
-          <div className={s.tableScroll}>
-            <table className={s.monthTable}>
+          </UiPageHeader>
+          <div data-ui="table-scroll" className={s.tableScroll}>
+            <UiTable kind="attendance" scroll={false} className={s.monthTable}>
               <thead>
-                <tr>
-                  <th>O‘quvchi</th>
+                <UiTableRow>
+                  <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
                   {days.map((date) => (
-                    <th key={date}>
+                    <UiTableHeadCell key={date}>
                       {
                         ["Ya", "Du", "Se", "Ch", "Pa", "Ju", "Sh"][
                           new Date(date + "T12:00:00Z").getUTCDay()
@@ -1531,27 +1594,27 @@ function MonthlyBoard({
                       }
                       <br />
                       {Number(date.slice(8))}
-                    </th>
+                    </UiTableHeadCell>
                   ))}
-                  <th>A</th>
-                  <th>S</th>
-                  <th>L</th>
-                  <th>%</th>
-                </tr>
+                  <UiTableHeadCell>A</UiTableHeadCell>
+                  <UiTableHeadCell>S</UiTableHeadCell>
+                  <UiTableHeadCell>L</UiTableHeadCell>
+                  <UiTableHeadCell>%</UiTableHeadCell>
+                </UiTableRow>
               </thead>
               <tbody>
                 {data.rows.map((p) => (
-                  <tr key={p.id}>
-                    <th>
-                      <button
+                  <UiTableRow key={p.id}>
+                    <UiTableHeadCell>
+                      <UiButton
                         className={s.pupilName}
                         onClick={() =>
                           setSelected({ id: p.id, date: meta.date })
                         }
                       >
                         {name(p)}
-                      </button>
-                    </th>
+                      </UiButton>
+                    </UiTableHeadCell>
                     {days.map((date) => {
                       const d = p.days.find((d) => d.date === date),
                         future = date > meta.date,
@@ -1560,8 +1623,8 @@ function MonthlyBoard({
                             ? "LATE"
                             : (d?.status ?? "UNKNOWN");
                       return (
-                        <td key={date}>
-                          <button
+                        <UiTableCell key={date}>
+                          <UiButton
                             disabled={future}
                             aria-label={`${name(p)}, ${civil(date)}: ${labels[status]}`}
                             className={`${s.dayCell} ${s[status]} ${date === meta.date ? s.today : ""} ${future ? s.future : ""} ${d?.skip ? s.skippedDay : ""}`}
@@ -1575,34 +1638,40 @@ function MonthlyBoard({
                               : status === "PRESENT"
                                 ? "·"
                                 : letters[status]}
-                          </button>
-                        </td>
+                          </UiButton>
+                        </UiTableCell>
                       );
                     })}
-                    <td className={s.ABSENT}>{p.absent || "—"}</td>
-                    <td className={s.EXCUSED}>{p.excused || "—"}</td>
-                    <td className={s.LATE}>{p.late || "—"}</td>
-                    <td
+                    <UiTableCell className={s.ABSENT}>
+                      {p.absent || "—"}
+                    </UiTableCell>
+                    <UiTableCell className={s.EXCUSED}>
+                      {p.excused || "—"}
+                    </UiTableCell>
+                    <UiTableCell className={s.LATE}>
+                      {p.late || "—"}
+                    </UiTableCell>
+                    <UiTableCell
                       className={
                         p.rate !== null && p.rate < 85 ? s.ABSENT : s.PRESENT
                       }
                     >
                       <strong>{p.rate === null ? "—" : p.rate + "%"}</strong>
-                    </td>
-                  </tr>
+                    </UiTableCell>
+                  </UiTableRow>
                 ))}
               </tbody>
-            </table>
+            </UiTable>
           </div>
           {!data.days.length && (
             <p className={s.empty}>Bu oyda rejalashtirilgan dars yo‘q.</p>
           )}
           {data.days.length > 18 && (
-            <button className={s.more} onClick={() => setAll((v) => !v)}>
+            <UiButton className={s.more} onClick={() => setAll((v) => !v)}>
               {all
                 ? "Oxirgi 3 haftani ko‘rsatish"
                 : "Barcha oy kunlarini ko‘rsatish"}
-            </button>
+            </UiButton>
           )}
           <div className={s.monthStats}>
             <div>
@@ -1632,7 +1701,7 @@ function MonthlyBoard({
               )}
             </div>
           </div>
-        </section>
+        </UiCard>
       )}
       {selected && pupil && (
         <Dialog
@@ -1651,33 +1720,33 @@ function MonthlyBoard({
           </div>
           <h3>Darslar bo‘yicha</h3>
           {day?.lessons?.length ? (
-            <table className={s.detailTable}>
+            <UiTable kind="default" className={s.detailTable}>
               <thead>
-                <tr>
-                  <th>Dars</th>
-                  <th>Fan</th>
-                  <th>Holat</th>
-                </tr>
+                <UiTableRow>
+                  <UiTableHeadCell>Dars</UiTableHeadCell>
+                  <UiTableHeadCell>Fan</UiTableHeadCell>
+                  <UiTableHeadCell>Holat</UiTableHeadCell>
+                </UiTableRow>
               </thead>
               <tbody>
                 {day.lessons.map((l, i) => (
-                  <tr key={i}>
-                    <td>{l.ordinal}</td>
-                    <td>
+                  <UiTableRow key={i}>
+                    <UiTableCell>{l.ordinal}</UiTableCell>
+                    <UiTableCell>
                       {l.subject}
                       <small>{l.note}</small>
-                    </td>
-                    <td>{labels[l.status]}</td>
-                  </tr>
+                    </UiTableCell>
+                    <UiTableCell>{labels[l.status]}</UiTableCell>
+                  </UiTableRow>
                 ))}
               </tbody>
-            </table>
+            </UiTable>
           ) : (
             <p>Bu kun uchun belgilangan dars yo‘q.</p>
           )}
-          <button className={s.secondary} onClick={() => setSelected(null)}>
+          <UiButton className={s.secondary} onClick={() => setSelected(null)}>
             Yopish
-          </button>
+          </UiButton>
         </Dialog>
       )}
     </>
@@ -1758,9 +1827,9 @@ function ClosureCalendar({
   }
   return (
     <section className={s.closures}>
-      <div className={s.cardHeading}>
+      <UiPageHeader level="card" as="div" className={s.cardHeading}>
         <h2>Dars bo‘lmagan kunlar</h2>
-        <button
+        <UiButton
           className={s.secondary}
           onClick={() => {
             setReason("");
@@ -1769,8 +1838,8 @@ function ClosureCalendar({
           }}
         >
           + Bayram / ta’til kuni
-        </button>
-      </div>
+        </UiButton>
+      </UiPageHeader>
       <p className={s.help}>
         Faqat direktor va zavuch sozlaydi. Haftalik shablon o‘zgarmaydi;
         belgilangan sanalarda davomat va eslatma yopiladi.
@@ -1791,7 +1860,7 @@ function ClosureCalendar({
               </strong>
               <small>{r.reason}</small>
             </div>
-            <button
+            <UiButton
               className={s.link}
               onClick={() => {
                 setError("");
@@ -1800,7 +1869,7 @@ function ClosureCalendar({
               }}
             >
               Bekor qilish
-            </button>
+            </UiButton>
           </div>
         ))}
       {!items.some((r) => !r.cancelledAt) && (
@@ -1819,7 +1888,7 @@ function ClosureCalendar({
               <div className={s.twoFields}>
                 <label>
                   Boshlanish sanasi
-                  <input
+                  <UiInput
                     type="date"
                     required
                     value={from}
@@ -1828,7 +1897,7 @@ function ClosureCalendar({
                 </label>
                 <label>
                   Tugash sanasi
-                  <input
+                  <UiInput
                     type="date"
                     required
                     min={from}
@@ -1839,7 +1908,7 @@ function ClosureCalendar({
               </div>
               <label>
                 Sabab
-                <input
+                <UiInput
                   required
                   minLength={3}
                   maxLength={150}
@@ -1858,14 +1927,14 @@ function ClosureCalendar({
                 </p>
               )}
               <div className={s.actions}>
-                <button
+                <UiButton
                   type="button"
                   className={s.secondary}
                   onClick={() => setOpen(false)}
                 >
                   Bekor qilish
-                </button>
-                <button className={s.primary}>Saqlash</button>
+                </UiButton>
+                <UiButton className={s.primary}>Saqlash</UiButton>
               </div>
             </fieldset>
           </form>
@@ -1881,7 +1950,7 @@ function ClosureCalendar({
         >
           <label>
             Bekor qilish sababi
-            <input
+            <UiInput
               maxLength={150}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -1893,20 +1962,20 @@ function ClosureCalendar({
             </p>
           )}
           <div className={s.actions}>
-            <button
+            <UiButton
               className={s.secondary}
               disabled={busy}
               onClick={() => setCancel(null)}
             >
               Orqaga
-            </button>
-            <button
+            </UiButton>
+            <UiButton
               className={s.primary}
               disabled={busy || reason.trim().length < 3}
               onClick={() => void voidRow()}
             >
               Tasdiqlash
-            </button>
+            </UiButton>
           </div>
         </Dialog>
       )}

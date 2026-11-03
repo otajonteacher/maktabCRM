@@ -1,4 +1,6 @@
 'use client';
+import { Button as UiButton, Input as UiInput } from "./compact-ui";
+
 
 import { Dialog } from './student-controls';
 
@@ -26,10 +28,10 @@ export function GroupSubjectSettingsDialog({ title, description, rows, busy, err
         {error && <p className="alert error" role="alert">{error}</p>}
         <div className="cg-subject-list" aria-busy={busy}>
             {rows.map(s => <label key={s.id}>
-                <input type="checkbox" checked={s.checked} disabled={busy || s.checked && (s.activeGroups ?? 0) > 0} onChange={() => onToggle(s.id)} />
+                <UiInput type="checkbox" checked={s.checked} disabled={busy || s.checked && (s.activeGroups ?? 0) > 0} onChange={() => onToggle(s.id)} />
                 <span>{s.name}<small>{(s.activeGroups ?? 0) > 0 ? s.activeGroups + ' ta amaldagi guruh bor · guruhlarni saqlash uchun belgi olinmaydi' : s.code}</small></span>
             </label>)}
         </div>
-        <footer><button className="ss-secondary" disabled={busy} onClick={onClose}>Yopish</button></footer>
+        <footer><UiButton className="ss-secondary" disabled={busy} onClick={onClose}>Yopish</UiButton></footer>
     </Dialog>;
 }

@@ -1,4 +1,6 @@
 "use client";
+import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
+
 import { useEffect, useState } from "react";
 import {
   CalendarDays,
@@ -55,7 +57,7 @@ function LessonCard({
   onClick: () => void;
 }) {
   return (
-    <button
+    <UiButton
       className={"schedule-lesson " + lesson.mode.toLowerCase()}
       onClick={onClick}
     >
@@ -84,7 +86,7 @@ function LessonCard({
       ) : (
         <small>{lesson.classes.map((c) => c.code).join(", ")}</small>
       )}
-    </button>
+    </UiButton>
   );
 }
 export function ScheduleManager() {
@@ -430,7 +432,7 @@ export function ScheduleManager() {
             lessonEditable &&
             at >= today() &&
             bell.endDate.slice(0, 10) > today() && (
-              <button
+              <UiButton
                 className={
                   "schedule-add " + (lessons.length ? "has-lessons" : "")
                 }
@@ -445,7 +447,7 @@ export function ScheduleManager() {
                     {minuteText(slot.startMinute)}–{minuteText(slot.endMinute)}
                   </span>
                 )}
-              </button>
+              </UiButton>
             ),
         )}
         {!available.length && !lessons.length && (
@@ -456,8 +458,8 @@ export function ScheduleManager() {
   }
   return (
     <>
-      <section className="card schedule-toolbar">
-        <div className="card-heading">
+      <UiCard as="section" data-ui="filters" className="card schedule-toolbar">
+        <UiPageHeader level="card" as="div" className="card-heading">
           <div>
             <h2>
               <CalendarDays size={21} />
@@ -500,11 +502,11 @@ export function ScheduleManager() {
               Dars qo‘shish
             </Button>
           </div>
-        </div>
-        <div className="schedule-filters schedule-quarter-filters">
+        </UiPageHeader>
+        <div data-ui="filters" className="schedule-filters schedule-quarter-filters">
           <label>
             O‘quv yili
-            <select
+            <UiSelect
               aria-label="O‘quv yili"
               value={yearId}
               onChange={(e) => setYearId(e.target.value)}
@@ -515,11 +517,11 @@ export function ScheduleManager() {
                   {y.status === "ACTIVE" ? " · Faol" : ""}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label>
             Chorak
-            <select
+            <UiSelect
               aria-label="Chorak"
               value={termId}
               disabled={!termsReady || loading}
@@ -541,11 +543,11 @@ export function ScheduleManager() {
                   {t.status === "CLOSED" ? " · Yopilgan" : ""}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label>
             Smena
-            <select
+            <UiSelect
               aria-label="Smena"
               value={shift}
               onChange={(e) => setShift(e.target.value)}
@@ -556,11 +558,11 @@ export function ScheduleManager() {
                   {t}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label>
             Ko‘riladigan hafta
-            <input
+            <UiInput
               type="date"
               required
               min={term?.startDate.slice(0, 10)}
@@ -623,7 +625,7 @@ export function ScheduleManager() {
                 ["ROOM", "Xona bo‘yicha", DoorOpen],
               ] as const
             ).map(([v, t, Icon]) => (
-              <button
+              <UiButton
                 key={v}
                 className={view === v ? "active" : ""}
                 aria-pressed={view === v}
@@ -640,12 +642,12 @@ export function ScheduleManager() {
               >
                 <Icon size={16} />
                 {t}
-              </button>
+              </UiButton>
             ))}
           </div>
           <label>
             <span className="sr-only">Jadval uchun tanlov</span>
-            <select
+            <UiSelect
               aria-label="Jadval uchun tanlov"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
@@ -674,10 +676,10 @@ export function ScheduleManager() {
                         {r.code} · {r.name}
                       </option>
                     ))}
-            </select>
+            </UiSelect>
           </label>
         </div>
-      </section>
+      </UiCard>
       {notice && (
         <p role="status" className="alert success">
           {notice}
@@ -689,8 +691,8 @@ export function ScheduleManager() {
         </p>
       )}
       {showTimes && (
-        <section className="card schedule-times">
-          <div className="card-heading">
+        <UiCard as="section" className="card schedule-times">
+          <UiPageHeader level="card" as="div" className="card-heading">
             <div>
               <h2>Dars vaqtlari va davrlar</h2>
               <p className="muted">
@@ -706,7 +708,7 @@ export function ScheduleManager() {
               <Plus size={16} />
               Yangi vaqt tartibi
             </Button>
-          </div>
+          </UiPageHeader>
           {!times.length ? (
             <p className="empty">
               Hali vaqt tartibi yo‘q. 5/6 kunlik hafta va dars vaqtlarini
@@ -833,9 +835,9 @@ export function ScheduleManager() {
               })}
             </div>
           )}
-        </section>
+        </UiCard>
       )}
-      <section className="card schedule-board">
+      <UiCard as="section" className="card schedule-board">
         <div className="schedule-week-heading">
           <div>
             <span className="eyebrow">{days} KUNLIK HAFTA</span>
@@ -913,13 +915,13 @@ export function ScheduleManager() {
         ) : (
           <>
             <div className="schedule-desktop">
-              <div className="schedule-grid-scroll">
-                <table className="schedule-grid">
+              <div data-ui="table-scroll" className="schedule-grid-scroll">
+                <UiTable kind="default" scroll={false} className="schedule-grid">
                   <thead>
-                    <tr>
-                      <th>Dars / vaqt</th>
+                    <UiTableRow>
+                      <UiTableHeadCell>Dars / vaqt</UiTableHeadCell>
                       {dayNames.slice(0, days).map((d, i) => (
-                        <th
+                        <UiTableHeadCell
                           key={d}
                           className={
                             week && addDays(week.startDate, i) === today()
@@ -931,14 +933,14 @@ export function ScheduleManager() {
                           <small>
                             {week && civilDate(addDays(week.startDate, i))}
                           </small>
-                        </th>
+                        </UiTableHeadCell>
                       ))}
-                    </tr>
+                    </UiTableRow>
                   </thead>
                   <tbody>
                     {ordinals.map((o) => (
-                      <tr key={o}>
-                        <th>
+                      <UiTableRow key={o}>
+                        <UiTableHeadCell>
                           {o}-dars
                           <small>
                             {(() => {
@@ -958,20 +960,20 @@ export function ScheduleManager() {
                                 : "Vaqt kartalarda";
                             })()}
                           </small>
-                        </th>
+                        </UiTableHeadCell>
                         {dayNames.slice(0, days).map((d, i) => (
-                          <td key={d}>{cell(i + 1, o)}</td>
+                          <UiTableCell key={d}>{cell(i + 1, o)}</UiTableCell>
                         ))}
-                      </tr>
+                      </UiTableRow>
                     ))}
                   </tbody>
-                </table>
+                </UiTable>
               </div>
             </div>
             <div className="schedule-mobile">
               <div className="schedule-day-tabs">
                 {shortDays.slice(0, days).map((d, i) => (
-                  <button
+                  <UiButton
                     key={d}
                     className={day === i + 1 ? "active" : ""}
                     aria-pressed={day === i + 1}
@@ -994,7 +996,7 @@ export function ScheduleManager() {
                     onClick={() => setDay(i + 1)}
                   >
                     {d}
-                  </button>
+                  </UiButton>
                 ))}
               </div>
               <h3>
@@ -1023,7 +1025,7 @@ export function ScheduleManager() {
             </p>
           </>
         )}
-      </section>
+      </UiCard>
       {form?.kind === "bell" && year && (
         <BellForm
           year={year}

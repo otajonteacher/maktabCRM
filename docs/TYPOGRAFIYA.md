@@ -1,40 +1,44 @@
-# Yagona shrift standarti
+# Ixcham dashboard o‘lchamlari
 
-2026-11-02 dagi kelishuv: sahifa sarlavhasi 24 px, modal sarlavhasi 20 px, bo‘lim/karta sarlavhasi 18 px. Mavjud 12 px jadvallar kattalashtirilmaydi. Jadval sarlavhalari qalin bo‘ladi.
+2026-11-03 dagi loyiha egasi topshirig‘i avvalgi 24/20/18 px kelishuvini almashtiradi. Mavjud ranglar va Inter oilasi saqlanadi; yangi rang palitrasi yoki shrift paketi qo‘shilmaydi.
 
-| Vazifa | O‘lcham | CSS o‘zgaruvchisi |
-| --- | --- | --- |
-| Sahifa sarlavhasi | 24 px | `--font-page-title` |
-| Modal sarlavhasi | 20 px | `--font-dialog-title` |
-| Bo‘lim/karta sarlavhasi | 18 px | `--font-section-title` |
-| Ichki kichik sarlavha | 16 px | `--font-subheading` |
-| Asosiy matn va boshqaruv elementlari | 14 px | `--font-body` |
-| Asosiy menyu | 14 px | `--font-body` |
-| Ichki menyu va sahifa yo‘li | 13 px | `--font-nav` |
-| Yordamchi matn va mavjud ixcham jadvallar | 12 px | `--font-small` |
-| Statistik katta raqamlar | 32 px | `--font-stat` |
-| Telefon ekranidagi kiritish maydonlari | 16 px | `--font-mobile-input` |
+| Element                                           | O‘lcham                             |
+| ------------------------------------------------- | ----------------------------------- |
+| Sahifa / modal / karta sarlavhasi                 | 26 / 20 / 15 px, 800                |
+| Asosiy matn / forma matni / label                 | 13 / 14 / 13 px                     |
+| Jadval matni / yordamchi matn / ustun nomi        | 12.5 / 11 / 11 px                   |
+| Holat tegi                                        | 11.5 px, 700; padding 3 × 9 px      |
+| Statistik karta / raqami                          | 76 px (chegara 84) / 26 px          |
+| Tugma: sahifa / karta / kichik                    | 40 / 34 / 32 px                     |
+| Forma / ixcham maydon / filtr                     | 42 / 38 / 34 px                     |
+| Oddiy qator / ikki qatorli chegara / ustun qatori | 44 / 56 / 32 px                     |
+| Matritsa / jurnal / davomat / dars katagi         | 50 / 30 / 36 / 72 px                |
+| Yon menyu / yuqori panel                          | 248 / 56 px                         |
+| Kontent chegarasi / sahifa paddingi               | 1200 / 24 px; 1280 dan pastda 16 px |
+| Karta paddingi / burchagi / modal burchagi        | 18 / 16 / 18 px                     |
 
-Shrift oilasi — mavjud Inter Variable. Sarlavhalar va jadval ustunlari 700 qalinlikda. Oddiy matnning qator oralig‘i 1,5, sarlavhalarda 1,25–1,4. 700 px gacha ekranda kiritish/tanlash maydonlari 16 px bo‘lib, mobil brauzerning fokusdagi avtomatik kattalashtirishini oldini oladi. Tugmalarning bosish maydoni matndan alohida saqlanadi.
+## Tuzilishi
 
-O‘zgaruvchilar `apps/web/src/app/typography.css`da belgilanadi va root layout orqali barcha sahifalarga ulanadi. Komponent uslublari shu o‘zgaruvchilarga murojaat qiladi. `h1/h2/h3`ning ekran qoidalari kontent, login va modal hududlariga qo‘llanadi; yon menyuning yordamchi guruh nomlari karta sarlavhasi sifatida kattalashtirilmaydi. Haqiqiy modal sarlavhasi `data-ui-title="dialog"` bilan belgilanadi; modal ichidagi boshqa bo‘lim sarlavhalari 18 px qoladi.
+`apps/web/src/app/design-tokens.css` — o‘lchamlarning yagona manbasi. Eski `--font-*` nomlari shu tokenlarga yo‘naltirilgan. `--size-*` tokenlari maxsus eski widgetlarning aniq o‘lchamlarini saqlaydi; asosiy semantik tokenlar umumiy komponentlar o‘lchamini belgilaydi. Kontent matni `vw` yoki ekran kengligiga qarab kattalashmaydi. Media breakpointlar CSS o‘zgaruvchisini qabul qilmagani sabab literal px qoladi. Print uslublari, foizlar va SVG/diagramma koordinatalari ekran o‘lcham tokenlaridan alohida.
 
-Jadvallar o‘zining 12 yoki 14 px asosiy o‘lchamini saqlaydi. Katak matni, tugma/havola, ism va raqamlar jadvaldan o‘lcham oladi; ustun sarlavhasi qalinligi bilan ajraladi. Yordamchi `small` yozuvlari alohida 12 px bo‘lishi mumkin. Ekran kengayganda imtihon matnlari avtomatik kattalashmaydi; avvalgi `--u`/`--d` masshtablari qolgan joylashuv va diagramma o‘lchamlari uchun ishlaydi.
+`components/compact-ui.tsx` umumiy PageHeader, StatCard, Card, Button, Input/Select, Tabs, Table/kataklar, Tag, Pagination, Modal, SidebarItem va ScheduleGrid komponentlarini beradi. Ular mavjud HTML, atribut, ref va hodisa ishlovchilarini saqlaydi. `compact.css` ularning ekran o‘lchamlarini belgilaydi; sahifa uslubi rang va o‘ziga xos joylashuv uchun ishlatiladi. Tugmalarda `size="page" | "card" | "small"`, jadvallarda `kind="default" | "matrix" | "journal" | "attendance"` ishlatiladi. Tab, kalendar, katak va drag/drop tugmalari `plain` orqali odatiy action tugmasidan ajratiladi.
 
-Imtihon ro‘yxati, bank va natijalar qatorlaridagi bo‘shliq 12 px, balandligi matnga mos avtomatik. Tugmalar va kartalar kichikroq matnga mos ixchamlashtirilgan. Bank jadvalining minimal kengligi 900 px, natijalar ro‘yxatiniki 950 px, o‘quvchilar natijasi jadvaliniki 850 px qilib belgilangan. Natijalar ustunlari 14 px sarlavhalar sig‘adigan qilib qayta taqsimlangan. Ustunlar soni, uzun matn, belgilangan kenglik va ekran o‘lchami sababli ayrim jadvallarda yon skroll saqlanadi; shrift o‘zgarishi barcha skrollni yo‘qotish kafolati emas.
+Keng jadval o‘z kartasida suriladi; birinchi identifikator ustuni yopishqoq, checkbox bo‘lsa undan keyingi ustun ham saqlanadi. Mavjud scroll ref va boshqaruvlar saqlanadi. Yopishqoq ustun foni jadvalning mavjud fonidan olinadi. Mobil qurilmada kartaga aylanadigan jadvallar tabiiy balandlik oladi; qatorlar ustma-ust kelmaydi. Qisqartirilgan oddiy katak matni `title` orqali to‘liq ko‘rinadi; qator profili va tafsilot amallari saqlanadi.
 
-Mavjud chop etish qoidalari alohida saqlanadi. Serverdagi Excel/PDF formatlari, API, ruxsatlar, audit va ma’lumotlar bazasi o‘zgarmaydi. Ushbu yangilanishda migratsiya va dependency o‘zgarishi yo‘q.
+Filtrlar va tablar asosiy ro‘yxatga ko‘proq joy qoldiradigan qatorlarga jamlandi. Natijalarning grafik va qo‘lda baholash panellari “Tahlil va qo‘lda baholash” ochiladigan bo‘limida; yuqoridagi baholash tugmasi uni ochadi. Statistika va baholash ma’lumotlari saqlanadi. Umumiy imtihon ro‘yxati dastlab 8 qator chiqaradi.
 
 ## Tekshiruv
 
-Web production build (`--webpack`), ikkala workspace typecheck, yangi umumiy CSS faylining Prettier tekshiruvi va `git diff --check` o‘tdi. CSS tahlili 15 ta mavjud uslub faylida shriftlardan tashqari eski deklaratsiyalar saqlanganini tekshirdi; imtihon jadvali kengliklari va qo‘shilgan ixcham bo‘shliq qoidalari bundan alohida. Brauzer sinovlari sun’iy API javoblari bilan bajariladi; ular server integratsion sinovlarining o‘rnini bosmaydi. Xodim, o‘quvchi, ota-ona va boshqa maxfiy ma’lumotlar tekshiruvga ko‘chirilmaydi.
+`scripts/browser/compact-layout.cjs` Playwright sahifasini qabul qilib, sarlavha, karta, sidebar, topbar, qator balandligi, 1366×768 dagi birinchi 8 qator, mobil kartalar kesishishi va sahifa gorizontal overflowini o‘lchaydi. U shaxsiy matn va maydon qiymatlarini hisobotga yozmaydi. Brauzer sinovlari faqat sun’iy API javoblari bilan o‘tkaziladi.
 
-Chromium’da sun’iy API bilan xodimlar (25/50/75/100 sahifalash, import va modal), o‘quvchilar (390–1920 px), ota-onalar va login, ichki/daraja guruhlari, guruhlar katalogi, fan/o‘qituvchi biriktirish, almashtirish, davomat va sababli yo‘qliklar, elektron jurnal/baholash siyosati, maktab sozlamalari, savollar banki va imtihonlar/natijalar tekshirildi. Muhim ko‘rinishlarda 24/20/18 px sarlavhalar, 12/14 px kataklar va 700 qalinlikdagi ustun sarlavhalari `getComputedStyle` bilan tekshirildi. Ro‘yxatlar, filtrlar, modal ochish/saqlash, eksport/chop etish, rolga qarab cheklangan ko‘rinishlar va mobil sahifa sig‘ishi ko‘rib chiqildi.
+Odatiy `npm run build` (Prisma generate, API TypeScript, Next.js Turbopack production), ikkala workspace typecheck, o‘zgartirilgan umumiy fayllar Prettier tekshiruvi va `git diff --check` bajarildi.
 
-API va ma’lumotlar oqimiga o‘zgarish kiritilmagani sabab to‘liq server integratsion testlari qayta ishga tushirilmadi. GitHub API bu muhitda cheklangan; masofadagi CI holati tasdiqlanmagan. `main`ga merge foydalanuvchiga qoldiriladi.
+15 ta sun’iy brauzer ssenariysi xodimlar, o‘quvchilar, ota-onalar, sinf/daraja guruhlari va katalogi, fan/o‘qituvchi biriktirish, dars jadvali, davomat va sababli yo‘qliklar, elektron jurnal/baholash, savollar banki va imtihonlar/natijalarni qamraydi. Filtr, saqlash, kechikish daqiqasi, qo‘lda baholash, versiya bilan qayta baholash, eksport/print, import ko‘rib chiqish, xato/retry hamda direktor/o‘qituvchi/yordamchi/ota-ona/o‘quvchi ko‘rinishlari tekshirildi. API xavfsizlik sinovlari bu tekshiruvga kirmaydi.
 
-Yakuniy Webpack builddagi 15 ta brauzer ssenariysi muvaffaqiyatli o‘tdi; JavaScript xatosi yoki kutilmagan API so‘rovi aniqlanmadi. Dars jadvalida mavjud darsni ko‘chirish/saqlash, nashr oynasi, to‘rtta ko‘rinish, ikki smena vaqtlarini hisoblash/saqlash hamda mobil dars tafsilotlari oynasi ham tekshirildi.
+10 ta asosiy ko‘rinish 1366×768, 1093×614, 911×512 va 390×844 oynalarda (40 holat), qo‘shimcha device-scale-factor 1.5 bilan o‘lchandi. Bu 1366×768 ekran uchun 125%/150% masshtabga yaqin CSS ish maydonlarini ham qamraydi. Sahifa gorizontal overflowi, mobil kartalar kesishishi va 11 px dan kichik ko‘rinadigan matn aniqlanmadi. 1366×768 da sakkiz yoki undan ko‘p yozuvi bor xodimlar, o‘quvchilar, ota-onalar, guruhlar, matritsalar, jurnal, bank va natijalar ro‘yxatining birinchi 8 qatori sig‘ishi tekshirildi. O‘lchovlarda sinf matritsasi va fan biriktirishga kamida 8 ta sun’iy sinf berildi; production ma’lumot qo‘shilmadi.
 
-Loyihaning odatiy `npm run build` buyrug‘i ham muvaffaqiyatli yakunlandi: Prisma generate, API build va Next.js Turbopack production build. Mahalliy sandbox yordamchi jarayonlarni bloklagani uchun bu build ruxsatli tashqi bajarishda tekshirildi; TLS/proksi himoyalari o‘chirilmagan.
+Davomatning belgilash, maktab bo‘yicha va oylik ko‘rinishlari ham alohida tekshirildi: har uchalasida birinchi 8 qator sig‘di, oylik va maktab jadvalining kataklari 36 px bo‘ldi. Dars tanlash yig‘iladigan panelda; sana va tablar bir qatorda, kechikish daqiqasi va izoh yonma-yon. Bu boshqaruvlar va ruxsatlar saqlangan holda ro‘yxatga joy qoldiradi. Windows/OS masshtabi native Windows muhitida tekshirilmagan; Chromium oynasi va device-scale-factor orqali ekvivalent holatlar tekshiriladi.
 
-Turbopack buildning CSS yuklanish tartibi natijalar, xodimlar va fan/o‘qituvchi biriktirish ssenariylarida qayta tasdiqlandi; uchalasi ham o‘tdi.
+## Maxfiylik va xavfsizlik
+
+API, serverdagi ruxsatlar, autentifikatsiya, CSRF, audit, eksport mazmuni, import tekshiruvi va ma’lumotlar bazasi o‘zgarmaydi. AST solishtirishida o‘zgargan TSX fayllarning `api`, `post`, `staffDownload` so‘rov ifodalari avvalgi holat bilan bir xil. CSS/TSX rang literal qiymatlari ham avvalgi holat bilan solishtiriladi. UI sinovlarida xato javobi, rolga qarab cheklangan ko‘rinish va tahrir/eksport amallari tekshiriladi; bu server xavfsizlik sinovlarini almashtirmaydi. Kosmetik ish uchun to‘liq server integratsion testlari qayta ishga tushirilmaydi. Migratsiya va dependency o‘zgarishi yo‘q; `main`ga merge foydalanuvchiga qoldiriladi.

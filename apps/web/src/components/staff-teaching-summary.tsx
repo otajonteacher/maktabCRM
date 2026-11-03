@@ -1,4 +1,6 @@
 "use client";
+import { Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
@@ -60,28 +62,28 @@ export function StaffTeachingSummary({ teacherId }: { teacherId: string }) {
               {data.load} / {data.limit} soat
             </strong>
           </p>
-          <div className={s.tableScroll}>
-            <table className={s.table}>
+          <div data-ui="table-scroll" className={s.tableScroll}>
+            <UiTable kind="default" scroll={false} className={s.table}>
               <thead>
-                <tr>
-                  <th>Sinf / guruh</th>
-                  <th>Fan</th>
-                  <th>Soat</th>
-                </tr>
+                <UiTableRow>
+                  <UiTableHeadCell>Sinf / guruh</UiTableHeadCell>
+                  <UiTableHeadCell>Fan</UiTableHeadCell>
+                  <UiTableHeadCell>Soat</UiTableHeadCell>
+                </UiTableRow>
               </thead>
               <tbody>
                 {data.assignments.map((a) => (
-                  <tr key={a.id}>
-                    <td>
+                  <UiTableRow key={a.id}>
+                    <UiTableCell>
                       {a.classes.join(", ")}
                       {a.group ? " · guruh" : ""}
-                    </td>
-                    <td>{a.subject}</td>
-                    <td>{a.hours}</td>
-                  </tr>
+                    </UiTableCell>
+                    <UiTableCell>{a.subject}</UiTableCell>
+                    <UiTableCell>{a.hours}</UiTableCell>
+                  </UiTableRow>
                 ))}
               </tbody>
-            </table>
+            </UiTable>
           </div>
           {!data.assignments.length && <p>Amaldagi biriktirish yo‘q.</p>}
         </>

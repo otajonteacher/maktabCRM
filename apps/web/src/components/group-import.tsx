@@ -1,4 +1,6 @@
 "use client";
+import { Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { api } from "@/lib/api";
@@ -135,8 +137,8 @@ export function GroupImport({
     });
   }
   return (
-    <section className="card academic-card">
-      <div className="card-heading">
+    <UiCard as="section" className="card academic-card">
+      <UiPageHeader level="card" as="div" className="card-heading">
         <div>
           <h2>O‘quvchilarni guruhlarga Excel orqali biriktirish</h2>
           <p className="muted">
@@ -151,7 +153,7 @@ export function GroupImport({
           <Download size={16} />
           Excel namunasini olish
         </Button>
-      </div>
+      </UiPageHeader>
       <p className="muted">
         Faqat mavjud o‘quvchilarni shu sxemadagi guruhlarga biriktiradi. Asosiy
         sinf va ichki raqam o‘zgarmaydi. Ko‘chirish uchun yuqoridagi
@@ -177,7 +179,7 @@ export function GroupImport({
           <div className="import-upload">
             <label>
               Excel fayl (.xlsx, 5 MiBgacha)
-              <input
+              <UiInput
                 ref={input}
                 type="file"
                 accept=".xlsx"
@@ -207,7 +209,7 @@ export function GroupImport({
       {loading && <p aria-live="polite">Yuklanmoqda…</p>}
       {job && (
         <section className="student-section">
-          <div className="card-heading">
+          <UiPageHeader level="card" as="div" className="card-heading">
             <div>
               <h3>
                 {job.status === "INVALID"
@@ -231,7 +233,7 @@ export function GroupImport({
                 Bekor qilish
               </Button>
             )}
-          </div>
+          </UiPageHeader>
           {["READY", "INVALID"].includes(job.status) && (
             <>
               <p className="muted">
@@ -251,29 +253,29 @@ export function GroupImport({
                   ))}
                 </div>
               )}
-              <div className="table-scroll">
-                <table className="data-table">
+              <div data-ui="table-scroll" className="table-scroll">
+                <UiTable kind="default" scroll={false} className="data-table">
                   <thead>
-                    <tr>
-                      <th>Satr</th>
-                      <th>Ichki raqam</th>
-                      <th>F.I.Sh.</th>
-                      <th>Guruh kodi</th>
-                      <th>Guruh davri</th>
-                    </tr>
+                    <UiTableRow>
+                      <UiTableHeadCell>Satr</UiTableHeadCell>
+                      <UiTableHeadCell>Ichki raqam</UiTableHeadCell>
+                      <UiTableHeadCell>F.I.Sh.</UiTableHeadCell>
+                      <UiTableHeadCell>Guruh kodi</UiTableHeadCell>
+                      <UiTableHeadCell>Guruh davri</UiTableHeadCell>
+                    </UiTableRow>
                   </thead>
                   <tbody>
                     {job.items?.map((r) => (
-                      <tr key={r.row}>
-                        <td>{r.row}</td>
-                        <td>{r.studentNo}</td>
-                        <td>
+                      <UiTableRow key={r.row}>
+                        <UiTableCell>{r.row}</UiTableCell>
+                        <UiTableCell>{r.studentNo}</UiTableCell>
+                        <UiTableCell>
                           {[r.lastName, r.firstName, r.middleName]
                             .filter(Boolean)
                             .join(" ")}
-                        </td>
-                        <td>{r.groupCode}</td>
-                        <td>
+                        </UiTableCell>
+                        <UiTableCell>{r.groupCode}</UiTableCell>
+                        <UiTableCell>
                           {r.startDate && r.endDate
                             ? r.startDate +
                               " — " +
@@ -281,11 +283,11 @@ export function GroupImport({
                                 .toISOString()
                                 .slice(0, 10)
                             : "—"}
-                        </td>
-                      </tr>
+                        </UiTableCell>
+                      </UiTableRow>
                     ))}
                   </tbody>
-                </table>
+                </UiTable>
               </div>
               <Pagination
                 total={job.total}
@@ -307,6 +309,6 @@ export function GroupImport({
           )}
         </section>
       )}
-    </section>
+    </UiCard>
   );
 }

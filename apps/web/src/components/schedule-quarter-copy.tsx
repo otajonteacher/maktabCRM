@@ -1,4 +1,6 @@
 "use client";
+import { Input as UiInput, Select as UiSelect, Textarea as UiTextarea } from "./compact-ui";
+
 import { FormEvent, useState } from "react";
 import { Copy, CheckCheck, CalendarDays } from "lucide-react";
 import { api } from "@/lib/api";
@@ -91,7 +93,7 @@ export function QuarterCopyForm({
         <div className="form-grid">
           <label>
             Manba chorak
-            <select
+            <UiSelect
               aria-label="Manba chorak"
               required
               disabled={busy || !!preview}
@@ -112,11 +114,11 @@ export function QuarterCopyForm({
                   {t.status === "CLOSED" ? " · Yopilgan" : ""}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </label>
           <label>
             Nusxa olinadigan sana
-            <input
+            <UiInput
               aria-label="Nusxa olinadigan sana"
               type="date"
               required
@@ -184,7 +186,7 @@ export function QuarterCopyForm({
             )}
             <label>
               Nusxalash sababi
-              <textarea
+              <UiTextarea
                 aria-label="Nusxalash sababi"
                 required
                 minLength={5}
