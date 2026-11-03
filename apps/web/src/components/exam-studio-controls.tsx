@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Tag as UiTag } from "./compact-ui";
-
 import type { ReactNode, ButtonHTMLAttributes } from "react";
 import s from "./exam-studio.module.css";
 export function Badge({
@@ -10,7 +8,7 @@ export function Badge({
   children: ReactNode;
   tone?: string;
 }) {
-  return <UiTag className={`${s.badge} ${s[tone] || s.gray}`}>{children}</UiTag>;
+  return <span className={`${s.badge} ${s[tone] || s.gray}`}>{children}</span>;
 }
 export function StudioButton({
   children,
@@ -18,12 +16,12 @@ export function StudioButton({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
   return (
-    <UiButton
+    <button
       type="button"
       {...props}
       className={`${s.button} ${primary ? s.primary : ""} ${props.className || ""}`}
     >
       {children}
-    </UiButton>
+    </button>
   );
 }

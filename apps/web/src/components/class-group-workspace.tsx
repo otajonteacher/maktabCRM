@@ -1,6 +1,4 @@
 'use client';
-import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, StatCard as UiStatCard, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
-
 import Link from 'next/link';
 import {useEffect,useState,useCallback,useMemo,useRef,CSSProperties} from 'react';
 import {Plus,Settings2,Columns3,ChevronLeft,ChevronRight} from 'lucide-react';
@@ -42,45 +40,45 @@ export function ClassGroupWorkspace(){
  const state=(c:CGCell|undefined)=>!c||blocked(c)||!c.groups?'UNSPLIT':c.unassigned||c.missingTeacher?'UNASSIGNED':'READY';
  const counts={READY:0,UNASSIGNED:0,UNSPLIT:0};meta?.classes.forEach(c=>split.forEach(s=>counts[state(cell(c.id,s.id))]++));
  const locked=!meta||historical;
- return <div data-ui="workspace" className="school-settings settings-design cg-workspace">
-  <UiPageHeader className="cg-header"><div><p className="ss-help">Sinflar va Guruhlar › Sinf guruhlari</p><h1>Sinf guruhlari</h1></div>
-   <div className="cg-actions"><UiSelect aria-label="O‘quv yili" value={yearId} onChange={e=>{setYearId(e.target.value);setMeta(null)}}>{years.map(y=><option key={y.id} value={y.id}>O‘quv yili: {y.name} · {y.status==='ACTIVE'?'Faol':y.status==='DRAFT'?'Reja':'Yopilgan'}</option>)}</UiSelect>
-    <UiButton className="ss-secondary" disabled={!meta||loading} onClick={()=>setSubjects(true)}><Settings2 size={16}/> Fanlarni sozlash</UiButton>
-    <UiButton className="ss-primary" disabled={locked||loading||!split.length} onClick={()=>setBulk({})}><Plus size={17}/> Guruhlarga bo‘lish</UiButton>
+ return <div className="school-settings settings-design cg-workspace">
+  <header className="cg-header"><div><p className="ss-help">Sinflar va Guruhlar › Sinf guruhlari</p><h1>Sinf guruhlari</h1><p className="ss-help">Guruhlar va a’zolik tarixi</p></div>
+   <div className="cg-actions"><select aria-label="O‘quv yili" value={yearId} onChange={e=>{setYearId(e.target.value);setMeta(null)}}>{years.map(y=><option key={y.id} value={y.id}>O‘quv yili: {y.name} · {y.status==='ACTIVE'?'Faol':y.status==='DRAFT'?'Reja':'Yopilgan'}</option>)}</select>
+    <button className="ss-secondary" disabled={!meta||loading} onClick={()=>setSubjects(true)}><Settings2 size={16}/> Fanlarni sozlash</button>
+    <button className="ss-primary" disabled={locked||loading||!split.length} onClick={()=>setBulk({})}><Plus size={17}/> Guruhlarga bo‘lish</button>
    </div>
-  </UiPageHeader>
+  </header>
   {error&&<p className="alert error" role="alert">{error}</p>}{loading&&<p role="status" className="ss-help">Yuklanmoqda…</p>}
   {meta&&<>
-   <div className="cg-stats">{[['READY','Tayyor (hamma o‘quvchi biriktirilgan)'],['UNASSIGNED','Biriktirilmagan o‘quvchi bor'],['UNSPLIT','Hali bo‘linmagan']].map(([key,title])=><UiStatCard as="section" className={'ss-card cg-stat '+key.toLowerCase()} key={key}><p>{title}</p><strong>{counts[key as keyof typeof counts]}</strong></UiStatCard>)}</div>
-   <UiCard as="section" className="ss-card cg-matrix-card"><div className="cg-compact-tools"><div data-ui="filters" className="cg-matrix-toolbar"><div><h2>Sinflar × fanlar</h2></div>
-     <div className="cg-actions cg-filter">{[['ALL','Hammasi'],['UNASSIGNED','Biriktirilmagan bor'],['UNSPLIT','Bo‘linmagan']].map(([v,label])=><UiButton key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label}</UiButton>)}<UiSelect aria-label="Bosqich" value={grade} onChange={e=>setGrade(e.target.value)}><option value="">Bosqich</option>{Array.from({length:11},(_,i)=><option key={i+1} value={i+1}>{i+1}-sinflar</option>)}</UiSelect></div>
-    </div><div data-ui="filters" className="cg-view-toolbar"><div className="cg-actions"><UiButton className="ss-secondary" disabled={!split.length} onClick={()=>setColumns(true)}><Columns3 size={16}/> Ko‘rinadigan fanlar <span>{shown.length} / {split.length}</span></UiButton>{visibleIds!==null&&<UiButton className="cg-link" onClick={()=>setVisibleIds(null)}>Hammasini ko‘rsatish</UiButton>}</div><div className="cg-actions cg-scroll-controls"><UiButton className="ss-icon" aria-label="Fanlarni chapga surish" disabled={!shown.length||!edges.left} onClick={()=>pan(-1)}><ChevronLeft size={17}/></UiButton><UiButton className="ss-icon" aria-label="Fanlarni o‘ngga surish" disabled={!shown.length||!edges.right} onClick={()=>pan(1)}><ChevronRight size={17}/></UiButton></div></div></div>
-
-
-    {!split.length?<div className="cg-empty"><h3>Bo‘linadigan fanlarni belgilang</h3><p>Tepadagi “Fanlarni sozlash” tugmasidan guruhlarga bo‘linadigan fanlarni tanlang.</p></div>:!shown.length?<div className="cg-empty"><p>Ko‘rsatish uchun kamida bitta fanni tanlang.</p><UiButton className="ss-secondary" onClick={()=>setColumns(true)}>Fanlarni tanlash</UiButton></div>:
-     <div data-ui="table-scroll" ref={scroll} className="cg-matrix-scroll" tabIndex={0} role="region" aria-label="Sinflar va fanlar jadvali" onScroll={updateEdges} style={{'--cg-columns':shown.length} as CSSProperties}>
-      <UiTable kind="matrix" scroll={false} className="cg-matrix"><colgroup><col className="cg-class-col"/>{shown.map(s=><col key={s.id}/>)}</colgroup><thead><UiTableRow><UiTableHeadCell scope="col">Sinf</UiTableHeadCell>{shown.map(s=><UiTableHeadCell scope="col" key={s.id} title={s.name}><span>{s.name}</span></UiTableHeadCell>)}</UiTableRow></thead>
-       <tbody>{meta.classes.filter(c=>!grade||c.grade===Number(grade)).filter(c=>filter==='ALL'||shown.some(s=>state(cell(c.id,s.id))===filter)).map(c=><UiTableRow key={c.id}>
-        <UiTableHeadCell scope="row"><strong>{c.code}</strong><span> · {c.pupils} o‘quvchi</span></UiTableHeadCell>
-        {shown.map(s=>{const v=cell(c.id,s.id),status=state(v),reserved=blocked(v);return <UiTableCell key={s.id}><UiButton className={'cg-cell '+status.toLowerCase()+(reserved?' cg-reserved':'')} disabled={loading||(!v&&locked)} onClick={()=>reserved?setReservation(v!):v?.schemeId?setSchemeId(v.schemeId):setBulk({classId:c.id,subjectId:s.id})}>
+   <div className="cg-stats">{[['READY','Tayyor (hamma o‘quvchi biriktirilgan)'],['UNASSIGNED','Biriktirilmagan o‘quvchi bor'],['UNSPLIT','Hali bo‘linmagan']].map(([key,title])=><section className={'ss-card cg-stat '+key.toLowerCase()} key={key}><p>{title}</p><strong>{counts[key as keyof typeof counts]}</strong></section>)}</div>
+   <section className="ss-card cg-matrix-card">
+    <div className="cg-matrix-toolbar"><div><h2>Sinflar × fanlar</h2><span className="ss-help">Katakni bossangiz, guruhlar yoki reja tafsiloti ochiladi</span></div>
+     <div className="cg-actions cg-filter">{[['ALL','Hammasi'],['UNASSIGNED','Biriktirilmagan bor'],['UNSPLIT','Bo‘linmagan']].map(([v,label])=><button key={v} aria-pressed={filter===v} onClick={()=>setFilter(v)}>{label}</button>)}<select aria-label="Bosqich" value={grade} onChange={e=>setGrade(e.target.value)}><option value="">Bosqich</option>{Array.from({length:11},(_,i)=><option key={i+1} value={i+1}>{i+1}-sinflar</option>)}</select></div>
+    </div>
+    <div className="cg-view-toolbar"><div className="cg-actions"><button className="ss-secondary" disabled={!split.length} onClick={()=>setColumns(true)}><Columns3 size={16}/> Ko‘rinadigan fanlar <span>{shown.length} / {split.length}</span></button>{visibleIds!==null&&<button className="cg-link" onClick={()=>setVisibleIds(null)}>Hammasini ko‘rsatish</button>}</div><div className="cg-actions cg-scroll-controls"><span className="ss-help">Ko‘rsatkichlar barcha sozlangan fanlar bo‘yicha</span><button className="ss-icon" aria-label="Fanlarni chapga surish" disabled={!shown.length||!edges.left} onClick={()=>pan(-1)}><ChevronLeft size={17}/></button><button className="ss-icon" aria-label="Fanlarni o‘ngga surish" disabled={!shown.length||!edges.right} onClick={()=>pan(1)}><ChevronRight size={17}/></button></div></div>
+    {!split.length?<div className="cg-empty"><h3>Bo‘linadigan fanlarni belgilang</h3><p>Tepadagi “Fanlarni sozlash” tugmasidan guruhlarga bo‘linadigan fanlarni tanlang.</p></div>:!shown.length?<div className="cg-empty"><p>Ko‘rsatish uchun kamida bitta fanni tanlang.</p><button className="ss-secondary" onClick={()=>setColumns(true)}>Fanlarni tanlash</button></div>:
+     <div ref={scroll} className="cg-matrix-scroll" tabIndex={0} role="region" aria-label="Sinflar va fanlar jadvali" onScroll={updateEdges} style={{'--cg-columns':shown.length} as CSSProperties}>
+      <table className="cg-matrix"><colgroup><col className="cg-class-col"/>{shown.map(s=><col key={s.id}/>)}</colgroup><thead><tr><th scope="col">Sinf</th>{shown.map(s=><th scope="col" key={s.id} title={s.name}><span>{s.name}</span></th>)}</tr></thead>
+       <tbody>{meta.classes.filter(c=>!grade||c.grade===Number(grade)).filter(c=>filter==='ALL'||shown.some(s=>state(cell(c.id,s.id))===filter)).map(c=><tr key={c.id}>
+        <th scope="row"><strong>{c.code}</strong><span> · {c.pupils} o‘quvchi</span></th>
+        {shown.map(s=>{const v=cell(c.id,s.id),status=state(v),reserved=blocked(v);return <td key={s.id}><button className={'cg-cell '+status.toLowerCase()+(reserved?' cg-reserved':'')} disabled={loading||(!v&&locked)} onClick={()=>reserved?setReservation(v!):v?.schemeId?setSchemeId(v.schemeId):setBulk({classId:c.id,subjectId:s.id})}>
          {reserved?<><strong>{planTitle(v!)}</strong><span>Tafsilotlarni ko‘rish →</span></>:status==='UNSPLIT'?<strong>+ Bo‘lish</strong>:<><strong>{v!.groups} guruh · {v!.unassigned?v!.unassigned+' ta biriktirilmagan':v!.assigned+' / '+c.pupils}</strong><span>{v!.missingTeacher?'O‘qituvchi tanlanmagan':v!.teachers.join(', ')||'O‘quvchilar biriktirilgan'}</span></>}
-        </UiButton></UiTableCell>})}
-       </UiTableRow>)}</tbody>
-      </UiTable>{!meta.classes.length&&<p className="cg-empty">Faol sinflar yo‘q.</p>}
+        </button></td>})}
+       </tr>)}</tbody>
+      </table>{!meta.classes.length&&<p className="cg-empty">Faol sinflar yo‘q.</p>}
      </div>}
-    <p className="ss-help">Katakni bossangiz, guruhlar yoki reja tafsiloti ochiladi. Ko‘rsatkichlar barcha sozlangan fanlar bo‘yicha.</p><div className="cg-legend"><span className="ready">▪ Tayyor</span><span className="unassigned">▪ Biriktirilmagan o‘quvchi bor yoki o‘qituvchi tanlanmagan</span><span>▪ Hali bo‘linmagan</span><span>▪ Reja band bo‘lsa, katakda sababi ko‘rsatiladi</span></div>
-   </UiCard>
+    <div className="cg-legend"><span className="ready">▪ Tayyor</span><span className="unassigned">▪ Biriktirilmagan o‘quvchi bor yoki o‘qituvchi tanlanmagan</span><span>▪ Hali bo‘linmagan</span><span>▪ Reja band bo‘lsa, katakda sababi ko‘rsatiladi</span></div>
+   </section>
    <p className="ss-help cg-footnote">Jadval ichida yon tomonga surish mumkin. “Ko‘rinadigan fanlar” faqat ustunlarni yashiradi; guruhlar, o‘quvchilar va tarix saqlanadi.</p>
   </>}
   {bulk&&meta&&<ClassGroupBulkDialog meta={meta} initial={bulk} onClose={()=>setBulk(null)} onSaved={()=>{setBulk(null);refresh()}}/>}
   {subjects&&meta&&<ClassGroupSubjects meta={meta} onClose={()=>setSubjects(false)} onSaved={refresh}/>}
-  {columns&&<Dialog title="Ko‘rinadigan fanlar" className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={()=>setColumns(false)}><p className="ss-help">Bu tanlov faqat jadval ustunlariga ta’sir qiladi. Guruhlarni bo‘lish sozlamasi va saqlangan ma’lumotlar o‘zgarmaydi.</p><div className="cg-actions"><UiButton className="cg-link" onClick={()=>setVisibleIds(null)}>Hammasi</UiButton><UiButton className="cg-link" onClick={()=>setVisibleIds([])}>Tozalash</UiButton></div><div className="cg-subject-list">{split.map(s=><label key={s.id}><UiInput type="checkbox" checked={visibleIds===null||visibleIds.includes(s.id)} onChange={()=>setVisibleIds(ids=>{const current=ids??split.map(s=>s.id);return current.includes(s.id)?current.filter(id=>id!==s.id):[...current,s.id]})}/><span>{s.name}</span></label>)}</div><footer><UiButton className="ss-primary" onClick={()=>setColumns(false)}>Tayyor</UiButton></footer></Dialog>}
+  {columns&&<Dialog title="Ko‘rinadigan fanlar" className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={()=>setColumns(false)}><p className="ss-help">Bu tanlov faqat jadval ustunlariga ta’sir qiladi. Guruhlarni bo‘lish sozlamasi va saqlangan ma’lumotlar o‘zgarmaydi.</p><div className="cg-actions"><button className="cg-link" onClick={()=>setVisibleIds(null)}>Hammasi</button><button className="cg-link" onClick={()=>setVisibleIds([])}>Tozalash</button></div><div className="cg-subject-list">{split.map(s=><label key={s.id}><input type="checkbox" checked={visibleIds===null||visibleIds.includes(s.id)} onChange={()=>setVisibleIds(ids=>{const current=ids??split.map(s=>s.id);return current.includes(s.id)?current.filter(id=>id!==s.id):[...current,s.id]})}/><span>{s.name}</span></label>)}</div><footer><button className="ss-primary" onClick={()=>setColumns(false)}>Tayyor</button></footer></Dialog>}
   {reservation&&meta&&<Dialog title={(meta.classes.find(c=>c.id===reservation.classId)?.code??'Sinf')+' · '+(meta.subjects.find(s=>s.id===reservation.subjectId)?.name??'Fan')} className="cg-dialog cg-subject-dialog school-settings settings-design" onClose={()=>setReservation(null)}>
    <div className="cg-result"><strong>{planTitle(reservation)}</strong><p>{formatDate(reservation.startDate)} — {formatDate(reservation.endDate)}</p>{reservation.teacherName&&<p>O‘qituvchi: {reservation.teacherName}</p>}</div>
    <p className="ss-help">Shu davrda fan uchun reja mavjud. Ustiga ikkinchi reja yaratilmaydi. Guruhlar ro‘yxatida ushbu sinf va fan bo‘yicha mavjud guruhlar ko‘rinadi.</p>
    <p className="ss-help">Oldingi reja yakunlansa, guruhlarga bo‘lish uning tarixiga tegmasdan bugundan yoki tanlangan kelgusi chorakdan boshlanadi.</p>
-   {!locked&&reservation.mode==='WHOLE_CLASS'&&reservation.version!==undefined&&<form onSubmit={async e=>{e.preventDefault();setEnding(true);try{await api('/groups/plans/'+reservation.planId+'/end',{method:'POST',body:JSON.stringify({version:reservation.version,date:today(),reason:endReason})});setReservation(null);setEndReason('');refresh()}catch(e){setError(cgError(e))}finally{setEnding(false)}}}><label>Butun sinf biriktiruvini yakunlash sababi<UiInput required minLength={5} maxLength={300} value={endReason} disabled={ending} onChange={e=>setEndReason(e.target.value)}/></label><UiButton className="ss-secondary" disabled={ending||endReason.trim().length<5}>Biriktiruvni bugundan yakunlash</UiButton></form>}
-   <footer><UiButton className="ss-secondary" onClick={()=>setReservation(null)}>Yopish</UiButton><Link className="ss-primary" href={planHref(meta.year.id,reservation)}>Guruhlar ro‘yxatida ko‘rish →</Link></footer>
+   {!locked&&reservation.mode==='WHOLE_CLASS'&&reservation.version!==undefined&&<form onSubmit={async e=>{e.preventDefault();setEnding(true);try{await api('/groups/plans/'+reservation.planId+'/end',{method:'POST',body:JSON.stringify({version:reservation.version,date:today(),reason:endReason})});setReservation(null);setEndReason('');refresh()}catch(e){setError(cgError(e))}finally{setEnding(false)}}}><label>Butun sinf biriktiruvini yakunlash sababi<input required minLength={5} maxLength={300} value={endReason} disabled={ending} onChange={e=>setEndReason(e.target.value)}/></label><button className="ss-secondary" disabled={ending||endReason.trim().length<5}>Biriktiruvni bugundan yakunlash</button></form>}
+   <footer><button className="ss-secondary" onClick={()=>setReservation(null)}>Yopish</button><Link className="ss-primary" href={planHref(meta.year.id,reservation)}>Guruhlar ro‘yxatida ko‘rish →</Link></footer>
   </Dialog>}
  </div>
 }
@@ -92,5 +90,5 @@ export function ClassGroupSubjects({meta,onClose,onSaved}:{meta:CGMeta;onClose:(
 export function ClassGroupSubjectSettings({yearId}:{yearId:string}){
  const [meta,setMeta]=useState<CGMeta|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function load(){setBusy(true);setError('');try{setMeta(await api<CGMeta>('/class-groups/years/'+yearId));setOpen(true)}catch(e){setError(cgError(e))}finally{setBusy(false)}}
- return <><UiButton className="button secondary" disabled={busy} onClick={()=>void load()}><Settings2 size={16}/> Guruhlarga bo‘linadigan fanlar</UiButton>{error&&<p role="alert" className="alert error">{error}</p>}{open&&meta&&<ClassGroupSubjects meta={meta} onClose={()=>setOpen(false)} onSaved={()=>{}}/>}</>
+ return <><button className="button secondary" disabled={busy} onClick={()=>void load()}><Settings2 size={16}/> Guruhlarga bo‘linadigan fanlar</button>{error&&<p role="alert" className="alert error">{error}</p>}{open&&meta&&<ClassGroupSubjects meta={meta} onClose={()=>setOpen(false)} onSaved={()=>{}}/>}</>
 }

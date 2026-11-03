@@ -1,6 +1,4 @@
 "use client";
-import { StatCard as UiStatCard, Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tag as UiTag, Textarea as UiTextarea } from "./compact-ui";
-
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { staffDownload } from "@/lib/staff-directory";
@@ -40,7 +38,7 @@ function Pill({
   children: React.ReactNode;
   tone?: string;
 }) {
-  return <UiTag className={`${s.pill} ${s[tone] || ""}`}>{children}</UiTag>;
+  return <span className={`${s.pill} ${s[tone] || ""}`}>{children}</span>;
 }
 export function StudentExcuses({
   addRequest = 0,
@@ -182,9 +180,9 @@ export function StudentExcuses({
             <h1>Yo‘qlik haqida xabar</h1>
             <p>Farzandingizning yo‘qligini bir marta rasmiylashtiring</p>
           </div>
-          <UiButton className={s.primary} onClick={() => setAdding(true)}>
+          <button className={s.primary} onClick={() => setAdding(true)}>
             + Yo‘qlik haqida xabar berish
-          </UiButton>
+          </button>
         </div>
       )}
       {error && (
@@ -204,22 +202,22 @@ export function StudentExcuses({
           ["Hujjat kerak (yetishmayapti)", data?.stats.missing, s.red],
           ["Shu oy sababli kunlar", data?.stats.monthDays, ""],
         ].map(([label, value, tone]) => (
-          <UiStatCard as="article" className={`${s.card} ${tone}`} key={String(label)}>
+          <article className={`${s.card} ${tone}`} key={String(label)}>
             <p>{label}</p>
             <strong>{value ?? "—"}</strong>
-          </UiStatCard>
+          </article>
         ))}
       </div>
       <div className={`${s.columns} ${selected ? s.withDetail : ""}`}>
-        <UiCard as="section" className={s.card}>
-          <div data-ui="filters" className={s.filters}>
+        <section className={s.card}>
+          <div className={s.filters}>
             <div className={s.pills}>
               {[
                 ["PENDING", "Kutilmoqda", data?.stats.pending],
                 ["ACTIVE", "Faol", data?.stats.active],
                 ["HISTORY", "Tarix", ""],
               ].map(([id, label, count]) => (
-                <UiButton
+                <button
                   key={id}
                   aria-pressed={tab === id}
                   onClick={() => {
@@ -229,10 +227,10 @@ export function StudentExcuses({
                   }}
                 >
                   {label} {count}
-                </UiButton>
+                </button>
               ))}
             </div>
-            <UiInput
+            <input
               aria-label="Yo‘qlik qidiruvi"
               placeholder="O‘quvchi ismi yoki kodi…"
               value={q}
@@ -242,7 +240,7 @@ export function StudentExcuses({
               }}
             />
             {!data?.access.parent && (
-              <UiSelect
+              <select
                 aria-label="Yo‘qlik sinfi"
                 value={classId}
                 onChange={(e) => {
@@ -256,9 +254,9 @@ export function StudentExcuses({
                     {c.code}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             )}
-            <UiSelect
+            <select
               aria-label="Yo‘qlik sababi"
               value={reason}
               onChange={(e) => {
@@ -272,30 +270,30 @@ export function StudentExcuses({
                   {n}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </div>
-          <div data-ui="table-scroll" className={s.tableScroll}>
-            <UiTable kind="default" scroll={false}>
+          <div className={s.tableScroll}>
+            <table>
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
-                  <UiTableHeadCell>Sinf</UiTableHeadCell>
-                  <UiTableHeadCell>Sabab</UiTableHeadCell>
-                  <UiTableHeadCell>Sana</UiTableHeadCell>
-                  <UiTableHeadCell>Kun</UiTableHeadCell>
-                  <UiTableHeadCell>Hujjat</UiTableHeadCell>
-                  <UiTableHeadCell>Holat / Amal</UiTableHeadCell>
-                </UiTableRow>
+                <tr>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>Sabab</th>
+                  <th>Sana</th>
+                  <th>Kun</th>
+                  <th>Hujjat</th>
+                  <th>Holat / Amal</th>
+                </tr>
               </thead>
               <tbody>
                 {!loading &&
                   data?.items.map((e) => (
-                    <UiTableRow
+                    <tr
                       key={e.id}
                       className={selected === e.id ? s.selected : ""}
                     >
-                      <UiTableCell>
-                        <UiButton
+                      <td>
+                        <button
                           className={s.studentButton}
                           onClick={() => setSelected(e.id)}
                         >
@@ -306,16 +304,16 @@ export function StudentExcuses({
                               ? "Ota-ona kabineti"
                               : e.createdBy}
                           </span>
-                        </UiButton>
+                        </button>
                         {e.reviewRequired && (
                           <Pill tone="amber">
                             Chorakda {e.termDays} kun · ko‘rib chiqing
                           </Pill>
                         )}
-                      </UiTableCell>
-                      <UiTableCell>{e.student.classCode}</UiTableCell>
-                      <UiTableCell>{reasons[e.reason]}</UiTableCell>
-                      <UiTableCell className={s.dates}>
+                      </td>
+                      <td>{e.student.classCode}</td>
+                      <td>{reasons[e.reason]}</td>
+                      <td className={s.dates}>
                         {date(e.startDate)}
                         {e.endDate !== e.startDate
                           ? " – " + date(e.endDate)
@@ -323,9 +321,9 @@ export function StudentExcuses({
                         {e.ordinals.length > 0 && (
                           <small>{e.ordinals.join(", ")}-dars</small>
                         )}
-                      </UiTableCell>
-                      <UiTableCell>{e.days}</UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>{e.days}</td>
+                      <td>
                         <Pill
                           tone={
                             e.hasDocument
@@ -341,14 +339,14 @@ export function StudentExcuses({
                               ? "Kerak"
                               : "ixtiyoriy"}
                         </Pill>
-                      </UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>
                         <div className={s.rowActions}>
                           {e.status === "PENDING" &&
                           e.canDecide &&
                           !data.access.parent ? (
                             <>
-                              <UiButton
+                              <button
                                 disabled={
                                   busy || (e.documentRequired && !e.hasDocument)
                                 }
@@ -358,8 +356,8 @@ export function StudentExcuses({
                                 }
                               >
                                 Tasdiqlash
-                              </UiButton>
-                              <UiButton
+                              </button>
+                              <button
                                 disabled={busy}
                                 className={s.secondary}
                                 onClick={() => {
@@ -372,7 +370,7 @@ export function StudentExcuses({
                                 }}
                               >
                                 Rad
-                              </UiButton>
+                              </button>
                             </>
                           ) : (
                             <Pill
@@ -393,18 +391,18 @@ export function StudentExcuses({
                                 : statuses[e.status]}
                             </Pill>
                           )}
-                          <UiButton
+                          <button
                             className={s.openButton}
                             onClick={() => setSelected(e.id)}
                           >
                             Ochish
-                          </UiButton>
+                          </button>
                         </div>
-                      </UiTableCell>
-                    </UiTableRow>
+                      </td>
+                    </tr>
                   ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
           {loading ? (
             <p role="status" className={s.empty}>
@@ -422,30 +420,30 @@ export function StudentExcuses({
                 : "0 yozuv"}
             </span>
             {page > 1 && (
-              <UiButton className={s.secondary} onClick={() => setPage(page - 1)}>
+              <button className={s.secondary} onClick={() => setPage(page - 1)}>
                 Oldingi
-              </UiButton>
+              </button>
             )}
             {data?.hasNext && (
-              <UiButton className={s.secondary} onClick={() => setPage(page + 1)}>
+              <button className={s.secondary} onClick={() => setPage(page + 1)}>
                 Keyingi
-              </UiButton>
+              </button>
             )}
             <span>3 kundan ko‘pi zavuch tasdig‘i bilan</span>
           </footer>
-        </UiCard>
+        </section>
         {selected && (
           <aside className={`${s.card} ${s.detail}`}>
-            <UiPageHeader level="card" as="div" className={s.cardHeading}>
+            <div className={s.cardHeading}>
               <h2>Yo‘qlik yozuvi</h2>
-              <UiButton
+              <button
                 className={s.iconButton}
                 aria-label="Yozuvni yopish"
                 onClick={() => setSelected(null)}
               >
                 ×
-              </UiButton>
-            </UiPageHeader>
+              </button>
+            </div>
             {!detail ? (
               <p role="status">Yozuv yuklanmoqda…</p>
             ) : (
@@ -496,7 +494,7 @@ export function StudentExcuses({
                 {detail.canUpload && (
                   <label className={s.uploadLabel}>
                     Hujjat yuklash (surat yoki PDF)
-                    <UiInput
+                    <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp,application/pdf"
                       disabled={busy}
@@ -544,7 +542,7 @@ export function StudentExcuses({
                     !data?.access.parent &&
                     selectedRow?.canDecide && (
                       <>
-                        <UiButton
+                        <button
                           disabled={busy}
                           className={s.secondary}
                           onClick={() =>
@@ -556,8 +554,8 @@ export function StudentExcuses({
                           }
                         >
                           Hujjat so‘rash
-                        </UiButton>
-                        <UiButton
+                        </button>
+                        <button
                           disabled={busy}
                           className={s.reject}
                           onClick={() =>
@@ -569,8 +567,8 @@ export function StudentExcuses({
                           }
                         >
                           Rad etish
-                        </UiButton>
-                        <UiButton
+                        </button>
+                        <button
                           disabled={
                             busy ||
                             (!!selectedRow?.documentRequired &&
@@ -582,13 +580,13 @@ export function StudentExcuses({
                           }
                         >
                           Tasdiqlash
-                        </UiButton>
+                        </button>
                       </>
                     )}
                   {["PENDING", "APPROVED"].includes(detail.status) &&
                     selectedRow?.canCancel &&
                     (!data?.access.parent || detail.status === "PENDING") && (
-                      <UiButton
+                      <button
                         disabled={busy}
                         className={s.secondary}
                         onClick={() =>
@@ -600,14 +598,14 @@ export function StudentExcuses({
                         }
                       >
                         Bekor qilish
-                      </UiButton>
+                      </button>
                     )}
                   {detail.status === "APPROVED" &&
                     !data?.access.parent &&
                     selectedRow?.canDecide &&
                     detail.startDate <= (data?.today || "") &&
                     detail.endDate >= (data?.today || "") && (
-                      <UiButton
+                      <button
                         disabled={busy}
                         className={s.secondary}
                         onClick={() =>
@@ -619,7 +617,7 @@ export function StudentExcuses({
                         }
                       >
                         Muddatidan oldin yakunlash
-                      </UiButton>
+                      </button>
                     )}
                 </div>
               </>
@@ -678,7 +676,7 @@ export function StudentExcuses({
           >
             <label>
               Sabab
-              <UiTextarea
+              <textarea
                 required
                 minLength={3}
                 maxLength={500}
@@ -693,20 +691,20 @@ export function StudentExcuses({
               </p>
             )}
             <div className={s.detailActions}>
-              <UiButton
+              <button
                 type="button"
                 disabled={busy}
                 className={s.secondary}
                 onClick={() => setDecision(null)}
               >
                 Orqaga
-              </UiButton>
-              <UiButton
+              </button>
+              <button
                 disabled={busy || decisionReason.trim().length < 3}
                 className={s.primary}
               >
                 Tasdiqlash
-              </UiButton>
+              </button>
             </div>
           </form>
         </Dialog>
@@ -864,7 +862,7 @@ function ExcuseForm({
           <h3 className={s.sectionLabel}>O‘quvchi va sabab</h3>
           <label>
             O‘quvchi
-            <UiSelect
+            <select
               aria-label="O‘quvchi"
               required
               value={studentId}
@@ -876,19 +874,19 @@ function ExcuseForm({
                   {name(p)} · {p.studentNo} · {p.classCode}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>Sabab</label>
           <div className={s.pills}>
             {Object.entries(reasons).map(([id, n]) => (
-              <UiButton
+              <button
                 type="button"
                 key={id}
                 aria-pressed={reason === id}
                 onClick={() => setReason(id)}
               >
                 {n}
-              </UiButton>
+              </button>
             ))}
           </div>
           <p className={s.hint}>
@@ -899,7 +897,7 @@ function ExcuseForm({
           <div className={s.twoFields}>
             <label>
               Boshlanish sanasi
-              <UiInput
+              <input
                 required
                 type="date"
                 value={from}
@@ -908,7 +906,7 @@ function ExcuseForm({
             </label>
             <label>
               Tugash sanasi <small>shu kun ham kiradi</small>
-              <UiInput
+              <input
                 required
                 type="date"
                 min={from}
@@ -918,25 +916,25 @@ function ExcuseForm({
             </label>
           </div>
           <div className={s.segment}>
-            <UiButton
+            <button
               type="button"
               aria-pressed={!partial}
               onClick={() => setPartial(false)}
             >
               Butun kun
-            </UiButton>
-            <UiButton
+            </button>
+            <button
               type="button"
               aria-pressed={partial}
               onClick={() => setPartial(true)}
             >
               Ma’lum darslar
-            </UiButton>
+            </button>
           </div>
           {partial && (
             <div className={s.pills} aria-label="Dars raqamlari">
               {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-                <UiButton
+                <button
                   key={n}
                   type="button"
                   aria-pressed={ordinals.includes(n)}
@@ -949,7 +947,7 @@ function ExcuseForm({
                   }
                 >
                   {n}-dars
-                </UiButton>
+                </button>
               ))}
             </div>
           )}
@@ -966,7 +964,7 @@ function ExcuseForm({
             <span className={s.filePicker}>
               <span>{file?.name || "Fayl yuklash"}</span>
               <span aria-hidden="true">↑</span>
-              <UiInput
+              <input
                 disabled={busy}
                 type="file"
                 accept="image/png,image/jpeg,image/webp,application/pdf"
@@ -977,7 +975,7 @@ function ExcuseForm({
           </label>
           <label>
             Izoh
-            <UiTextarea
+            <textarea
               maxLength={300}
               disabled={busy || !!createdId}
               value={note}
@@ -1005,7 +1003,7 @@ function ExcuseForm({
         )}
         {!parent && (
           <label className={s.check}>
-            <UiInput
+            <input
               type="checkbox"
               disabled={busy || !!createdId}
               checked={notify}
@@ -1022,15 +1020,15 @@ function ExcuseForm({
           </p>
         )}
         <footer className={s.formFooter}>
-          <UiButton
+          <button
             type="button"
             disabled={busy}
             className={s.secondary}
             onClick={() => (createdId ? saved(createdId) : close())}
           >
             {createdId ? "Yozuvni ochish" : "Bekor qilish"}
-          </UiButton>
-          <UiButton
+          </button>
+          <button
             className={s.primary}
             disabled={busy || !impact || (partial && !ordinals.length)}
           >
@@ -1043,7 +1041,7 @@ function ExcuseForm({
                   : parent
                     ? "Xabarni yuborish"
                     : "Saqlash va tasdiqqa yuborish"}
-          </UiButton>
+          </button>
         </footer>
       </form>
     </Dialog>

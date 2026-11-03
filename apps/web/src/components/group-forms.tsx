@@ -1,6 +1,4 @@
 "use client";
-import { Input as UiInput, Pagination as UiPagination, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
-
 import {UnusedGroupDelete} from "./unused-group-delete";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "./button";
@@ -286,7 +284,7 @@ export function GroupConfig({
               <>
                 <label>
                   Kod
-                  <UiInput
+                  <input
                     name="code"
                     disabled={defaultsBusy}
                     required
@@ -310,7 +308,7 @@ export function GroupConfig({
                 </label>
                 <label>
                   Nomi
-                  <UiInput
+                  <input
                     name="name"
                     disabled={defaultsBusy}
                     required
@@ -328,7 +326,7 @@ export function GroupConfig({
             {(kind === "scheme" || kind === "plan") && (
               <label>
                 Fan
-                <UiSelect
+                <select
                   required
                   aria-label="Fan"
                   value={subjectId}
@@ -339,13 +337,13 @@ export function GroupConfig({
                       {s.name} · {s.code}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
             )}
             {kind === "scheme" && (
               <label>
                 O‘qitish tartibi
-                <UiSelect
+                <select
                   aria-label="O‘qitish tartibi"
                   disabled
                   value={mode}
@@ -358,27 +356,27 @@ export function GroupConfig({
                   <option value="LEVEL_GROUP">
                     Daraja guruhi — bir nechta sinf
                   </option>
-                </UiSelect>
+                </select>
               </label>
             )}
             {kind === "plan" && (
               <label>
                 Sinf
-                <UiSelect required aria-label="Sinf" name="classId">
+                <select required aria-label="Sinf" name="classId">
                   <option value="">Sinfni tanlang</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
             )}
             {(kind === "group" || kind === "group-edit") && (
               <>
                 <label>
                   Daraja / izoh (ixtiyoriy)
-                  <UiInput
+                  <input
                     name="level"
                     maxLength={100}
                     defaultValue={row?.level || ""}
@@ -386,7 +384,7 @@ export function GroupConfig({
                 </label>
                 <label>
                   Guruh sig‘imi
-                  <UiInput
+                  <input
                     required
                     type="number"
                     name="capacity"
@@ -413,7 +411,7 @@ export function GroupConfig({
             {needsTeacher && (
               <label>
                 O‘qituvchi
-                <UiSelect
+                <select
                   name="teacherId"
                   aria-label="O‘qituvchi"
                   required
@@ -434,14 +432,14 @@ export function GroupConfig({
                       {fullName(p)} · {p.employeeNo}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
             )}
             {!edit && (
               <>
                 <label>
                   Boshlanish sanasi
-                  <UiInput
+                  <input
                     required
                     name="startDate"
                     type="date"
@@ -460,7 +458,7 @@ export function GroupConfig({
                 </label>
                 <label>
                   Tugash sanasi (shu kun ham kiradi)
-                  <UiInput
+                  <input
                     required
                     name="endDate"
                     type="date"
@@ -479,14 +477,14 @@ export function GroupConfig({
             {edit && (
               <label>
                 Holat
-                <UiSelect
+                <select
                   name="active"
                   aria-label="Holat"
                   defaultValue={String((row || scheme)?.active)}
                 >
                   <option value="true">Faol</option>
                   <option value="false">Arxiv</option>
-                </UiSelect>
+                </select>
               </label>
             )}
           </div>
@@ -505,7 +503,7 @@ export function GroupConfig({
               <div className="group-class-options">
                 {classes.map((c) => (
                   <label key={c.id}>
-                    <UiInput
+                    <input
                       type={mode === "INTERNAL_GROUP" ? "radio" : "checkbox"}
                       name="class-choice"
                       checked={classIds.includes(c.id)}
@@ -769,7 +767,7 @@ export function GroupAction({
               </p>
               <label>
                 Yangi o‘qituvchi
-                <UiSelect
+                <select
                   name="teacherId"
                   aria-label="Yangi o‘qituvchi"
                   required
@@ -782,7 +780,7 @@ export function GroupAction({
                       {fullName(p)}
                     </option>
                   ))}
-                </UiSelect>
+                </select>
               </label>
               {scheme?.mode === "LEVEL_GROUP" && (
                 <TeacherReuseNotice
@@ -903,29 +901,29 @@ export function GroupHistory({
       {history && (
         <>
           <h3>O‘quvchilar tarixi</h3>
-          <div data-ui="table-scroll" className="table-scroll">
-            <UiTable kind="default" scroll={false} className="data-table">
+          <div className="table-scroll">
+            <table className="data-table">
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>Ichki raqam</UiTableHeadCell>
-                  <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
-                  <UiTableHeadCell>Sinf</UiTableHeadCell>
-                  <UiTableHeadCell>A’zolik davri</UiTableHeadCell>
-                </UiTableRow>
+                <tr>
+                  <th>Ichki raqam</th>
+                  <th>O‘quvchi</th>
+                  <th>Sinf</th>
+                  <th>A’zolik davri</th>
+                </tr>
               </thead>
               <tbody>
                 {history.items.map((r) => (
-                  <UiTableRow key={r.id}>
-                    <UiTableCell>{r.student.studentNo}</UiTableCell>
-                    <UiTableCell>{fullName(r.student)}</UiTableCell>
-                    <UiTableCell>{r.plan.schoolClass.code}</UiTableCell>
-                    <UiTableCell>{periodText(r.startDate, r.endDate)}</UiTableCell>
-                  </UiTableRow>
+                  <tr key={r.id}>
+                    <td>{r.student.studentNo}</td>
+                    <td>{fullName(r.student)}</td>
+                    <td>{r.plan.schoolClass.code}</td>
+                    <td>{periodText(r.startDate, r.endDate)}</td>
+                  </tr>
                 ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
-          <UiPagination as="div" className="pagination">
+          <div className="pagination">
             <span>
               {history.total} ta · {page}-sahifa
             </span>
@@ -945,7 +943,7 @@ export function GroupHistory({
                 Keyingi
               </Button>
             </div>
-          </UiPagination>
+          </div>
         </>
       )}
     </Dialog>

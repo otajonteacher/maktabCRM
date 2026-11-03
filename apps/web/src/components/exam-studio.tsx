@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, StatCard as UiStatCard, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tabs as UiTabs, Textarea as UiTextarea } from "./compact-ui";
-
 import Link from "next/link";
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -53,11 +51,11 @@ function Stat({
   warning?: boolean;
 }) {
   return (
-    <UiStatCard as="div" className={`${s.stat} ${warning ? s.warningCard : ""}`}>
+    <div className={`${s.stat} ${warning ? s.warningCard : ""}`}>
       <p>{label}</p>
       <strong className={tone ? s[tone] : ""}>{value}</strong>
       {note && <small>{note}</small>}
-    </UiStatCard>
+    </div>
   );
 }
 export function MiniBars({ values }: { values: number[] }) {
@@ -73,7 +71,7 @@ export function MiniBars({ values }: { values: number[] }) {
           key={i}
           style={{
             background: colors[i],
-            height: `calc(${v / max} * var(--h-cell-journal))`,
+            height: `calc(${v / max} * var(--mini-height, 30px))`,
           }}
         />
       ))}
@@ -426,7 +424,7 @@ export function ExamStudioManager({
       : `№${q.number ?? (detail?.questionAnalysis.findIndex((a) => a.id === q.id) ?? 0) + 1} · `;
   if (catalog && !catalog.canCreate) return <>{fallback}</>;
   return (
-    <div data-ui="workspace"
+    <div
       className={`${s.studio} ${s.referenceList} ${view === "questions" ? s.referenceBank : ""} ${view === "results" || selected ? s.referenceResults : ""} ${selected ? s.referenceDetail : ""}`}
     >
       <div className={s.breadcrumb}>
@@ -434,7 +432,7 @@ export function ExamStudioManager({
         <span>›</span>
         {selected ? (
           <>
-            <UiButton
+            <button
               className={s.subtle}
               onClick={() => {
                 setSelected("");
@@ -442,7 +440,7 @@ export function ExamStudioManager({
               }}
             >
               Natijalar
-            </UiButton>
+            </button>
             <span>›</span>
             <span>{e?.name || "Yuklanmoqda…"}</span>
           </>
@@ -478,7 +476,7 @@ export function ExamStudioManager({
           <div className={s.empty}>Natijalar ochilmoqda…</div>
         ) : (
           <>
-            <UiPageHeader className={s.header}>
+            <header className={s.header}>
               <div>
                 <h1>{e!.name}</h1>
                 <p>
@@ -493,28 +491,28 @@ export function ExamStudioManager({
                 <details className={s.rowMenu}>
                   <summary className={s.button}>Eksport (Excel / PDF)</summary>
                   <div className={s.menu}>
-                    <UiButton onClick={() => void exportExam("RESULTS_XLSX")}>
+                    <button onClick={() => void exportExam("RESULTS_XLSX")}>
                       Excel
-                    </UiButton>
-                    <UiButton onClick={() => void exportExam("RESULTS_PDF")}>
+                    </button>
+                    <button onClick={() => void exportExam("RESULTS_PDF")}>
                       PDF
-                    </UiButton>
+                    </button>
                     {detail.variants?.map((v) => (
                       <Fragment key={v.id}>
-                        <UiButton
+                        <button
                           onClick={() => void exportExam("QUESTIONS", v.id)}
                         >
                           {v.name} · Savollar PDF
-                        </UiButton>
-                        <UiButton
+                        </button>
+                        <button
                           onClick={() => void exportExam("ANSWER_SHEET", v.id)}
                         >
                           Javob varaqasi PDF
-                        </UiButton>
+                        </button>
                         {detail.manage && (
-                          <UiButton onClick={() => void exportExam("KEY", v.id)}>
+                          <button onClick={() => void exportExam("KEY", v.id)}>
                             Javob kaliti PDF
-                          </UiButton>
+                          </button>
                         )}
                       </Fragment>
                     ))}
@@ -522,11 +520,14 @@ export function ExamStudioManager({
                 </details>
                 <StudioButton
                   disabled={!manualQueue.length}
-                  onClick={() => {
-                    const analysis = document.getElementById("exam-analysis");
-                    if (analysis instanceof HTMLDetailsElement) analysis.open = true;
-                    document.getElementById("exam-manual-grading")?.scrollIntoView({behavior: "smooth", block: "center"});
-                  }}
+                  onClick={() =>
+                    document
+                      .getElementById("exam-manual-grading")
+                      ?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                      })
+                  }
                 >
                   Qo‘lda baholash ({manualQueue.length})
                 </StudioButton>
@@ -639,7 +640,7 @@ export function ExamStudioManager({
                   </details>
                 )}
               </div>
-            </UiPageHeader>
+            </header>
             <div className={`${s.stats} ${s.five}`}>
               <Stat
                 label="Qatnashdi"
@@ -670,20 +671,19 @@ export function ExamStudioManager({
                 note={`${stats!.passed} / ${stats!.graded}`}
               />
             </div>
-            <details data-ui="analysis" id="exam-analysis"><summary>Tahlil va qo‘lda baholash</summary>
             <div className={s.detailGrid}>
-              <UiCard as="section" className={s.panel}>
-                <UiPageHeader level="card" as="div" className={s.panelHeading}>
+              <section className={s.panel}>
+                <div className={s.panelHeading}>
                   <h2>Ball taqsimoti</h2>
                   <small>{stats!.graded} o‘quvchi</small>
-                </UiPageHeader>
+                </div>
                 <div className={s.chart}>
                   {detail.distribution.map((v, i) => (
                     <div className={s.chartCol} key={i}>
                       <b>{v}</b>
                       <div
                         style={{
-                          height: `calc(${v / Math.max(1, ...detail.distribution)} * var(--chart-height))`,
+                          height: `calc(${v / Math.max(1, ...detail.distribution)} * var(--chart-max, 160px))`,
                           minHeight: v ? undefined : 0,
                           background: colors[i],
                         }}
@@ -709,12 +709,12 @@ export function ExamStudioManager({
                     </div>
                   ))}
                 </div>
-              </UiCard>
-              <UiCard as="section" className={s.panel}>
-                <UiPageHeader level="card" as="div" className={s.panelHeading}>
+              </section>
+              <section className={s.panel}>
+                <div className={s.panelHeading}>
                   <h2>Savollar tahlili</h2>
                   <small>to‘g‘ri javob foizi</small>
-                </UiPageHeader>
+                </div>
                 <p className={s.analysisLabel}>Eng qiyin savollar</p>
                 {[...detail.questionAnalysis]
                   .filter((q) => q.correctPercent !== null)
@@ -752,17 +752,17 @@ export function ExamStudioManager({
                   Past foizli savollarni mavzuni qayta tushuntirish uchun
                   ishlating.
                 </p>
-              </UiCard>
-              <UiCard as="section"
+              </section>
+              <section
                 className={`${s.panel} ${s.grading}`}
                 id="exam-manual-grading"
               >
-                <UiPageHeader level="card" as="div" className={s.panelHeading}>
+                <div className={s.panelHeading}>
                   <h2>Qo‘lda baholash</h2>
                   <Badge tone="amber">
                     {queue ? queueIndex + 1 : 0} / {manualQueue.length}
                   </Badge>
-                </UiPageHeader>
+                </div>
                 {queue ? (
                   <>
                     <p className={s.muted}>
@@ -778,7 +778,7 @@ export function ExamStudioManager({
                     <div className={s.scores}>
                       {queue.maxPoints <= 10 ? (
                         Array.from({ length: queue.maxPoints + 1 }, (_, n) => (
-                          <UiButton
+                          <button
                             key={n}
                             className={score === n ? s.chosen : ""}
                             aria-pressed={score === n}
@@ -786,10 +786,10 @@ export function ExamStudioManager({
                             onClick={() => setScore(n)}
                           >
                             {n}
-                          </UiButton>
+                          </button>
                         ))
                       ) : (
-                        <UiInput
+                        <input
                           aria-label="Javob bali"
                           disabled={busy || detailLoading}
                           type="number"
@@ -809,7 +809,7 @@ export function ExamStudioManager({
                     {detail.correctionRequired && (
                       <label className={s.gradeReason}>
                         Tuzatish sababi
-                        <UiInput
+                        <input
                           minLength={5}
                           maxLength={300}
                           value={queueReason}
@@ -866,14 +866,13 @@ export function ExamStudioManager({
                 ) : (
                   <p className={s.empty}>Ochiq javoblar baholangan. ✓</p>
                 )}
-              </UiCard>
+              </section>
             </div>
-            </details>
-            <UiCard as="section" className={`${s.panel} ${s.studentPanel}`}>
-              <UiPageHeader level="card" as="div" className={s.panelHeading}>
+            <section className={`${s.panel} ${s.studentPanel}`}>
+              <div className={s.panelHeading}>
                 <h2>O‘quvchilar natijasi</h2>
-                <div data-ui="filters" className={s.filters}>
-                  <UiSelect
+                <div className={s.filters}>
+                  <select
                     aria-label="O‘quvchilar sinfi"
                     value={studentClass}
                     onChange={(ev) => setStudentClass(ev.target.value)}
@@ -882,8 +881,8 @@ export function ExamStudioManager({
                     {detail.classes.map((c) => (
                       <option key={c.code}>{c.code}</option>
                     ))}
-                  </UiSelect>
-                  <UiSelect
+                  </select>
+                  <select
                     aria-label="Natija holati"
                     value={studentStatus}
                     onChange={(ev) => setStudentStatus(ev.target.value)}
@@ -892,40 +891,40 @@ export function ExamStudioManager({
                     <option value="GRADED">Baholangan</option>
                     <option value="PENDING">Baholash kutilmoqda</option>
                     <option value="ABSENT">Qatnashmadi</option>
-                  </UiSelect>
+                  </select>
                 </div>
-              </UiPageHeader>
-              <div data-ui="table-scroll" className={s.tableWrap}>
-                <UiTable kind="default" scroll={false} className={s.studentTable}>
+              </div>
+              <div className={s.tableWrap}>
+                <table className={s.studentTable}>
                   <colgroup>
                     {[52.2, 5.4, 7.3, 15, 18.5, 1.6].map((w, i) => (
                       <col key={i} style={{ width: w + "%" }} />
                     ))}
                   </colgroup>
                   <thead>
-                    <UiTableRow>
+                    <tr>
                       {["O‘quvchi", "Sinf", "Ball", "Vaqt", "Holat", ""].map(
                         (t, i) => (
-                          <UiTableHeadCell key={i}>{t}</UiTableHeadCell>
+                          <th key={i}>{t}</th>
                         ),
                       )}
-                    </UiTableRow>
+                    </tr>
                   </thead>
                   <tbody>
                     {filteredStudents.slice(0, studentsVisible).map((r) => (
-                      <UiTableRow key={r.studentId}>
-                        <UiTableCell>
+                      <tr key={r.studentId}>
+                        <td>
                           <strong>{r.studentName}</strong>
-                        </UiTableCell>
-                        <UiTableCell>{r.classCode}</UiTableCell>
-                        <UiTableCell>
+                        </td>
+                        <td>{r.classCode}</td>
+                        <td>
                           <strong
                             className={`${s.studentScore} ${r.percent === null ? "" : r.percent >= 80 ? s.textGreen : r.percent >= 70 ? s.textBlue : r.percent >= 56 ? s.textAmber : s.textRed}`}
                           >
                             {number(r.percent)}
                           </strong>
-                        </UiTableCell>
-                        <UiTableCell className={s.muted}>
+                        </td>
+                        <td className={s.muted}>
                           {r.minutes === null ? "—" : r.minutes + " daq"}
                           {r.timedOut ? " · vaqt tugadi" : ""}
                           {!!r.focusEvents && (
@@ -936,52 +935,52 @@ export function ExamStudioManager({
                               <Badge tone="amber">Oyna: {r.focusEvents}</Badge>
                             </span>
                           )}
-                        </UiTableCell>
-                        <UiTableCell>
+                        </td>
+                        <td>
                           <ResultBadge row={r} />
-                        </UiTableCell>
-                        <UiTableCell>
+                        </td>
+                        <td>
                           {detail.canGrade && (
                             <details className={s.rowMenu}>
                               <summary aria-label={r.studentName + " amallari"}>
                                 ···
                               </summary>
                               <div className={s.menu}>
-                                <UiButton
+                                <button
                                   onClick={() => void rowAction(r, "grade")}
                                 >
                                   {e!.status === "GRADING"
                                     ? "Baholash / holat"
                                     : "Urinishlar tarixi"}
-                                </UiButton>
+                                </button>
                                 {detail.manage &&
                                   e!.status === "GRADING" &&
                                   ["ABSENT", "GRADED"].includes(r.state) && (
-                                    <UiButton
+                                    <button
                                       onClick={() =>
                                         void rowAction(r, "retake")
                                       }
                                     >
                                       Qayta topshirish
-                                    </UiButton>
+                                    </button>
                                   )}
                               </div>
                             </details>
                           )}
-                        </UiTableCell>
-                      </UiTableRow>
+                        </td>
+                      </tr>
                     ))}
                   </tbody>
-                </UiTable>
+                </table>
               </div>
               {filteredStudents.length > studentsVisible && (
                 <div className={s.moreStudents}>
-                  <UiButton
+                  <button
                     type="button"
                     onClick={() => setStudentsVisible(filteredStudents.length)}
                   >
                     ⋮ yana {filteredStudents.length - studentsVisible} o‘quvchi
-                  </UiButton>
+                  </button>
                 </div>
               )}
               {!filteredStudents.length && (
@@ -1006,7 +1005,7 @@ export function ExamStudioManager({
                     .join(" ")}
                 </p>
               )}
-            </UiCard>
+            </section>
             <p className={s.note}>
               {detail.queue.length
                 ? `“Jurnalga o‘tkazish” ${detail.queue.length} ta ochiq javob baholanmaguncha faol bo‘lmaydi. `
@@ -1019,7 +1018,7 @@ export function ExamStudioManager({
         )
       ) : (
         <>
-          <UiPageHeader className={s.header}>
+          <header className={s.header}>
             <div>
               <h1>{label}</h1>
               <p>
@@ -1039,7 +1038,7 @@ export function ExamStudioManager({
                   <details className={s.rowMenu}>
                     <summary className={s.button}>Eksport</summary>
                     <div className={s.menu}>
-                      <UiButton
+                      <button
                         onClick={() =>
                           void perform(
                             () =>
@@ -1057,8 +1056,8 @@ export function ExamStudioManager({
                         }
                       >
                         Excel (.xlsx)
-                      </UiButton>
-                      <UiButton
+                      </button>
+                      <button
                         onClick={() =>
                           void perform(
                             () =>
@@ -1076,7 +1075,7 @@ export function ExamStudioManager({
                         }
                       >
                         Word (.docx)
-                      </UiButton>
+                      </button>
                     </div>
                   </details>
                   <StudioButton
@@ -1119,13 +1118,13 @@ export function ExamStudioManager({
                 </StudioButton>
               )}
             </div>
-          </UiPageHeader>
+          </header>
           {view === "questions" ? (
             <div className={s.bankLayout}>
-              <UiCard as="aside" className={`${s.panel} ${s.tree}`}>
-                <UiPageHeader level="card" as="div" className={s.treeTitle}>
+              <aside className={`${s.panel} ${s.tree}`}>
+                <div className={s.treeTitle}>
                   <h2>
-                    <UiButton
+                    <button
                       type="button"
                       className={s.treeReset}
                       title="Barcha savollarni ko‘rsatish"
@@ -1138,10 +1137,10 @@ export function ExamStudioManager({
                       }
                     >
                       Fanlar
-                    </UiButton>
+                    </button>
                   </h2>
                   <small>{bank?.totalBank ?? 0} savol</small>
-                </UiPageHeader>
+                </div>
                 {(bank?.tree || []).map((f) => (
                   <details key={f.id} open={subject === f.id}>
                     <summary
@@ -1181,7 +1180,7 @@ export function ExamStudioManager({
                         </summary>
                         <div className={s.treeTopics}>
                           {g.topics.map((t) => (
-                            <UiButton plain
+                            <button
                               className={
                                 subject === f.id &&
                                 grade === String(g.grade) &&
@@ -1200,7 +1199,7 @@ export function ExamStudioManager({
                             >
                               <span>{t.name}</span>
                               <span>{t.count}</span>
-                            </UiButton>
+                            </button>
                           ))}
                         </div>
                       </details>
@@ -1213,9 +1212,9 @@ export function ExamStudioManager({
                 >
                   + Mavzu qo‘shish
                 </StudioButton>
-              </UiCard>
-              <UiCard as="section" className={s.panel}>
-                <UiPageHeader level="card" as="div" className={s.bankHeading}>
+              </aside>
+              <section className={s.panel}>
+                <div className={s.bankHeading}>
                   <h2>
                     {[
                       catalog.subjects.find((f) => f.id === subject)?.name,
@@ -1233,15 +1232,15 @@ export function ExamStudioManager({
                     <details className={`${s.rowMenu} ${s.bankSettings}`}>
                       <summary aria-label="Bank sozlamalari">···</summary>
                       <div className={s.menu}>
-                        <UiButton onClick={() => setForm("policy")}>
+                        <button onClick={() => setForm("policy")}>
                           Tasdiqlash sozlamalari
-                        </UiButton>
+                        </button>
                       </div>
                     </details>
                   )}
-                </UiPageHeader>
-                <div data-ui="filters" className={s.filters}>
-                  <UiInput
+                </div>
+                <div className={s.filters}>
+                  <input
                     aria-label="Savol qidirish"
                     maxLength={100}
                     placeholder="Savol matni yoki kodi bo‘yicha qidirish..."
@@ -1269,15 +1268,15 @@ export function ExamStudioManager({
                     change={(v) => resetPage(() => setStatus(v))}
                   />
                 </div>
-                <div data-ui="table-scroll" className={s.tableWrap}>
-                  <UiTable kind="default" scroll={false} className={s.bankTable}>
+                <div className={s.tableWrap}>
+                  <table className={s.bankTable}>
                     <colgroup>
                       {[2, 8, 37, 12, 8, 4, 12, 15, 2].map((width, i) => (
                         <col key={i} style={{ width: width + "%" }} />
                       ))}
                     </colgroup>
                     <thead>
-                      <UiTableRow>
+                      <tr>
                         {[
                           "",
                           "Kod",
@@ -1289,16 +1288,16 @@ export function ExamStudioManager({
                           "Holat",
                           "",
                         ].map((t, i) => (
-                          <UiTableHeadCell key={i}>{t}</UiTableHeadCell>
+                          <th key={i}>{t}</th>
                         ))}
-                      </UiTableRow>
+                      </tr>
                     </thead>
                     <tbody>
                       {bank?.items.map((q) => (
                         <Fragment key={q.id}>
-                          <UiTableRow className={expanded === q.id ? s.selected : ""}>
-                            <UiTableCell>
-                              <UiInput
+                          <tr className={expanded === q.id ? s.selected : ""}>
+                            <td>
+                              <input
                                 type="checkbox"
                                 aria-label={q.code + " ni belgilash"}
                                 disabled={
@@ -1313,10 +1312,10 @@ export function ExamStudioManager({
                                   )
                                 }
                               />
-                            </UiTableCell>
-                            <UiTableCell className={s.code}>{q.code}</UiTableCell>
-                            <UiTableCell>
-                              <UiButton
+                            </td>
+                            <td className={s.code}>{q.code}</td>
+                            <td>
+                              <button
                                 className={s.nameButton}
                                 aria-expanded={expanded === q.id}
                                 onClick={() =>
@@ -1324,10 +1323,10 @@ export function ExamStudioManager({
                                 }
                               >
                                 <QuestionInline text={q.text} />
-                              </UiButton>
-                            </UiTableCell>
-                            <UiTableCell className={s.muted}>{questionKinds[q.kind]}</UiTableCell>
-                            <UiTableCell>
+                              </button>
+                            </td>
+                            <td className={s.muted}>{questionKinds[q.kind]}</td>
+                            <td>
                               <Badge
                                 tone={
                                   q.difficulty === "EASY"
@@ -1339,9 +1338,9 @@ export function ExamStudioManager({
                               >
                                 {difficulties[q.difficulty]}
                               </Badge>
-                            </UiTableCell>
-                            <UiTableCell>{q.maxPoints}</UiTableCell>
-                            <UiTableCell className={s.muted}>
+                            </td>
+                            <td>{q.maxPoints}</td>
+                            <td className={s.muted}>
                               {q.used} ·{" "}
                               {q.correctPercent === null
                                 ? "—"
@@ -1352,8 +1351,8 @@ export function ExamStudioManager({
                                   ⚑
                                 </span>
                               )}
-                            </UiTableCell>
-                            <UiTableCell>
+                            </td>
+                            <td>
                               <Badge
                                 tone={
                                   q.status === "APPROVED"
@@ -1365,25 +1364,25 @@ export function ExamStudioManager({
                               >
                                 {bankStates[q.status]}
                               </Badge>
-                            </UiTableCell>
-                            <UiTableCell>
+                            </td>
+                            <td>
                               <details className={s.rowMenu}>
                                 <summary aria-label={q.code + " amallari"}>
                                   ···
                                 </summary>
                                 <div className={s.menu}>
                                   {q.canEdit && (
-                                    <UiButton
+                                    <button
                                       onClick={() => {
                                         setEditing(q);
                                         setForm("question");
                                       }}
                                     >
                                       Tahrirlash
-                                    </UiButton>
+                                    </button>
                                   )}
                                   {q.canApprove && q.status !== "APPROVED" && (
-                                    <UiButton
+                                    <button
                                       onClick={() =>
                                         void perform(() =>
                                           post(
@@ -1401,10 +1400,10 @@ export function ExamStudioManager({
                                       }
                                     >
                                       Tasdiqlash
-                                    </UiButton>
+                                    </button>
                                   )}
                                   {q.canEdit && q.status !== "ARCHIVED" && (
-                                    <UiButton
+                                    <button
                                       onClick={() =>
                                         void perform(() =>
                                           post(
@@ -1422,15 +1421,15 @@ export function ExamStudioManager({
                                       }
                                     >
                                       Arxivlash
-                                    </UiButton>
+                                    </button>
                                   )}
                                 </div>
                               </details>
-                            </UiTableCell>
-                          </UiTableRow>
+                            </td>
+                          </tr>
                           {expanded === q.id && (
-                            <UiTableRow className={s.expand}>
-                              <UiTableCell colSpan={9}>
+                            <tr className={s.expand}>
+                              <td colSpan={9}>
                                 <div className={s.preview}>
                                   <div>
                                     <h3>Savol ko‘rinishi</h3>
@@ -1494,13 +1493,13 @@ export function ExamStudioManager({
                                     )}
                                   </div>
                                 </div>
-                              </UiTableCell>
-                            </UiTableRow>
+                              </td>
+                            </tr>
                           )}
                         </Fragment>
                       ))}
                     </tbody>
-                  </UiTable>
+                  </table>
                 </div>
                 {!bank?.items.length && (
                   <p className={s.empty}>
@@ -1545,7 +1544,7 @@ export function ExamStudioManager({
                     />
                   </div>
                 </div>
-              </UiCard>
+              </section>
             </div>
           ) : (
             <>
@@ -1627,25 +1626,25 @@ export function ExamStudioManager({
                   </>
                 )}
               </div>
-              <UiCard as="section" className={s.panel}>
+              <section className={s.panel}>
                 {view === "list" && (
-                  <UiTabs as="div" className={s.tabs}>
-                    <UiButton
+                  <div className={s.tabs}>
+                    <button
                       className={!calendar ? s.activeTab : ""}
                       onClick={() => setCalendar(false)}
                     >
                       Ro‘yxat
-                    </UiButton>
-                    <UiButton
+                    </button>
+                    <button
                       className={calendar ? s.activeTab : ""}
                       onClick={() => setCalendar(true)}
                     >
                       Kalendar
-                    </UiButton>
-                  </UiTabs>
+                    </button>
+                  </div>
                 )}
-                <div data-ui="filters" className={s.filters}>
-                  <UiInput
+                <div className={s.filters}>
+                  <input
                     maxLength={100}
                     aria-label="Imtihon qidirish"
                     placeholder="Imtihon nomi bo‘yicha qidirish..."
@@ -1725,29 +1724,29 @@ export function ExamStudioManager({
                       ["GRADING", "Baholash kutilmoqda", sum?.grading ?? 0],
                       ["PUBLISHED", "E’lon qilingan", sum?.published ?? 0],
                     ].map(([v, t, n]) => (
-                      <UiButton
+                      <button
                         key={v}
                         aria-pressed={tab === v}
                         className={`${s.pill} ${tab === v ? s.pillActive : ""}`}
                         onClick={() => resetPage(() => setTab(String(v)))}
                       >
                         {t} {n}
-                      </UiButton>
+                      </button>
                     ))}
                   </div>
                 )}
                 {calendar && view === "list" ? (
                   <>
-                    <UiPageHeader level="card" as="div" className={s.panelHeading}>
+                    <div className={s.panelHeading}>
                       <h2>Imtihonlar kalendari</h2>
-                      <UiInput
+                      <input
                         style={{ width: 170 }}
                         type="month"
                         aria-label="Kalendar oyi"
                         value={month}
                         onChange={(ev) => setMonth(ev.target.value)}
                       />
-                    </UiPageHeader>
+                    </div>
                     <Calendar
                       rows={calendarRows}
                       month={month}
@@ -1755,8 +1754,8 @@ export function ExamStudioManager({
                     />
                   </>
                 ) : (
-                  <div data-ui="table-scroll" className={s.tableWrap}>
-                    <UiTable kind="default" scroll={false} className={s.listTable}>
+                  <div className={s.tableWrap}>
+                    <table className={s.listTable}>
                       {view === "list" && (
                         <colgroup>
                           {[36.3, 9.4, 6.9, 11.8, 6.5, 7.3, 7.3, 12.9, 1.6].map(
@@ -1774,7 +1773,7 @@ export function ExamStudioManager({
                         </colgroup>
                       )}
                       <thead>
-                        <UiTableRow>
+                        <tr>
                           {(view === "results"
                             ? [
                                 "Imtihon",
@@ -1798,16 +1797,16 @@ export function ExamStudioManager({
                                 "",
                               ]
                           ).map((t, i) => (
-                            <UiTableHeadCell key={i}>{t}</UiTableHeadCell>
+                            <th key={i}>{t}</th>
                           ))}
-                        </UiTableRow>
+                        </tr>
                       </thead>
                       <tbody>
                         {(view === "list" && !showAll
-                          ? all.slice(0, 8)
+                          ? all.slice(0, 7)
                           : all
                         ).map((row) => (
-                          <UiTableRow
+                          <tr
                             key={row.id}
                             className={
                               (row.listState || row.status) === "RUNNING" ||
@@ -1818,13 +1817,13 @@ export function ExamStudioManager({
                                 : ""
                             }
                           >
-                            <UiTableCell>
-                              <UiButton
+                            <td>
+                              <button
                                 className={s.nameButton}
                                 onClick={() => choose(row.id)}
                               >
                                 {row.name}
-                              </UiButton>
+                              </button>
                               {view === "list" && (
                                 <Badge
                                   tone={
@@ -1840,19 +1839,19 @@ export function ExamStudioManager({
                                   {purposes[row.purpose]}
                                 </Badge>
                               )}
-                            </UiTableCell>
+                            </td>
                             {view === "results" ? (
                               <>
-                                <UiTableCell>
+                                <td>
                                   {row.scopes.map((c) => c.name).join(", ")}
-                                </UiTableCell>
-                                <UiTableCell className={s.muted}>
+                                </td>
+                                <td className={s.muted}>
                                   {dateTime(row.startsAt).split(" · ")[0]}
-                                </UiTableCell>
-                                <UiTableCell>
+                                </td>
+                                <td>
                                   {row.stats.participated} / {row.stats.total}
-                                </UiTableCell>
-                                <UiTableCell>
+                                </td>
+                                <td>
                                   <strong
                                     className={
                                       row.stats.average !== null &&
@@ -1866,11 +1865,11 @@ export function ExamStudioManager({
                                   >
                                     {averageNumber(row.stats.average)}
                                   </strong>
-                                </UiTableCell>
-                                <UiTableCell>
+                                </td>
+                                <td>
                                   <MiniBars values={row.distribution} />
-                                </UiTableCell>
-                                <UiTableCell>
+                                </td>
+                                <td>
                                   <Badge
                                     tone={
                                       row.status === "GRADING"
@@ -1886,62 +1885,62 @@ export function ExamStudioManager({
                                         ? "Jurnalga o‘tkazildi ✓"
                                         : "Jurnalga o‘tkazilmagan"}
                                   </Badge>
-                                </UiTableCell>
-                                <UiTableCell>
-                                  <UiButton
+                                </td>
+                                <td>
+                                  <button
                                     className={s.subtle}
                                     onClick={() => choose(row.id)}
                                   >
                                     Ochish →
-                                  </UiButton>
-                                </UiTableCell>
+                                  </button>
+                                </td>
                               </>
                             ) : (
                               <>
-                                <UiTableCell>{row.subject}</UiTableCell>
-                                <UiTableCell>
+                                <td>{row.subject}</td>
+                                <td>
                                   {row.scopes.map((c) => c.name).join(", ")}
-                                </UiTableCell>
-                                <UiTableCell>{dateTime(row.startsAt)}</UiTableCell>
-                                <UiTableCell className={s.muted}>{row.duration} daq</UiTableCell>
-                                <UiTableCell className={s.muted}>
+                                </td>
+                                <td>{dateTime(row.startsAt)}</td>
+                                <td className={s.muted}>{row.duration} daq</td>
+                                <td className={s.muted}>
                                   {row.mode === "ONLINE"
                                     ? "Onlayn"
                                     : "Qog‘ozda"}
-                                </UiTableCell>
-                                <UiTableCell className={s.muted}>
+                                </td>
+                                <td className={s.muted}>
                                   {row.questionCount} · {row.maxPoints}
-                                </UiTableCell>
-                                <UiTableCell>
+                                </td>
+                                <td>
                                   <ExamBadge row={row} />
-                                </UiTableCell>
-                                <UiTableCell>
-                                  <UiButton
+                                </td>
+                                <td>
+                                  <button
                                     className={s.ellipsis}
                                     aria-label={row.name + " ni ochish"}
                                     onClick={() => choose(row.id)}
                                   >
                                     ···
-                                  </UiButton>
-                                </UiTableCell>
+                                  </button>
+                                </td>
                               </>
                             )}
-                          </UiTableRow>
+                          </tr>
                         ))}
-                        {view === "list" && !showAll && all.length > 8 && (
-                          <UiTableRow>
-                            <UiTableCell colSpan={9} className={s.moreExams}>
-                              <UiButton
+                        {view === "list" && !showAll && all.length > 7 && (
+                          <tr>
+                            <td colSpan={9} className={s.moreExams}>
+                              <button
                                 type="button"
                                 onClick={() => setShowAll(true)}
                               >
-                                ⋮ yana {all.length - 8} ta imtihon
-                              </UiButton>
-                            </UiTableCell>
-                          </UiTableRow>
+                                ⋮ yana {all.length - 7} ta imtihon
+                              </button>
+                            </td>
+                          </tr>
                         )}
                       </tbody>
-                    </UiTable>
+                    </table>
                   </div>
                 )}
                 {!all.length && (
@@ -1967,7 +1966,7 @@ export function ExamStudioManager({
                     setPage={setPage}
                   />
                 </div>
-              </UiCard>
+              </section>
             </>
           )}
           <p className={s.note}>
@@ -2106,7 +2105,7 @@ export function ExamStudioManager({
             </p>
             <label className={s.section}>
               Sabab
-              <UiTextarea
+              <textarea
                 autoFocus
                 required
                 minLength={5}
@@ -2146,7 +2145,7 @@ function Select({
   change: (v: string) => void;
 }) {
   return (
-    <UiSelect
+    <select
       aria-label={label}
       value={value}
       onChange={(ev) => change(ev.target.value)}
@@ -2157,7 +2156,7 @@ function Select({
           {t}
         </option>
       ))}
-    </UiSelect>
+    </select>
   );
 }
 function Pager({
@@ -2289,9 +2288,9 @@ function Calendar({
                     );
                   })
                   .map((r) => (
-                    <UiButton key={r.id} onClick={() => choose(r.id)}>
+                    <button key={r.id} onClick={() => choose(r.id)}>
                       {dateTime(r.startsAt).split(" · ")[1]} · {r.name}
-                    </UiButton>
+                    </button>
                   ))}
               </>
             )}

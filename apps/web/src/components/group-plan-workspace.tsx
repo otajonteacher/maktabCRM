@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Card as UiCard, PageHeader as UiPageHeader, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
-
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Search, ArrowUpRight } from "lucide-react";
@@ -131,8 +129,8 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
         </p>
       )}
       <p className="muted">Baholanmaydigan fanlar uchun <Link href="/dashboard/academic?section=subjects">Fanlar sozlamasi</Link>da “Baholanmaydi”ni tanlang. Davomat saqlanadi.</p>
-      <UiCard as="section" className="card academic-card">
-        <UiPageHeader level="card" as="div" className="card-heading">
+      <section className="card academic-card">
+        <div className="card-heading">
           <div>
             <h2>Sinf va fan bo‘yicha o‘qitish rejasi</h2>
             <ClassGroupSubjectSettings yearId={year.id}/>
@@ -154,7 +152,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
             <Plus size={16} />
             Butun sinfga fan biriktirish
           </Button>
-        </UiPageHeader>
+        </div>
         <div className="plan-explanation">
           <p>
             <strong>Butun sinf</strong>
@@ -175,10 +173,10 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
             </span>
           </p>
         </div>
-        <form data-ui="filters" className="plan-filters" onSubmit={search}>
+        <form className="plan-filters" onSubmit={search}>
           <label>
             Sinf
-            <UiSelect
+            <select
               aria-label="Reja sinfi"
               value={draft.classId}
               disabled={choicesBusy || busy}
@@ -190,11 +188,11 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                   {c.code}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             Fan
-            <UiSelect
+            <select
               aria-label="Reja fani"
               value={draft.subjectId}
               disabled={choicesBusy || busy}
@@ -208,11 +206,11 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                   {s.name}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             O‘qitish tartibi
-            <UiSelect
+            <select
               aria-label="Reja tartibi"
               value={draft.mode}
               disabled={busy}
@@ -224,7 +222,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                   {name}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <Button secondary disabled={choicesBusy || busy}>
             <Search size={16} />
@@ -232,32 +230,32 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
           </Button>
         </form>
         {busy && <p role="status">Fan rejasi yuklanmoqda…</p>}
-        <div data-ui="table-scroll" className="table-scroll">
-          <UiTable kind="default" scroll={false} className="data-table group-compact-table">
+        <div className="table-scroll">
+          <table className="data-table group-compact-table">
             <thead>
-              <UiTableRow>
-                <UiTableHeadCell>Sinf</UiTableHeadCell>
-                <UiTableHeadCell>Fan</UiTableHeadCell>
-                <UiTableHeadCell>O‘qitish tartibi</UiTableHeadCell>
-                <UiTableHeadCell>O‘qituvchi</UiTableHeadCell>
-                <UiTableHeadCell>Davr</UiTableHeadCell>
-                <UiTableHeadCell>Holat</UiTableHeadCell>
-                <UiTableHeadCell>Amallar</UiTableHeadCell>
-              </UiTableRow>
+              <tr>
+                <th>Sinf</th>
+                <th>Fan</th>
+                <th>O‘qitish tartibi</th>
+                <th>O‘qituvchi</th>
+                <th>Davr</th>
+                <th>Holat</th>
+                <th>Amallar</th>
+              </tr>
             </thead>
             <tbody>
               {plans?.items.map((p) => (
-                <UiTableRow key={p.id}>
-                  <UiTableCell>{p.schoolClass.code}</UiTableCell>
-                  <UiTableCell>{p.mode==='WHOLE_CLASS'?<Link className="text-button" href={`/dashboard/journal?year=${year.id}&scope=${p.id}`}>{p.subject.name}<ArrowUpRight size={13}/></Link>:p.subject.name}</UiTableCell>
-                  <UiTableCell>{modeNames[p.mode]}</UiTableCell>
-                  <UiTableCell>
+                <tr key={p.id}>
+                  <td>{p.schoolClass.code}</td>
+                  <td>{p.mode==='WHOLE_CLASS'?<Link className="text-button" href={`/dashboard/journal?year=${year.id}&scope=${p.id}`}>{p.subject.name}<ArrowUpRight size={13}/></Link>:p.subject.name}</td>
+                  <td>{modeNames[p.mode]}</td>
+                  <td>
                     {p.teacher
                       ? fullName(p.teacher)
                       : "O‘qituvchi guruhlarda belgilanadi"}
-                  </UiTableCell>
-                  <UiTableCell>{periodText(p.startDate, p.endDate)}</UiTableCell>
-                  <UiTableCell>
+                  </td>
+                  <td>{periodText(p.startDate, p.endDate)}</td>
+                  <td>
                     <span
                       className={`badge ${p.startDate < p.endDate && dateValue(p.endDate) > today() ? "success" : ""}`}
                     >
@@ -269,8 +267,8 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                             ? "Rejalashtirilgan"
                             : "Faol"}
                     </span>
-                  </UiTableCell>
-                  <UiTableCell>
+                  </td>
+                  <td>
                     <div className="plan-actions">
                       {p.schemeId && (
                         <Link
@@ -281,7 +279,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                           <ArrowUpRight size={13} />
                         </Link>
                       )}
-                      <UiButton
+                      <button
                         className="text-button"
                         disabled={
                           locked ||
@@ -292,13 +290,13 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
                         onClick={() => setClosePlan(p)}
                       >
                         Yakunlash
-                      </UiButton>
+                      </button>
                     </div>
-                  </UiTableCell>
-                </UiTableRow>
+                  </td>
+                </tr>
               ))}
             </tbody>
-          </UiTable>
+          </table>
         </div>
         {plans && !plans.items.length && (
           <p className="empty">
@@ -322,7 +320,7 @@ export function PlanWorkspace({ year }: { year: SchoolYear }) {
               : undefined
           }
         />
-      </UiCard>
+      </section>
       {create && (
         <GroupConfig
           kind="plan"

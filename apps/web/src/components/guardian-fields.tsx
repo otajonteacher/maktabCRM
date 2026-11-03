@@ -1,6 +1,4 @@
 "use client";
-import { Input as UiInput, Select as UiSelect } from "./compact-ui";
-
 export type GuardianDraft = {
   lastName: string;
   firstName: string;
@@ -35,7 +33,7 @@ export function GuardianFields({
       {relationship && (
         <label>
           Qarindoshligi
-          <UiSelect
+          <select
           aria-label="Qarindoshligi"
             value={value.relationship}
             onChange={(e) =>
@@ -48,7 +46,7 @@ export function GuardianFields({
             <option value="FATHER">Otasi</option>
             <option value="MOTHER">Onasi</option>
             <option value="GUARDIAN">Vasiy</option>
-          </UiSelect>
+          </select>
         </label>
       )}
       {(
@@ -74,7 +72,7 @@ export function GuardianFields({
               "Telegram (ixtiyoriy)",
             ][i]
           }
-          <UiInput
+          <input
             required={["lastName", "firstName", "phone"].includes(key)}
             type={
               key === "email"

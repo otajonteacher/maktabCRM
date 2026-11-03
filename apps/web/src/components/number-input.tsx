@@ -1,6 +1,4 @@
 'use client';
-import { Input as UiInput } from "./compact-ui";
-
 
 import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 
@@ -19,7 +17,7 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
             setDraft(value === undefined ? '' : String(value));
         }
     }, [value]);
-    return <UiInput {...props} ref={ref} type="number" required={required} value={draft} onChange={event => {
+    return <input {...props} ref={ref} type="number" required={required} value={draft} onChange={event => {
         const raw = event.currentTarget.value;
         const text = /^-?\d+$/.test(raw) ? String(Number(raw)) : raw;
         if (text !== raw) event.currentTarget.value = text;

@@ -1,6 +1,4 @@
 "use client";
-import { SidebarItem as UiSidebarItem } from "./compact-ui";
-
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Users } from "lucide-react";
 import type { GroupMode } from "@/lib/groups";
@@ -24,7 +22,7 @@ export function GroupNavigation({
   }, [active]);
   return (
     <div>
-      <UiSidebarItem
+      <button
         className={`nav-item ${active ? "active" : ""}`}
         aria-expanded={open}
         aria-controls="group-submenu"
@@ -37,18 +35,18 @@ export function GroupNavigation({
         ) : (
           <ChevronRight className="nav-chevron" size={15} />
         )}
-      </UiSidebarItem>
+      </button>
       {open && (
         <div id="group-submenu" className="nav-submenu">
           {choices.map(([value, name, path]) => (
-            <UiSidebarItem
+            <button
               key={value}
               className={`nav-item ${active && mode === value ? "active" : ""}`}
               aria-current={active && mode === value ? "page" : undefined}
               onClick={() => navigate("groups/" + path)}
             >
               {name}
-            </UiSidebarItem>
+            </button>
           ))}
         </div>
       )}

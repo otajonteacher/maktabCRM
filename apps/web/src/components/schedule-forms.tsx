@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Input as UiInput, Select as UiSelect, Textarea as UiTextarea } from "./compact-ui";
-
 import { NumberInput } from './number-input';
 import { FormEvent, useEffect, useState } from "react";
 import { Plus, Trash2, Clock3, ArrowRight } from "lucide-react";
@@ -223,7 +221,7 @@ export function BellForm({
         <div className="form-grid">
           <label>
             Tartib nomi
-            <UiInput
+            <input
               required
               maxLength={100}
               value={name}
@@ -232,7 +230,7 @@ export function BellForm({
           </label>
           <label>
             Dars smenasi
-            <UiSelect
+            <select
               disabled={!!row}
               aria-label="Smena"
               value={shift}
@@ -246,22 +244,22 @@ export function BellForm({
                   {t}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             O‘qish haftasi
-            <UiSelect
+            <select
               value={days}
               aria-label="O‘qish haftasi"
               onChange={(e) => changeDays(Number(e.target.value))}
             >
               <option value={5}>5 kunlik</option>
               <option value={6}>6 kunlik</option>
-            </UiSelect>
+            </select>
           </label>
           <label>
             Boshlanish sanasi
-            <UiInput
+            <input
               type="date"
               required
               min={
@@ -276,7 +274,7 @@ export function BellForm({
           </label>
           <label>
             Tugash sanasi (shu kun ham kiradi)
-            <UiInput
+            <input
               type="date"
               required
               min={start}
@@ -289,7 +287,7 @@ export function BellForm({
         <fieldset className="schedule-profile-scope" disabled={busy}>
           <legend>Vaqt tartibi qaysi sinflarga tegishli?</legend>
           <label className="schedule-scope-choice">
-            <UiInput
+            <input
               type="checkbox"
               checked={allClasses}
               onChange={(e) => setAllClasses(e.target.checked)}
@@ -309,7 +307,7 @@ export function BellForm({
               <div className="schedule-class-choices">
                 {availableClasses.map((c) => (
                   <label key={c.id}>
-                    <UiInput
+                    <input
                       type="checkbox"
                       checked={classIds.includes(c.id)}
                       onChange={(e) =>
@@ -372,7 +370,7 @@ export function BellForm({
             </label>
             <label>
               Birinchi dars
-              <UiInput
+              <input
                 type="time"
                 value={first}
                 onChange={(e) => setFirst(e.target.value)}
@@ -421,7 +419,7 @@ export function BellForm({
         </section>
         <div className="schedule-day-tabs">
           {dayNames.slice(0, days).map((d, i) => (
-            <UiButton
+            <button
               type="button"
               key={d}
               aria-pressed={day === i + 1}
@@ -429,7 +427,7 @@ export function BellForm({
               onClick={() => setDay(i + 1)}
             >
               {d}
-            </UiButton>
+            </button>
           ))}
         </div>
         <p className="muted">
@@ -453,7 +451,7 @@ export function BellForm({
                   <span className="sr-only">
                     {dayNames[day - 1]} {s.ordinal}-dars boshlanishi
                   </span>
-                  <UiInput
+                  <input
                     type="time"
                     required
                     value={minuteText(s.startMinute)}
@@ -466,7 +464,7 @@ export function BellForm({
                   <span className="sr-only">
                     {dayNames[day - 1]} {s.ordinal}-dars tugashi
                   </span>
-                  <UiInput
+                  <input
                     type="time"
                     required
                     value={minuteText(s.endMinute)}
@@ -482,7 +480,7 @@ export function BellForm({
                   {slots.some(
                     (x) => x.weekday === day && x.ordinal === s.ordinal + 1,
                   ) ? (
-                    <UiInput
+                    <input
                       type="number"
                       min={0}
                       max={1439}
@@ -500,7 +498,7 @@ export function BellForm({
                     <span className="schedule-last-break">—</span>
                   )}
                 </label>
-                <UiButton
+                <button
                   type="button"
                   className="schedule-icon"
                   aria-label={s.ordinal + "-dars vaqtini olib tashlash"}
@@ -524,7 +522,7 @@ export function BellForm({
                   }
                 >
                   <Trash2 size={16} />
-                </UiButton>
+                </button>
               </div>
             ))}
         </div>
@@ -565,7 +563,7 @@ export function BellForm({
                 : "schedule-scope-choice"
             }
           >
-            <UiInput
+            <input
               type="checkbox"
               checked={linkedDays}
               disabled={busy}
@@ -609,7 +607,7 @@ export function BellForm({
         {row && (
           <label>
             O‘zgartirish sababi
-            <UiTextarea
+            <textarea
               placeholder="Masalan: dars vaqti o‘zgargani sababli"
               required
               minLength={5}
@@ -679,7 +677,7 @@ export function RemoveBellForm({
         </p>
         <label>
           Sabab
-          <UiTextarea
+          <textarea
             required
             minLength={5}
             maxLength={300}
@@ -822,7 +820,7 @@ export function LessonForm({
         <div className="form-grid">
           <label>
             Boshlanish sanasi
-            <UiInput
+            <input
               type="date"
               required
               min={minimumStart}
@@ -833,7 +831,7 @@ export function LessonForm({
           </label>
           <label>
             Tugash sanasi (shu kun ham kiradi)
-            <UiInput
+            <input
               type="date"
               required
               min={start}
@@ -844,7 +842,7 @@ export function LessonForm({
           </label>
           <label>
             Kun va dars
-            <UiSelect
+            <select
               required
               value={slot}
               aria-label="Kun va dars"
@@ -856,11 +854,11 @@ export function LessonForm({
                   {minuteText(s.startMinute)}–{minuteText(s.endMinute)}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <label>
             Fan rejasi yoki guruh
-            <UiSelect
+            <select
               required
               disabled={loading}
               value={source}
@@ -884,11 +882,11 @@ export function LessonForm({
                   </option>
                 ))}
               </optgroup>
-            </UiSelect>
+            </select>
           </label>
           <label>
             Xona
-            <UiSelect
+            <select
               required
               disabled={loading}
               value={room}
@@ -901,7 +899,7 @@ export function LessonForm({
                   {r.code} · {r.name}
                 </option>
               ))}
-            </UiSelect>
+            </select>
           </label>
           <div className="schedule-teacher">
             <span>Biriktirilgan o‘qituvchi</span>
@@ -922,7 +920,7 @@ export function LessonForm({
         {row && (
           <label>
             O‘zgartirish sababi
-            <UiTextarea
+            <textarea
               placeholder="Masalan: dars vaqti o‘zgargani sababli"
               required
               minLength={5}
@@ -996,7 +994,7 @@ export function EndLessonForm({
         </p>
         <label>
           Amal sanasi
-          <UiInput
+          <input
             type="date"
             required
             min={[today(), row.startDate.slice(0, 10)].sort().at(-1)}
@@ -1007,7 +1005,7 @@ export function EndLessonForm({
         </label>
         <label>
           Sabab
-          <UiTextarea
+          <textarea
             placeholder="Masalan: dars vaqti o‘zgargani sababli"
             required
             minLength={5}

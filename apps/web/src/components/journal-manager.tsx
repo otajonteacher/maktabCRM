@@ -1,6 +1,4 @@
 "use client";
-import { Button as UiButton, Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Select as UiSelect, StatCard as UiStatCard, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow, Tabs as UiTabs, Tag as UiTag, Textarea as UiTextarea } from "./compact-ui";
-
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { loadJournalGrid } from "@/lib/journal-grid";
@@ -453,8 +451,8 @@ function ElectronicJournal() {
         ),
     ) || [];
   return (
-    <div data-ui="workspace" className={s.workspace} data-journal-workspace>
-      <UiPageHeader className={s.header}>
+    <div className={s.workspace} data-journal-workspace>
+      <header className={s.header}>
         <div>
           <div className={s.breadcrumbRow}>
             <a className={s.back} href="/dashboard" aria-label="Bosh sahifaga qaytish">‹</a>
@@ -463,24 +461,24 @@ function ElectronicJournal() {
           <h1>Jurnal</h1>
         </div>
         <div className={s.actions}>
-          <UiButton disabled={locked} onClick={() => window.print()}>
+          <button disabled={locked} onClick={() => window.print()}>
             {tab === "CLASS" ? "Chorak qaydnomasi (PDF)" : "Chop etish"}
-          </UiButton>
-          <UiButton
+          </button>
+          <button
             disabled={locked || (tab === "CLASS" ? !sheet : !grid)}
             onClick={() => void exportData()}
           >
             Eksport (Excel)
-          </UiButton>
+          </button>
         </div>
-      </UiPageHeader>
-      <UiTabs className={s.tabs} aria-label="Jurnal ko‘rinishi">
+      </header>
+      <nav className={s.tabs} aria-label="Jurnal ko‘rinishi">
         {[
           ["SUBJECT", "Fan jurnali"],
           ["CLASS", "Sinf jurnali"],
           ["LESSONS", "Dars yozuvlari"],
         ].map(([id, label]) => (
-          <UiButton
+          <button
             key={id}
             aria-current={tab === id ? "page" : undefined}
             onClick={() => {
@@ -489,18 +487,18 @@ function ElectronicJournal() {
             }}
           >
             {label}
-          </UiButton>
+          </button>
         ))}
-      </UiTabs>
+      </nav>
       {error && (
         <p className={s.error} role="alert">
           {error}
         </p>
       )}
-      <section data-ui="filters" className={s.toolbar}>
+      <section className={s.toolbar}>
         {tab === "CLASS" ? (
           <>
-            <UiButton
+            <button
               disabled={
                 locked || classes.findIndex((c) => c.id === classId) < 1
               }
@@ -511,8 +509,8 @@ function ElectronicJournal() {
               }
             >
               ‹
-            </UiButton>
-            <UiSelect
+            </button>
+            <select
               aria-label="Sinf"
               value={classId}
               disabled={busy}
@@ -524,8 +522,8 @@ function ElectronicJournal() {
                   {c.code}
                 </option>
               ))}
-            </UiSelect>
-            <UiButton
+            </select>
+            <button
               disabled={
                 locked ||
                 classes.findIndex((c) => c.id === classId) >= classes.length - 1
@@ -537,11 +535,11 @@ function ElectronicJournal() {
               }
             >
               ›
-            </UiButton>
+            </button>
           </>
         ) : (
           <>
-            <UiButton
+            <button
               disabled={
                 locked ||
                 !scope ||
@@ -559,9 +557,9 @@ function ElectronicJournal() {
               }}
             >
               ‹
-            </UiButton>
+            </button>
             {readonlySubject ? (
-              <UiButton
+              <button
                 onClick={() => {
                   setReadonlySubject("");
                   setTab("CLASS");
@@ -570,9 +568,9 @@ function ElectronicJournal() {
                 {sheet?.schoolClass.code} ·{" "}
                 {sheet?.subjects.find((x) => x.id === readonlySubject)?.name} ·
                 Faqat ko‘rish
-              </UiButton>
+              </button>
             ) : (
-              <UiSelect
+              <select
                 aria-label="Sinf va fan"
                 value={scope}
                 onChange={(e) => {
@@ -589,9 +587,9 @@ function ElectronicJournal() {
                     {x.name} · {x.subjectName}
                   </option>
                 ))}
-              </UiSelect>
+              </select>
             )}
-            <UiButton
+            <button
               disabled={
                 locked ||
                 !catalog ||
@@ -608,10 +606,10 @@ function ElectronicJournal() {
               }
             >
               ›
-            </UiButton>
+            </button>
           </>
         )}
-        {catalog && catalog.years.length > 1 && <UiSelect
+        {catalog && catalog.years.length > 1 && <select
           aria-label="O‘quv yili"
           value={year}
           disabled={busy}
@@ -627,8 +625,8 @@ function ElectronicJournal() {
               {y.name}
             </option>
           ))}
-        </UiSelect>}
-        <UiSelect
+        </select>}
+        <select
           aria-label="Chorak"
           value={term}
           onChange={(e) => {
@@ -643,11 +641,11 @@ function ElectronicJournal() {
               {t.name}
             </option>
           ))}
-        </UiSelect>
+        </select>
         {tab !== "CLASS" && (
-          <UiTag className={s.pill + " " + s.green}>
+          <span className={s.pill + " " + s.green}>
             {grid?.term.status === "CLOSED" ? "Yopilgan" : "Joriy"}
-          </UiTag>
+          </span>
         )}
         <span className={s.muted}>
           {tab === "CLASS"
@@ -656,26 +654,26 @@ function ElectronicJournal() {
               : ""
             : `${grid?.total || 0} o‘quvchi · ${sel?.column.teacherName || ""}`}
         </span>
-        <div data-ui="filters" className={s.toolbarEnd}>
+        <div className={s.toolbarEnd}>
           {tab === "CLASS" ? (
             <span className={s.muted}>
               Chorak ballari (0–100). Fanni bosing, fan jurnali ochiladi
             </span>
           ) : (
             <>
-              <UiButton
+              <button
                 className={s.navy}
                 disabled={locked || !!readonlySubject || !grid?.columns.length}
                 onClick={() => setPicker("CONTROL")}
               >
                 + Nazorat ishi
-              </UiButton>
-              <UiButton
+              </button>
+              <button
                 disabled={locked || !!readonlySubject || !grid?.columns.length}
                 onClick={() => setPicker("LESSON")}
               >
                 Dars qo‘shish
-              </UiButton>
+              </button>
             </>
           )}
         </div>
@@ -687,7 +685,7 @@ function ElectronicJournal() {
       )}
       {tab === "SUBJECT" && grid && (
         <>
-          <UiCard as="section" className={s.card}>
+          <section className={s.card}>
             <div className={s.cardTitle}>
               <h2>Baholar jadvali</h2>
               <div className={s.legend}>
@@ -698,27 +696,27 @@ function ElectronicJournal() {
                   ["56–70", s.yellow],
                   ["0–55", s.red],
                 ].map(([label, color]) => (
-                  <UiTag key={label} className={s.pill + " " + color}>
+                  <span key={label} className={s.pill + " " + color}>
                     {label}
-                  </UiTag>
+                  </span>
                 ))}
                 <span>· A kelmadi · S sababli (davomatdan)</span>
               </div>
             </div>
-            <div data-ui="table-scroll"
+            <div
               className={s.scroll}
               tabIndex={0}
               aria-label="Fan baholari jadvali"
             >
-              <UiTable kind="journal" scroll={false} className={s.gradeTable}>
+              <table className={s.gradeTable}>
                 <thead>
-                  <UiTableRow>
-                    <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
+                  <tr>
+                    <th>O‘quvchi</th>
                     {columns.map((c) => {
                       const a = assessment(c);
                       return (
-                        <UiTableHeadCell key={c.key}>
-                          <UiButton plain
+                        <th key={c.key}>
+                          <button
                             className={s.columnButton}
                             onClick={() => setSelected({ column: c })}
                           >
@@ -737,11 +735,11 @@ function ElectronicJournal() {
                                   : "Kunlik"}
                             </span>
                             {c.substitution && <small>Zamena</small>}
-                          </UiButton>
-                        </UiTableHeadCell>
+                          </button>
+                        </th>
                       );
                     })}
-                    <UiTableHeadCell>
+                    <th>
                       Joriy
                       {grid.grading && (
                         <>
@@ -749,8 +747,8 @@ function ElectronicJournal() {
                           {grid.grading.currentWeight}%
                         </>
                       )}
-                    </UiTableHeadCell>
-                    <UiTableHeadCell>
+                    </th>
+                    <th>
                       Nazorat
                       {grid.grading && (
                         <>
@@ -758,8 +756,8 @@ function ElectronicJournal() {
                           {grid.grading.controlWeight}%
                         </>
                       )}
-                    </UiTableHeadCell>
-                    <UiTableHeadCell>
+                    </th>
+                    <th>
                       Imtihon
                       {grid.grading && (
                         <>
@@ -767,13 +765,13 @@ function ElectronicJournal() {
                           {grid.grading.finalWeight}%
                         </>
                       )}
-                    </UiTableHeadCell>
-                    <UiTableHeadCell>
+                    </th>
+                    <th>
                       Chorak
                       <br />
                       bahosi
-                    </UiTableHeadCell>
-                  </UiTableRow>
+                    </th>
+                  </tr>
                 </thead>
                 <tbody>
                   {grid.students.map((p, index) => {
@@ -781,10 +779,10 @@ function ElectronicJournal() {
                       (x) => x.studentId === p.id,
                     );
                     return (
-                      <UiTableRow key={p.id} className={index >= visibleRows ? s.screenHidden : undefined}>
-                        <UiTableCell>
+                      <tr key={p.id} className={index >= visibleRows ? s.screenHidden : undefined}>
+                        <td>
                           <strong>{journalName(p)}</strong>
-                        </UiTableCell>
+                        </td>
                         {columns.map((c) => {
                           const a = assessment(c),
                             m = grid.marks.find(
@@ -806,13 +804,13 @@ function ElectronicJournal() {
                                   : null,
                             eligible = p.eligibleKeys?.includes(c.key);
                           return (
-                            <UiTableCell key={c.key}>
+                            <td key={c.key}>
                               {!eligible || c.cancelled ? (
                                 <span className={s.grade + " " + s.empty}>
                                   —
                                 </span>
                               ) : (
-                                <UiButton plain
+                                <button
                                   title={
                                     absent
                                       ? "Davomatdan: bu o‘quvchiga ball qo‘yilmaydi"
@@ -839,19 +837,19 @@ function ElectronicJournal() {
                                         : m?.status === "VOIDED"
                                           ? "×"
                                           : "·")}
-                                </UiButton>
+                                </button>
                               )}
-                            </UiTableCell>
+                            </td>
                           );
                         })}
                         {["CURRENT", "CONTROL", "FINAL"].map((k) => (
-                          <UiTableCell key={k}>
+                          <td key={k}>
                             <span className={s.grade + " " + s.summaryScore}>
                               {round(result?.components?.[k]?.average)}
                             </span>
-                          </UiTableCell>
+                          </td>
                         ))}
-                        <UiTableCell>
+                        <td>
                           <span
                             className={
                               s.grade + " " + scoreClass(result?.value)
@@ -867,15 +865,15 @@ function ElectronicJournal() {
                             {result?.value ?? "—"}
                             {result?.status === "INSUFFICIENT" && <sup>*</sup>}
                           </span>
-                        </UiTableCell>
-                      </UiTableRow>
+                        </td>
+                      </tr>
                     );
                   })}
                 </tbody>
-              </UiTable>
+              </table>
             </div>
             <p className={s.more}>
-              {visibleRows < grid.students.length ? <UiButton plain className={s.moreButton} onClick={() => setVisibleRows(grid.students.length)}>⋮ yana {grid.students.length - visibleRows} o‘quvchi</UiButton> : `${grid.students.length} o‘quvchi`}
+              {visibleRows < grid.students.length ? <button className={s.moreButton} onClick={() => setVisibleRows(grid.students.length)}>⋮ yana {grid.students.length - visibleRows} o‘quvchi</button> : `${grid.students.length} o‘quvchi`}
               {" · oxirgi "}{columns.length} dars ko‘rsatilgan{readonlySubject ? " · Faqat ko‘rish" : ""}
             </p>
             {!columns.length && (
@@ -883,15 +881,15 @@ function ElectronicJournal() {
                 Bu davrda jadvaldagi darslar mavjud emas.
               </p>
             )}
-          </UiCard>
+          </section>
           <div className={s.threeCards}>
-            <UiCard as="section" className={s.card}>
+            <section className={s.card}>
               <div className={s.cardTitle}>
                 <h2>
                   Tanlangan dars {sel ? "· " + short(sel.column.date) : ""}
                   {selAssessment?.kind === "CONTROL" ? " · Nazorat ishi" : ""}
                 </h2>
-                <UiTag className={s.pill}>Davomat bilan bog‘liq</UiTag>
+                <span className={s.pill}>Davomat bilan bog‘liq</span>
               </div>
               <div className={s.fieldBox}>
                 <small>Mavzu</small>
@@ -902,16 +900,16 @@ function ElectronicJournal() {
                 <p>{sel?.column.homework || "Uy vazifasi kiritilmagan"}</p>
               </div>
               {sel && !readonlySubject && (
-                <UiButton
+                <button
                   className={s.textButton}
                   disabled={busy}
                   onClick={() => void open(sel.column)}
                 >
                   Mavzu, uy vazifasi va baholarni tahrirlash →
-                </UiButton>
+                </button>
               )}
-            </UiCard>
-            <UiCard as="section" className={s.card}>
+            </section>
+            <section className={s.card}>
               <h2>Tanlangan baho</h2>
               <div className={s.fieldBox}>
                 <small>
@@ -927,7 +925,7 @@ function ElectronicJournal() {
                     <>
                       {" "}
                       / 100{" "}
-                      <UiTag
+                      <span
                         className={s.pill + " " + scoreClass(selectedScore)}
                       >
                         {selectedScore >= 86
@@ -937,21 +935,21 @@ function ElectronicJournal() {
                             : selectedScore >= 56
                               ? "Qoniqarli"
                               : "Qoniqarsiz"}
-                      </UiTag>
+                      </span>
                     </>
                   )}
                 </p>
               </div>
               {sel?.student && !selectedAbsent && !readonlySubject && sel.column.quickEditable && !selAssessment?.examId && (
-                <UiButton className={s.textButton} disabled={busy} onClick={() => void edit(sel.column, sel.student!)}>Bahoni tahrirlash →</UiButton>
+                <button className={s.textButton} disabled={busy} onClick={() => void edit(sel.column, sel.student!)}>Bahoni tahrirlash →</button>
               )}
               <p className={s.muted}>
                 Tuzatish: {grid.grading?.correctionDays ?? 3} kun ichida
                 o‘qituvchi, keyin zavuch tasdig‘i bilan. Yopilgan chorak
                 o‘zgartirilmaydi.
               </p>
-            </UiCard>
-            <UiCard as="section" className={s.card}>
+            </section>
+            <section className={s.card}>
               <h2>Eslatmalar</h2>
               {missing > 0 && (
                 <p className={s.notice + " " + s.yellow}>
@@ -978,7 +976,7 @@ function ElectronicJournal() {
                 Chorak balli tizim hisoblaydi. Baholanmagan guruhlar bo‘lsa,
                 yakuniy ball chiqarilmaydi.
               </p>
-            </UiCard>
+            </section>
           </div>
         </>
       )}
@@ -1011,51 +1009,51 @@ function ElectronicJournal() {
               color="yellow"
             />
           </div>
-          <UiCard as="section" className={s.card}>
+          <section className={s.card}>
             <div className={s.cardTitle}>
               <h2>{sheet.schoolClass.code} sinf · chorak natijalari</h2>
               <p className={s.muted}>Reyting o‘rtacha ball bo‘yicha</p>
             </div>
-            <div data-ui="table-scroll"
+            <div
               className={s.scroll}
               tabIndex={0}
               aria-label="Sinf chorak natijalari"
             >
-              <UiTable kind="journal" scroll={false} className={s.classTable}>
+              <table className={s.classTable}>
                 <thead>
-                  <UiTableRow>
-                    <UiTableHeadCell>№</UiTableHeadCell>
-                    <UiTableHeadCell>O‘quvchi</UiTableHeadCell>
+                  <tr>
+                    <th>№</th>
+                    <th>O‘quvchi</th>
                     {sheet.subjects.map((x) => (
-                      <UiTableHeadCell key={x.id}>
-                        <UiButton plain
+                      <th key={x.id}>
+                        <button
                           className={s.columnButton}
                           onClick={() => subjectFromClass(x.id)}
                           disabled={!x.graded}
                         >
                           {x.name}
-                        </UiButton>
-                      </UiTableHeadCell>
+                        </button>
+                      </th>
                     ))}
-                    <UiTableHeadCell>O‘rtacha</UiTableHeadCell>
-                    <UiTableHeadCell>Davomat</UiTableHeadCell>
-                    <UiTableHeadCell>O‘rin</UiTableHeadCell>
-                  </UiTableRow>
+                    <th>O‘rtacha</th>
+                    <th>Davomat</th>
+                    <th>O‘rin</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {sheet.students.map((p, i) => (
-                    <UiTableRow key={p.id} className={i >= visibleClassRows ? s.screenHidden : undefined}>
-                      <UiTableCell>{i + 1}</UiTableCell>
-                      <UiTableCell>
+                    <tr key={p.id} className={i >= visibleClassRows ? s.screenHidden : undefined}>
+                      <td>{i + 1}</td>
+                      <td>
                         <strong>{journalName(p)}</strong>
-                      </UiTableCell>
+                      </td>
                       {sheet.subjects.map((x) => {
                         const result = p.results.find(
                           (r) => r.subjectId === x.id,
                         );
                         return (
-                          <UiTableCell key={x.id}>
-                            <UiButton plain
+                          <td key={x.id}>
+                            <button
                               disabled={!x.graded}
                               className={
                                 s.grade + " " + scoreClass(result?.value)
@@ -1070,16 +1068,16 @@ function ElectronicJournal() {
                               }
                             >
                               {result?.value ?? "—"}
-                            </UiButton>
-                          </UiTableCell>
+                            </button>
+                          </td>
                         );
                       })}
-                      <UiTableCell>
+                      <td>
                         <span className={s.grade + " " + scoreClass(p.average)}>
                           {p.average?.toFixed(1) ?? "—"}
                         </span>
-                      </UiTableCell>
-                      <UiTableCell
+                      </td>
+                      <td
                         className={
                           p.attendance !== null && p.attendance >= 90
                             ? s.greenText
@@ -1089,85 +1087,85 @@ function ElectronicJournal() {
                         <strong>
                           {p.attendance !== null ? p.attendance + "%" : "—"}
                         </strong>
-                      </UiTableCell>
-                      <UiTableCell>
+                      </td>
+                      <td>
                         <strong>{p.rank ?? "—"}</strong>
-                      </UiTableCell>
-                    </UiTableRow>
+                      </td>
+                    </tr>
                   ))}
                 </tbody>
-              </UiTable>
+              </table>
             </div>
             <p className={s.more}>
-              {visibleClassRows < sheet.students.length ? <UiButton plain className={s.moreButton} onClick={() => setVisibleClassRows(sheet.students.length)}>⋮ yana {sheet.students.length - visibleClassRows} o‘quvchi</UiButton> : `${sheet.students.length} o‘quvchi`}
+              {visibleClassRows < sheet.students.length ? <button className={s.moreButton} onClick={() => setVisibleClassRows(sheet.students.length)}>⋮ yana {sheet.students.length - visibleClassRows} o‘quvchi</button> : `${sheet.students.length} o‘quvchi`}
               {" · "}{sheet.term.name}
             </p>
-          </UiCard>
+          </section>
         </>
       )}
       {tab === "CLASS" && !classes.length && !loading && (
-        <UiCard as="section" className={s.card}>
+        <section className={s.card}>
           <h2>Sinf jurnali mavjud emas</h2>
           <p className={s.muted}>
             Sinf rahbari o‘z sinfining barcha fan natijalarini shu yerda
             ko‘radi.
           </p>
-        </UiCard>
+        </section>
       )}
       {tab === "LESSONS" && (
-        <UiCard as="section" className={s.card}>
+        <section className={s.card}>
           <div className={s.cardTitle}>
             <h2>Dars yozuvlari</h2>
-            <UiButton onClick={() => setLegacy(true)}>
+            <button onClick={() => setLegacy(true)}>
               Natijalar, tarix va chorak nazorati →
-            </UiButton>
+            </button>
           </div>
-          <div data-ui="table-scroll" className={s.scroll}>
-            <UiTable kind="default" scroll={false}>
+          <div className={s.scroll}>
+            <table>
               <thead>
-                <UiTableRow>
-                  <UiTableHeadCell>Sana · dars</UiTableHeadCell>
-                  <UiTableHeadCell>O‘qituvchi</UiTableHeadCell>
-                  <UiTableHeadCell>Mavzu</UiTableHeadCell>
-                  <UiTableHeadCell>Uy vazifasi</UiTableHeadCell>
-                  <UiTableHeadCell>Amal</UiTableHeadCell>
-                </UiTableRow>
+                <tr>
+                  <th>Sana · dars</th>
+                  <th>O‘qituvchi</th>
+                  <th>Mavzu</th>
+                  <th>Uy vazifasi</th>
+                  <th>Amal</th>
+                </tr>
               </thead>
               <tbody>
                 {grid?.columns.map((c) => (
-                  <UiTableRow key={c.key}>
-                    <UiTableCell>
+                  <tr key={c.key}>
+                    <td>
                       {short(c.date)} · {c.ordinal}
-                    </UiTableCell>
-                    <UiTableCell>{c.teacherName}</UiTableCell>
-                    <UiTableCell>{c.topic || "Kiritilmagan"}</UiTableCell>
-                    <UiTableCell>{c.homework || "—"}</UiTableCell>
-                    <UiTableCell>
-                      <UiButton
+                    </td>
+                    <td>{c.teacherName}</td>
+                    <td>{c.topic || "Kiritilmagan"}</td>
+                    <td>{c.homework || "—"}</td>
+                    <td>
+                      <button
                         disabled={busy || !!readonlySubject}
                         onClick={() => void open(c)}
                       >
                         Ochish →
-                      </UiButton>
-                    </UiTableCell>
-                  </UiTableRow>
+                      </button>
+                    </td>
+                  </tr>
                 ))}
               </tbody>
-            </UiTable>
+            </table>
           </div>
-        </UiCard>
+        </section>
       )}
       {!loading &&
         !catalog?.scopes.length &&
         tab === "SUBJECT" &&
         !readonlySubject && (
-          <UiCard as="section" className={s.card}>
+          <section className={s.card}>
             <h2>Jurnal uchun darslar hali yo‘q</h2>
             <p className={s.muted}>
               Fan va o‘qituvchi biriktirilib, asosiy dars jadvali nashr etilgach
               ustunlar avtomatik paydo bo‘ladi.
             </p>
-          </UiCard>
+          </section>
         )}
       {picker && (
         <Dialog
@@ -1189,7 +1187,7 @@ function ElectronicJournal() {
             {grid?.columns
               .filter((c) => c.date <= today() && !c.cancelled)
               .map((c) => (
-                <UiButton
+                <button
                   disabled={busy}
                   key={c.key}
                   onClick={() => void open(c, picker === "CONTROL")}
@@ -1200,7 +1198,7 @@ function ElectronicJournal() {
                   <span>
                     {c.topic || selectedScope?.subjectName} · {c.teacherName}
                   </span>
-                </UiButton>
+                </button>
               ))}
           </div>
         </Dialog>
@@ -1217,7 +1215,7 @@ function ElectronicJournal() {
             </p>
             <label>
               Ball (0–100)
-              <UiInput
+              <input
                 autoFocus
                 type="number"
                 min={0}
@@ -1230,7 +1228,7 @@ function ElectronicJournal() {
             </label>
             <label>
               Tuzatish sababi (zarur holatda)
-              <UiTextarea
+              <textarea
                 maxLength={300}
                 minLength={5}
                 value={reason}
@@ -1243,16 +1241,16 @@ function ElectronicJournal() {
               </p>
             )}
             <div className={s.actions}>
-              <UiButton
+              <button
                 type="button"
                 disabled={busy}
                 onClick={() => setGrade(null)}
               >
                 Bekor qilish
-              </UiButton>
-              <UiButton className={s.primary} disabled={busy}>
+              </button>
+              <button className={s.primary} disabled={busy}>
                 Saqlash
-              </UiButton>
+              </button>
             </div>
           </form>
         </Dialog>
@@ -1292,7 +1290,7 @@ function Stat({
   color?: "green" | "red" | "yellow";
 }) {
   return (
-    <UiStatCard as="section"
+    <section
       className={`${s.stat} ${color === "red" ? s.redOutline : color === "yellow" ? s.yellowOutline : ""}`}
     >
       <p>{label}</p>
@@ -1310,6 +1308,6 @@ function Stat({
         {value}
       </strong>
       {detail && <p className={s.statDetail}>{detail}</p>}
-    </UiStatCard>
+    </section>
   );
 }

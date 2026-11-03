@@ -1,6 +1,4 @@
 "use client";
-import { Card as UiCard, Input as UiInput, PageHeader as UiPageHeader, Pagination as UiPagination, Select as UiSelect, Table as UiTable, TableCell as UiTableCell, TableHeadCell as UiTableHeadCell, TableRow as UiTableRow } from "./compact-ui";
-
 import { useEffect, useRef, useState } from "react";
 import {
   Download,
@@ -164,8 +162,8 @@ export function TeacherImport({
     setPreview(null);
   }
   return (
-    <UiCard as="section" className="card teacher-import">
-      <UiPageHeader level="card" as="div" className="card-heading">
+    <section className="card teacher-import">
+      <div className="card-heading">
         <div>
           <h2>
             {student ? "O‘quvchilarni" : "O‘qituvchilarni"} Excel orqali
@@ -179,11 +177,11 @@ export function TeacherImport({
           <Download size={16} />
           Excel namunasini olish
         </Button>
-      </UiPageHeader>
+      </div>
       {student && (
         <label className="student-year">
           Import rejimi
-          <UiSelect
+          <select
             aria-label="Import rejimi"
             value={mode}
             disabled={busy}
@@ -199,7 +197,7 @@ export function TeacherImport({
             <option value="CONTACTS">
               Mavjud o‘quvchilarga vasiy qo‘shish
             </option>
-          </UiSelect>
+          </select>
         </label>
       )}
       <p className="muted">
@@ -232,7 +230,7 @@ export function TeacherImport({
       <div className="import-upload">
         <label>
           Excel fayl (.xlsx, 5 MiBgacha)
-          <UiInput
+          <input
             ref={file}
             type="file"
             accept=".xlsx"
@@ -254,7 +252,7 @@ export function TeacherImport({
       </small>
       {job && preview && (
         <div className="import-preview">
-          <UiPageHeader level="card" as="div" className="card-heading">
+          <div className="card-heading">
             <div>
               <h3>
                 {job.status === "COMPLETED"
@@ -296,7 +294,7 @@ export function TeacherImport({
                 Bekor qilish
               </Button>
             )}
-          </UiPageHeader>
+          </div>
           {job.status !== "COMPLETED" && (
             <>
               <p className="muted">
@@ -316,50 +314,50 @@ export function TeacherImport({
                   ))}
                 </div>
               )}
-              <div data-ui="table-scroll" className="table-scroll">
-                <UiTable kind="default" scroll={false} className="academic-table">
+              <div className="table-scroll">
+                <table className="academic-table">
                   <thead>
-                    <UiTableRow>
-                      <UiTableHeadCell>Satr</UiTableHeadCell>
-                      <UiTableHeadCell>Ichki raqam</UiTableHeadCell>
-                      <UiTableHeadCell>F.I.Sh.</UiTableHeadCell>
-                      <UiTableHeadCell>{student ? "Tug‘ilgan sana" : "Telefon"}</UiTableHeadCell>
-                      <UiTableHeadCell>{student ? "Jins" : "Ish boshlash"}</UiTableHeadCell>
-                      <UiTableHeadCell>{student ? "Sinf kodi" : "Fan kodlari"}</UiTableHeadCell>
-                      {student && <UiTableHeadCell>Qabul sanasi</UiTableHeadCell>}
-                      {student && <UiTableHeadCell>Vasiy</UiTableHeadCell>}
-                    </UiTableRow>
+                    <tr>
+                      <th>Satr</th>
+                      <th>Ichki raqam</th>
+                      <th>F.I.Sh.</th>
+                      <th>{student ? "Tug‘ilgan sana" : "Telefon"}</th>
+                      <th>{student ? "Jins" : "Ish boshlash"}</th>
+                      <th>{student ? "Sinf kodi" : "Fan kodlari"}</th>
+                      {student && <th>Qabul sanasi</th>}
+                      {student && <th>Vasiy</th>}
+                    </tr>
                   </thead>
                   <tbody>
                     {preview.rows.map((row) => (
-                      <UiTableRow key={row.row}>
-                        <UiTableCell>{row.row}</UiTableCell>
-                        <UiTableCell>
+                      <tr key={row.row}>
+                        <td>{row.row}</td>
+                        <td>
                           {row.values[0] ||
                             (student && job.mode === "CREATE"
                               ? "Avtomatik beriladi"
                               : "—")}
-                        </UiTableCell>
-                        <UiTableCell>
+                        </td>
+                        <td>
                           {row.values.slice(1, 4).filter(Boolean).join(" ")}
-                        </UiTableCell>
-                        <UiTableCell>{row.values[4] || "—"}</UiTableCell>
-                        <UiTableCell>{row.values[5]}</UiTableCell>
-                        <UiTableCell>{row.values[6] || "—"}</UiTableCell>
-                        {student && <UiTableCell>{row.values[7] || "—"}</UiTableCell>}
+                        </td>
+                        <td>{row.values[4] || "—"}</td>
+                        <td>{row.values[5]}</td>
+                        <td>{row.values[6] || "—"}</td>
+                        {student && <td>{row.values[7] || "—"}</td>}
                         {student && (
-                          <UiTableCell>
+                          <td>
                             {row.hasGuardian
                               ? "Ma’lumot kiritilgan"
                               : "Kiritilmagan"}
-                          </UiTableCell>
+                          </td>
                         )}
-                      </UiTableRow>
+                      </tr>
                     ))}
                   </tbody>
-                </UiTable>
+                </table>
               </div>
-              <UiPagination as="div" className="pagination">
+              <div className="pagination">
                 <span>
                   {preview.page}/
                   {Math.max(preview.rowPages, preview.issuePages, 1)} sahifa
@@ -390,7 +388,7 @@ export function TeacherImport({
                     <ChevronRight size={16} />
                   </Button>
                 </div>
-              </UiPagination>
+              </div>
               <Button
                 disabled={busy || job.status !== "READY" || job.errors > 0}
                 onClick={() => void run(confirm)}
@@ -402,6 +400,6 @@ export function TeacherImport({
           )}
         </div>
       )}
-    </UiCard>
+    </section>
   );
 }

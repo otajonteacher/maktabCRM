@@ -1,6 +1,4 @@
 "use client";
-import { Input as UiInput } from "./compact-ui";
-
 import { InputHTMLAttributes, useEffect, useState } from "react";
 
 type Props = Omit<
@@ -18,7 +16,7 @@ export function ExamNumberInput({ value, change, ...props }: Props) {
     setText((old) => (Number(old) === value ? old : String(value)));
   }, [value]);
   return (
-    <UiInput
+    <input
       {...props}
       type="number"
       value={text}
