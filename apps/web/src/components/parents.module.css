@@ -8,3 +8,53 @@
 @media(min-width:1101px){.createDialog{width:min(1100px,68vw)!important}}
 
 @media(min-width:701px){.createDialog label{font-size:clamp(14px,1.1vw,17px)}.createDialog input:not([type=checkbox]){min-height:48px}.createDialog>div:first-child h2{font-size:26px}}
+
+/* Scope compact sizing to the directory, excluding profile and dialog tables. */
+@media screen {
+  .workspace .list .table,
+  .workspace .list .table tbody td {
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .workspace .list .table tbody tr,
+  .workspace .list .table tbody td {
+    height: 40px;
+  }
+  .workspace .list .table tbody td {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .workspace .list .table tbody tr:has(.rowName > span) {
+    height: 44px;
+  }
+  .workspace .list .table .rowName strong,
+  .workspace .list .table .rowName span,
+  .workspace .list .table .childChips strong,
+  .workspace .list .table .badge {
+    font-size: 11px;
+  }
+  .workspace .list .table .rowName strong,
+  .workspace .list .table .rowName span {
+    line-height: 16px;
+  }
+  .workspace .list .table td.code,
+  .workspace .list .table .childChips small {
+    font-size: 10px;
+    line-height: 14px;
+  }
+  .workspace .list .table thead tr,
+  .workspace .list .table thead th {
+    height: 28px;
+  }
+  .workspace .list .table thead th {
+    padding-top: 3px;
+    padding-bottom: 3px;
+    line-height: 18px;
+  }
+  .workspace .list .table .menu summary {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+  }
+}
