@@ -18,3 +18,59 @@
 .legend span:nth-of-type(1) i{background:#edf3fc}.legend span:nth-of-type(2) i{background:#f0e9fc}.legend span:nth-of-type(3) i{background:#fff2d9}
 
 .heading .actions>select{width:auto;min-width:150px;max-width:220px}
+/* Density changes apply to the main timetable, not the separate bell-times page. */
+@media screen {
+  .workspace.compact { font-size: 14px; }
+  .compact h1 { font-size: 28px; }
+  .compact h2 { font-size: 16px; }
+  .compact .heading { gap: 12px; margin-bottom: 16px; }
+  .compact .breadcrumb, .compact .subheading { font-size: 12px; }
+  .compact .actions { gap: 8px; }
+  .compact input:not([type=checkbox]):not([type=file]), .compact select,
+  .compact .primary, .compact .secondary, .compact .danger,
+  .compact .heading .actions button, .compact .heading .actions a,
+  .compact .subheading select, .compact .classToolbar select, .compact .classButtons .secondary,
+  .compact .dialog .footer .primary, .compact .dialog .footer .secondary, .compact .dialog .footer .danger {
+    min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+  }
+  .compact .card, .compact .side .card { padding: 16px; }
+  .compact .toolbar { padding: 12px 14px; }
+  .compact .gridCard { padding: 12px 10px; }
+  .compact .side { gap: 12px; }
+  .compact .tabs button { min-height: 34px; padding: 5px 3px; font-size: 14px; line-height: 20px; }
+  .compact .classToolbar, .compact .classButtons { gap: 8px; }
+  .compact .legend, .compact .facts { font-size: 11px; }
+  .compact .dayHeading { font-size: 11px; }
+  .compact .cell, .compact .lesson, .compact .empty, .compact .dayGrid .cell { min-height: 64px; }
+  .compact .lesson { padding: 6px; }
+  .compact .lesson strong { font-size: 11px; }
+  .compact .lesson small, .compact .lesson code, .compact .memberLine, .compact .period small { font-size: 10px; }
+  .compact .period { font-size: 11px; }
+  .compact .badge { font-size: 11px; padding: 3px 8px; }
+  .compact .dialog { width: min(920px, calc(100vw - 24px)) !important; max-width: calc(100vw - 24px) !important; padding: 20px !important; font-size: 12px; }
+  .compact .dialog > div:first-child h2 { font-size: 20px; }
+  .compact .dialog label, .compact .dialog p, .compact .rule, .compact .dialog .footer { font-size: 12px; }
+  .compact .dialog textarea { min-height: 72px; font-size: 12px; padding: 8px 10px; }
+  .compact .dialog .choices { gap: 8px; }
+  .compact .dialog .choices button { padding: 10px; font-size: 12px; }
+  .compact .dialog .choices button[aria-pressed=true] { padding: 9px; }
+  .compact .dialog .choices small, .compact .dialog .rule small { font-size: 11px; }
+  .compact .dialog .pills button { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+  .compact .dialog .sectionTitle { font-size: 14px; margin: 16px 0 10px; }
+  .compact .dialog .result { padding: 14px; margin-top: 16px; }
+  .compact .dialog .result strong, .compact .memberEditor strong { font-size: 14px; }
+  .compact .dialog .footer { gap: 8px; margin: 16px 0 0; padding-top: 12px; }
+  .compact .table { font-size: 11px; }
+  .compact .table th { font-size: 11px; height: 28px; padding: 5px 6px; }
+  .compact .table td { height: 44px; padding: 5px 6px; }
+}
+@media screen and (max-width: 1100px) {
+  .compact .layout { grid-template-columns: 1fr; }
+  .compact .side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compact .side .actions { grid-column: 1 / -1; }
+}
+@media screen and (max-width: 600px) {
+  .compact .side { display: flex; }
+  .compact .cell, .compact .lesson, .compact .empty { min-height: 60px; }
+  .compact .dialog { padding: 16px !important; }
+}

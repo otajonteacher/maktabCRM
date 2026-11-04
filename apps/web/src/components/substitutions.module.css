@@ -1313,3 +1313,88 @@
     margin: 10px 0;
   }
 }
+/* Compact dimensions stay local to substitution workspaces and their dialogs. */
+@media screen {
+  .workspace { font-size: 14px; }
+  .workspace h1 { font-size: 28px; }
+  .workspace h2, .selection h2 { font-size: 16px; }
+  .breadcrumb, .back { font-size: 12px; }
+  .heading { gap: 12px; margin-bottom: 16px; }
+  .actions { gap: 8px; }
+  .workspace input:not([type=checkbox]):not([type=file]), .workspace select,
+  .workspace .tabbar .actions select, .workspace .reportTools select,
+  .modal input:not([type=checkbox]):not([type=file]), .modal select,
+  .modal .field > select,
+  .popover input:not([type=checkbox]):not([type=file]),
+  .workspace .primary, .workspace .secondary, .workspace .dark, .workspace .confirm,
+  .modal .primary, .modal .secondary, .modal .pills button, .modal .segmented button,
+  .workspace .segmented button, .workspace .monthPicker, .modal .dateInput, .modal .filePicker {
+    min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+  }
+  .heading .actions > button, .panelActions .primary, .panelActions .secondary,
+  .formActions .primary, .formActions .secondary { padding: 6px 10px; }
+  .workspace .datebar .secondary { width: 34px; min-width: 34px; padding: 6px; }
+  .today { min-height: 34px; font-size: 12px; padding: 6px 0; }
+  .datebar { gap: 8px; }
+  .tabbar { gap: 12px; margin-bottom: 12px; }
+  .tabbar > .actions { padding: 6px 0; }
+  .tabs { gap: 18px; }
+  .tabs button { min-height: 34px; font-size: 14px; line-height: 20px; padding: 5px 3px; }
+  .workspace .stats { gap: 12px; margin-bottom: 12px; grid-auto-rows: 1fr; align-items: stretch; }
+  .workspace .stats .card { min-height: 100px; padding: 14px; gap: 6px; }
+  .workspace .stats .card > span { font-size: 12px; }
+  .workspace .stats .card > strong { font-size: 28px; }
+  .workspace .stats .card .smallStat { font-size: 18px; }
+  .workspace .card, .workspace .dailyList, .workspace .selection { padding: 16px; margin-bottom: 12px; }
+  .workspace .selection { font-size: 12px; }
+  .dailyLayout { gap: 12px; }
+  .teacherGroup + .teacherGroup { margin-top: 12px; }
+  .groupHeading { min-height: 50px; padding: 8px 10px; gap: 8px; font-size: 12px; }
+  .avatar { width: 30px; min-width: 30px; height: 30px; font-size: 11px; }
+  .badge { font-size: 11px; padding: 3px 8px; }
+  .workspace .lessonRow { min-height: 44px; padding: 5px; font-size: 11px; }
+  .lessonRow code, .lessonRow .inlineRoom, .lessonRow small, .table small { font-size: 10px; }
+  .workspace .lessonRow .primary, .workspace .lessonRow .dark, .workspace .lessonRow .confirm { min-height: 34px; padding: 6px 8px; font-size: 12px; line-height: 20px; white-space: nowrap; }
+  .cardHeading { gap: 10px; margin-bottom: 12px; }
+  .cardHeading > span, .reportTools > span { font-size: 11px; }
+  .lessonInfo { padding: 10px; margin: 12px 0; }
+  .lessonInfo p, .lessonInfo > span, .label { font-size: 12px; }
+  .candidate { font-size: 12px; padding: 10px; gap: 8px; }
+  .chosen { padding: 9px; }
+  .candidate small { font-size: 10px; }
+  .selection .segmented button { padding: 6px 10px; }
+  .field { font-size: 12px; margin-top: 12px; gap: 6px; }
+  .field small, .optionalNote { font-size: 11px; }
+  .panelActions { gap: 8px; }
+  .footnote { font-size: 12px; margin-top: 12px; }
+  .filters { gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .workspace .table { font-size: 11px; }
+  .workspace .table th { height: 28px; padding: 5px 6px 5px 0; font-size: 11px; }
+  .workspace .table td { height: 44px; padding: 5px 6px 5px 0; }
+  .pagination { padding-top: 12px; margin-top: 12px; font-size: 12px; }
+  .error, .info, .warning { padding: 10px 12px; font-size: 12px; margin: 12px 0; }
+  .popover { padding: 12px; font-size: 12px; }
+  .menuPopover { padding: 6px; }
+  .menuPopover button { min-height: 34px; padding: 6px 10px; }
+  .modal { width: min(920px, calc(100vw - 24px)) !important; padding: 20px !important; font-size: 12px !important; }
+  .modal > div:first-child h2 { font-size: 20px !important; }
+  .modalSubtitle { font-size: 12px; margin: 6px 0 16px; }
+  .modal fieldset { margin-bottom: 16px; }
+  .sectionLabel, .sectionTitle { font-size: 11px; }
+  .modal .field { font-size: 12px !important; gap: 6px !important; margin-top: 12px; }
+  .twoFields { gap: 12px; }
+  .modal .check { font-size: 12px !important; }
+  .modal .filePicker + small { font-size: 10px; }
+  .modal textarea, .workspace textarea { min-height: 72px; padding: 8px 10px; font-size: 12px; }
+  .impact { padding: 14px; margin: 16px 0 12px; }
+  .impact > strong { font-size: 14px; margin-bottom: 8px; }
+  .impactRow, .impactFooter { font-size: 11px; gap: 8px; }
+  .impactRow { padding: 8px 0; }
+  .formActions { gap: 8px; padding-top: 12px; margin-top: 16px; }
+}
+@media screen and (max-width: 600px) {
+  .workspace .heading .actions > button { flex: 0 1 auto; white-space: nowrap; }
+  .modal { padding: 16px !important; }
+  .twoFields { gap: 0; }
+  .popover .twoFields { gap: 8px; }
+}

@@ -490,10 +490,10 @@ export function TimetableAssignments() {
                 <span>Yo‘q yoki oshgan</span>
               </div>
             </div>
-            <div className={s.matrixScroll}>
+            <div className={`${s.matrixScroll} ${classes.length > 25 ? s.matrixScrollLimited : ""}`}>
               <table
                 className={s.matrix}
-                style={{ minWidth: 85 + subjects.length * 140 }}
+                style={{ minWidth: 80 + subjects.length * 124 }}
               >
                 <thead>
                   <tr>
