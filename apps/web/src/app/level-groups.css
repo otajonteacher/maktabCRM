@@ -4,3 +4,33 @@
 .lg-heading>div:first-child{flex:1;min-width:0}.lg-heading>div:last-child{flex-wrap:nowrap;flex-shrink:0}.lg-heading select{width:auto!important}.academic-dialog.lg-dialog{inset:0;margin:auto!important;width:min(1020px,calc(100vw - 40px));max-width:1020px;max-height:calc(100dvh - 48px);border-radius:23px;scrollbar-width:thin;scrollbar-color:#a8b8ce transparent}.academic-dialog.lg-dialog>.card-heading{margin-bottom:8px}.academic-dialog.lg-dialog>.card-heading h2{font-size:24px}.academic-dialog.lg-dialog>.card-heading .button{border:0;border-radius:50%;background:#f0f3f9;width:30px;height:30px;padding:5px;min-height:30px}.academic-dialog.lg-dialog .lg-step{font-size:16px;color:#172440}.lg-column{min-width:190px;padding:18px 12px}.lg-unassigned{min-width:210px}.lg-card footer>.lg-level-chips{margin-right:auto}.lg-recommend-banner{display:flex;align-items:center;justify-content:space-between;gap:20px;border:1px solid #ccdafb;border-radius:19px;padding:24px;background:#eef4ff;color:#35538b;margin-bottom:23px}.lg-recommend-banner button{border:0;border-radius:12px;background:#172440;color:#fff;padding:13px 20px;white-space:nowrap;font-weight:600;cursor:pointer}@media(max-width:1000px){.lg-heading>div:last-child{flex-wrap:wrap}.lg-recommend-banner{align-items:flex-start;flex-direction:column}.lg-column{min-width:220px}}@media(max-width:600px){.academic-dialog.lg-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}.lg-heading select{max-width:100%;min-width:0}}
 
 .lg-name-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 10px}.lg-dialog .lg-name-chips label{display:flex;flex-direction:row;align-items:center;gap:7px;background:#eef3ff;border:1px solid #d2dfff;border-radius:9px;padding:9px 12px;margin:0}.lg-name-chips label>span,.lg-name-chips>small{font-size:12px;color:#7b8ba8}.lg-dialog .lg-name-chips input{background:transparent;border:0;border-radius:3px;min-height:20px;min-width:50px;max-width:190px;padding:0!important;margin:0;color:#35538b;font-size:13px;font-weight:650}.lg-score-settings{margin:10px 0 20px;color:#7b8ba8;font-size:12px}.lg-score-settings summary{cursor:pointer}.lg-class-actions{display:flex;gap:20px;margin:12px 0}.lg-class-choices{margin-bottom:20px}.lg-class-choices small{display:block;font-weight:400;font-size:11px;margin-top:4px}.lg-dialog .lg-fields{border:0;padding:0;margin:0;min-width:0}.lg-fields:disabled{opacity:.7}.lg-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.lg-pool-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border:1px solid #e0e7f1;border-radius:16px;padding:18px 22px;background:white;margin:0 0 20px}.lg-pool-strip span{color:#7b8ba8;font-size:13px}.lg-budget-inputs{margin-top:25px}.lg-capacity-preview{font-size:13px;color:#35538b;line-height:1.8;padding-left:20px}.lg-class-choices button{min-width:98px}
+
+/* Compact overview cards; board columns and import tables are independent. */
+.lg-workspace > .lg-heading { gap: 12px; margin-bottom: 16px; }
+.lg-workspace > .lg-heading h1 { font-size: 28px; }
+.lg-workspace .lg-stats { gap: 12px; margin-bottom: 12px; grid-auto-rows: 1fr; align-items: stretch; }
+.lg-workspace .lg-stat { min-height: 100px; padding: 14px; }
+.lg-workspace .lg-stat p { font-size: 12px; margin: 0 0 8px; }
+.lg-workspace .lg-stat strong { font-size: 28px; line-height: 1.2; }
+.lg-workspace .lg-heading select,
+.lg-workspace .lg-tools .ss-secondary,
+.lg-workspace .lg-card footer > .ss-primary,
+.lg-workspace .lg-card footer > .ss-secondary {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+  margin: 0;
+}
+.lg-workspace .lg-tools { gap: 12px; margin-bottom: 12px; font-size: 12px; }
+.lg-workspace .lg-card { padding: 16px; margin-bottom: 12px; }
+.lg-workspace .lg-card header { gap: 12px; }
+.lg-workspace .lg-card header > div { min-width: 0; overflow-wrap: anywhere; }
+.lg-workspace .lg-card h2 { font-size: 16px; margin-bottom: 6px; }
+.lg-workspace .lg-card p { font-size: 12px; margin: 6px 0; }
+.lg-workspace .lg-card code { font-size: 11px; padding: 3px 6px; margin-left: 6px; }
+.lg-workspace .lg-card .lg-badge { font-size: 11px; padding: 3px 8px; }
+.lg-workspace .lg-card .lg-progress { margin: 10px 0 12px; }
+.lg-workspace .lg-card footer { gap: 12px; flex-wrap: wrap; }
+.lg-workspace .lg-card .lg-level-chips { gap: 6px; }
+.lg-workspace .lg-card .lg-level-chips > span { font-size: 11px; padding: 5px 8px; }

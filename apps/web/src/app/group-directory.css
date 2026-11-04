@@ -8,3 +8,32 @@
 @media print{body.gd-printing .sidebar,body.gd-printing .topbar,body.gd-printing .gd-header,body.gd-printing .gd-main,body.gd-printing .gd-stats,body.gd-printing .gd-missing-panel,body.gd-printing .content>footer,body.gd-printing .alert{display:none!important}body.gd-printing .workspace{margin:0!important}body.gd-printing .content{padding:0!important}body.gd-printing .gd-print-data section:last-child{break-after:auto}}
 
 .gd-workspace .gd-group-chips small{display:inline;font-size:10px}.gd-workspace .gd-expanded .gd-trial{display:inline-block;width:auto}.gd-workspace .gd-stat:disabled strong{color:var(--gd-navy)}.gd-more summary{display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:#3c5891;font-weight:600;font-size:13px;list-style:none}.gd-more summary::-webkit-details-marker{display:none}.gd-more-panel{display:grid;gap:13px;padding:15px;border:1px solid #dfe7f2;border-radius:11px;background:#fff;margin-top:9px;min-width:175px}.gd-row-links{align-items:flex-start}
+
+/* Compact group directory, without changing shared settings components. */
+.gd-workspace > .gd-header { gap: 12px; margin-bottom: 16px; }
+.gd-workspace > .gd-header h1 { font-size: 28px; }
+.gd-workspace .gd-stats { gap: 12px; margin-bottom: 12px; grid-auto-rows: 1fr; align-items: stretch; }
+.gd-workspace .gd-stat { min-height: 100px; padding: 14px !important; gap: 8px; align-content: start; }
+.gd-workspace .gd-stat span { font-size: 12px; }
+.gd-workspace .gd-stat strong { font-size: 28px; line-height: 1.2; }
+.gd-workspace .gd-main { padding: 16px !important; }
+.gd-workspace .gd-filters { gap: 8px; margin-bottom: 12px; }
+.gd-workspace .gd-filters input:not([type=file]):not([type=color]),
+.gd-workspace .gd-filters select,
+.gd-workspace .gd-header select,
+.gd-workspace .gd-quick button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.gd-workspace table.gd-table { font-size: 11px; }
+.gd-workspace table.gd-table th { height: 28px; padding: 5px 8px; }
+.gd-workspace table.gd-table td { height: 44px; padding: 5px 8px; }
+.gd-workspace .gd-table .gd-row-title { font-size: 11px; gap: 1px; line-height: 14px; }
+.gd-workspace .gd-table .gd-row-title > * { margin: 0; line-height: 14px; }
+.gd-workspace .gd-table .gd-row-title strong,
+.gd-workspace .gd-table .gd-row-title span { font-size: 11px; }
+.gd-workspace .gd-table .gd-row-title small { font-size: 10px; line-height: 13px; }
+.gd-workspace .gd-table .gd-teacher { min-height: 28px; padding: 4px 8px !important; font-size: 11px !important; }
+.gd-workspace .gd-table .gd-status { font-size: 11px; padding: 3px 8px; }

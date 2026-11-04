@@ -46,3 +46,34 @@
 }
 
 .branded-dashboard .ss-readiness-actions a{background:var(--button-color);color:var(--button-ink)}
+
+/* Compact sizing belongs only to the classes workspace. */
+.class-management > .ss-heading { margin-bottom: 16px; }
+.class-management > .ss-heading h1 { font-size: 28px; }
+.class-management .class-grid { gap: 12px; }
+.class-management .class-list.ss-card { padding: 14px; }
+.class-management .class-form.ss-card { padding: 16px; }
+.class-management .class-form h2 { font-size: 16px; margin-bottom: 16px; }
+.class-management .class-form fieldset { gap: 14px; }
+.class-management form.class-filters { gap: 8px; margin-bottom: 12px; }
+.class-management form.class-filters input:not([type=file]):not([type=color]),
+.class-management form.class-filters select,
+.class-management form.class-filters .ss-secondary {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+  margin: 0;
+}
+.class-management form.class-filters input:not([type=file]):not([type=color]) { flex-basis: 180px; }
+.class-management .class-form-actions { gap: 8px; }
+.class-management .class-form-actions button { min-height: 34px; padding: 6px 12px; font-size: 12px; }
+.class-management .class-table th { height: 28px; padding-top: 5px; padding-bottom: 5px; }
+.class-management .class-table td { height: 40px; padding-top: 5px; padding-bottom: 5px; font-size: 11px; }
+.class-management .class-table .ss-icon { min-height: 28px; min-width: 28px; width: 28px; height: 28px; padding: 5px; }
+.class-management .ss-pagination { margin-top: 12px; }
+.class-management .class-list > .ss-help { margin-top: 12px; }
+@media (max-width: 900px) {
+  .class-management .class-table tr { gap: 8px; padding: 10px 0; }
+  .class-management .class-table td { height: auto; padding-top: 0; padding-bottom: 0; }
+}
