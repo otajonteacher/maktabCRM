@@ -258,8 +258,10 @@
 }
 .matrixScroll {
   overflow: auto;
-  max-height: 75dvh;
   scrollbar-width: thin;
+}
+.matrixScrollLimited {
+  max-height: 75dvh;
 }
 .matrix {
   font-size: 1em;
@@ -1183,3 +1185,81 @@
 
 .teacherTable td { padding-top:.8em; padding-bottom:.8em; }
 .teacherPanel .table td { padding-top:1.3em; padding-bottom:1.3em; }
+
+/* Local compact dimensions; printing keeps its existing layout. */
+@media screen {
+  .workspace { font-size: 14px; }
+  .workspace h1 { font-size: 28px; }
+  .workspace h2, .cardHeading h2 { font-size: 16px; }
+  .breadcrumb, .heading p { font-size: 12px; }
+  .heading { gap: 12px; margin-bottom: 16px; }
+  .actions { gap: 8px; }
+  .workspace input:not([type=checkbox]):not([type=file]), .workspace select,
+  .modal input:not([type=checkbox]):not([type=file]), .modal select,
+  .workspace .primary, .workspace .secondary, .workspace .pill,
+  .modal .primary, .modal .secondary, .modal .classPills button, .modal .segmented button {
+    min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+  }
+  .heading .actions button, .teacherPanel .actions .primary, .teacherPanel .actions .secondary,
+  .formActions .primary, .formActions .secondary { padding: 6px 10px; }
+  .heading p select { min-height: 34px; padding: 6px 10px; }
+  .tabs { gap: 18px; margin-bottom: 12px; }
+  .tabs button { min-height: 34px; font-size: 14px; line-height: 20px; padding: 5px 3px; }
+  .workspace .stats { gap: 12px; margin-bottom: 12px; grid-auto-rows: 1fr; align-items: stretch; }
+  .workspace .stats .card { min-height: 100px; padding: 14px; gap: 6px; }
+  .workspace .stats .card > span { font-size: 12px; }
+  .workspace .stats .card > strong { font-size: 28px; }
+  .workspace .stats .card small { font-size: 12px; }
+  .workspace .card, .workspace .teacherPanel, .importCard { padding: 16px; margin-bottom: 12px; }
+  .workspace .teacherPanel { font-size: 12px; }
+  .teacherLayout { gap: 12px; }
+  .matrixTools { gap: 12px; margin-bottom: 12px; }
+  .legend { gap: 12px; font-size: 11px; }
+  .matrix { font-size: 11px; border-spacing: 4px; }
+  .matrix th { font-size: 11px; padding: 5px 0; }
+  .matrix th:first-child { width: 80px; min-width: 80px; }
+  .matrix thead th { height: 32px; }
+  .matrix thead th:not(:first-child) { min-width: 120px; }
+  .matrix tbody th { font-size: 13px; }
+  .cell { min-height: 50px; padding: 5px 7px; font-size: 11px; }
+  .cell strong { display: block; overflow: visible; -webkit-line-clamp: unset; overflow-wrap: anywhere; }
+  .cell span { font-size: 10px; }
+  .workspace .table { font-size: 11px; }
+  .workspace .table th { height: 28px; padding: 5px 6px 5px 0; font-size: 11px; }
+  .workspace .table td { height: 44px; padding: 5px 6px 5px 0; }
+  .teacherName small { font-size: 10px; }
+  .badge { font-size: 11px; padding: 3px 8px; }
+  .iconButton { width: 28px; height: 28px; padding: 4px; }
+  .filters { gap: 8px; margin-bottom: 12px; }
+  .cardHeading { gap: 10px; margin-bottom: 12px; }
+  .textButton, .dateFilter, .centerNote, .footnote, .more { font-size: 12px; }
+  .more { padding: 8px; }
+  .error, .warning, .info { font-size: 12px; padding: 10px 12px; margin: 12px 0; }
+  .staffSummary { padding: 12px; font-size: 12px; margin: 12px 0; }
+  .staffSummary h3 { font-size: 14px; }
+  .modal { width: min(920px, calc(100vw - 24px)) !important; padding: 20px !important; font-size: 12px !important; }
+  .smallModal { width: min(650px, calc(100vw - 24px)) !important; }
+  .modal > div:first-child h2 { font-size: 20px !important; }
+  .modalSubtitle { font-size: 12px; margin: 6px 0 16px; }
+  .sectionLabel, .sectionTitle { font-size: 11px; }
+  .labelLine { margin: 12px 0 8px; }
+  .labelLine small, .field small, .candidate small { font-size: 10px; }
+  .modal .field { font-size: 12px !important; margin-top: 12px; gap: 6px; }
+  .twoFields { gap: 12px; }
+  .formSection { margin-top: 16px; }
+  .formSection > .muted { font-size: 11px; margin: 10px 0 8px; }
+  .candidate { font-size: 12px; padding: 10px; gap: 10px; }
+  .selectedCandidate { padding: 9px; }
+  .candidate > strong { font-size: 11px; }
+  .candidateEntry .addSubject { font-size: 11px; right: 10px; bottom: 10px; }
+  .unitInput > span { font-size: 11px; right: 10px; }
+  .modal .unitInput input { padding-right: 58px; }
+  .result { padding: 14px; margin: 16px 0 12px; }
+  .result > strong { font-size: 14px; margin-bottom: 8px; }
+  .result p { font-size: 12px; }
+  .formActions { gap: 8px; margin-top: 16px; padding-top: 12px; }
+}
+@media screen and (max-width: 600px) {
+  .workspace .heading .actions > button { flex: 0 1 auto; white-space: nowrap; }
+  .modal { padding: 16px !important; }
+}
