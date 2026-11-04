@@ -55,6 +55,19 @@
 .class-management .class-form.ss-card { padding: 16px; }
 .class-management .class-form h2 { font-size: 16px; margin-bottom: 16px; }
 .class-management .class-form fieldset { gap: 14px; }
+.class-management .class-form label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; font-size: 12px; }
+.class-management .class-form label > .ss-tag { font-size: 10px; padding: 2px 6px; line-height: 14px; }
+.class-management .class-form label > input:not([type=file]):not([type=color]),
+.class-management .class-form label > select {
+  grid-column: 1 / -1;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.class-management .class-pair { gap: 10px; }
+.class-management .class-pair label { grid-template-rows: minmax(20px, auto) auto; align-content: start; }
+.class-management .class-form .academic-note { margin: 0; padding: 8px 10px; font-size: 11px; line-height: 1.5; }
 .class-management form.class-filters { gap: 8px; margin-bottom: 12px; }
 .class-management form.class-filters input:not([type=file]):not([type=color]),
 .class-management form.class-filters select,

@@ -13,6 +13,7 @@
 .lg-workspace .lg-stat p { font-size: 12px; margin: 0 0 8px; }
 .lg-workspace .lg-stat strong { font-size: 28px; line-height: 1.2; }
 .lg-workspace .lg-heading select,
+.lg-workspace > .lg-heading .ss-primary,
 .lg-workspace .lg-tools .ss-secondary,
 .lg-workspace .lg-card footer > .ss-primary,
 .lg-workspace .lg-card footer > .ss-secondary {
@@ -31,6 +32,55 @@
 .lg-workspace .lg-card code { font-size: 11px; padding: 3px 6px; margin-left: 6px; }
 .lg-workspace .lg-card .lg-badge { font-size: 11px; padding: 3px 8px; }
 .lg-workspace .lg-card .lg-progress { margin: 10px 0 12px; }
-.lg-workspace .lg-card footer { gap: 12px; flex-wrap: wrap; }
+.lg-workspace .lg-card footer { gap: 12px; flex-wrap: wrap; margin: 0; }
 .lg-workspace .lg-card .lg-level-chips { gap: 6px; }
 .lg-workspace .lg-card .lg-level-chips > span { font-size: 11px; padding: 5px 8px; }
+
+/* Only the level creation dialog uses these compact form dimensions. */
+.academic-dialog.lg-dialog.lg-create { width: min(920px, calc(100vw - 24px)); padding: 20px !important; font-size: 12px; }
+.academic-dialog.lg-dialog.lg-create > .card-heading { margin-bottom: 8px; gap: 10px; }
+.academic-dialog.lg-dialog.lg-create > .card-heading h2 { font-size: 20px; }
+.academic-dialog.lg-dialog.lg-create > p { margin: 8px 0 12px; }
+.academic-dialog.lg-dialog.lg-create label { font-size: 12px; margin: 10px 0; gap: 6px; }
+.academic-dialog.lg-dialog.lg-create input:not([type=checkbox]),
+.academic-dialog.lg-dialog.lg-create select,
+.academic-dialog.lg-dialog.lg-create .ss-primary,
+.academic-dialog.lg-dialog.lg-create .ss-secondary,
+.academic-dialog.lg-dialog.lg-create .lg-choices button {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.academic-dialog.lg-dialog.lg-create .lg-step { font-size: 14px; margin: 16px 0 10px; gap: 8px; flex-wrap: wrap; }
+.academic-dialog.lg-dialog.lg-create .lg-step b { width: 24px; height: 24px; font-size: 11px; }
+.academic-dialog.lg-dialog.lg-create .lg-step small,
+.academic-dialog.lg-dialog.lg-create .ss-help,
+.academic-dialog.lg-dialog.lg-create .lg-methods small { font-size: 11px; }
+.academic-dialog.lg-dialog.lg-create .ss-help { margin-top: 10px; }
+.academic-dialog.lg-dialog.lg-create .lg-choices { gap: 6px; }
+.academic-dialog.lg-dialog.lg-create .lg-grades button { min-width: 34px; }
+.academic-dialog.lg-dialog.lg-create .lg-class-choices { margin-bottom: 12px; }
+.academic-dialog.lg-dialog.lg-create .lg-class-choices button { min-width: 76px; }
+.academic-dialog.lg-dialog.lg-create .lg-class-choices small { font-size: 10px; margin-top: 0; line-height: 14px; }
+.academic-dialog.lg-dialog.lg-create .lg-class-actions { gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.academic-dialog.lg-dialog.lg-create .lg-two { gap: 16px; }
+.academic-dialog.lg-dialog.lg-create .lg-methods { gap: 8px; }
+.academic-dialog.lg-dialog.lg-create .lg-methods button { min-height: 34px; padding: 8px 10px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.academic-dialog.lg-dialog.lg-create .lg-name-chips { gap: 6px; margin: 10px 0 8px; }
+.academic-dialog.lg-dialog.lg-create .lg-name-chips label { margin: 0; padding: 5px 8px; }
+.academic-dialog.lg-dialog.lg-create .lg-name-chips input { min-height: 22px; font-size: 12px; }
+.academic-dialog.lg-dialog.lg-create .lg-level-inputs input { padding: 6px 8px !important; }
+.academic-dialog.lg-dialog.lg-create .lg-level-inputs label input { padding: 6px 4px !important; }
+.academic-dialog.lg-dialog.lg-create .lg-level-inputs label { margin: 0; font-size: 11px; gap: 4px; }
+.academic-dialog.lg-dialog.lg-create .lg-budget-inputs { margin-top: 16px; }
+.academic-dialog.lg-dialog.lg-create .lg-quota-grid { gap: 8px; }
+.academic-dialog.lg-dialog.lg-create .lg-result { margin-top: 16px; padding: 14px; }
+.academic-dialog.lg-dialog.lg-create .lg-result h3 { font-size: 14px; margin: 8px 0; }
+.academic-dialog.lg-dialog.lg-create .lg-result p { font-size: 12px; }
+.academic-dialog.lg-dialog.lg-create .lg-warning { padding: 10px 12px; font-size: 11px; }
+.academic-dialog.lg-dialog.lg-create footer { gap: 8px; padding-top: 12px; margin: 16px 0 0; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .academic-dialog.lg-dialog.lg-create { padding: 16px !important; }
+  .academic-dialog.lg-dialog.lg-create .lg-two { gap: 0; }
+}

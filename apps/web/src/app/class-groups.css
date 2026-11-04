@@ -25,6 +25,8 @@
 .cg-workspace .cg-matrix-toolbar h2 { font-size: 16px; }
 .cg-workspace .cg-actions { gap: 8px; }
 .cg-workspace .cg-actions select,
+.cg-workspace > .cg-header .ss-primary,
+.cg-workspace > .cg-header .ss-secondary,
 .cg-workspace .cg-filter button,
 .cg-workspace .cg-view-toolbar .ss-secondary {
   min-height: 34px;
@@ -40,6 +42,10 @@
 .cg-workspace table.cg-matrix tbody td { height: 50px; padding: 3px; }
 .cg-workspace table.cg-matrix th[scope=row] { font-size: 10px; }
 .cg-workspace table.cg-matrix th[scope=row] strong { font-size: 13px; }
+.cg-workspace .cg-matrix-scroll { --cg-class-width: 100px; }
+.cg-workspace table.cg-matrix tbody th:first-child { padding-right: 8px; }
+.cg-workspace table.cg-matrix th[scope=row] strong { display: block; line-height: 16px; }
+.cg-workspace table.cg-matrix th[scope=row] > span { display: block; line-height: 14px; }
 .cg-workspace .cg-cell { min-height: 44px; padding: 5px 8px; gap: 2px; }
 .cg-workspace .cg-cell strong { font-size: 11px; }
 .cg-workspace .cg-cell span,
