@@ -81,3 +81,103 @@
     padding-bottom: 3px;
   }
 }
+
+/* Directory summaries grow together; content is never clipped to a fixed height. */
+@media screen {
+  .pupil-directory .pd-stats {
+    gap: 12px;
+    margin-bottom: 12px;
+    grid-auto-rows: 1fr;
+    align-items: stretch;
+  }
+  .pupil-directory .pd-stats > .ss-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto auto;
+    align-content: start;
+    gap: 1px 8px;
+    min-width: 0;
+    min-height: 100px;
+    padding: 14px;
+    overflow-wrap: anywhere;
+  }
+  .pupil-directory .pd-stats > .ss-card > p {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .pupil-directory .pd-stats > .ss-card > strong {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 28px;
+    line-height: 32px;
+  }
+  .pupil-directory .pd-stats > .ss-card:has(.pd-gender-counts) > strong {
+    grid-column: 1;
+  }
+  .pupil-directory .pd-stats > .ss-card > small {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 0;
+    min-width: 0;
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .pupil-directory .pd-stats > .ss-card > .pd-gender-counts {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: center;
+    text-align: right;
+  }
+  .pupil-directory .pd-stats > .ss-card > .pd-gender-bar {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    height: 4px;
+    max-width: none;
+    margin: 0;
+  }
+  .pupil-directory .pd-stats > .ss-card > .pd-gender-bar + small {
+    grid-row: 4;
+  }
+  .pupil-directory .pd-filters {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .pupil-directory .pd-filters > label {
+    gap: 4px;
+    line-height: 16px;
+  }
+  .settings-design.pupil-directory .pd-filters input,
+  .pupil-directory .pd-filters select {
+    height: 34px;
+    min-height: 34px;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+  .settings-design.pupil-directory .pd-filters .pd-search input {
+    padding-right: 36px;
+  }
+  .pupil-directory .pd-filters .pd-search button {
+    top: 3px;
+    right: 3px;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 5px;
+    align-items: center;
+    justify-content: center;
+  }
+}
+@media screen and (min-width: 1101px) {
+  .pupil-directory .pd-filters {
+    grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  }
+  .pupil-directory .pd-filters > .pd-search {
+    grid-column: auto;
+  }
+}

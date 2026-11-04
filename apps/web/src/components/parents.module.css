@@ -58,3 +58,65 @@
     min-height: 28px;
   }
 }
+
+/* Only directory cards and filters; profile, dialog and table sizes stay separate. */
+@media screen {
+  .workspace > .stats {
+    gap: 12px;
+    margin-bottom: 12px;
+    grid-auto-rows: 1fr;
+    align-items: stretch;
+  }
+  .workspace > .stats > article {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 100px;
+    padding: 14px;
+    overflow-wrap: anywhere;
+  }
+  .workspace > .stats > article > span {
+    margin-bottom: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .workspace > .stats > article > div {
+    gap: 8px;
+    min-width: 0;
+  }
+  .workspace > .stats > article strong {
+    font-size: 28px;
+    line-height: 32px;
+  }
+  .workspace > .stats > article > small {
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .workspace > .stats .textButton {
+    font-size: 12px;
+  }
+  .workspace .list > .filters {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .workspace .list > .filters :is(input, select) {
+    height: 34px;
+    min-height: 34px;
+    margin: 0;
+    padding: 6px 10px;
+    font-size: 12px !important;
+    line-height: 20px;
+  }
+  .workspace .list > .quick {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .workspace .list > .quick button {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+}
