@@ -21,6 +21,7 @@
 .gd-workspace .gd-filters input:not([type=file]):not([type=color]),
 .gd-workspace .gd-filters select,
 .gd-workspace .gd-header select,
+.gd-workspace > .gd-header .ss-secondary,
 .gd-workspace .gd-quick button {
   min-height: 34px;
   padding: 6px 10px;
@@ -37,3 +38,8 @@
 .gd-workspace .gd-table .gd-row-title small { font-size: 10px; line-height: 13px; }
 .gd-workspace .gd-table .gd-teacher { min-height: 28px; padding: 4px 8px !important; font-size: 11px !important; }
 .gd-workspace .gd-table .gd-status { font-size: 11px; padding: 3px 8px; }
+.gd-workspace .gd-pagination { gap: 8px; margin: 12px 0 0; padding-top: 12px; font-size: 12px; flex-wrap: wrap; }
+.gd-workspace .gd-pagination label { gap: 8px; font-size: 12px; }
+.gd-workspace .gd-pagination .ss-secondary,
+.gd-workspace .gd-pagination label select { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; margin: 0; }
+.gd-workspace .gd-pagination label select { width: auto; }

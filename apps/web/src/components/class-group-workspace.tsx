@@ -59,7 +59,7 @@ export function ClassGroupWorkspace(){
      <div ref={scroll} className="cg-matrix-scroll" tabIndex={0} role="region" aria-label="Sinflar va fanlar jadvali" onScroll={updateEdges} style={{'--cg-columns':shown.length} as CSSProperties}>
       <table className="cg-matrix"><colgroup><col className="cg-class-col"/>{shown.map(s=><col key={s.id}/>)}</colgroup><thead><tr><th scope="col">Sinf</th>{shown.map(s=><th scope="col" key={s.id} title={s.name}><span>{s.name}</span></th>)}</tr></thead>
        <tbody>{meta.classes.filter(c=>!grade||c.grade===Number(grade)).filter(c=>filter==='ALL'||shown.some(s=>state(cell(c.id,s.id))===filter)).map(c=><tr key={c.id}>
-        <th scope="row"><strong>{c.code}</strong><span> · {c.pupils} o‘quvchi</span></th>
+        <th scope="row"><strong>{c.code}</strong><span>{c.pupils} o‘quvchi</span></th>
         {shown.map(s=>{const v=cell(c.id,s.id),status=state(v),reserved=blocked(v);return <td key={s.id}><button className={'cg-cell '+status.toLowerCase()+(reserved?' cg-reserved':'')} disabled={loading||(!v&&locked)} onClick={()=>reserved?setReservation(v!):v?.schemeId?setSchemeId(v.schemeId):setBulk({classId:c.id,subjectId:s.id})}>
          {reserved?<><strong>{planTitle(v!)}</strong><span>Tafsilotlarni ko‘rish →</span></>:status==='UNSPLIT'?<strong>+ Bo‘lish</strong>:<><strong>{v!.groups} guruh · {v!.unassigned?v!.unassigned+' ta biriktirilmagan':v!.assigned+' / '+c.pupils}</strong><span>{v!.missingTeacher?'O‘qituvchi tanlanmagan':v!.teachers.join(', ')||'O‘quvchilar biriktirilgan'}</span></>}
         </button></td>})}
