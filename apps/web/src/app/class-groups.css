@@ -12,3 +12,36 @@
 
 /* Keep the shared dialog caption independent of each workspace's paragraph color. */
 .cg-dialog.cg-subject-dialog>.ss-help{color:#7183a1}
+
+/* Compact summary and matrix sizing; dialogs keep their existing layout. */
+.cg-workspace > .cg-header { gap: 12px; margin-bottom: 16px; }
+.cg-workspace > .cg-header h1 { font-size: 28px; }
+.cg-workspace .cg-stats { gap: 12px; margin-bottom: 12px; grid-auto-rows: 1fr; align-items: stretch; }
+.cg-workspace .cg-stat { min-height: 100px; padding: 14px !important; display: block; }
+.cg-workspace .cg-stat p { font-size: 12px; margin: 0 0 8px; }
+.cg-workspace .cg-stat strong { font-size: 28px; line-height: 1.2; }
+.cg-workspace .cg-matrix-card { padding: 16px !important; }
+.cg-workspace .cg-matrix-toolbar { gap: 12px; margin-bottom: 12px; }
+.cg-workspace .cg-matrix-toolbar h2 { font-size: 16px; }
+.cg-workspace .cg-actions { gap: 8px; }
+.cg-workspace .cg-actions select,
+.cg-workspace .cg-filter button,
+.cg-workspace .cg-view-toolbar .ss-secondary {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 20px;
+  margin: 0;
+}
+.cg-workspace .cg-view-toolbar { margin-bottom: 10px; }
+.cg-workspace table.cg-matrix thead th { height: 32px; padding: 6px 8px; font-size: 11px; }
+.cg-workspace table.cg-matrix thead th > span { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.cg-workspace table.cg-matrix tbody th,
+.cg-workspace table.cg-matrix tbody td { height: 50px; padding: 3px; }
+.cg-workspace table.cg-matrix th[scope=row] { font-size: 10px; }
+.cg-workspace table.cg-matrix th[scope=row] strong { font-size: 13px; }
+.cg-workspace .cg-cell { min-height: 44px; padding: 5px 8px; gap: 2px; }
+.cg-workspace .cg-cell strong { font-size: 11px; }
+.cg-workspace .cg-cell span,
+.cg-workspace .cg-cell.cg-reserved span { font-size: 10px; }
+.cg-workspace .cg-legend { gap: 12px; padding-top: 12px; margin-top: 12px; }
