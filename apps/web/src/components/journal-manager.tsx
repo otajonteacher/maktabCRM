@@ -42,6 +42,10 @@ const today = () =>
   }).format(new Date());
 const short = (v: string) => v.slice(8, 10) + "." + v.slice(5, 7);
 const monthNames = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+const subjectTitleLines = (name: string) => {
+  const words = name.trim().split(/\s+/), middle = Math.ceil(words.length / 2);
+  return words.length > 1 ? [words.slice(0, middle).join(' '), words.slice(middle).join(' ')] : words;
+};
 const scoreClass = (v: number | null | undefined) =>
   v == null
     ? s.empty
@@ -1032,7 +1036,15 @@ function ElectronicJournal() {
               tabIndex={0}
               aria-label="Sinf chorak natijalari"
             >
-              <table className={s.classTable}>
+              <table className={s.classTable} style={{ minWidth: 406 + sheet.subjects.length * 51 }}>
+                <colgroup>
+                  <col className={s.classIndexColumn}/>
+                  <col className={s.classNameColumn}/>
+                  {sheet.subjects.map(x => <col key={x.id} className={s.classSubjectColumn}/>)}
+                  <col className={s.classAverageColumn}/>
+                  <col className={s.classAttendanceColumn}/>
+                  <col className={s.classRankColumn}/>
+                </colgroup>
                 <thead>
                   <tr>
                     <th>№</th>
@@ -1040,11 +1052,15 @@ function ElectronicJournal() {
                     {sheet.subjects.map((x) => (
                       <th key={x.id}>
                         <button
-                          className={s.columnButton}
+                          className={s.columnButton + ' ' + s.subjectHeading}
+                          aria-label={x.name}
+                          title={x.name}
                           onClick={() => subjectFromClass(x.id)}
                           disabled={!x.graded}
                         >
-                          {x.name}
+                          <span className={s.subjectLabel} aria-hidden="true">
+                            {subjectTitleLines(x.name).map((line, i) => <span key={i}>{line}</span>)}
+                          </span>
                         </button>
                       </th>
                     ))}
@@ -1134,7 +1150,14 @@ function ElectronicJournal() {
             </button>
           </div>
           <div className={s.scroll}>
-            <table>
+            <table className={s.lessonTable}>
+              <colgroup>
+                <col className={s.lessonDateColumn}/>
+                <col className={s.lessonTeacherColumn}/>
+                <col className={s.lessonTopicColumn}/>
+                <col className={s.lessonHomeworkColumn}/>
+                <col className={s.lessonActionColumn}/>
+              </colgroup>
               <thead>
                 <tr>
                   <th>Sana · dars</th>
