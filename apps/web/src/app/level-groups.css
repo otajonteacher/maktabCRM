@@ -35,6 +35,9 @@
 .lg-workspace .lg-card footer { gap: 12px; flex-wrap: wrap; margin: 0; }
 .lg-workspace .lg-card .lg-level-chips { gap: 6px; }
 .lg-workspace .lg-card .lg-level-chips > span { font-size: 11px; padding: 5px 8px; }
+.lg-workspace .lg-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 100%; margin-left: auto; }
+.lg-workspace .lg-card-actions .ss-primary,
+.lg-workspace .lg-card-actions .ss-secondary { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; margin: 0; }
 
 /* Only the level creation dialog uses these compact form dimensions. */
 .academic-dialog.lg-dialog.lg-create { width: min(920px, calc(100vw - 24px)); padding: 20px !important; font-size: 12px; }
@@ -83,4 +86,74 @@
 @media (max-width: 600px) {
   .academic-dialog.lg-dialog.lg-create { padding: 16px !important; }
   .academic-dialog.lg-dialog.lg-create .lg-two { gap: 0; }
+}
+
+/* Compact the opened level board; overview cards keep their existing density. */
+.lg-board-workspace > .cg-link { font-size: 12px; }
+.lg-board-workspace > .lg-heading { align-items: flex-start; }
+.lg-board-workspace > .lg-heading h1 { overflow-wrap: anywhere; }
+.lg-board-workspace > .lg-heading p { font-size: 12px; }
+.lg-board-workspace > .lg-heading > div:last-child { gap: 8px; flex-wrap: wrap; }
+.lg-board-workspace > .lg-heading .ss-primary,
+.lg-board-workspace > .lg-heading .ss-secondary,
+.lg-board-workspace .lg-board-filters input:not([type=file]):not([type=color]),
+.lg-board-workspace .lg-board-filters .lg-choices button,
+.lg-board-workspace .lg-unassigned > .ss-primary,
+.lg-board-workspace .lg-selected button,
+.lg-board-workspace .lg-add-group {
+  min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+}
+.lg-board-workspace > .lg-heading .ss-icon { width: 34px; height: 34px; min-height: 34px; padding: 6px; }
+.lg-board-workspace .lg-badge { font-size: 11px; padding: 3px 8px; }
+.lg-board-workspace .lg-pool-strip { gap: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 12px; }
+.lg-board-workspace .lg-pool-strip span { font-size: 11px; }
+.lg-board-workspace .lg-board-filters { padding: 12px 14px; margin-bottom: 12px; gap: 8px; }
+.lg-board-workspace .lg-board-filters small { font-size: 11px; }
+.lg-board-workspace .lg-columns { gap: 12px; }
+.lg-board-workspace .lg-column { padding: 14px 12px; }
+.lg-board-workspace .lg-column h2 { min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.lg-board-workspace .lg-column header .lg-badge { flex-shrink: 0; }
+.lg-board-workspace .lg-column .lg-progress { height: 6px; margin: 10px 0; }
+.lg-board-workspace .lg-column .lg-level-chips button { font-size: 11px; line-height: 16px; padding: 4px 6px; }
+.lg-board-workspace .lg-teacher-list { min-height: 0; margin: 8px 0 10px; font-size: 11px; }
+.lg-board-workspace .lg-pupil { min-height: 40px; padding: 5px 0; gap: 6px; }
+.lg-board-workspace .lg-pupil-name { min-width: 0; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.lg-board-workspace .lg-class-tag { font-size: 10px; padding: 3px 5px; }
+.lg-board-workspace .lg-move { width: 28px; height: 28px; }
+.lg-board-workspace .lg-unassigned > p { font-size: 12px; margin: 8px 0 12px; }
+.lg-board-workspace .lg-unassigned > .ss-primary { margin-top: 12px; }
+.lg-board-workspace .lg-selected { padding: 12px 14px; margin: 12px 0; gap: 12px; }
+.lg-board-workspace .lg-selected strong { font-size: 12px; }
+.lg-board-workspace .lg-note { font-size: 12px; margin: 16px 0; }
+.lg-board-workspace .academic-dialog.lg-dialog { padding: 20px !important; font-size: 12px; }
+.lg-board-workspace .academic-dialog.lg-dialog > .card-heading h2 { font-size: 20px; }
+.lg-board-workspace .lg-dialog label { font-size: 12px; margin: 10px 0; }
+.lg-board-workspace .lg-dialog input:not([type=checkbox]):not([type=file]):not([type=color]),
+.lg-board-workspace .lg-dialog select,
+.lg-board-workspace .lg-dialog .ss-primary,
+.lg-board-workspace .lg-dialog .ss-secondary,
+.lg-board-workspace .lg-dialog .lg-choices button {
+  min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+}
+.lg-board-workspace .lg-dialog .lg-step { font-size: 14px; margin: 16px 0 10px; }
+.lg-board-workspace .lg-dialog .lg-result { padding: 14px; margin-top: 16px; }
+.lg-board-workspace .lg-dialog .lg-result h3 { font-size: 14px; }
+.lg-board-workspace .lg-dialog .lg-result p { font-size: 12px; }
+.lg-board-workspace .lg-dialog .lg-level-inputs input { padding: 6px 8px !important; }
+.lg-board-workspace .lg-dialog .lg-level-inputs label { margin: 0; }
+.lg-board-workspace .lg-dialog .lg-level-inputs label input { padding: 6px 4px !important; }
+.lg-board-workspace .lg-dialog footer { gap: 8px; margin: 16px 0 0; padding-top: 12px; }
+.lg-board-workspace .lg-import { padding: 16px; margin-top: 16px; }
+.lg-board-workspace .lg-import h2 { font-size: 20px; }
+.lg-board-workspace .lg-import :is(.ss-primary, .ss-secondary, input:not([type=file])) { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+.lg-board-workspace .lg-import input:not([type=file]):not([type=color]) { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+.lg-board-workspace .lg-import table { font-size: 11px; }
+.lg-board-workspace .lg-import th { height: 28px; padding: 5px 6px; font-size: 11px; }
+.lg-board-workspace .lg-import td { height: 44px; padding: 5px 6px; }
+@media (max-width: 1200px) {
+  .lg-board-workspace > .lg-heading { flex-direction: column; }
+  .lg-board-workspace > .lg-heading > div { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .lg-board-workspace .academic-dialog.lg-dialog { padding: 16px !important; }
 }
