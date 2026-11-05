@@ -1184,3 +1184,52 @@
   .summaryColumn { width: 36px; }
   .printCaption { display: table-caption; text-align: left; font-size: 11px; padding: 0 0 8px; }
 }
+
+/* Keep each subject above its square result cell, with long names on separate vertical lines. */
+.classIndexColumn { width: 36px; }
+.classNameColumn { width: 176px; }
+.classSubjectColumn { width: 48px; }
+.classAverageColumn { width: 64px; }
+.classAttendanceColumn { width: 72px; }
+.classRankColumn { width: 40px; }
+.workspace .classTable { min-width: 0; table-layout: fixed; }
+.workspace .classTable th { vertical-align: bottom; }
+.workspace .classTable .subjectHeading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  padding: 6px 0;
+}
+.subjectLabel {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  line-height: 1.3;
+  text-align: left;
+}
+.subjectLabel > span { display: block; }
+.workspace .classTable .grade {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  margin-inline: auto;
+}
+
+/* Identical alignment and column geometry for lesson labels and values. */
+.lessonDateColumn { width: 88px; }
+.lessonTeacherColumn { width: 25%; }
+.lessonTopicColumn { width: 27%; }
+.lessonHomeworkColumn { width: auto; }
+.lessonActionColumn { width: 104px; }
+.workspace .lessonTable { min-width: 640px; table-layout: fixed; }
+.workspace .lessonTable th, .workspace .lessonTable td { text-align: left; padding: 5px 8px; }
+.workspace .lessonTable th:last-child, .workspace .lessonTable td:last-child { text-align: center; }
+.workspace .lessonTable td { overflow-wrap: anywhere; }
+@media print {
+  .workspace .classTable { width: 100% !important; }
+  .workspace .classTable .grade { width: 28px; height: 28px; min-height: 28px; }
+  .workspace .lessonTable { min-width: 0; }
+}
