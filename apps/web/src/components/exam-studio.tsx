@@ -425,7 +425,7 @@ export function ExamStudioManager({
   if (catalog && !catalog.canCreate) return <>{fallback}</>;
   return (
     <div
-      className={`${s.studio} ${s.referenceList} ${view === "questions" ? s.referenceBank : ""} ${view === "results" || selected ? s.referenceResults : ""} ${selected ? s.referenceDetail : ""}`}
+      className={`${s.studio} ${s.compact} ${s.referenceList} ${view === "questions" ? s.referenceBank : ""} ${view === "results" || selected ? s.referenceResults : ""} ${selected ? s.referenceDetail : ""}`}
     >
       <div className={s.breadcrumb}>
         <Link href="/dashboard/exams">Imtihonlar</Link>
@@ -1271,7 +1271,7 @@ export function ExamStudioManager({
                 <div className={s.tableWrap}>
                   <table className={s.bankTable}>
                     <colgroup>
-                      {[2, 8, 37, 12, 8, 4, 12, 15, 2].map((width, i) => (
+                      {[3, 8, 33, 11, 9, 5, 11, 16, 4].map((width, i) => (
                         <col key={i} style={{ width: width + "%" }} />
                       ))}
                     </colgroup>
@@ -1758,17 +1758,17 @@ export function ExamStudioManager({
                     <table className={s.listTable}>
                       {view === "list" && (
                         <colgroup>
-                          {[36.3, 9.4, 6.9, 11.8, 6.5, 7.3, 7.3, 12.9, 1.6].map(
+                          {[22, 12, 6, 13, 7, 7, 9, 20, 4].map(
                             (width, i) => (
-                              <col key={i} style={{ width: width + "%" }} />
+                              <col key={i} style={{ width: i === 0 ? 200 : width + "%" }} />
                             ),
                           )}
                         </colgroup>
                       )}
                       {view === "results" && (
                         <colgroup>
-                          {[31, 7.3, 5.8, 8.6, 6.5, 7, 26.8, 7].map((w, i) => (
-                            <col key={i} style={{ width: w + "%" }} />
+                          {[24, 8, 7, 10, 8, 9, 26, 8].map((w, i) => (
+                            <col key={i} style={{ width: i === 0 ? 200 : w + "%" }} />
                           ))}
                         </colgroup>
                       )}

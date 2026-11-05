@@ -46,7 +46,7 @@ export function StudioDialog({
     <dialog
       ref={ref}
       aria-labelledby={heading.current}
-      className={`${s.dialog} ${exam || question ? s.referenceDialog : ""} ${question ? s.referenceQuestionDialog : ""}`}
+      className={`${s.dialog} ${s.compactDialog} ${exam || question ? s.referenceDialog : ""} ${question ? s.referenceQuestionDialog : ""}`}
       onCancel={(ev) => {
         ev.preventDefault();
         close();
