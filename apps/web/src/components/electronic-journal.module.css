@@ -1048,3 +1048,139 @@
 }
 
 .classTable .columnButton { text-transform: uppercase; }
+
+/* Compact electronic journal only; print keeps its own sizing below. */
+@media screen {
+  .workspace { font-size: 12px; padding: 4px 0 24px; }
+  .workspace h1 { font-size: 28px; }
+  .workspace h2 { font-size: 16px; }
+  .workspace h3 { font-size: 14px; }
+  .header { gap: 12px; margin-bottom: 16px; }
+  .breadcrumb { font-size: 12px; }
+  .breadcrumbRow { margin-bottom: 10px; }
+  .actions, .toolbarEnd { gap: 8px; }
+  .workspace button, .workspace select, .workspace input:not([type="checkbox"]),
+  .dialog button, .dialog select, .dialog input:not([type="checkbox"]) {
+    min-height: 34px; padding: 7px 10px; font-size: 12px; line-height: 18px;
+  }
+  .workspace textarea, .dialog textarea { font-size: 12px; padding: 8px 10px; }
+  .workspace .header .actions button { padding: 7px 10px; font-size: 12px; }
+  .workspace .toolbar select, .workspace .toolbar select:first-of-type { font-size: 12px !important; padding: 7px 10px; }
+  .toolbar { padding: 12px 14px; gap: 8px; margin-bottom: 12px; border-radius: 20px; }
+  .toolbar > .muted { font-size: 11px; overflow-wrap: anywhere; }
+  .tabs { gap: 22px; margin-bottom: 16px; }
+  .workspace .tabs button { padding: 9px 4px; font-size: 14px; }
+  .card { padding: 16px; margin-bottom: 12px; }
+  .cardTitle { gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .cardTitle > * { min-width: 0; max-width: 100%; }
+  .legend { font-size: 11px; }
+  .pill { font-size: 11px; padding: 4px 8px; }
+  .workspace th { height: 30px; font-size: 11px; padding: 4px; }
+  .workspace td { height: 40px; padding: 4px; font-size: 11px; overflow-wrap: anywhere; }
+  .workspace .gradeTable { table-layout: fixed; border-spacing: 3px; }
+  .workspace .gradeTable td { height: 30px; padding: 0; }
+  .nameColumn { width: 176px; }
+  .dayColumn { width: 34px; }
+  .summaryColumn { width: 64px; }
+  .gradeTable th:first-child, .gradeTable td:first-child { width: 176px; padding-right: 8px; }
+  .gradeTable td:first-child { overflow-wrap: anywhere; }
+  .workspace .columnButton { min-height: 30px; padding: 0; font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; }
+  .emptyDate { display: block; font-size: 10px; line-height: 1.35; }
+  .workspace .gradeTable th { padding: 0; }
+  .workspace .grade { height: 30px; min-height: 30px; padding: 0; font-size: 11px; border-radius: 7px; }
+  .workspace .classTable { min-width: 760px; border-spacing: 3px; }
+  .workspace .classTable th:nth-child(2), .workspace .classTable td:nth-child(2) { width: 176px; }
+  .workspace .classTable td { height: 40px; }
+  .workspace .classTable .grade { height: 34px; min-height: 34px; }
+  .workspace .moreButton { padding: 0; min-height: 28px; font-size: 11px; }
+  .more { padding: 10px 0 0; font-size: 11px; }
+  .threeCards { gap: 12px; }
+  .threeCards h2 { margin-bottom: 10px; }
+  .fieldBox { padding: 10px; margin-bottom: 8px; }
+  .fieldBox small { font-size: 11px; }
+  .bigNumber { font-size: 24px; }
+  .workspace .textButton { min-height: 28px; padding: 4px 0; font-size: 12px; }
+  .notice { padding: 10px; font-size: 12px; }
+  .stats { gap: 12px; margin-bottom: 12px; align-items: stretch; grid-auto-rows: 1fr; }
+  .stat { min-width: 0; min-height: 100px; padding: 14px; }
+  .stat p { font-size: 12px; margin-bottom: 6px; }
+  .stat > strong { font-size: 28px; }
+  .stat .statDetail { margin-top: 6px; font-size: 11px; overflow-wrap: anywhere; }
+  .policyColumns { gap: 12px; }
+  .policyColumns h2 { margin-bottom: 12px; }
+  .policyColumns th { font-size: 11px; padding: 5px 0; }
+  .policyColumns td { height: 40px; padding: 8px 0; font-size: 11px; }
+  .policyColumns .card > .muted { font-size: 12px; margin-top: 10px; }
+  .policyColumns .textButton { min-height: 28px; font-size: inherit; }
+  .policyContext { margin: -4px 0 16px; font-size: 12px; }
+  .policyContext .policyMeta { padding: 14px; }
+  .policyMeta { gap: 10px; margin-bottom: 12px; }
+  .twoFields { gap: 10px; margin-bottom: 12px; }
+  .twoFields label { font-size: 12px; gap: 6px; }
+  .workspace .weightBar { height: 34px; padding: 0; }
+  .weightBar span { font-size: 11px; }
+  .weightsInputs { flex-wrap: wrap; gap: 8px; }
+  .weightsInputs label { font-size: 11px; }
+  .workspace .weightsInputs input { padding: 6px; }
+  .formula { padding: 12px; font-size: 12px; }
+  .rule { padding: 10px 0; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+  .rule small { font-size: 11px; }
+  .rule label { font-size: 12px; }
+  .workspace .numberPill { font-size: 12px; padding: 4px 8px; }
+  .workspace .numberPill input { min-height: 24px; padding: 0; }
+  .workspace .switch { min-height: 22px; height: 22px; padding: 0; }
+  .workspace footer { font-size: 11px; }
+  .dialog, .wideDialog { font-size: 12px; padding: 20px; }
+  .dialog > :global(.card-heading), .wideDialog > :global(.card-heading) { margin-bottom: 14px; }
+  .dialog > :global(.card-heading) h2, .wideDialog > :global(.card-heading) h2 { font-size: 20px; }
+  .dialog form { gap: 12px; }
+  .dialog label { gap: 6px; font-size: 12px; }
+  .dialog textarea { min-height: 70px; }
+  .lessonPicker { gap: 8px; margin-top: 12px; }
+  .lessonPicker button { padding: 10px; }
+  .lessonPicker span { font-size: 11px; }
+  .editor { padding: 20px !important; font-size: 12px; }
+  .editor > :global(.card-heading) { top: -20px; padding-bottom: 12px; }
+  .editor > :global(.card-heading) h2 { font-size: 20px; }
+  .editor :global(.journal-editor-meta), .editor label { font-size: 12px; }
+  .editor :global(.journal-fieldset) { gap: 12px; }
+  .editor :global(.journal-work-row) { gap: 8px; align-items: end; }
+  .editor input:not([type="checkbox"]), .editor select, .editor :global(.button) { min-height: 34px; padding: 7px 10px; font-size: 12px; }
+  .editor textarea { min-height: 64px; padding: 8px 10px; font-size: 12px; }
+  .editor :global(.journal-grade-row) { min-height: 44px; padding: 5px 0; }
+  .editor :global(.journal-grade-row) strong { font-size: 11px; }
+  .editor :global(.journal-grade-row) input, .editor :global(.journal-grade-row) select { font-size: 11px; padding: 6px; }
+  .editor :global(.journal-grade-row) :global(.icon-button) { min-height: 28px; height: 28px; width: 28px; padding: 0; }
+  .editor :global(.journal-savebar) { bottom: -20px; padding: 10px 0; }
+  .editor :global(.journal-inset) { padding: 12px; gap: 10px; }
+  .editor :global(.journal-inset) h3 { font-size: 14px; }
+  .editor :global(.journal-grant-section), .editor :global(.journal-history) { padding-top: 12px; margin-top: 12px; }
+  .editor :global(.pagination) { font-size: 11px; }
+}
+@media screen and (max-width: 600px) {
+  .workspace { padding-inline: 0; }
+  .workspace h1 { font-size: 28px; }
+  .workspace .toolbar select { max-width: 100%; }
+  .toolbarEnd { width: 100%; }
+  .toolbarEnd button { flex: 1; }
+  .header .actions { margin-top: 12px; }
+  .tabs { gap: 16px; }
+  .card, .dialog, .wideDialog { padding: 14px; }
+  .stat { padding: 14px; }
+  .editor { padding: 16px !important; }
+  .editor > :global(.card-heading) { top: -16px; }
+  .editor :global(.journal-grade-row) { grid-template-columns: minmax(85px, 1fr) 84px 44px 28px; gap: 5px; }
+  .editor :global(.journal-grade-row) select { padding: 6px 2px; }
+  .editor :global(.journal-savebar) { bottom: -16px; }
+}
+.printCaption { display: none; }
+@media print {
+  .monthCard { break-inside: auto; }
+  .monthCard tr { break-inside: avoid; }
+  .monthCard .legend, .monthCard .pill { font-size: 8px; }
+  .monthCard .pill { padding: 2px 4px; }
+  .workspace .gradeTable th, .workspace .columnButton, .emptyDate { font-size: 8px; }
+  .nameColumn { width: 120px; }
+  .summaryColumn { width: 36px; }
+  .printCaption { display: table-caption; text-align: left; font-size: 11px; padding: 0 0 8px; }
+}

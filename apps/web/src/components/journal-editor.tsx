@@ -8,6 +8,7 @@ import { actionNames } from '@/lib/audit';
 import { JournalDetail, JournalMark, attendanceNames, journalName, markNames } from '@/lib/journal';
 import { Button } from './button';
 import { Dialog, Pagination } from './student-controls';
+import s from './electronic-journal.module.css';
 type Draft = {
     studentId: string;
     score: string;
@@ -142,7 +143,7 @@ export function JournalEditor({ id, onClose, onSaved, attendanceOnly = false, st
         setBusy(false);
     } }
     const examId=data?.assessments.find(a=>a.id===assessmentId)?.examId;
-    return <Dialog title={attendanceOnly ? 'Dars davomati' : 'Darsni baholash'} className="journal-editor" onClose={() => { if (!busy && mayLeave())
+    return <Dialog title={attendanceOnly ? 'Dars davomati' : 'Darsni baholash'} className={'journal-editor' + (attendanceOnly ? '' : ' ' + s.editor)} onClose={() => { if (!busy && mayLeave())
         onClose(); }}>
   {error && <p role="alert" className="alert error">{error}</p>}{notice && <p role="status" className="alert success">{notice}</p>}
   {!data ? <p className="muted">Dars ma’lumotlari yuklanmoqda…</p> : <>

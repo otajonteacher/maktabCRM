@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { loadJournalGrid } from "@/lib/journal-grid";
+import { journalCalendar, journalMonthRange, journalMonths } from "@/lib/journal-calendar";
 import {
   JournalCatalog,
   JournalGrid,
@@ -40,6 +41,7 @@ const today = () =>
     day: "2-digit",
   }).format(new Date());
 const short = (v: string) => v.slice(8, 10) + "." + v.slice(5, 7);
+const monthNames = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
 const scoreClass = (v: number | null | undefined) =>
   v == null
     ? s.empty
@@ -87,6 +89,7 @@ function ElectronicJournal() {
   const [catalog, setCatalog] = useState<JournalCatalog | null>(null),
     [year, setYear] = useState(""),
     [term, setTerm] = useState(""),
+    [month, setMonth] = useState(""),
     [scope, setScope] = useState(""),
     [tab, setTab] = useState("SUBJECT"),
     [grid, setGrid] = useState<JournalGrid | null>(null),
@@ -116,10 +119,14 @@ function ElectronicJournal() {
     [legacy, setLegacy] = useState(false),
     [visibleRows, setVisibleRows] = useState(10),
     [visibleClassRows, setVisibleClassRows] = useState(12);
+  const activeTerm = catalog?.terms.find(t => t.id === term),
+    months = activeTerm ? journalMonths(activeTerm) : [],
+    selectedMonth = months.includes(month) ? month : months.includes(today().slice(0, 7)) ? today().slice(0, 7) : months.at(-1) || "",
+    range = activeTerm ? journalMonthRange(activeTerm, selectedMonth) : null;
   useEffect(() => {
     setVisibleRows(10);
     setVisibleClassRows(12);
-  }, [year, term, scope, classId, readonlySubject]);
+  }, [year, term, scope, classId, readonlySubject, selectedMonth]);
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
@@ -167,28 +174,16 @@ function ElectronicJournal() {
     return () => c.abort();
   }, [term]);
   useEffect(() => {
-    if (!catalog || !term || (!scope && !(readonlySubject && classId))) return;
+    if (!catalog || !term || !range || (!scope && !(readonlySubject && classId))) return;
     const c = new AbortController();
     setGrid(null);
     setSelected(null);
     setLoading(true);
     setError("");
-    const t = catalog.terms.find((t) => t.id === term);
-    const end =
-        t && t.endDate.slice(0, 10) < today()
-          ? t.endDate.slice(0, 10)
-          : today(),
-      start = new Date(Date.parse(end + "T00:00:00Z") - 61 * 86400000)
-        .toISOString()
-        .slice(0, 10);
     const query = new URLSearchParams({
       termId: term,
       scopeId: scope,
-      from:
-        t && t.startDate.slice(0, 10) > start
-          ? t.startDate.slice(0, 10)
-          : start,
-      to: end,
+      ...range,
     });
     const request =
       readonlySubject && classId
@@ -198,12 +193,11 @@ function ElectronicJournal() {
               termId: term,
               classId,
               subjectId: readonlySubject,
+              month: selectedMonth,
             }),
             signal: c.signal,
           })
-        : t && t.startDate.slice(0, 10) > end
-          ? Promise.resolve(null)
-          : loadJournalGrid(
+        : loadJournalGrid(
               (p) =>
                 api<JournalGrid>("/journal/grid?" + query + "&page=" + p, {
                   signal: c.signal,
@@ -223,7 +217,7 @@ function ElectronicJournal() {
       .catch((e) => !c.signal.aborted && setError(errorText(e)))
       .finally(() => !c.signal.aborted && setLoading(false));
     return () => c.abort();
-  }, [catalog, term, scope, revision, readonlySubject, classId]);
+  }, [catalog, term, scope, revision, readonlySubject, classId, selectedMonth]);
   useEffect(() => {
     if (!term || !classId) return;
     const c = new AbortController();
@@ -254,7 +248,8 @@ function ElectronicJournal() {
         .catch((e) => setError(errorText(e)));
   }, []);
   const selectedScope = catalog?.scopes.find((x) => x.id === scope),
-    columns = grid?.columns.filter((c) => c.date <= today()).slice(-11) || [],
+    columns = grid?.columns.filter(c => c.date.slice(0, 7) === selectedMonth) || [],
+    calendar = journalCalendar(selectedMonth, columns),
     locked = busy || loading;
   function assessment(c: JournalColumn) {
     const list = grid?.assessments.filter((a) => a.lessonId === c.id) || [];
@@ -277,7 +272,7 @@ function ElectronicJournal() {
     );
   }
   async function open(c: JournalColumn, control = false) {
-    if (busy || readonlySubject) return;
+    if (busy || readonlySubject || c.cancelled || c.date > today()) return;
     setBusy(true);
     setError("");
     try {
@@ -383,14 +378,13 @@ function ElectronicJournal() {
           { termId: term, classId },
           "sinf-jurnali.xlsx",
         );
-      else if (grid && scope && !readonlySubject) {
+      else if (grid && scope && range && !readonlySubject) {
         await download(
           "/journal/export",
           {
             termId: term,
             scopeId: scope,
-            from: grid.columns[0]?.date || today(),
-            to: grid.columns.at(-1)?.date || today(),
+            ...range,
             page: 1,
           },
           "fan-jurnali.xlsx",
@@ -642,6 +636,14 @@ function ElectronicJournal() {
             </option>
           ))}
         </select>
+        {tab !== "CLASS" && months.length > 0 && <select
+          aria-label="Jurnal oyi"
+          value={selectedMonth}
+          disabled={busy}
+          onChange={e => { setMonth(e.target.value); setGrid(null); setSelected(null); }}
+        >
+          {months.map(m => <option key={m} value={m}>{monthNames[Number(m.slice(5, 7)) - 1]} {m.slice(0, 4)}</option>)}
+        </select>}
         {tab !== "CLASS" && (
           <span className={s.pill + " " + s.green}>
             {grid?.term.status === "CLOSED" ? "Yopilgan" : "Joriy"}
@@ -685,7 +687,7 @@ function ElectronicJournal() {
       )}
       {tab === "SUBJECT" && grid && (
         <>
-          <section className={s.card}>
+          <section className={s.card + ' ' + s.monthCard}>
             <div className={s.cardTitle}>
               <h2>Baholar jadvali</h2>
               <div className={s.legend}>
@@ -708,16 +710,25 @@ function ElectronicJournal() {
               tabIndex={0}
               aria-label="Fan baholari jadvali"
             >
-              <table className={s.gradeTable}>
+              <table className={s.gradeTable} style={{ minWidth: 176 + calendar.length * 34 + 4 * 64 }}>
+                <caption className={s.printCaption}>{readonlySubject ? `${sheet?.schoolClass.code || ''} · ${sheet?.subjects.find(x => x.id === readonlySubject)?.name || ''}` : `${selectedScope?.name || ''} · ${selectedScope?.subjectName || ''}`} · {monthNames[Number(selectedMonth.slice(5, 7)) - 1]} {selectedMonth.slice(0, 4)}</caption>
+                <colgroup>
+                  <col className={s.nameColumn}/>
+                  {calendar.map(slot => <col key={slot.key} className={s.dayColumn}/>)}
+                  <col span={4} className={s.summaryColumn}/>
+                </colgroup>
                 <thead>
                   <tr>
                     <th>O‘quvchi</th>
-                    {columns.map((c) => {
+                    {calendar.map(({ column: c, key, date }) => {
+                      if (!c) return <th key={key} title={short(date) + ' · Jadvalda dars yo‘q'}><span className={s.emptyDate}>{short(date)}<br/>—</span></th>;
                       const a = assessment(c);
                       return (
                         <th key={c.key}>
                           <button
                             className={s.columnButton}
+                            disabled={c.cancelled || c.date > today()}
+                            title={`${short(c.date)} · ${c.ordinal}-dars · ${a?.name || 'Kunlik'} · ${c.teacherName}`}
                             onClick={() => setSelected({ column: c })}
                           >
                             <span>{short(c.date)}</span>
@@ -729,11 +740,12 @@ function ElectronicJournal() {
                               }
                             >
                               {a?.kind === "CONTROL"
-                                ? "Nazorat"
+                                ? "Naz."
                                 : a?.kind === "FINAL"
-                                  ? "Imtihon"
+                                  ? "Imt."
                                   : "Kunlik"}
                             </span>
+                            {columns.filter(other => other.date === c.date).length > 1 && <small>{c.ordinal}-dars</small>}
                             {c.substitution && <small>Zamena</small>}
                           </button>
                         </th>
@@ -783,7 +795,8 @@ function ElectronicJournal() {
                         <td>
                           <strong>{journalName(p)}</strong>
                         </td>
-                        {columns.map((c) => {
+                        {calendar.map(({ column: c, key, date }) => {
+                          if (!c || c.date > today()) return <td key={key}><span className={s.grade + ' ' + s.empty} aria-label={short(date) + (c ? ' · Kelgusi dars' : ' · Dars yo‘q')}>—</span></td>;
                           const a = assessment(c),
                             m = grid.marks.find(
                               (m) =>
@@ -827,7 +840,7 @@ function ElectronicJournal() {
                                       if (!absent) void edit(c, p);
                                     }
                                   }}
-                                  aria-label={`${journalName(p)}, ${c.date}, ${a?.name || "Kunlik"}, ${code ?? m?.score ?? "bahosiz"}`}
+                                  aria-label={`${journalName(p)}, ${c.date}, ${c.ordinal}-dars, ${a?.name || "Kunlik"}, ${code ?? m?.score ?? "bahosiz"}`}
                                 >
                                   {code ??
                                     (m?.status === "SCORED"
@@ -874,7 +887,7 @@ function ElectronicJournal() {
             </div>
             <p className={s.more}>
               {visibleRows < grid.students.length ? <button className={s.moreButton} onClick={() => setVisibleRows(grid.students.length)}>⋮ yana {grid.students.length - visibleRows} o‘quvchi</button> : `${grid.students.length} o‘quvchi`}
-              {" · oxirgi "}{columns.length} dars ko‘rsatilgan{readonlySubject ? " · Faqat ko‘rish" : ""}
+              {" · "}{monthNames[Number(selectedMonth.slice(5, 7)) - 1]}ning barcha sanalari · {columns.length} ta dars{readonlySubject ? " · Faqat ko‘rish" : ""}
             </p>
             {!columns.length && (
               <p className={s.muted}>
@@ -899,7 +912,7 @@ function ElectronicJournal() {
                 <small>Uy vazifasi</small>
                 <p>{sel?.column.homework || "Uy vazifasi kiritilmagan"}</p>
               </div>
-              {sel && !readonlySubject && (
+              {sel && !readonlySubject && !sel.column.cancelled && sel.column.date <= today() && (
                 <button
                   className={s.textButton}
                   disabled={busy}
@@ -1132,7 +1145,7 @@ function ElectronicJournal() {
                 </tr>
               </thead>
               <tbody>
-                {grid?.columns.map((c) => (
+                {columns.map((c) => (
                   <tr key={c.key}>
                     <td>
                       {short(c.date)} · {c.ordinal}
@@ -1142,7 +1155,7 @@ function ElectronicJournal() {
                     <td>{c.homework || "—"}</td>
                     <td>
                       <button
-                        disabled={busy || !!readonlySubject}
+                        disabled={busy || !!readonlySubject || c.cancelled || c.date > today()}
                         onClick={() => void open(c)}
                       >
                         Ochish →
@@ -1153,6 +1166,7 @@ function ElectronicJournal() {
               </tbody>
             </table>
           </div>
+          {!columns.length && !loading && <p className={s.muted}>Tanlangan oyda dars yozuvlari yo‘q.</p>}
         </section>
       )}
       {!loading &&

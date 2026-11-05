@@ -13,7 +13,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { Response } from "express";
-import { IsUUID } from "class-validator";
+import { IsUUID, IsOptional, Matches } from "class-validator";
 import { Authenticated, AuthRequest } from "./security";
 import { JournalService } from "./journal";
 import { JournalQuery, SchoolJournalPolicyBody } from "./journal-dto";
@@ -34,6 +34,7 @@ class ClassJournalBody {
 }
 class ClassSubjectBody extends ClassJournalBody {
   @IsUUID() subjectId!: string;
+  @IsOptional() @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) month?: string;
 }
 @Injectable()
 export class JournalWorkspaceService {
@@ -437,9 +438,20 @@ export class JournalWorkspaceService {
         !(await tx.subject.count({ where: { id: b.subjectId, schoolId: sid } }))
       )
         throw new NotFoundException();
+      let monthWindow = Prisma.empty;
+      if (b.month) {
+        const first = dateOnly(b.month + '-01'), last = new Date(first);
+        last.setUTCMonth(last.getUTCMonth() + 1);
+        last.setUTCDate(0);
+        const from = new Date(Math.max(first.getTime(), term.startDate.getTime())),
+          to = new Date(Math.min(last.getTime(), term.endDate.getTime()));
+        if (from > to) throw new JournalError('JOURNAL_LIMIT', 400);
+        monthWindow = Prisma.sql`AND l.date >= ${from} AND l.date <= ${to}`;
+      }
       const relevant = await tx.$queryRaw<
         { id: string }[]
-      >`SELECT l.id FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."termId"=${term.id}::uuid AND l."subjectId"=${b.subjectId}::uuid AND NOT l.cancelled AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."lessonId"=l.id AND p."schoolId"=l."schoolId" AND p."classId"=${b.classId}::uuid) ORDER BY l.date DESC,l.ordinal DESC,l.id LIMIT 11`;
+      >`SELECT l.id FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."termId"=${term.id}::uuid AND l."subjectId"=${b.subjectId}::uuid AND NOT l.cancelled ${monthWindow} AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."lessonId"=l.id AND p."schoolId"=l."schoolId" AND p."classId"=${b.classId}::uuid) ORDER BY l.date DESC,l.ordinal DESC,l.id LIMIT ${b.month ? 301 : 11}`;
+      if (relevant.length > 300) throw new JournalError('JOURNAL_LIMIT', 413);
       const lessons = await tx.journalLesson.findMany({
         where: { schoolId: sid, id: { in: relevant.map((l) => l.id) } },
         orderBy: [{ date: "desc" }, { ordinal: "desc" }],

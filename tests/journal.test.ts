@@ -668,6 +668,32 @@ describe('electronic journal workspace: weighted terms and scoped class views',(
   const view=await f.teacherAgent.send('/journal-workspace/class-subject','POST',{classId:f.classes[0].id,termId:f.term.id,subjectId:f.subject.id});expect(view.status).toBe(201);expect(view.data.readonly).toBe(true);expect(view.data.marks.every((m:any)=>m.comment==='')).toBe(true);expect(view.data.columns.every((c:any)=>c.quickEditable===false)).toBe(true);
   const file=await f.teacherAgent.send('/journal-workspace/class/export','POST',{classId:f.classes[0].id,termId:f.term.id});expect(file.status,JSON.stringify(file.data)).toBe(201);expect(file.data.subarray(0,2).toString()).toBe('PK');expect(file.headers.get('cache-control')).toBe('no-store');
  });
+ it('returns all monthly homeroom subject lessons without widening class access or exposing private comments',async()=>{
+  const f=fixture;await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:f.teacher.id}});
+  const detail=await open();expect((await f.a.send('/journal/lessons/'+detail.lesson.id+'/save','POST',saveBody(detail))).status).toBe(201);
+  const original=await fixtures.journalLesson.findUniqueOrThrow({where:{id:detail.lesson.id}}), parts=await fixtures.journalParticipant.findMany({where:{lessonId:original.id}});
+  const byMonth=new Map<string,string[]>();
+  for(let i=0;i<30;i++){const date=day(add(f.d,i));if(date===f.d)continue;const month=date.slice(0,7);byMonth.set(month,[...(byMonth.get(month)||[]),date]);}
+  const [month,dates]=[...byMonth].sort((a,b)=>b[1].length-a[1].length)[0];
+  for(const date of dates.slice(0,13)){
+   const lesson=await fixtures.journalLesson.create({data:{...original,id:randomUUID(),date:add(date,0)}});
+   await fixtures.journalParticipant.createMany({data:parts.map((p:any)=>({...p,lessonId:lesson.id}))});
+  }
+  const body={classId:f.classes[0].id,termId:f.term.id,subjectId:f.subject.id,month};
+  const view=await f.teacherAgent.send('/journal-workspace/class-subject','POST',body);
+  expect(view.status,JSON.stringify(view.data)).toBe(201);expect(view.data.columns.length).toBeGreaterThanOrEqual(13);
+  expect(view.data.columns.every((c:any)=>c.date.startsWith(month)&&!c.quickEditable)).toBe(true);
+  expect(view.data.students.some((p:any)=>p.id===f.students[2].id)).toBe(false);
+  expect(view.data.marks.every((m:any)=>m.comment===''&&m.authorId==='')).toBe(true);
+  expect(view.data.access.correct).toBe(false);expect(view.data.readonly).toBe(true);
+  const legacy=await f.teacherAgent.send('/journal-workspace/class-subject','POST',{...body,month:undefined});expect(legacy.status).toBe(201);expect(legacy.data.columns).toHaveLength(11);
+  for(const month of ['2026-13','2026-2','1900-01'])expect((await f.teacherAgent.send('/journal-workspace/class-subject','POST',{...body,month})).status).toBe(400);
+  expect((await f.teacherAgent.send('/journal-workspace/class-subject','POST',{...body,classId:f.classes[1].id})).status).toBe(404);
+  expect((await f.teacherAgent.send('/journal-workspace/class-subject','POST',{...body,subjectId:randomUUID()})).status).toBe(404);
+  for(const a of [new Agent(),f.parent,f.student,f.accountant]){if(!a.csrf)await a.prepare();expect([401,403]).toContain((await a.send('/journal-workspace/class-subject','POST',body)).status);}
+  const privateMonth=await f.teacherAgent.send('/journal-workspace/class-subject','POST',{...body,month:f.d.slice(0,7)});
+  expect(privateMonth.status).toBe(201);expect(privateMonth.data.marks.find((m:any)=>m.studentId===f.students[0].id)).toMatchObject({score:80,comment:'',authorId:''});
+ });
  it('honors guardian grade preferences in both outbox and inbox',async()=>{
   const f=fixture;
   await f.parent.prepare();const b={sourceId:f.source.id,date:f.d,studentId:f.students[0].id,score:81,version:-1};const saved=await f.teacherAgent.send('/journal/marks/quick','POST',b);expect(saved.status).toBe(201);
