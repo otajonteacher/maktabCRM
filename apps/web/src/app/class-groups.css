@@ -51,3 +51,65 @@
 .cg-workspace .cg-cell span,
 .cg-workspace .cg-cell.cg-reserved span { font-size: 10px; }
 .cg-workspace .cg-legend { gap: 12px; padding-top: 12px; margin-top: 12px; }
+
+/* Compact opened class groups without changing the subject matrix. */
+.cg-board-workspace > .cg-header h1 { overflow-wrap: anywhere; }
+.cg-board-workspace .cg-header .cg-link { font-size: 12px; }
+.cg-board-workspace .cg-header p { margin: 6px 0 0; font-size: 12px; }
+.cg-board-workspace .cg-header .student-export-button { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+.cg-board-workspace .cg-capacity { padding: 14px 16px !important; margin-bottom: 12px; gap: 12px; }
+.cg-board-workspace .cg-capacity > strong { font-size: 14px; }
+.cg-board-workspace .cg-capacity .ss-help { margin: 0; font-size: 11px; }
+.cg-board-workspace .cg-board { gap: 12px; }
+.cg-board-workspace .cg-column { padding: 14px !important; }
+.cg-board-workspace .cg-column-heading { gap: 8px; margin-bottom: 10px; }
+.cg-board-workspace .cg-column-heading h2 { font-size: 16px; }
+.cg-board-workspace .cg-column-heading .gd-more summary { font-size: 11px; }
+.cg-board-workspace .cg-column .ss-tag { font-size: 11px; padding: 3px 8px; }
+.cg-board-workspace .cg-column progress { height: 8px; margin-bottom: 10px; }
+.cg-board-workspace .cg-column select,
+.cg-board-workspace .cg-column input:not([type=checkbox]),
+.cg-board-workspace .cg-column .ss-primary {
+  min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+}
+.cg-board-workspace .cg-column select { margin-bottom: 10px; }
+.cg-board-workspace .cg-column .cg-level { font-size: 11px !important; }
+.cg-board-workspace .cg-column .cg-cap-input { font-size: 11px !important; margin: 8px 0; }
+.cg-board-workspace .cg-column .cg-cap-input input[type=number] { min-height: 34px; padding: 6px 10px; }
+.cg-board-workspace .cg-pupils { margin-top: 10px; }
+.cg-board-workspace .cg-pupils li { min-height: 40px; padding: 5px 0; font-size: 11px; gap: 6px; }
+.cg-board-workspace .cg-pupils .cg-code { font-size: 10px; flex-shrink: 0; }
+.cg-board-workspace .cg-pupils .cg-trial { font-size: 10px; }
+.cg-board-workspace .cg-pupils .ss-icon { width: 28px; height: 28px; min-height: 28px; padding: 4px; }
+.cg-board-workspace .cg-unassigned .ss-primary { margin: 12px 0 10px; }
+.cg-board-workspace .cg-unassigned .ss-help { margin-top: 10px; font-size: 11px; }
+.cg-board-workspace .cg-footnote { margin-top: 16px; font-size: 12px; }
+.cg-board-workspace .cg-move-menu { padding: 10px; }
+.cg-board-workspace .cg-move-menu button { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+.cg-board-workspace .cg-dialog { padding: 20px !important; font-size: 12px; }
+.cg-board-workspace .cg-dialog > .card-heading h2 { font-size: 20px; }
+.cg-board-workspace .cg-dialog label { font-size: 12px; }
+.cg-board-workspace .cg-dialog label > input:not([type=checkbox]),
+.cg-board-workspace .cg-dialog label > select,
+.cg-board-workspace .cg-dialog .ss-primary,
+.cg-board-workspace .cg-dialog .ss-secondary,
+.cg-board-workspace .cg-dialog .cg-choices button {
+  min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+}
+.cg-board-workspace .cg-dialog .cg-step { margin: 16px 0; }
+.cg-board-workspace .cg-dialog .cg-step h3 { font-size: 14px; }
+.cg-board-workspace .cg-dialog .cg-methods button,
+.cg-board-workspace .cg-dialog .cg-options button { padding: 10px; font-size: 12px; }
+.cg-board-workspace .cg-dialog .cg-methods button[aria-pressed=true],
+.cg-board-workspace .cg-dialog .cg-options button[aria-pressed=true] { padding: 9px; }
+.cg-board-workspace .cg-dialog .cg-result { padding: 14px; margin: 16px 0; }
+.cg-board-workspace .cg-dialog footer { gap: 8px; margin: 16px 0 0; padding-top: 12px; }
+.cg-board-workspace .cg-history-table { font-size: 11px; }
+.cg-board-workspace .cg-history-table th { height: 28px; padding: 5px 6px; font-size: 11px; }
+.cg-board-workspace .cg-history-table td { height: 44px; padding: 5px 6px; }
+.cg-board-workspace .cg-history-filters > input,
+.cg-board-workspace .cg-history-filters > select,
+.cg-board-workspace .cg-history-filters label > input { min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px; }
+@media (max-width: 650px) {
+  .cg-board-workspace .cg-dialog { padding: 16px !important; }
+}
