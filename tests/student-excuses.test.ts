@@ -17,7 +17,7 @@ require("reflect-metadata");
 const { PrismaClient } = require("@prisma/client"),
   { PrismaPg } = require("@prisma/adapter-pg");
 const { createApp } = require("../apps/api/dist/app"),
-  { digest, token } = require("../apps/api/dist/crypto"),
+  { digest, token, decrypt } = require("../apps/api/dist/crypto"),
   { totp } = require("../apps/api/dist/auth");
 const { Database } = require("../apps/api/dist/database"),
   { JournalService } = require("../apps/api/dist/journal");
@@ -615,11 +615,23 @@ describe("student excuses: real APIs and scoped workflow", () => {
     const up = await upload(id, Buffer.from(await pdf.save()), "medical.pdf");
     expect(up.status, JSON.stringify(up.data)).toBe(201);
     const stored = await fixtures.studentExcuse.findUnique({ where: { id } });
-    expect(stored.document).not.toContain("PDF");
+    // Random Base64 ciphertext can contain "PDF". Check the authenticated
+    // envelope and the actual decrypted bytes instead of a short substring.
+    const envelope = stored.document.split(".");
+    expect(envelope).toHaveLength(3);
+    expect(
+      envelope.slice(0, 2).map((part: string) => Buffer.from(part, "base64").length),
+    ).toEqual([12, 16]);
     expect(stored.documentMime).toBe("application/pdf");
     const doc = await f.parent.send("/student-excuses/" + id + "/document");
     expect(doc.status).toBe(200);
     expect(doc.data.subarray(0, 5).toString()).toBe("%PDF-");
+    const plainDocument = doc.data.toString("base64");
+    expect(stored.document).not.toBe(plainDocument);
+    expect(decrypt(stored.document)).toBe(plainDocument);
+    expect(Buffer.from(envelope[2], "base64").length).toBe(
+      Buffer.byteLength(plainDocument),
+    );
     expect(doc.headers.get("cache-control")).toContain("no-store");
     expect((await approve(id)).status).toBe(201);
   });
