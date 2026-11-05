@@ -707,3 +707,53 @@
 .scope.formDialog .check {
   font-size: 1em;
 }
+
+/* Compact excuse lists and forms, scoped to this attendance component. */
+@media screen {
+  .scope { font-size: 14px; }
+  .scope h2 { font-size: 16px; }
+  .scope h3 { font-size: 14px; }
+  .scope small { font-size: 11px; }
+  .scope input:not([type=checkbox]):not([type=file]), .scope select,
+  .scope .primary, .scope .secondary, .scope .approve, .scope .reject, .scope .pills button, .scope .segment button {
+    min-height: 34px; padding: 6px 10px; font-size: 12px; line-height: 20px;
+  }
+  .scope textarea { min-height: 72px; padding: 8px 10px; font-size: 12px; }
+  .scope label { font-size: 12px; margin-bottom: 12px; }
+  .scope label > input, .scope label > select, .scope label > textarea { margin-top: 6px !important; }
+  .scope .card { padding: 16px; }
+  .scope .stats { gap: 12px; margin: 12px 0; grid-auto-rows: 1fr; align-items: stretch; }
+  .scope .stats .card { min-height: 100px; padding: 14px; align-self: stretch; }
+  .scope .stats .card p { font-size: 12px; }
+  .scope .stats .card strong { font-size: 28px; }
+  .columns { gap: 12px; }
+  .filters { gap: 8px; margin-bottom: 12px; }
+  .pills { gap: 6px; }
+  .pill { padding: 3px 8px; font-size: 11px; }
+  .scope .tableScroll table { font-size: 11px; }
+  .scope .tableScroll th { height: 28px; padding: 5px 6px; font-size: 11px; }
+  .scope .tableScroll td { height: 44px; padding: 5px 6px; }
+  .scope .tableScroll .studentButton { font-size: 11px; }
+  .studentButton span, .studentButton small { font-size: 10px; }
+  .scope .rowActions .secondary { font-size: 12px; padding: 6px 10px; }
+  .tableFooter { margin: 12px 0 0; padding-top: 12px; font-size: 12px; }
+  .scope .detail { padding: 16px; }
+  .summary { margin: 12px 0; padding: 12px; }
+  .summary p, .hint, .footnote, .timeline li { font-size: 12px; }
+  .timeline li { padding-bottom: 10px; }
+  .sectionLabel { font-size: 11px; }
+  .detailActions { gap: 8px; margin-top: 12px; }
+  .scope.formDialog, .scope.reasonDialog { max-width: calc(100vw - 24px); padding: 20px; font-size: 12px; }
+  .scope.formDialog :global(.card-heading) h2, .scope.reasonDialog h2 { font-size: 20px; }
+  .scope.formDialog .sectionLabel { font-size: 11px; }
+  .formDialog .subtitle { margin-bottom: 16px; }
+  .twoFields { gap: 12px; }
+  .formFooter { gap: 8px; margin: 16px 0 0; padding-top: 12px; flex-wrap: wrap; }
+  .filePicker { min-height: 34px; padding: 6px 10px; }
+  .scope .filePicker input { min-height: 0; padding: 0; }
+  .parentHeading h1 { font-size: 28px; }
+}
+@media screen and (max-width: 650px) {
+  .scope.formDialog, .scope.reasonDialog { padding: 16px; }
+  .twoFields { gap: 0; }
+}

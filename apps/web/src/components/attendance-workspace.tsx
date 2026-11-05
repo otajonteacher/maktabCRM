@@ -20,6 +20,7 @@ import {
   time,
   civil,
   dateShift,
+  monthDates,
   post,
   editRow,
 } from "@/lib/attendance";
@@ -1405,7 +1406,6 @@ function MonthlyBoard({
 }) {
   const [data, setData] = useState<Monthly | null>(null),
     [error, setError] = useState(""),
-    [all, setAll] = useState(false),
     [selected, setSelected] = useState<{ id: string; date: string } | null>(
       null,
     );
@@ -1430,7 +1430,8 @@ function MonthlyBoard({
       </section>
     );
   const index = meta.classes.findIndex((c) => c.id === classId),
-    days = data ? (all ? data.days : data.days.slice(-18)) : [],
+    days = monthDates(data?.month ?? month),
+    plannedDays = new Set(data?.days ?? []),
     pupil = data?.rows.find((p) => p.id === selected?.id),
     day = pupil?.days.find((d) => d.date === selected?.date);
   return (
@@ -1498,7 +1499,7 @@ function MonthlyBoard({
         </div>
         <span className={s.muted}>
           <b className={s.ABSENT}>A</b> kelmadi · <b className={s.EXCUSED}>S</b>{" "}
-          sababli · <b className={s.LATE}>L</b> kechikdi · · keldi
+          sababli · <b className={s.LATE}>L</b> kechikdi · · keldi · × dars yo‘q · — belgilanmagan
         </span>
       </section>
       {error && (
@@ -1518,7 +1519,17 @@ function MonthlyBoard({
             </span>
           </div>
           <div className={s.tableScroll}>
-            <table className={s.monthTable}>
+            <table
+              className={s.monthTable}
+              style={{
+                minWidth: 150 + days.length * 22 + 4 * 28 + (days.length + 6) * 2,
+              }}
+            >
+              <colgroup>
+                <col className={s.monthNameColumn} />
+                <col span={days.length} />
+                <col span={4} className={s.monthTotalColumn} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>O‘quvchi</th>
@@ -1546,14 +1557,22 @@ function MonthlyBoard({
                       <button
                         className={s.pupilName}
                         onClick={() =>
-                          setSelected({ id: p.id, date: meta.date })
+                          setSelected({
+                            id: p.id,
+                            date: plannedDays.has(meta.date)
+                              ? meta.date
+                              : data.days.filter((d) => d <= meta.date).at(-1) ??
+                                data.days[0] ??
+                                days[0],
+                          })
                         }
                       >
                         {name(p)}
                       </button>
                     </th>
                     {days.map((date) => {
-                      const d = p.days.find((d) => d.date === date),
+                      const planned = plannedDays.has(date),
+                        d = p.days.find((d) => d.date === date),
                         future = date > meta.date,
                         status =
                           d?.late && ["PRESENT", "LATE"].includes(d.status)
@@ -1562,19 +1581,25 @@ function MonthlyBoard({
                       return (
                         <td key={date}>
                           <button
-                            disabled={future}
-                            aria-label={`${name(p)}, ${civil(date)}: ${labels[status]}`}
-                            className={`${s.dayCell} ${s[status]} ${date === meta.date ? s.today : ""} ${future ? s.future : ""} ${d?.skip ? s.skippedDay : ""}`}
+                            disabled={!planned || future}
+                            aria-label={`${name(p)}, ${civil(date)}: ${planned ? labels[status] : "Dars rejalashtirilmagan"}`}
+                            className={`${s.dayCell} ${s[status]} ${date === meta.date ? s.today : ""} ${planned && future ? s.future : ""} ${d?.skip ? s.skippedDay : ""}`}
                             title={
-                              d?.skip ? "Dars qoldirish bor" : labels[status]
+                              !planned
+                                ? "Dars rejalashtirilmagan"
+                                : d?.skip
+                                  ? "Dars qoldirish bor"
+                                  : labels[status]
                             }
                             onClick={() => setSelected({ id: p.id, date })}
                           >
-                            {future
-                              ? "·"
-                              : status === "PRESENT"
+                            {!planned
+                              ? "×"
+                              : future
                                 ? "·"
-                                : letters[status]}
+                                : status === "PRESENT"
+                                  ? "·"
+                                  : letters[status]}
                           </button>
                         </td>
                       );
@@ -1596,13 +1621,6 @@ function MonthlyBoard({
           </div>
           {!data.days.length && (
             <p className={s.empty}>Bu oyda rejalashtirilgan dars yo‘q.</p>
-          )}
-          {data.days.length > 18 && (
-            <button className={s.more} onClick={() => setAll((v) => !v)}>
-              {all
-                ? "Oxirgi 3 haftani ko‘rsatish"
-                : "Barcha oy kunlarini ko‘rsatish"}
-            </button>
           )}
           <div className={s.monthStats}>
             <div>
