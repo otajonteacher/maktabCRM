@@ -204,6 +204,7 @@ model User {
   @@unique([id, schoolId])
 }
 model Session {
+  device String @default("Qurilma qayd etilmagan")
   id String @id @default(uuid()) @db.Uuid
   tokenHash String @unique
   userId String @db.Uuid
@@ -612,6 +613,58 @@ model StaffProfile {
 model StaffNumberCounter {
   schoolId String @id
   nextValue BigInt @default(1)
+}
+
+model StaffProfileDetails {
+  staffId String @id @db.Uuid
+  schoolId String
+  birthDate DateTime? @db.Date
+  gender String @default("UNKNOWN")
+  address String @default("")
+  secondaryPhone String @default("")
+  email String @default("")
+  telegram String @default("")
+  emergencyName String @default("")
+  emergencyPhone String @default("")
+  education String @default("")
+  qualification String @default("")
+  attestationDate DateTime? @db.Date
+  weeklyLimit Int @default(18)
+  cabinetRole String @default("")
+  photoEncrypted String?
+  version Int @default(0)
+  @@index([schoolId, birthDate])
+}
+model StaffCredentialPackage {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  ownerId String @db.Uuid
+  ownerVersion Int
+  requestKey String @db.Uuid
+  kind String @default("CREDENTIALS")
+  encrypted String
+  count Int
+  smsState Json @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@unique([schoolId, ownerId, requestKey])
+  @@index([expiresAt])
+}
+model StaffPrivateDocument {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  staffId String @db.Uuid
+  title String
+  mime String
+  encrypted String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, staffId])
+}
+model StaffOrganisation {
+  schoolId String @id
+  address String @default("")
+  phone String @default("")
+  version Int @default(0)
 }
 model StaffSubject {
   id String @id @default(uuid()) @db.Uuid
@@ -1762,4 +1815,18 @@ model ExamBankTopic {
   createdById String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@unique([schoolId,subjectId,grade,name])
+}
+
+model StaffPointEvent {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ staffId String @db.Uuid
+ requestKey String @db.Uuid
+ kind String
+ points Int
+ date DateTime @db.Date
+ note String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId, requestKey])
+ @@index([schoolId, staffId, date])
 }

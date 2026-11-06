@@ -21,6 +21,7 @@ function cookie(res: Response, kind: string, value: string, maxAge: number, http
   res.cookie(cookieName(kind), value, {httpOnly, secure: config.production, sameSite: 'strict', path: '/', maxAge});
 }
 export function totp(secret: string) { return new OTPAuth.TOTP({issuer: 'MaktabCRM', label: 'Direktor', algorithm: 'SHA1', digits: 6, period: 30, secret: OTPAuth.Secret.fromBase32(secret)}); }
+const sessionDevice=(req:Request)=>{const ua=req.get('user-agent')||'',browser=/Edg\//.test(ua)?'Edge':/Chrome\//.test(ua)?'Chrome':/Firefox\//.test(ua)?'Firefox':/Safari\//.test(ua)?'Safari':'Noma’lum brauzer',os=/iPhone|iPad/.test(ua)?'iOS':/Android/.test(ua)?'Android':/Windows/.test(ua)?'Windows':/Macintosh/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'Noma’lum qurilma';return browser+' · '+os};
 @Injectable()
 export class AuthService {
   constructor(private readonly db: Database) {}
@@ -43,7 +44,7 @@ export class AuthService {
       ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
       : user.role === Role.PARENT ? false // Parent cabinets use one-time SMS codes, never a reusable password.
       : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id,status:{notIn:['WITHDRAWN','GRADUATED']}}})
-      : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}))
+      : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || (await this.db.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "StaffProfile" p JOIN "StaffProfileDetails" d ON d."staffId"=p.id AND d."schoolId"=p."schoolId" WHERE p."schoolId"=${user.schoolId} AND p."userId"=${user.id}::uuid AND p.active AND p."employmentStatus"<>'LEFT' AND d."cabinetRole" IN('LIMITED','CASHIER')) AS allowed`)[0].allowed)
       : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
     if (!valid || !user?.active || !linked) {
       await this.denied(user?.id || null, user?.name, user?.role); throw new UnauthorizedException();
@@ -55,10 +56,10 @@ export class AuthService {
         await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${user.id}::uuid FOR UPDATE`;
         const current=await tx.user.findUnique({where:{id:user.id}});
         if(!current?.active||current.role!==Role.TEACHER||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash||!await tx.staffProfile.count({where:{userId:user.id,schoolId:user.schoolId,active:true,kind:'TEACHER'}}))throw new UnauthorizedException();
-        await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+12*60*60_000)}});
+        await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+12*60*60_000),device:sessionDevice(req)}});
         await tx.challenge.deleteMany({where:{userId:user.id}});
         await tx.rateLimit.deleteMany({where:{key:digest('limit:account:'+user.login)}});
-        await audit(tx,{actorId:user.id,actorName:current.name,actorRole:current.role,action:'LOGIN',entityId:user.id,after:{method:'PASSWORD'}});
+        await audit(tx,{actorId:user.id,actorName:current.name,actorRole:current.role,action:'LOGIN',entityId:user.id,after:{method:'PASSWORD',device:sessionDevice(req)}});
         return current.mustChangePassword?'password-change' as const:'dashboard' as const;
       });}catch(error){if(error instanceof UnauthorizedException)await this.denied(user.id,user.name,user.role);throw error}
       cookie(res,'session',raw,12*60*60_000);cookie(res,'challenge','',0);
@@ -127,9 +128,9 @@ export class AuthService {
         if (updated.count !== 1) throw new UnauthorizedException();
       }
       if (enrolling) await tx.recoveryCode.createMany({data: codes.map(code => ({userId: user.id, hash: digest('recovery:' + code)}))});
-      await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + 12 * 60 * 60_000)}});
+      await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + 12 * 60 * 60_000),device:sessionDevice(req)}});
       await tx.rateLimit.deleteMany({where: {key: digest('limit:account:' + user.login)}});
-      await audit(tx, {actorId: user.id, actorName: user.name, actorRole: user.role, action: enrolling ? 'MFA_ENABLED' : isRecovery ? 'RECOVERY_LOGIN' : 'LOGIN', entityId: user.id});
+      await audit(tx, {actorId: user.id, actorName: user.name, actorRole: user.role, action: enrolling ? 'MFA_ENABLED' : isRecovery ? 'RECOVERY_LOGIN' : 'LOGIN', entityId: user.id,after:{device:sessionDevice(req)}});
     });} catch (error) {
       if (error instanceof UnauthorizedException) await this.denied(user.id, user.name, user.role);
       throw error;

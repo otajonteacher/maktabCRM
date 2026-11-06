@@ -34,6 +34,8 @@ export class StaffDirectoryFilter{
  @IsOptional() @Trim() @IsString() @MaxLength(100) q?:string;
  @IsOptional() @IsIn(Object.keys(staffTypes)) staffType?:keyof typeof staffTypes;
  @IsOptional() @IsIn(Object.keys(staffStates)) employmentStatus?:keyof typeof staffStates;
+ @IsOptional() @IsUUID() subjectId?:string;
+ @IsOptional() @IsIn(['ACTIVE','NONE','PENDING','BLOCKED']) accountState?:string;
 }
 class StaffDirectoryQuery extends StaffDirectoryFilter{
  @Type(()=>Number) @IsInt() @Min(1) @Max(10000) page=1;
@@ -53,7 +55,7 @@ const exporting=new Set<string>();
 export class StaffDirectoryService{
  constructor(private readonly db:Database,private readonly academic:AcademicService,private readonly staff:StaffService){}
  where(schoolId:string,q:StaffDirectoryFilter):Prisma.StaffProfileWhereInput{
-  const phone=normalizeStaffPhone(q.q);return {schoolId,...(q.staffType?{staffType:q.staffType}:{}),...(q.employmentStatus?{employmentStatus:q.employmentStatus}:{}),...(q.q?{OR:[...['employeeNo','firstName','lastName','middleName'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{phone:{contains:typeof phone==='string'?phone:q.q}}]}:{})};
+  const phone=normalizeStaffPhone(q.q);return {schoolId,...(q.subjectId?{subjects:{some:{active:true,subjectId:q.subjectId}}}:{}),...(q.accountState==='NONE'?{userId:null}:q.accountState?{user:{is:q.accountState==='BLOCKED'?{active:false}:{active:true,mustChangePassword:q.accountState==='PENDING'}}}:{}),...(q.staffType?{staffType:q.staffType}:{}),...(q.employmentStatus?{employmentStatus:q.employmentStatus}:{}),...(q.q?{OR:[...['employeeNo','firstName','lastName','middleName'].map(k=>({[k]:{contains:q.q,mode:'insensitive' as const}})),{phone:{contains:typeof phone==='string'?phone:q.q}}]}:{})};
  }
  async list(r:AuthRequest,q:StaffDirectoryQuery){
   const where=this.where(r.actor.schoolId,q),[items,total,allTotal]=await this.db.$transaction([this.db.staffProfile.findMany({where,take:q.limit,skip:(q.page-1)*q.limit,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields}),this.db.staffProfile.count({where}),this.db.staffProfile.count({where:{schoolId:r.actor.schoolId}})]);
@@ -98,6 +100,7 @@ export class StaffDirectoryService{
  remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{
   await tx.$queryRaw`SELECT id FROM "StaffProfile" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
   const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);if(old.employeeNo.toUpperCase()!==b.confirmation)throw new AcademicError('DELETE_CONFIRMATION');
+  if(await tx.staffProfileDetails.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPrivateDocument.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPointEvent.count({where:{staffId:id,schoolId:r.actor.schoolId}}))throw new SettingsError('Xodimning profil yoki hujjat tarixi mavjud. Tarixni saqlash uchun ish holatini o‘zgartiring.',409);
   const [result]=await tx.$queryRaw<{affected:number}[]>`SELECT staff_delete_unused(${id}::uuid,${r.actor.schoolId},${b.version}::integer) AS affected`;
   if(result.affected===-1)throw new SettingsError('Xodimda fan tarixi yoki sinf, reja, jadval, jurnal, imtihon, xabar, kirish akkauntiga bog‘lanish mavjud. Tarixni saqlash uchun holatini o‘zgartiring.',409);
   if(result.affected!==1)throw new AcademicError('STALE',409);
