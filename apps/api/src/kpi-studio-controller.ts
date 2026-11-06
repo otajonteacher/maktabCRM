@@ -156,7 +156,10 @@ export class KpiStudioController {
     );
     return { count: await this.worker.remind(id) };
   }
-  @Get("results") ranking(@Req() r: AuthRequest, @Query() q: D.KpiList) {
+  @Get("results") ranking(
+    @Req() r: AuthRequest,
+    @Query() q: D.KpiResultsQuery,
+  ) {
     return this.results.list(r, q);
   }
   @Get("finals/:id") final(
@@ -207,6 +210,12 @@ export class KpiStudioController {
           '"',
       );
     res.send(bytes);
+  }
+  @Post("results/estimate") estimate(
+    @Req() r: AuthRequest,
+    @Body() b: D.KpiEstimateBody,
+  ) {
+    return this.results.estimate(r, b);
   }
   @Post("cycles/:id/payroll") payroll(
     @Req() r: AuthRequest,

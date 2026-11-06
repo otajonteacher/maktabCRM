@@ -50,9 +50,13 @@ Xodim profilida e’lon qilingan chorak natijasiga havola; bosh sahifada eng so�
 
 **Moliyaga yuborish** faqat e’lon qilingan, yopilgan siklda, direktor tomonidan bajariladi. Xodim kodi/ismi va mukofot foizidan iborat idempotent tavsiya yaratiladi. Buxgalter `/dashboard/finance/kpi-bonuses`da tavsiyani ma’qullaydi yoki sabab bilan rad etadi; unda boshqa KPI dalillari/reytngi ochilmaydi. Sikl qayta ochilsa kutilayotgan tavsiya qaytarib olinadi, eski tavsiya amaldagi revisionga mos kelmaydi.
 
-Hozir loyihada ish haqi stavkalari/to‘lov moduli yo‘q: summa `null`, taxminiy million so‘m yoki avtomatik to‘lov yaratilmaydi. Tavsiyani ma’qullash `FinanceOperation` yaratmaydi. Kelajakdagi ish haqi oqimi haqiqiy stavka, buxgalter tasdig‘i va alohida moliyaviy operatsiyani talab qiladi.
+Natijalar › Tahlil sahifasidagi **Oylik stavkalar · Hisoblash** oynasida tavsiya qilingan xodimlarning oylik stavkalari kiritiladi. Umumiy stavkani hammasiga qo‘llash va har birini alohida tuzatish mumkin. `POST /kpi/studio/results/estimate` faqat direktorga ochiq; summa serverda `Prisma.Decimal` bilan, har xodim uchun ikki kasrga HALF_UP yaxlitlanib, keyin yig‘ib hisoblanadi. Noma’lum xodim, takroriy stavka, salbiy/eksponent/ortiqcha kasrli summa va ortiqcha moliyaviy maydonlar rad etiladi. Stavka yetishmasa jami noma’lum ko‘rsatiladi. Namuna rasmdagi 18,4 mln yoki boshqa son qotirib yozilmaydi.
 
-## Ushbu o‘zgarishda bajarilgan tekshiruvlar
+Yangi interfeysdan Moliyaga yuborish uchun bitta yopilgan, e’lon qilingan sikl tanlanadi, fan/daraja/qidiruv filtrlari tozalanadi va uning barcha tavsiya qilingan xodimlari uchun stavka hisoblanadi. Siklning kutilgan revisioni yuboriladi; natija qayta yopilgan bo‘lsa hisob yangilanadi. Stavkalar va taxminiy summalar faqat direktor hamda buxgalterga beriladigan tavsiya nusxasida saqlanadi. Oddiy KPI ko‘rish huquqli zavuchning reyting/tahlil javobiga ish haqi yoki mukofot summasi kiritilmaydi. Oldingi foizli tavsiyalar bilan moslik uchun API stavkasiz tavsiyani ham qabul qiladi; yangi UI taxminiy hisobdan keyin yuboradi. Bir revision uchun tavsiya idempotent; qayta yuborishda boshqa stavka bilan yashirincha almashtirish rad etiladi.
+
+Bu taxminiy tavsiya bo‘lib, ish haqi to‘lovi emas. Tavsiyani ma’qullash `FinanceOperation` yaratmaydi. To‘lov buxgalter tasdig‘i va alohida moliyaviy operatsiyani talab qiladi.
+
+## Choraklik KPI asosining tekshiruvlari (774b8ed)
 
 - Alohida mahalliy test bazasida to‘liq Vitest: 45 fayl, 1037 test muvaffaqiyatli. Yangi KPI faylida 19 ta funksional/salbiy test; imtihondan KPIga e’lon qilingan natijani olish uchun qo‘shimcha integratsion test.
 - API TypeScript build, web typecheck va Next.js production webpack build muvaffaqiyatli.
@@ -60,3 +64,15 @@ Hozir loyihada ish haqi stavkalari/to‘lov moduli yo‘q: summa `null`, taxmini
 - Salbiy testlar: autentifikatsiya/rol, tayinlanmagan xodim va ID, ortiqcha maydonlar, o‘zini baholash, parallel boshlang‘ich saqlash, izoh/ball chegarasi, eski versiya/xesh, yopilgan nusxa, e’lon qilish va qayta ochish vakolati, shaxsiy eksport, e’tiroz muddati, idempotent tavsiya va pul operatsiyasi yaratilmasligi.
 
 Bu natijalar lokal tekshiruvlarga tegishli; GitHub CI natijasi PR ochilgandan keyin alohida ko‘riladi.
+
+## Natijalar dizayni yangilanishi
+
+Reyting, xodim KPI kartasi va tahlil/mukofot ko‘rinishlari 2026-11-06 dagi uchta namuna bo‘yicha yangilandi. Sarlavha 28 px, bo‘lim sarlavhasi 16 px, asosiy matn 12 px, jadval 11 px / sarlavha 10 px, amal tugmalari 34 px. Kichik ekranda jadvallar karta ichida aylanadi; kartalar moslashadi.
+
+- Chorak, xodim turi, fan, daraja va qidiruv filtrlari serverdagi jadval, statistika, tahlil hamda Excel eksportiga bir xil tatbiq etiladi. Holatli rang izohi, o‘zgarish yo‘nalishi, mini ustunlar va e’lon qilinmagan yakun banneri bor. Hisoblagichlar sahifadagi 25 qator bilan cheklanmaydi.
+- Oldingi KPI `createdAt` bilan emas, chorakning boshlanish sanasi bo‘yicha tanlanadi. Joriy guruhdagi bir xil xodimlarning oldingi natijalari o‘rtachasi taqqoslanadi. Kartada oxirgi 5 chorak, o‘quv yili va chorak nomlari ko‘rsatiladi. Xodim tarixiga faqat o‘z e’lon qilingan yozuvlari chiqadi.
+- Guruhni bosish haqiqiy/maqsad/ball mezonlarini almashtiradi. Baholovchi izohlari alohida kartada; guruhlar bajarilishiga asoslangan kuchli va zaif tomonlar, moliyaviy tavsiya holati va e’tirozning aniq tugash kuni bor.
+- PDF eksport `finalId` bilan aynan tanlangan nusxani beradi. Qaytarib olingan tarixiy nusxada uning amaldagi yakun emasligi yoziladi; uni tanlash yangi revision PDFini yashirincha yuklamaydi. Vakolat serverda qayta tekshiriladi, eksport auditga yoziladi.
+- Tahlilda to‘rtta daraja gistogrammasi, fan/tur o‘rtachasi, guruhlar va eng past alohida mezon hamda tasdiqlangan shablon mukofot jadvali bor. Hisoblashning o‘zi natijalarni yoki yopilgan ballarni o‘zgartirmaydi.
+
+Natijalar yangilanishi tekshiruvlari: to‘liq Vitest — 45 fayl / 1042 test; KPI faylida 24 test. API build, web typecheck va production webpack build muvaffaqiyatli. Sun’iy API ma’lumotlari bilan Chromiumda 30 ta ko‘rinish (390–1920 px, 125/150% ekran zichligi), shuningdek filtr/eksport, e’lon qilish, stavka hisoblash/Moliyaga yuborish va xodim e’tirozi oqimlari tekshirildi.

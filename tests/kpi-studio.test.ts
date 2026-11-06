@@ -1046,3 +1046,291 @@ it("normalizes inapplicable homeroom criteria and caps the final score including
     result.measures.find((m: any) => m.key === "homeroom").applicable,
   ).toBe(false);
 });
+
+describe("KPI results design projections, filters and bonus estimates", () => {
+  it("uses the same server filters for tables, summaries and exports", async () => {
+    const another = await profile("Unrelated"),
+      subject = await fixtures.subject.create({
+        data: {
+          schoolId: "school",
+          code: "KPI_MATH",
+          name: "Synthetic mathematics",
+        },
+      });
+    await fixtures.staffSubject.create({
+      data: {
+        schoolId: "school",
+        staffId: f.teacher.id,
+        subjectId: subject.id,
+      },
+    });
+    const c = await cycle();
+    await ratings(c, 80);
+    const m = await matrix(c),
+      cell = m.items.find((v: any) => v.staffId === f.teacher.id).cells[0];
+    await ok(f.a, root + "/cycles/" + c.id + "/ratings", {
+      reason,
+      cells: [
+        {
+          assignmentId: cell.assignmentId,
+          version: cell.version,
+          points: 40,
+          comment: reason,
+        },
+      ],
+    });
+    await move(c, "REVIEW");
+    await move(c, "CLOSED");
+    await move(c, "PUBLISH");
+    const all = await ok(f.a, root + "/results?cycleId=" + c.id);
+    expect(all.summary.evaluated).toBe(2);
+    expect(all.summary.average).toBe(60);
+    expect(all.legend[0].name).toBe("Work");
+    expect(all.policies[0].settings.excellent).toBe(90);
+    expect(all.cycles[0].period.yearName).toBe("Synthetic KPI year");
+    const filtered = await ok(
+      f.a,
+      root +
+        "/results?subjectId=" +
+        subject.id +
+        "&level=LOW&staffType=TEACHER",
+    );
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].staffId).toBe(f.teacher.id);
+    expect(filtered.summary.average).toBe(40);
+    expect(filtered.summary.low).toBe(1);
+    expect(
+      filtered.analysis.levels.find((v: any) => v.level === "LOW").count,
+    ).toBe(1);
+    expect(filtered.analysis.lowestCriterion.name).toBeTruthy();
+    const exported = await ok(f.a, root + "/export", {
+        format: "XLSX",
+        subjectId: subject.id,
+        level: "LOW",
+      }),
+      { readXlsx } = await import("./fixtures/read-xlsx"),
+      sheets = await readXlsx(exported);
+    expect(JSON.stringify(sheets)).toContain(f.teacher.employeeNo);
+    expect(JSON.stringify(sheets)).not.toContain(another.employeeNo);
+    expect((await f.a.send(root + "/results?subjectId=invalid")).status).toBe(
+      400,
+    );
+    expect((await f.a.send(root + "/results?level=ADMIN")).status).toBe(400);
+    expect(
+      (await f.TEACHER.send(root + "/results?subjectId=" + subject.id)).status,
+    ).toBe(403);
+  });
+  it("computes decimal salary estimates, keeps them private and sends an idempotent recommendation without paying", async () => {
+    const c = await closed(),
+      empty = await ok(f.a, root + "/results/estimate", {
+        cycleId: c.id,
+        rates: [],
+      });
+    expect(empty.missing).toBe(1);
+    expect(empty.total).toBeNull();
+    const rates = [{ staffId: f.teacher.id, monthlySalary: "5000000.08" }],
+      estimate = await ok(f.a, root + "/results/estimate", {
+        cycleId: c.id,
+        rates,
+      });
+    expect(estimate.total).toBe("350000.01");
+    expect(estimate.items[0].amount).toBe("350000.01");
+    expect(await fixtures.financeOperation.count()).toBe(0);
+    for (const a of [f.TEACHER, f.ACCOUNTANT, f.ASSISTANT])
+      expect(
+        (
+          await a.send(root + "/results/estimate", "POST", {
+            cycleId: c.id,
+            rates,
+          })
+        ).status,
+      ).toBe(403);
+    const body = { requestKey: randomUUID(), revision: 1, rates, reason },
+      first = await ok(f.a, root + "/cycles/" + c.id + "/payroll", body),
+      again = await ok(f.a, root + "/cycles/" + c.id + "/payroll", body);
+    expect(again.id).toBe(first.id);
+    const finance = await ok(f.ACCOUNTANT, root + "/payroll");
+    expect(finance.items[0].items[0].amount).toBe("350000.01");
+    expect(finance.items[0].items[0].monthlySalary).toBe("5000000.08");
+    expect((await ok(f.a, root + "/results")).payroll.amount).toBe("350000.01");
+    await permittedAssistant();
+    const read = await ok(f.ASSISTANT, root + "/results");
+    expect(read.payroll.amount).toBeNull();
+    expect(JSON.stringify(read)).not.toContain("5000000.08");
+    expect(JSON.stringify(read)).not.toContain("350000.01");
+    expect(
+      (
+        await f.a.send(root + "/cycles/" + c.id + "/payroll", "POST", {
+          ...body,
+          rates: [{ staffId: f.teacher.id, monthlySalary: "6000000" }],
+        })
+      ).status,
+    ).toBe(409);
+    expect(await fixtures.financeOperation.count()).toBe(0);
+  });
+  it("rejects unknown staff, duplicate salaries, invalid money and extra financial fields", async () => {
+    const c = await closed(),
+      path = root + "/results/estimate";
+    expect(
+      (
+        await f.a.send(path, "POST", {
+          cycleId: c.id,
+          rates: [{ staffId: randomUUID(), monthlySalary: "1" }],
+        })
+      ).status,
+    ).toBe(404);
+    const rate = { staffId: f.teacher.id, monthlySalary: "1000000" };
+    expect(
+      (await f.a.send(path, "POST", { cycleId: c.id, rates: [rate, rate] }))
+        .status,
+    ).toBe(400);
+    for (const monthlySalary of [
+      "-1",
+      "1e10",
+      "5,00",
+      "0.001",
+      "9999999999999",
+    ])
+      expect(
+        (
+          await f.a.send(path, "POST", {
+            cycleId: c.id,
+            rates: [{ ...rate, monthlySalary }],
+          })
+        ).status,
+      ).toBe(400);
+    expect(
+      (
+        await f.a.send(path, "POST", {
+          cycleId: c.id,
+          rates: [{ ...rate, amount: "999999" }],
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await f.a.send(root + "/cycles/" + c.id + "/payroll", "POST", {
+          requestKey: randomUUID(),
+          revision: 2,
+          rates: [rate],
+          reason,
+        })
+      ).status,
+    ).toBe(409);
+  });
+  it("compares periods by term dates even when an older result was entered later", async () => {
+    const c = await closed(),
+      current = await fixtures.kpiFinal.findFirstOrThrow(),
+      person = await fixtures.kpiParticipant.findFirstOrThrow(),
+      currentTerm = await fixtures.term.findFirstOrThrow(),
+      start = kpiDay(currentTerm.startDate.toISOString().slice(0, 10), -100),
+      end = kpiDay(currentTerm.startDate.toISOString().slice(0, 10), -1),
+      year = await fixtures.academicYear.create({
+        data: {
+          schoolId: "school",
+          name: "Prior synthetic year",
+          startDate: new Date(start),
+          endDate: new Date(end),
+          status: "DRAFT",
+        },
+      }),
+      term = await fixtures.term.create({
+        data: {
+          schoolId: "school",
+          academicYearId: year.id,
+          name: "Prior quarter",
+          order: 1,
+          startDate: new Date(start),
+          endDate: new Date(end),
+          status: "CLOSED",
+        },
+      }),
+      template = await fixtures.kpiTemplateVersion.findFirstOrThrow(),
+      old = await fixtures.kpiCycle.create({
+        data: {
+          schoolId: "school",
+          requestKey: randomUUID(),
+          termId: term.id,
+          templateVersionId: template.id,
+          title: "Prior synthetic KPI cycle",
+          deadline: new Date(end),
+          createdById: f.users.DIRECTOR.id,
+        },
+      });
+    await fixtures.kpiParticipant.create({
+      data: {
+        schoolId: "school",
+        cycleId: old.id,
+        staffId: f.teacher.id,
+        person: person.person,
+        eligibility: person.eligibility,
+      },
+    });
+    await fixtures.kpiCycle.update({
+      where: { id: old.id },
+      data: { stage: "CLOSED", revision: 1, publishedAt: new Date() },
+    });
+    await fixtures.kpiFinal.create({
+      data: {
+        schoolId: "school",
+        cycleId: old.id,
+        staffId: f.teacher.id,
+        revision: 1,
+        snapshot: { ...current.snapshot, score: 70 },
+        score: 70,
+        publishedAt: new Date(),
+        approvedById: f.users.DIRECTOR.id,
+      },
+    });
+    const ranking = await ok(f.a, root + "/results?cycleId=" + c.id);
+    expect(ranking.items[0].previousScore).toBe(70);
+    expect(ranking.items[0].change).toBe(10);
+    expect(ranking.summary.previousAverage).toBe(70);
+    const card = await ok(f.TEACHER, root + "/finals/" + current.id);
+    expect(card.change).toBe(10);
+    expect(card.history[0].termName).toBe("Prior quarter");
+    expect(card.history[0].yearName).toBe("Prior synthetic year");
+    expect(card.snapshot.rank).toBeNull();
+    expect(card.policy.revision).toBe(1);
+    expect(card.appealDeadline).toBeTruthy();
+  });
+  it("exports only the exact authorized KPI card, including a withdrawn historical revision", async () => {
+    await profile("Other teacher");
+    const c = await closed(),
+      mine = (await ok(f.TEACHER, root + "/mine")).items[0],
+      other = await fixtures.kpiFinal.findFirstOrThrow({
+        where: { staffId: { not: f.teacher.id } },
+      });
+    expect(
+      (
+        await f.TEACHER.send(root + "/export", "POST", {
+          format: "PDF",
+          finalId: other.id,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await f.TEACHER.send(root + "/export", "POST", {
+          format: "XLSX",
+          finalId: mine.id,
+        })
+      ).status,
+    ).toBe(403);
+    const pdf = await ok(f.TEACHER, root + "/export", {
+      format: "PDF",
+      finalId: mine.id,
+    });
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+    await move(c, "REOPEN");
+    const archived = await ok(f.TEACHER, root + "/export", {
+      format: "PDF",
+      finalId: mine.id,
+    });
+    expect(archived.subarray(0, 4).toString()).toBe("%PDF");
+    expect(archived.equals(pdf)).toBe(false);
+    expect(
+      (await ok(f.TEACHER, root + "/finals/" + mine.id)).voidedAt,
+    ).toBeTruthy();
+  });
+});

@@ -149,6 +149,30 @@ export class KpiList {
   @IsOptional() @Trim() @IsString() @MaxLength(100) q?: string;
   @Type(() => Number) @IsInt() @Min(1) @Max(10000) page = 1;
 }
+export class KpiResultsQuery extends KpiList {
+  @IsOptional()
+  @IsIn(["TEACHER", "OIBDO", "MMIBDO", "ACCOUNTANT", "CASHIER", "OTHER"])
+  staffType?: string;
+  @IsOptional() @IsUUID() subjectId?: string;
+  @IsOptional()
+  @IsIn(["EXCELLENT", "GOOD", "SATISFACTORY", "LOW", "NOT_EVALUATED"])
+  level?: string;
+}
+export class KpiSalary {
+  @IsUUID() staffId!: string;
+  @Trim()
+  @IsString()
+  @Matches(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/)
+  monthlySalary!: string;
+}
+export class KpiEstimateBody {
+  @IsUUID() cycleId!: string;
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => KpiSalary)
+  rates: KpiSalary[] = [];
+}
 export class KpiCycleCreate extends KpiReason {
   @IsUUID() requestKey!: string;
   @IsUUID() termId!: string;
@@ -224,10 +248,17 @@ export class KpiSimulate {
 export class KpiAppealBody {
   @Trim() @IsString() @MinLength(5) @MaxLength(1000) body!: string;
 }
-export class KpiExport extends KpiList {
+export class KpiExport extends KpiResultsQuery {
+  @IsOptional() @IsUUID() finalId?: string;
   @IsIn(["XLSX", "PDF"]) format = "XLSX";
 }
 export class KpiAdviceBody extends KpiReason {
+  @IsOptional() @IsInt() @Min(1) revision?: number;
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => KpiSalary)
+  rates: KpiSalary[] = [];
   @IsUUID() requestKey!: string;
 }
 export class KpiAdviceDecision extends KpiVersion {
