@@ -84,6 +84,7 @@ export type Package = {
 export type Extra = {
   version: number;
   birthDate?: string | null;
+  birthdayHidden?: boolean;
   gender?: string;
   address?: string;
   secondaryPhone?: string;

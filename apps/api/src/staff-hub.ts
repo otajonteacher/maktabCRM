@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { randomInt, randomUUID } from "node:crypto";
 import * as argon2 from "argon2";
 import QRCode from "qrcode";
+import { StaffOfficeCore } from "./staff-office-core";
 import { Database } from "./database";
 import { UsersService } from "./users";
 import { StaffDirectoryService, staffTypes } from "./staff-directory";
@@ -115,7 +116,7 @@ const birthday = (date: Date | null | undefined) => {
   if (next < now) next.setUTCFullYear(next.getUTCFullYear() + 1);
   return Math.round((next.getTime() - now.getTime()) / 86400000);
 };
-const password = () => {
+export const staffTemporaryPassword = () => {
   const upper = "ABCDEFGHJKMNPQRSTUVWXYZ",
     lower = "abcdefghjkmnpqrstuvwxyz",
     digits = "23456789",
@@ -132,6 +133,7 @@ const password = () => {
   }
   return chars.slice(0, 4).join("") + "-" + chars.slice(4).join("");
 };
+const password = staffTemporaryPassword;
 const loginPart = (v: string) =>
   v
     .toLowerCase()
@@ -147,7 +149,19 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     private directory: StaffDirectoryService,
     private teaching: TeachingAssignmentService,
     private sms: SmsProvider,
+    private office: StaffOfficeCore,
   ) {}
+  transaction<T>(
+    r: AuthRequest,
+    work: (tx: Tx) => Promise<T>,
+    target?: string | string[],
+    read = false,
+  ) {
+    return this.office.run(r,async tx=>{
+      if(!(await this.office.access(tx,r)).manage)throw new ForbiddenException();
+      return work(tx);
+    },read?"read":"manage",target);
+  }
   onModuleInit() {
     this.timer = setInterval(() => {
       void this.db.staffCredentialPackage
@@ -178,7 +192,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return p;
   }
   list(r: AuthRequest, q: D.StaffHubQuery) {
-    return this.users.transaction(
+    return this.transaction(
       r,
       async (tx) => {
         const base = this.directory.where(r.actor.schoolId, q),
@@ -419,7 +433,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
   preview(r: AuthRequest, b: D.StaffIssue) {
-    return this.users.transaction(
+    return this.transaction(
       r,
       async (tx) => {
         const { rows, skipped } = await this.targets(tx, r, b),
@@ -451,7 +465,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         pdf: b.pdf,
         excel: b.excel,
       });
-      const existing = await this.users.transaction(
+      const existing = await this.transaction(
         r,
         (tx) =>
           tx.staffCredentialPackage.findUnique({
@@ -479,7 +493,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           throw new SettingsError("Takroriy so‘rov mazmuni o‘zgargan.", 409);
         return { id: existing.id, count: existing.count };
       }
-      const first = await this.users.transaction(
+      const first = await this.transaction(
         r,
         (tx) => this.targets(tx, r, b),
         undefined,
@@ -499,7 +513,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           }),
         });
       }
-      return this.users.transaction(r, async (tx) => {
+      return this.transaction(r, async (tx) => {
         const repeated = await tx.staffCredentialPackage.findUnique({
           where: {
             schoolId_ownerId_requestKey: {
@@ -570,7 +584,8 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
             { userId: id, cabinetRole: p.cabinetRole },
             b.reason,
           );
-          await this.permissions(tx, r, id, p.cabinetRole, b.reason);
+          if (r.actor.role === "DIRECTOR")
+            await this.permissions(tx, r, id, p.cabinetRole, b.reason);
           cards.push({
             id,
             profileId: p.id,
@@ -658,7 +673,9 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return { row, data };
   }
   async accountReport(r: AuthRequest, ids?: string[]) {
-    const rows = await this.users.transaction(r, async (tx) => {
+    const rows = await this.transaction(r, async (tx) => {
+      if (!(await this.office.access(tx, r)).export)
+        throw new ForbiddenException();
       const rows = await tx.staffProfile.findMany({
         where: {
           schoolId: r.actor.schoolId,
@@ -718,7 +735,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     );
   }
   packages(r: AuthRequest) {
-    return this.users.transaction(
+    return this.transaction(
       r,
       (tx) =>
         tx.staffCredentialPackage.findMany({
@@ -738,7 +755,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     );
   }
   getPackage(r: AuthRequest, id: string) {
-    return this.users.transaction(r, async (tx) => {
+    return this.transaction(r, async (tx) => {
       const { row, data } = await this.readPackage(tx, r, id);
       await this.record(tx, r, "STAFF_PACKAGE_VIEWED", id, {
         count: data.cards.length,
@@ -795,7 +812,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     };
   }
   async packageFile(r: AuthRequest, id: string, format: string) {
-    const result = await this.users.transaction(r, async (tx) => {
+    const result = await this.transaction(r, async (tx) => {
       const { data } = await this.readPackage(tx, r, id);
       if (!data.cards.length)
         throw new SettingsError(
@@ -860,7 +877,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
   }
   async reset(r: AuthRequest, profileId: string, b: D.StaffProof) {
     return this.users.hashWork(r, async () => {
-      const current = await this.users.transaction(
+      const current = await this.transaction(
         r,
         async (tx) => {
           const p = await this.person(tx, r, profileId);
@@ -884,7 +901,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           memoryCost: 65536,
           timeCost: 3,
         });
-      return this.users.transaction(
+      return this.transaction(
         r,
         async (tx) => {
           const p = await this.person(tx, r, profileId);
@@ -899,7 +916,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           await this.users.otp(tx, r, proof, b.code);
           const [updated] = await tx.$queryRaw<
             { version: number }[]
-          >`SELECT users_change_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${p.user.id}::uuid,${b.version},'RESET_PASSWORD',${hash}) AS version`;
+          >`SELECT staff_change_account_scoped(${r.actor.id}::uuid,${r.sessionId}::uuid,${p.user.id}::uuid,${b.version},'RESET_PASSWORD',${hash}) AS version`;
           await this.record(
             tx,
             r,
@@ -940,7 +957,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
   }
   async profile(r: AuthRequest, id: string) {
-    const result = await this.users.transaction(
+    const result = await this.transaction(
       r,
       async (tx) => {
         const p = await this.person(tx, r, id),
@@ -1151,7 +1168,10 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       true,
     );
     const teaching =
-      result.person.kind === "TEACHER" && result.person.active && result.year
+      r.actor.role === "DIRECTOR" &&
+      result.person.kind === "TEACHER" &&
+      result.person.active &&
+      result.year
         ? await this.teaching
             .staff(r, { yearId: result.year.id, teacherId: id })
             .catch((e) => {
@@ -1162,7 +1182,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return { ...result, teaching };
   }
   point(r: AuthRequest, id: string, b: D.StaffPointBody) {
-    return this.users.transaction(r, async (tx) => {
+    return this.transaction(r, async (tx) => {
       const p = await this.person(tx, r, id);
       if (!p.active || p.employmentStatus === "LEFT")
         throw new SettingsError("Faol xodim tanlang.");
@@ -1207,7 +1227,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
   }
   update(r: AuthRequest, id: string, b: D.StaffProfileUpdate) {
-    return this.users.transaction(r, async (tx) => {
+    return this.transaction(r, async (tx) => {
       await this.person(tx, r, id);
       const old = await tx.staffProfileDetails.findFirst({
         where: { staffId: id, schoolId: r.actor.schoolId },
@@ -1245,7 +1265,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
   }
   access(r: AuthRequest, id: string) {
-    return this.users.transaction(
+    return this.transaction(
       r,
       async (tx) => {
         const p = await this.person(tx, r, id);
@@ -1360,7 +1380,8 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     }
   }
   async changeRole(r: AuthRequest, id: string, b: D.StaffRoleChange) {
-    const p = await this.users.transaction(
+    this.users.admin(r);
+    const p = await this.transaction(
       r,
       (tx) => this.person(tx, r, id),
       undefined,
@@ -1378,7 +1399,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       throw new SettingsError(
         "Ustoz roli uchun avval xodim turini o‘qituvchi qiling.",
       );
-    return this.users.transaction(
+    return this.transaction(
       r,
       async (tx) => {
         await this.users.otp(tx, r, proof, b.code);
@@ -1421,14 +1442,21 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     id: string,
     b: { version: number; reason: string; active: boolean },
   ) {
-    const p = await this.users.transaction(
+    const p = await this.transaction(
       r,
       (tx) => this.person(tx, r, id),
       undefined,
       true,
     );
     if (!p.user) throw new NotFoundException();
-    return this.users.state(r, p.user.id, b);
+    if (r.actor.role === "DIRECTOR") return this.users.state(r, p.user.id, b);
+    return this.scopedState(
+      r,
+      p.user.id,
+      b.version,
+      b.active ? "UNBLOCK" : "BLOCK",
+      b.reason,
+    );
   }
   async revoke(
     r: AuthRequest,
@@ -1436,13 +1464,55 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     b: { version: number; reason: string },
     sessionId?: string,
   ) {
-    const p = await this.users.transaction(
+    const p = await this.transaction(
       r,
       (tx) => this.person(tx, r, id),
       undefined,
       true,
     );
     if (!p.user) throw new NotFoundException();
+    if (r.actor.role !== "DIRECTOR") {
+      if (!sessionId)
+        return this.scopedState(
+          r,
+          p.user.id,
+          b.version,
+          "REVOKE_ALL",
+          b.reason,
+        );
+      return this.transaction(
+        r,
+        async (tx) => {
+          const current = await this.person(tx, r, id);
+          if (
+            !current.user ||
+            current.user.id !== p.user!.id ||
+            current.user.id === r.actor.id
+          )
+            throw new ForbiddenException();
+          if (current.user.securityVersion !== b.version)
+            throw new SettingsError("Hisob yangilangan.", 409);
+          const result = await tx.session.deleteMany({
+            where: {
+              id: sessionId,
+              userId: current.user.id,
+              securityVersion: b.version,
+            },
+          });
+          if (result.count !== 1) throw new NotFoundException();
+          await this.record(
+            tx,
+            r,
+            "USER_SESSION_REVOKED",
+            current.user.id,
+            { sessionId },
+            b.reason,
+          );
+          return { ok: true, current: false };
+        },
+        p.user.id,
+      );
+    }
     if (sessionId) {
       const own = await this.db.session.count({
         where: { id: sessionId, userId: p.user.id },
@@ -1452,8 +1522,36 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     }
     return this.users.revokeAll(r, p.user.id, b);
   }
+  scopedState(
+    r: AuthRequest,
+    id: string,
+    version: number,
+    mode: string,
+    reason: string,
+  ) {
+    return this.transaction(
+      r,
+      async (tx) => {
+        if (id === r.actor.id) throw new ForbiddenException();
+        const [row] = await tx.$queryRaw<
+          { version: number }[]
+        >`SELECT staff_change_account_scoped(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${version},${mode},NULL) AS version`;
+        await this.record(
+          tx,
+          r,
+          "USER_SECURITY_CHANGED",
+          id,
+          { operation: mode, version: row.version },
+          reason,
+        );
+        return row;
+      },
+      id,
+    );
+  }
   async organisation(r: AuthRequest, b: D.StaffOrganisationBody) {
-    return this.users.transaction(r, async (tx) => {
+    this.users.admin(r);
+    return this.transaction(r, async (tx) => {
       const old = await tx.staffOrganisation.findUnique({
         where: { schoolId: r.actor.schoolId },
       });
@@ -1484,7 +1582,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
   }
   async idCards(r: AuthRequest, b: D.StaffIdPrint, preview = false) {
-    const result = await this.users.transaction(r, async (tx) => {
+    const result = await this.transaction(r, async (tx) => {
       if (!b.all && !b.ids.length) throw new SettingsError("Xodim tanlang.");
       const rows = await tx.staffProfile.findMany({
         where: {
@@ -1614,7 +1712,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return pdf;
   }
   async photo(r: AuthRequest, id: string) {
-    return this.users.transaction(
+    return this.transaction(
       r,
       async (tx) => {
         await this.person(tx, r, id);
@@ -1640,12 +1738,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       !/\.(png|jpe?g|webp)$/i.test(file.originalname)
     )
       throw new SettingsError("PNG, JPEG yoki WebP, 1 MiBgacha.");
-    await this.users.transaction(
-      r,
-      (tx) => this.person(tx, r, id),
-      undefined,
-      true,
-    );
+    await this.transaction(r, (tx) => this.person(tx, r, id), undefined, true);
     const b = file.buffer;
     if (
       !(
@@ -1660,7 +1753,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       throw new SettingsError("Rasm mazmuni noto‘g‘ri.");
     const image = await brandImage(b, "square");
     try {
-      return await this.users.transaction(r, async (tx) => {
+      return await this.transaction(r, async (tx) => {
         await this.person(tx, r, id);
         const old = await tx.staffProfileDetails.findUnique({
           where: { staffId: id },
@@ -1697,15 +1790,10 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     title: string,
     file?: { buffer: Buffer; size: number; originalname: string },
   ) {
-    await this.users.transaction(
-      r,
-      (tx) => this.person(tx, r, id),
-      undefined,
-      true,
-    );
+    await this.transaction(r, (tx) => this.person(tx, r, id), undefined, true);
     const safe = await sanitizeExcuseDocument(r.actor.id, file);
     try {
-      return await this.users.transaction(r, async (tx) => {
+      return await this.transaction(r, async (tx) => {
         await this.person(tx, r, id);
         if (
           (await tx.staffPrivateDocument.count({
@@ -1734,7 +1822,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     }
   }
   document(r: AuthRequest, id: string, documentId: string, remove = false) {
-    return this.users.transaction(r, async (tx) => {
+    return this.transaction(r, async (tx) => {
       await this.person(tx, r, id);
       const doc = await tx.staffPrivateDocument.findFirst({
         where: { id: documentId, schoolId: r.actor.schoolId, staffId: id },
@@ -1765,7 +1853,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       all: b.all,
       text: b.text,
     });
-    const row = await this.users.transaction(r, async (tx) => {
+    const row = await this.transaction(r, async (tx) => {
       const old = await tx.staffCredentialPackage.findUnique({
         where: {
           schoolId_ownerId_requestKey: {
@@ -1829,7 +1917,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
   async sendSms(r: AuthRequest, id: string) {
     if (!this.sms.ready())
       throw new SettingsError("SMS provayderi sozlanmagan.", 409);
-    const claimed = await this.users.transaction(r, async (tx) => {
+    const claimed = await this.transaction(r, async (tx) => {
       const { row, data } = await this.readPackage(tx, r, id),
         previous = row.smsState as Record<string, string>;
       if (Object.keys(previous).length) return { done: true, row, data };
@@ -1931,7 +2019,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         )
       ).state;
     }
-    await this.users.transaction(r, async (tx) => {
+    await this.transaction(r, async (tx) => {
       const { row } = await this.readPackage(tx, r, id);
       await tx.staffCredentialPackage.update({
         where: { id: row.id },

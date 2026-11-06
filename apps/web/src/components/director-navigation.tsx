@@ -114,7 +114,7 @@ function entries(p: Props): Section[] {
       ] },
       { id: 'security', label: 'Xavfsizlik va Huquqlar', icon: ShieldCheck, children: [
         link('users', 'Foydalanuvchilar', 'users', p.page === 'users' && p.userView === 'accounts'),
-        link('staff-access', 'Xodimlar kirish ma’lumotlari', 'staff-access', p.page === 'staff-access'),
+        link('staff-access', 'Xodimlar · Hisoblar', 'staff?tab=accounts', p.page === 'staff-access'),
         link('permissions', 'Huquqlar', 'users/permissions', p.page === 'users' && p.userView === 'permissions'),
         link('sessions', 'Sessiyalar', 'users/sessions', p.page === 'users' && p.userView === 'sessions'),
         link('audit', 'O‘zgarishlar jurnali', 'audit', p.page === 'audit'),

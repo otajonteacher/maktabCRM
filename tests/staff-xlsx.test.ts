@@ -2,9 +2,9 @@ import {describe,it,expect} from 'vitest';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),xlsx=require('../apps/api/dist/teacher-xlsx');
 describe('staff Excel template and bounded parser',()=>{
- const row=['Suniy','Xodim','','+998900000001','o‘qituvchi','','math','faol',''];
- it('provides server-owned codes and an optional middle name in the nine-field staff schema',async()=>{
-  expect(xlsx.STAFF_HEADERS).toHaveLength(9);expect(xlsx.STAFF_HEADERS.join(' ')).not.toContain('Xodim kodi');
+ const row=['Suniy','Xodim','','+998900000001','o‘qituvchi','','math','faol','','1990-03-14'];
+ it('provides server-owned codes and an optional middle name and birth date in the ten-field staff schema',async()=>{
+  expect(xlsx.STAFF_HEADERS).toHaveLength(10);expect(xlsx.STAFF_HEADERS.at(-1)).toBe('Tug‘ilgan sana');expect(xlsx.STAFF_HEADERS.join(' ')).not.toContain('Xodim kodi');
   expect(await xlsx.parseInWorker(await xlsx.zipParts(xlsx.templateParts([row],'staff')),'staff')).toEqual([row]);expect(await xlsx.parseTeacherXlsx(await xlsx.zipParts(xlsx.templateParts([],'staff')),'staff')).toEqual([]);
  });
  it('rejects formulas, legacy templates, macros, external links and 501 staff rows',async()=>{

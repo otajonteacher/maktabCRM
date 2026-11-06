@@ -168,7 +168,7 @@ describe('staff account cards and teacher password authentication',()=>{
    expect((await ok(f.a,'/staff-access/teachers/pending?q=Foreign')).items).toEqual([]);
    expect(await db.staffAccessPermission.count({where:{userId:u.id}})).toBe(0);
   }finally{
-   await migration.query('DELETE FROM "StaffProfile" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "School" WHERE "id"=$1',[schoolId]);await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
+   await migration.query('DELETE FROM "StaffProfile" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "StaffAccountSecurity" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',[schoolId]);await migration.query('DELETE FROM "School" WHERE "id"=$1',[schoolId]);await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
   }
  });
  it('handles the documented 25-teacher boundary without hashing inside the strict transaction budget',async()=>{

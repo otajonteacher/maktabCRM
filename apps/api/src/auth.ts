@@ -1,3 +1,4 @@
+import {staffCredentialAllowed,expiredCredential} from './staff-security';
 import { Body, Controller, Get, Injectable, Post, Req, Res, UnauthorizedException, HttpException } from '@nestjs/common';
 import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { Request, Response } from 'express';
@@ -32,7 +33,7 @@ export class AuthService {
     if (rows[0].hits > max) throw new HttpException('Biroz kutib qayta urinib ko‘ring.', 429);
   }
   async denied(userId: string | null, name = 'Noma’lum foydalanuvchi', role = 'ANONYMOUS') {
-    await this.db.$transaction(tx => audit(tx, {actorId: userId, actorName: name, actorRole: role, action: 'LOGIN_DENIED', entityId: userId || 'authentication'}));
+    await this.db.$transaction(async tx=>{if(userId)await tx.$executeRaw`SELECT staff_login_result(${userId}::uuid,false)`;await audit(tx, {actorId: userId, actorName: name, actorRole: role, action: 'LOGIN_DENIED', entityId: userId || 'authentication'});});
   }
   async login(body: LoginBody, req: Request, res: Response) {
     const login = body.login.toLowerCase();
@@ -49,6 +50,7 @@ export class AuthService {
     if (!valid || !user?.active || !linked) {
       await this.denied(user?.id || null, user?.name, user?.role); throw new UnauthorizedException();
     }
+    if(!await staffCredentialAllowed(this.db,user))throw expiredCredential();
     if(user.role===Role.TEACHER){
       const raw=token();
       let next:'password-change'|'dashboard';
@@ -56,6 +58,8 @@ export class AuthService {
         await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${user.id}::uuid FOR UPDATE`;
         const current=await tx.user.findUnique({where:{id:user.id}});
         if(!current?.active||current.role!==Role.TEACHER||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash||!await tx.staffProfile.count({where:{userId:user.id,schoolId:user.schoolId,active:true,kind:'TEACHER'}}))throw new UnauthorizedException();
+        if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
+        await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
         await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+12*60*60_000),device:sessionDevice(req)}});
         await tx.challenge.deleteMany({where:{userId:user.id}});
         await tx.rateLimit.deleteMany({where:{key:digest('limit:account:'+user.login)}});
@@ -89,6 +93,7 @@ export class AuthService {
     const raw = req.cookies?.[cookieName('challenge')];
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw new UnauthorizedException();
     const value = await this.db.challenge.findUnique({where: {tokenHash: digest(raw)}, include: {user: true}});
+    if(value&&!await staffCredentialAllowed(this.db,value.user))throw expiredCredential();
     if (!value || (value.user.role===Role.TEACHER||value.user.role===Role.PARENT) || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
     return value;
   }
@@ -118,6 +123,7 @@ export class AuthService {
       const current = await tx.user.findUnique({where: {id: user.id}});
       if (!current?.active || current.securityVersion !== user.securityVersion || current.totpEncrypted !== user.totpEncrypted) throw new UnauthorizedException();
       if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
+      if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
       const consumed = await tx.challenge.deleteMany({where: {id: challenge.id, expiresAt: {gt: new Date()}, securityVersion: user.securityVersion}});
       if (consumed.count !== 1) throw new UnauthorizedException();
       if (isRecovery) {
@@ -128,6 +134,7 @@ export class AuthService {
         if (updated.count !== 1) throw new UnauthorizedException();
       }
       if (enrolling) await tx.recoveryCode.createMany({data: codes.map(code => ({userId: user.id, hash: digest('recovery:' + code)}))});
+      await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
       await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + 12 * 60 * 60_000),device:sessionDevice(req)}});
       await tx.rateLimit.deleteMany({where: {key: digest('limit:account:' + user.login)}});
       await audit(tx, {actorId: user.id, actorName: user.name, actorRole: user.role, action: enrolling ? 'MFA_ENABLED' : isRecovery ? 'RECOVERY_LOGIN' : 'LOGIN', entityId: user.id,after:{device:sessionDevice(req)}});

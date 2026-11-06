@@ -32,6 +32,9 @@ import { CreateAccounts, StaffSms } from "./staff-hub-dialogs";
 import { StaffProfileView } from "./staff-hub-profile";
 import { StaffPackageView, StaffIdCards } from "./staff-hub-print";
 import s from "./staff-hub.module.css";
+import { StaffAccountsPanel } from "./staff-accounts-panel";
+import { StaffBirthdaysPanel } from "./staff-birthdays-panel";
+import { StaffTab } from "@/lib/staff-office";
 export function StaffHubManager({
   renderEditor,
   renderExport,
@@ -58,7 +61,7 @@ export function StaffHubManager({
       accountState: "",
     }),
     [search, setSearch] = useState(""),
-    [tab, setTab] = useState("list"),
+    [tab, setTab] = useState<StaffTab>("list"),
     [page, setPage] = useState(1),
     [limit, setLimit] = useState(25),
     [revision, setRevision] = useState(0),
@@ -86,6 +89,9 @@ export function StaffHubManager({
     const params = new URLSearchParams(window.location.search),
       id = params.get("profile") || params.get("edit");
     if (id && /^[a-f\d-]{36}$/i.test(id)) setProfile(id);
+    const initialTab = params.get("tab");
+    if (initialTab === "accounts" || initialTab === "birthdays")
+      setTab(initialTab);
     const pkg = params.get("package");
     if (pkg && /^[a-f\d-]{36}$/i.test(pkg)) setPackageId(pkg);
   }, []);
@@ -97,7 +103,7 @@ export function StaffHubManager({
     Object.entries(filters).forEach(([k, v]) => {
       if (v) q.set(k, v);
     });
-    if (tab === "birthdays") q.set("tab", "birthdays");
+    if (String(tab) === "birthdays") q.set("tab", "birthdays");
     api<HubPage>(hub + "?" + q, { signal: c.signal })
       .then((d) => {
         if (c.signal.aborted) return;
@@ -242,6 +248,49 @@ export function StaffHubManager({
         )}
       </div>
     );
+  if (tab !== "list") {
+    const Panel = tab === "accounts" ? StaffAccountsPanel : StaffBirthdaysPanel;
+    return (
+      <div className={s.root}>
+        <Panel
+          onTab={(next) => {
+            setTab(next);
+            window.history.replaceState(
+              null,
+              "",
+              window.location.pathname +
+                (next === "list" ? "" : "?tab=" + next),
+            );
+          }}
+          onProfile={setProfile}
+          onCreate={(choice) => setCreate(choice)}
+          onPackage={setPackageId}
+          onNew={() => setEditing(null)}
+        />
+        {editing !== undefined &&
+          renderEditor(
+            editing,
+            () => setEditing(undefined),
+            () => {
+              setEditing(undefined);
+              refresh();
+            },
+          )}
+        {create && (
+          <CreateAccounts
+            {...create}
+            missing={noAccounts}
+            onClose={() => setCreate(null)}
+            onCreated={(id) => {
+              setCreate(null);
+              setPackageId(id);
+              refresh();
+            }}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <div className={s.root}>
       <header className={s.heading}>
@@ -388,7 +437,7 @@ export function StaffHubManager({
               role="tab"
               aria-selected={tab === v}
               onClick={() => {
-                setTab(v);
+                setTab(v as StaffTab);
                 setPage(1);
               }}
             >
@@ -462,7 +511,7 @@ export function StaffHubManager({
             Qidirish
           </button>
         </form>
-        {tab === "birthdays" && (
+        {String(tab) === "birthdays" && (
           <p className={s.help}>
             Bugun va keyingi 30 kun ichidagi tug‘ilgan kunlar. Sanani xodim
             profilida kiritish mumkin.
@@ -519,7 +568,7 @@ export function StaffHubManager({
               <col style={{ width: 80 }} />
             </colgroup>
             <thead>
-              {tab === "list" && (
+              {String(tab) === "list" && (
                 <tr>
                   <th />
                   <th colSpan={4}>
@@ -562,9 +611,9 @@ export function StaffHubManager({
                   "FAMILIYA",
                   "TELEFON",
                   "TURI",
-                  tab === "accounts"
+                  String(tab) === "accounts"
                     ? "LOGIN / ROL"
-                    : tab === "birthdays"
+                    : String(tab) === "birthdays"
                       ? "TUG‘ILGAN KUN"
                       : "FANLAR",
                   "KABINET",
@@ -635,14 +684,14 @@ export function StaffHubManager({
                       </span>
                     </td>
                     <td>
-                      {tab === "accounts" ? (
+                      {String(tab) === "accounts" ? (
                         <div className={s.stack} style={{ gap: 4 }}>
                           <code>{r.account?.login || "—"}</code>
                           {r.account && (
                             <small>{roleNames[r.cabinetRole]}</small>
                           )}
                         </div>
-                      ) : tab === "birthdays" ? (
+                      ) : String(tab) === "birthdays" ? (
                         <div>
                           {shortDate(r.birthDate)}
                           <p className={s.help}>

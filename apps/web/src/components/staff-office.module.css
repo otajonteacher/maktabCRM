@@ -1,0 +1,456 @@
+.sixStats {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.statDanger {
+  background: #fff8f7;
+  border-color: #ffc4bf;
+}
+.valuegreen {
+  color: #17764e;
+}
+.valueyellow {
+  color: #9d6700;
+}
+.valuered {
+  color: #bc2923;
+}
+.valueblue {
+  color: #35559c;
+}
+.officeSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+.accountFilters {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) repeat(4, minmax(65px, 85px)) 60px;
+  gap: 6px;
+}
+.searchButton {
+  flex-direction: row;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.quickFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quickFilters button {
+  border-radius: 999px !important;
+  min-height: 30px !important;
+  font-size: 11px !important;
+}
+.accountsTable {
+  min-width: 740px;
+}
+.accountsTable th,
+.accountsTable td {
+  padding: 7px 4px !important;
+}
+.accountsTable small {
+  font-size: 10px !important;
+}
+.departed {
+  opacity: 0.65;
+}
+.loginCode {
+  background: #eff2f8;
+  padding: 3px 5px;
+  border-radius: 5px;
+  display: inline-block;
+  max-width: 100%;
+  font-weight: 700;
+}
+.expired {
+  color: #bd322c;
+}
+.center {
+  text-align: center !important;
+}
+.createSmall {
+  font-size: 10px !important;
+  padding: 3px 5px !important;
+  white-space: normal;
+  min-height: 30px !important;
+}
+.pageSize {
+  display: flex !important;
+  align-items: center;
+  gap: 5px !important;
+}
+.roleRow {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 24px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.roleTrack {
+  height: 8px;
+  border-radius: 999px;
+  background: #e8ecf4;
+  overflow: hidden;
+}
+.roleTrack span {
+  display: block;
+  height: 100%;
+  background: #35559c;
+  border-radius: 999px;
+}
+.alertCard {
+  border-color: #ffc4bf !important;
+}
+.alertItem {
+  padding: 10px;
+  border-radius: 9px;
+  background: #fff2d6;
+  color: #8c620a;
+  line-height: 1.5;
+  font-size: 11px;
+}
+.alertItem[data-danger="true"] {
+  background: #ffebe9;
+  color: #bc2923;
+}
+.infoCard {
+  background: #f5f7fb !important;
+  color: #7485a5;
+  line-height: 1.6;
+}
+.birthdayGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.birthdayCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--hub-border);
+  border-radius: 14px;
+  padding: 12px;
+  min-width: 0;
+}
+.birthdayCard > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.birthdayCard h3 {
+  overflow-wrap: anywhere;
+}
+.birthdayCard button {
+  flex-shrink: 0;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+}
+.dateTile {
+  width: 44px;
+  min-height: 50px;
+  border-radius: 12px;
+  background: #eef3fd;
+  color: #35559c;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  flex-shrink: 0;
+  gap: 1px;
+}
+.dateTile b {
+  font-size: 20px;
+}
+.dateTile small {
+  font-size: 9px !important;
+  color: #35559c !important;
+  font-weight: 700;
+}
+.todayCard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(110deg, #fff3d7, #ffe7b4);
+  border-radius: 14px;
+  padding: 18px;
+  flex-wrap: wrap;
+}
+.todayCard > div:nth-child(2) {
+  flex: 1;
+  min-width: 160px;
+  display: grid;
+  gap: 6px;
+}
+.todayCard h2 {
+  font-size: 20px !important;
+  overflow-wrap: anywhere;
+}
+.todayCard p {
+  color: #8c620a;
+}
+.todayCard .todayAvatar {
+  background: #fca311;
+}
+.jubilee {
+  background: #f1eaff !important;
+  color: #7548ac !important;
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+.calendar > span {
+  font-size: 10px;
+  color: #7485a5;
+  padding: 6px 0;
+}
+.calendar button {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  min-height: 31px !important;
+  position: relative;
+  font-size: 11px !important;
+}
+.calendar button[data-birthday="true"] {
+  background: #eef3fd !important;
+  color: #35559c !important;
+}
+.calendar button[data-birthday="true"]:after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #35559c;
+}
+.calendar button[data-today="true"] {
+  background: #fca311 !important;
+  color: #14213d !important;
+}
+.calendar button[aria-pressed="true"] {
+  outline: 2px solid #35559c;
+  outline-offset: 0;
+}
+.legend {
+  display: flex;
+  gap: 12px;
+  font-size: 10px;
+  color: #7485a5;
+}
+.legend i {
+  display: inline-block;
+  background: #fca311;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+}
+.legend i[data-birthday="true"] {
+  background: #35559c;
+  border-radius: 50%;
+}
+.greetingSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.phonePreview {
+  background: #e9eef8;
+  border-radius: 22px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.messageBubble {
+  padding: 16px;
+  background: white;
+  border-radius: 17px 17px 17px 5px;
+  box-shadow: 0 4px 8px #14213d0a;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.phoneTime {
+  text-align: right;
+  color: #7485a5;
+  font-size: 10px;
+}
+.recipientChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.recipientChips button {
+  border-radius: 999px !important;
+  background: #e9effe !important;
+  color: #35559c !important;
+  min-height: 28px !important;
+  font-size: 11px !important;
+}
+.policyRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--hub-border);
+  padding: 12px 0;
+  flex-wrap: wrap;
+}
+.policyRow > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+.policyRow input:not([type="checkbox"]),
+.policyRow select {
+  max-width: 180px;
+}
+.switch {
+  width: 38px;
+  min-width: 38px;
+  min-height: 22px !important;
+  height: 22px;
+  border-radius: 999px !important;
+  padding: 2px !important;
+  background: #cbd5e5 !important;
+  border: 0 !important;
+  justify-content: flex-start !important;
+}
+.switch[aria-checked="true"] {
+  background: #17764e !important;
+  justify-content: flex-end !important;
+}
+.switch span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.policyTypes {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.policyRetire {
+  padding: 14px;
+  background: #f4f6fa;
+  border-radius: 14px;
+}
+.choosePeople {
+  max-height: 210px;
+  overflow: auto;
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--hub-border);
+  border-radius: 10px;
+}
+.birthdayToolbar .searchButton {
+  flex-direction: row;
+}
+.birthdayToolbar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.birthdayToolbar select {
+  width: auto !important;
+  min-width: 130px !important;
+}
+.officeNote {
+  font-size: 10px;
+  color: #7485a5;
+  line-height: 1.6;
+}
+@media (min-width: 1650px) {
+  .officeSplit {
+    grid-template-columns: minmax(0, 1fr) 310px;
+  }
+  .accountsTable {
+    min-width: 840px;
+  }
+}
+@media (max-width: 1200px) {
+  .officeSplit {
+    grid-template-columns: minmax(0, 1fr) 225px;
+  }
+  .accountFilters {
+    grid-template-columns: minmax(150px, 1fr) repeat(2, minmax(75px, 1fr));
+  }
+  .sixStats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .birthdayGrid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 950px) {
+  .officeSplit {
+    grid-template-columns: 1fr;
+  }
+  .officeSplit > aside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .officeSplit > aside > section:last-child {
+    grid-column: 1/-1;
+  }
+  .birthdayGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .calendar {
+    max-width: 360px;
+    margin: auto;
+    width: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .sixStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .birthdayGrid,
+  .greetingSplit {
+    grid-template-columns: 1fr;
+  }
+  .officeSplit > aside {
+    grid-template-columns: 1fr;
+  }
+  .accountFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .searchButton {
+    grid-column: 1/-1;
+  }
+  .todayCard {
+    padding: 14px;
+  }
+  .todayCard h2 {
+    font-size: 18px !important;
+  }
+  .birthdayCard {
+    padding: 10px;
+  }
+  .policyRow {
+    gap: 8px;
+  }
+}
+
+.createSmall {
+  white-space: nowrap !important;
+  min-width: 60px;
+}
+.paginationControls {
+  flex-wrap: nowrap !important;
+}
+.paginationControls select {
+  width: 64px !important;
+}

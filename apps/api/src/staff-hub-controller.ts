@@ -19,7 +19,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import { Response } from "express";
 import { finalize } from "rxjs";
-import { AuthRequest, Director } from "./security";
+import { AuthRequest, Director, Authenticated } from "./security";
 import { StaffHubService } from "./staff-hub";
 import * as D from "./staff-hub-dto";
 import { UserState, UserVersion } from "./users-dto";
@@ -52,7 +52,7 @@ function file(res: Response, bytes: Buffer, mime: string, name: string) {
   res.send(bytes);
 }
 @Controller("staff/hub")
-@Director()
+@Authenticated()
 export class StaffHubController {
   constructor(private service: StaffHubService) {}
   @Get() list(@Req() r: AuthRequest, @Query() q: D.StaffHubQuery) {
@@ -130,7 +130,9 @@ export class StaffHubController {
   ) {
     return this.service.sendSms(r, id);
   }
-  @Post("messages") message(@Req() r: AuthRequest, @Body() b: D.StaffMessage) {
+  @Director()
+  @Post("messages")
+  message(@Req() r: AuthRequest, @Body() b: D.StaffMessage) {
     return this.service.message(r, b);
   }
   @Post("id-cards/preview") idsPreview(
@@ -170,7 +172,9 @@ export class StaffHubController {
   ) {
     return this.service.update(r, id, b);
   }
-  @Post(":id/points") points(
+  @Director()
+  @Post(":id/points")
+  points(
     @Req() r: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
     @Body() b: D.StaffPointBody,
@@ -247,6 +251,7 @@ export class StaffHubController {
   ) {
     return this.service.uploadPhoto(r, id, q.version, f);
   }
+  @Director()
   @Post(":id/documents")
   @UseInterceptors(
     StaffUploadLimit,
@@ -290,7 +295,9 @@ export class StaffHubController {
             : "jpg"),
     );
   }
-  @Delete(":id/documents/:doc") remove(
+  @Director()
+  @Delete(":id/documents/:doc")
+  remove(
     @Req() r: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
     @Param("doc", new ParseUUIDPipe()) doc: string,

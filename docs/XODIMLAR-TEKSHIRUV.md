@@ -17,7 +17,7 @@ Karta login akkaunti emas. Profil yaratish, shu jumladan Excel orqali yaratish, 
 - Fan faqat o‘qituvchiga, ko‘pi bilan 30 ta, takrorsiz. Yangi biriktirish mavjud faol fanlardan tanlanadi. Oldindan biriktirilgan arxiv fani kartani boshqa maydon bo‘yicha tahrirlashda saqlanishi mumkin; qayta yangi biriktirilmaydi.
 - Fan olib tashlansa, eski bog‘lanish yakunlanadi, o‘chirilmaydi. Tarixda ishlatilgan fan ham `ON DELETE RESTRICT` orqali o‘chirishdan himoyalangan.
 - Arxivlash uchun sabab (5–300 belgi) va tugash sanasi kerak; boshlanishdan oldingi sana rad etiladi. Profil/fan tarixi saqlanadi. Bog‘langan akkaunt mavjud bo‘lsa, DB trigger uning kirishini bloklab, sessiya/challenge’larini bekor qiladi. Hozir akkaunt bog‘lash interfeysi hali yo‘q.
-- Kartani tiklash hisob kirishini avtomatik tiklamaydi. Akkauntlar alohida nazoratli modulda boshqariladi.
+- 2026-11-06 yangilanishida ishga qaytish faqat ish holati sababli qo‘yilgan blokni oladi; qo‘lda qo‘yilgan blok saqlanadi. [Yangi qoidalar](XODIMLAR-HISOBLAR-TABRIKLAR.md).
 
 ## API va saqlash
 
