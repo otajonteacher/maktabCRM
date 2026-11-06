@@ -127,6 +127,12 @@ export type Profile = {
     points: number;
     note: string;
   }[];
+  quarterlyKpis?: {
+    id: string;
+    score: number | null;
+    createdAt: string;
+    revision: number;
+  }[];
   kpis: {
     id: string;
     month: string;

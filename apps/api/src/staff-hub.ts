@@ -157,10 +157,16 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     target?: string | string[],
     read = false,
   ) {
-    return this.office.run(r,async tx=>{
-      if(!(await this.office.access(tx,r)).manage)throw new ForbiddenException();
-      return work(tx);
-    },read?"read":"manage",target);
+    return this.office.run(
+      r,
+      async (tx) => {
+        if (!(await this.office.access(tx, r)).manage)
+          throw new ForbiddenException();
+        return work(tx);
+      },
+      read ? "read" : "manage",
+      target,
+    );
   }
   onModuleInit() {
     this.timer = setInterval(() => {
@@ -1105,7 +1111,39 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           ),
         ).length;
         const { user, ...person } = p;
+        const mayReadQuarterKpi =
+          r.actor.role === "DIRECTOR" ||
+          (r.actor.role === "ASSISTANT" &&
+            !!(await tx.communityPermission.count({
+              where: {
+                schoolId: r.actor.schoolId,
+                userId: r.actor.id,
+                canKpiRead: true,
+              },
+            })));
+        const quarterlyKpis = mayReadQuarterKpi
+          ? await tx.kpiFinal.findMany({
+              where: {
+                schoolId: r.actor.schoolId,
+                staffId: id,
+                voidedAt: null,
+                publishedAt: { not: null },
+              },
+              select: {
+                id: true,
+                score: true,
+                createdAt: true,
+                revision: true,
+              },
+              orderBy: { createdAt: "desc" },
+              take: 30,
+            })
+          : [];
         return {
+          quarterlyKpis: quarterlyKpis.map((v) => ({
+            ...v,
+            score: v.score === null ? null : Number(v.score),
+          })),
           person,
           account: user
             ? {

@@ -1915,3 +1915,163 @@ model StaffSelfPreference {
  telegramChatHash String? @unique
  version Int @default(0)
 }
+
+model KpiTemplateVersion {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ templateKey String
+ revision Int
+ effectiveTermId String @db.Uuid
+ spec Json
+ status String @default("DRAFT")
+ version Int @default(0)
+ createdById String @db.Uuid
+ approvedById String? @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ approvedAt DateTime? @db.Timestamptz(3)
+ @@unique([schoolId,templateKey,revision])
+ @@unique([id,schoolId])
+ @@index([schoolId,effectiveTermId,status])
+}
+model KpiCycle {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ requestKey String @db.Uuid
+ termId String @db.Uuid
+ templateVersionId String @db.Uuid
+ title String
+ stage String @default("PLANNED")
+ deadline DateTime @db.Date
+ approverIds String[] @db.Uuid
+ version Int @default(0)
+ revision Int @default(0)
+ publishedAt DateTime? @db.Timestamptz(3)
+ autoRequestedAt DateTime @default(now()) @db.Timestamptz(3)
+ autoUpdatedAt DateTime? @db.Timestamptz(3)
+ autoDay String @default("")
+ createdById String @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,requestKey])
+ @@unique([schoolId,termId,templateVersionId])
+ @@unique([id,schoolId])
+ @@index([schoolId,stage])
+}
+model KpiParticipant {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ staffId String @db.Uuid
+ person Json
+ eligibility Json
+ automatic Json @default("[]")
+ autoUpdatedAt DateTime? @db.Timestamptz(3)
+ autoDay String @default("")
+ excluded Boolean @default(false)
+ exclusionReason String @default("")
+ bonus Decimal @default(0) @db.Decimal(7,2)
+ bonusReason String @default("")
+ version Int @default(0)
+ @@unique([cycleId,staffId])
+ @@unique([id,schoolId])
+ @@unique([cycleId,staffId,schoolId])
+}
+model KpiAssignment {
+ revokedAt DateTime? @db.Timestamptz(3)
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ staffId String @db.Uuid
+ criterionKey String
+ evaluatorId String @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([cycleId,staffId,criterionKey,evaluatorId])
+ @@unique([id,schoolId])
+ @@index([schoolId,evaluatorId,cycleId])
+}
+model KpiRating {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ assignmentId String @unique @db.Uuid
+ points Decimal @db.Decimal(7,2)
+ rubricLevel Int?
+ comment String
+ version Int @default(0)
+ updatedAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+}
+model KpiResolution {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ staffId String @db.Uuid
+ criterionKey String
+ mode String
+ percent Decimal? @db.Decimal(7,2)
+ reason String
+ sourceHash String
+ resolvedById String @db.Uuid
+ version Int @default(0)
+ @@unique([cycleId,staffId,criterionKey])
+ @@unique([id,schoolId])
+}
+model KpiFinal {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ staffId String @db.Uuid
+ revision Int
+ snapshot Json
+ score Decimal? @db.Decimal(7,2)
+ approvedById String @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ publishedAt DateTime? @db.Timestamptz(3)
+ voidedAt DateTime? @db.Timestamptz(3)
+ voidReason String @default("")
+ @@unique([cycleId,staffId,revision])
+ @@unique([id,schoolId])
+ @@index([schoolId,staffId,publishedAt])
+}
+model KpiAppeal {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ finalId String @unique @db.Uuid
+ staffId String @db.Uuid
+ authorId String @db.Uuid
+ body String
+ response String @default("")
+ status String @default("OPEN")
+ respondedById String? @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ version Int @default(0)
+ @@unique([id,schoolId])
+}
+model KpiReminder {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ userId String @db.Uuid
+ day String
+ body String
+ readAt DateTime? @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([cycleId,userId,day])
+ @@index([schoolId,userId,readAt])
+}
+model KpiPayrollAdvice {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ cycleId String @db.Uuid
+ revision Int
+ requestKey String @db.Uuid
+ items Json
+ status String @default("PROPOSED")
+ reason String
+ decisionReason String @default("")
+ createdById String @db.Uuid
+ decidedById String? @db.Uuid
+ version Int @default(0)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,requestKey])
+ @@unique([cycleId,revision])
+ @@unique([id,schoolId])
+}

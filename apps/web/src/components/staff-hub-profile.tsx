@@ -239,7 +239,11 @@ export function StaffProfileView({
     kpi = data.kpis.find(
       (k) => k.month === staffToday().slice(0, 7) && k.status === "APPROVED",
     ),
-    score = typeof kpi?.snapshot.score === "number" ? kpi.snapshot.score : null,
+    score = data.quarterlyKpis?.length
+      ? data.quarterlyKpis[0].score
+      : typeof kpi?.snapshot.score === "number"
+        ? kpi.snapshot.score
+        : null,
     attDays = x.attestationDate
       ? Math.ceil(
           (new Date(x.attestationDate).getTime() -
@@ -368,7 +372,9 @@ export function StaffProfileView({
                   : "Biriktirilgan haftalik soat",
               ],
               [
-                "KPI (shu oy)",
+                data.quarterlyKpis?.length
+                  ? "KPI (so‘nggi chorak)"
+                  : "KPI (shu oy)",
                 score ?? "—",
                 score === null
                   ? "Tasdiqlangan natija yo‘q"
@@ -675,6 +681,20 @@ export function StaffProfileView({
       {tab === 3 && (
         <div className={s.stack}>
           <Section title="KPI va ballar tarixi">
+            {!!data.quarterlyKpis?.length && (
+              <div className={s.stack}>
+                {data.quarterlyKpis.map((v) => (
+                  <div className={s.between} key={v.id}>
+                    <span>
+                      {shortDate(v.createdAt)} · {v.score ?? "—"} / 100
+                    </span>
+                    <a href={"/dashboard/kpi/results?finalId=" + v.id}>
+                      Chorak KPI kartasi →
+                    </a>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className={s.help}>
               Hisoblangan KPI natijalari, tasdiqlash holati va izohlari.
             </p>

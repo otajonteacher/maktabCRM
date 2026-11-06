@@ -1,0 +1,73 @@
+BEGIN;
+CREATE TABLE "KpiTemplateVersion"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"templateKey" text NOT NULL,revision integer NOT NULL,"effectiveTermId" uuid NOT NULL,spec jsonb NOT NULL,status text NOT NULL DEFAULT 'DRAFT',version integer NOT NULL DEFAULT 0,"createdById" uuid NOT NULL,"approvedById" uuid,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),"approvedAt" timestamptz(3),UNIQUE(id,"schoolId"),UNIQUE("schoolId","templateKey",revision),FOREIGN KEY("effectiveTermId","schoolId") REFERENCES "Term"(id,"schoolId"),FOREIGN KEY("createdById","schoolId") REFERENCES "User"(id,"schoolId"),FOREIGN KEY("approvedById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(status IN('DRAFT','APPROVED','ARCHIVED') AND revision>0 AND version>=0));
+CREATE INDEX ON "KpiTemplateVersion"("schoolId","effectiveTermId",status);
+CREATE TABLE "KpiCycle"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"requestKey" uuid NOT NULL,"termId" uuid NOT NULL,"templateVersionId" uuid NOT NULL,title text NOT NULL,stage text NOT NULL DEFAULT 'PLANNED',deadline date NOT NULL,"approverIds" uuid[] NOT NULL DEFAULT '{}',version integer NOT NULL DEFAULT 0,revision integer NOT NULL DEFAULT 0,"publishedAt" timestamptz(3),"autoRequestedAt" timestamptz(3) NOT NULL DEFAULT now(),"autoUpdatedAt" timestamptz(3),"autoDay" text NOT NULL DEFAULT '',"createdById" uuid NOT NULL,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),UNIQUE(id,"schoolId"),UNIQUE("schoolId","requestKey"),UNIQUE("schoolId","termId","templateVersionId"),FOREIGN KEY("termId","schoolId") REFERENCES "Term"(id,"schoolId"),FOREIGN KEY("templateVersionId","schoolId") REFERENCES "KpiTemplateVersion"(id,"schoolId"),FOREIGN KEY("createdById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(stage IN('PLANNED','COLLECTING','MANUAL','REVIEW','CLOSED')));
+CREATE INDEX ON "KpiCycle"("schoolId",stage);
+CREATE TABLE "KpiParticipant"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,"staffId" uuid NOT NULL,person jsonb NOT NULL,eligibility jsonb NOT NULL,automatic jsonb NOT NULL DEFAULT '[]',"autoUpdatedAt" timestamptz(3),"autoDay" text NOT NULL DEFAULT '',excluded boolean NOT NULL DEFAULT false,"exclusionReason" text NOT NULL DEFAULT '',bonus numeric(7,2) NOT NULL DEFAULT 0,"bonusReason" text NOT NULL DEFAULT '',version integer NOT NULL DEFAULT 0,UNIQUE(id,"schoolId"),UNIQUE("cycleId","staffId"),UNIQUE("cycleId","staffId","schoolId"),FOREIGN KEY("cycleId","schoolId") REFERENCES "KpiCycle"(id,"schoolId"),FOREIGN KEY("staffId","schoolId") REFERENCES "StaffProfile"(id,"schoolId"),CHECK(bonus BETWEEN 0 AND 10));
+CREATE TABLE "KpiAssignment"("revokedAt" timestamptz(3),id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,"staffId" uuid NOT NULL,"criterionKey" text NOT NULL,"evaluatorId" uuid NOT NULL,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),UNIQUE(id,"schoolId"),UNIQUE("cycleId","staffId","criterionKey","evaluatorId"),FOREIGN KEY("cycleId","staffId","schoolId") REFERENCES "KpiParticipant"("cycleId","staffId","schoolId"),FOREIGN KEY("evaluatorId","schoolId") REFERENCES "User"(id,"schoolId"));
+CREATE INDEX ON "KpiAssignment"("schoolId","evaluatorId","cycleId");
+CREATE TABLE "KpiRating"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"assignmentId" uuid NOT NULL UNIQUE,points numeric(7,2) NOT NULL,"rubricLevel" integer,comment text NOT NULL,version integer NOT NULL DEFAULT 0,"updatedAt" timestamptz(3) NOT NULL DEFAULT now(),UNIQUE(id,"schoolId"),FOREIGN KEY("assignmentId","schoolId") REFERENCES "KpiAssignment"(id,"schoolId"),CHECK(points BETWEEN 0 AND 100));
+CREATE TABLE "KpiResolution"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,"staffId" uuid NOT NULL,"criterionKey" text NOT NULL,mode text NOT NULL,percent numeric(7,2),reason text NOT NULL,"sourceHash" text NOT NULL,"resolvedById" uuid NOT NULL,version integer NOT NULL DEFAULT 0,UNIQUE(id,"schoolId"),UNIQUE("cycleId","staffId","criterionKey"),FOREIGN KEY("cycleId","staffId","schoolId") REFERENCES "KpiParticipant"("cycleId","staffId","schoolId"),FOREIGN KEY("resolvedById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(mode IN('EXCLUDE','AVERAGE','OVERRIDE') AND (percent IS NULL OR percent BETWEEN 0 AND 100)));
+CREATE TABLE "KpiFinal"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,"staffId" uuid NOT NULL,revision integer NOT NULL,snapshot jsonb NOT NULL,score numeric(7,2),"approvedById" uuid NOT NULL,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),"publishedAt" timestamptz(3),"voidedAt" timestamptz(3),"voidReason" text NOT NULL DEFAULT '',UNIQUE(id,"schoolId"),UNIQUE("cycleId","staffId",revision),FOREIGN KEY("cycleId","staffId","schoolId") REFERENCES "KpiParticipant"("cycleId","staffId","schoolId"),FOREIGN KEY("approvedById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(score IS NULL OR score BETWEEN 0 AND 100));
+CREATE INDEX ON "KpiFinal"("schoolId","staffId","publishedAt");
+CREATE TABLE "KpiAppeal"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"finalId" uuid NOT NULL UNIQUE,"staffId" uuid NOT NULL,"authorId" uuid NOT NULL,body text NOT NULL,response text NOT NULL DEFAULT '',status text NOT NULL DEFAULT 'OPEN',"respondedById" uuid,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),version integer NOT NULL DEFAULT 0,UNIQUE(id,"schoolId"),FOREIGN KEY("finalId","schoolId") REFERENCES "KpiFinal"(id,"schoolId"),FOREIGN KEY("staffId","schoolId") REFERENCES "StaffProfile"(id,"schoolId"),FOREIGN KEY("authorId","schoolId") REFERENCES "User"(id,"schoolId"),FOREIGN KEY("respondedById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(status IN('OPEN','RESOLVED')));
+CREATE TABLE "KpiReminder"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,"userId" uuid NOT NULL,day text NOT NULL,body text NOT NULL,"readAt" timestamptz(3),"createdAt" timestamptz(3) NOT NULL DEFAULT now(),UNIQUE("cycleId","userId",day),FOREIGN KEY("cycleId","schoolId") REFERENCES "KpiCycle"(id,"schoolId"),FOREIGN KEY("userId","schoolId") REFERENCES "User"(id,"schoolId"));
+CREATE INDEX ON "KpiReminder"("schoolId","userId","readAt");
+CREATE TABLE "KpiPayrollAdvice"(id uuid PRIMARY KEY,"schoolId" text NOT NULL,"cycleId" uuid NOT NULL,revision integer NOT NULL,"requestKey" uuid NOT NULL,items jsonb NOT NULL,status text NOT NULL DEFAULT 'PROPOSED',reason text NOT NULL,"decisionReason" text NOT NULL DEFAULT '',"createdById" uuid NOT NULL,"decidedById" uuid,version integer NOT NULL DEFAULT 0,"createdAt" timestamptz(3) NOT NULL DEFAULT now(),UNIQUE(id,"schoolId"),UNIQUE("schoolId","requestKey"),UNIQUE("cycleId",revision),FOREIGN KEY("cycleId","schoolId") REFERENCES "KpiCycle"(id,"schoolId"),FOREIGN KEY("createdById","schoolId") REFERENCES "User"(id,"schoolId"),FOREIGN KEY("decidedById","schoolId") REFERENCES "User"(id,"schoolId"),CHECK(status IN('PROPOSED','ACCEPTED','REJECTED','WITHDRAWN')));
+GRANT SELECT,INSERT ON "KpiTemplateVersion","KpiCycle","KpiParticipant","KpiAssignment","KpiRating","KpiResolution","KpiFinal","KpiAppeal","KpiReminder","KpiPayrollAdvice" TO maktabcrm_app;
+GRANT UPDATE ON "KpiTemplateVersion","KpiCycle","KpiParticipant","KpiRating","KpiResolution","KpiFinal","KpiAppeal","KpiReminder","KpiPayrollAdvice" TO maktabcrm_app;
+GRANT UPDATE("revokedAt") ON "KpiAssignment" TO maktabcrm_app;
+-- Assignments are retained; edits replace ratings/resolve conflicts without deleting history.
+CREATE FUNCTION kpi_studio_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE d jsonb;old_d jsonb;cid uuid;st text;
+BEGIN
+ d=to_jsonb(NEW);IF TG_OP='UPDATE' THEN old_d=to_jsonb(OLD);END IF;
+ IF TG_OP='UPDATE' AND (d->>'id' IS DISTINCT FROM old_d->>'id' OR d->>'schoolId' IS DISTINCT FROM old_d->>'schoolId') THEN RAISE EXCEPTION 'KPI identity protected';END IF;
+ IF TG_TABLE_NAME='KpiTemplateVersion' AND TG_OP='UPDATE' AND (old_d->>'status'<>'DRAFT' AND (d-ARRAY['status','version']) IS DISTINCT FROM (old_d-ARRAY['status','version']) OR (d-ARRAY['spec','status','version','approvedById','approvedAt']) IS DISTINCT FROM (old_d-ARRAY['spec','status','version','approvedById','approvedAt'])) THEN RAISE EXCEPTION 'KPI template immutable';END IF;
+ IF TG_TABLE_NAME='KpiTemplateVersion' AND TG_OP='UPDATE' AND old_d->>'status'<>'DRAFT' AND d->>'status' NOT IN(old_d->>'status','ARCHIVED') THEN RAISE EXCEPTION 'KPI approved template protected';END IF;
+ IF TG_TABLE_NAME='KpiFinal' AND TG_OP='UPDATE' AND (d-ARRAY['publishedAt','voidedAt','voidReason']) IS DISTINCT FROM (old_d-ARRAY['publishedAt','voidedAt','voidReason']) THEN RAISE EXCEPTION 'KPI snapshot immutable';END IF;
+ IF TG_OP='UPDATE' THEN
+  IF TG_TABLE_NAME='KpiAssignment' AND (d-'revokedAt') IS DISTINCT FROM (old_d-'revokedAt') THEN RAISE EXCEPTION 'KPI assignment immutable';END IF;
+  IF TG_TABLE_NAME='KpiParticipant' AND (d-ARRAY['eligibility','automatic','autoUpdatedAt','autoDay','excluded','exclusionReason','bonus','bonusReason','version']) IS DISTINCT FROM (old_d-ARRAY['eligibility','automatic','autoUpdatedAt','autoDay','excluded','exclusionReason','bonus','bonusReason','version']) THEN RAISE EXCEPTION 'KPI roster scope protected';END IF;
+  IF TG_TABLE_NAME='KpiRating' AND (d-ARRAY['points','rubricLevel','comment','version','updatedAt']) IS DISTINCT FROM (old_d-ARRAY['points','rubricLevel','comment','version','updatedAt']) THEN RAISE EXCEPTION 'KPI rating scope protected';END IF;
+  IF TG_TABLE_NAME='KpiResolution' AND (d-ARRAY['mode','percent','reason','sourceHash','resolvedById','version']) IS DISTINCT FROM (old_d-ARRAY['mode','percent','reason','sourceHash','resolvedById','version']) THEN RAISE EXCEPTION 'KPI resolution scope protected';END IF;
+  IF TG_TABLE_NAME='KpiAppeal' AND (d-ARRAY['response','status','respondedById','version']) IS DISTINCT FROM (old_d-ARRAY['response','status','respondedById','version']) THEN RAISE EXCEPTION 'KPI appeal immutable';END IF;
+  IF TG_TABLE_NAME='KpiReminder' AND (d-'readAt') IS DISTINCT FROM (old_d-'readAt') THEN RAISE EXCEPTION 'KPI reminder immutable';END IF;
+  IF TG_TABLE_NAME='KpiPayrollAdvice' AND (d-ARRAY['status','decisionReason','decidedById','version']) IS DISTINCT FROM (old_d-ARRAY['status','decisionReason','decidedById','version']) THEN RAISE EXCEPTION 'KPI advice immutable';END IF;
+  IF TG_TABLE_NAME='KpiFinal' AND (old_d->>'publishedAt' IS NOT NULL AND d->>'publishedAt' IS DISTINCT FROM old_d->>'publishedAt' OR old_d->>'voidedAt' IS NOT NULL AND d IS DISTINCT FROM old_d) THEN RAISE EXCEPTION 'KPI publication history protected';END IF;
+ END IF;
+ IF TG_TABLE_NAME='KpiCycle' THEN
+  IF TG_OP='UPDATE' AND (d-ARRAY['title','stage','deadline','approverIds','version','revision','publishedAt','autoRequestedAt','autoUpdatedAt','autoDay']) IS DISTINCT FROM (old_d-ARRAY['title','stage','deadline','approverIds','version','revision','publishedAt','autoRequestedAt','autoUpdatedAt','autoDay']) THEN RAISE EXCEPTION 'KPI cycle scope immutable';END IF;
+ ELSIF TG_TABLE_NAME IN('KpiParticipant','KpiAssignment','KpiResolution','KpiFinal','KpiReminder','KpiPayrollAdvice') THEN cid=(d->>'cycleId')::uuid;
+ ELSIF TG_TABLE_NAME='KpiRating' THEN SELECT "cycleId" INTO cid FROM "KpiAssignment" WHERE id=(d->>'assignmentId')::uuid AND "schoolId"=d->>'schoolId';END IF;
+ IF cid IS NOT NULL THEN
+  SELECT stage INTO st FROM "KpiCycle" WHERE id=cid AND "schoolId"=d->>'schoolId';
+  IF TG_TABLE_NAME IN('KpiParticipant','KpiAssignment','KpiRating','KpiResolution') AND st='CLOSED' THEN RAISE EXCEPTION 'KPI cycle locked';END IF;
+  IF TG_TABLE_NAME='KpiRating' AND st<>'MANUAL' THEN RAISE EXCEPTION 'KPI manual stage required';END IF;
+ END IF;
+ IF TG_TABLE_NAME='KpiAssignment' AND EXISTS(SELECT 1 FROM "StaffProfile" WHERE id=(d->>'staffId')::uuid AND "schoolId"=d->>'schoolId' AND "userId"=(d->>'evaluatorId')::uuid) THEN RAISE EXCEPTION 'KPI self assessment denied';END IF;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION kpi_studio_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE d jsonb;cid uuid;aid uuid;
+BEGIN
+ IF session_user<>'maktabcrm_app' THEN RETURN NULL;END IF;d=to_jsonb(NEW);cid=NULLIF(d->>'cycleId','')::uuid;
+ IF TG_TABLE_NAME='KpiFinal' AND TG_OP='INSERT' AND NOT EXISTS(SELECT 1 FROM "KpiCycle" c WHERE c.id=cid AND c."schoolId"=d->>'schoolId' AND c.stage='CLOSED' AND c.revision=(d->>'revision')::int) THEN RAISE EXCEPTION 'KPI final requires closed revision';END IF;
+ IF TG_TABLE_NAME='KpiRating' THEN SELECT "cycleId","evaluatorId" INTO cid,aid FROM "KpiAssignment" WHERE id=NEW."assignmentId" AND "schoolId"=NEW."schoolId";END IF;
+ IF NOT EXISTS(SELECT 1 FROM "AuditEvent" a LEFT JOIN "User" u ON u.id=a."actorId" WHERE a.xmin::text::bigint=mod(pg_current_xact_id()::text::numeric,4294967296)::bigint AND (a."entityId"=d->>'id' OR a."entityId"=cid::text AND (TG_TABLE_NAME IN('KpiParticipant','KpiAssignment') AND a.action IN('KPI_STUDIO_CYCLE_CREATED','KPI_STUDIO_ASSIGNED') OR TG_TABLE_NAME='KpiFinal' AND a.action='KPI_STUDIO_CLOSED')) AND a.action LIKE 'KPI_STUDIO_%' AND (
+  u.active AND u."schoolId"=d->>'schoolId' AND (
+   u.role='DIRECTOR' OR
+   TG_TABLE_NAME='KpiRating' AND u.id=aid AND EXISTS(SELECT 1 FROM "CommunityPermission" p WHERE p."userId"=u.id AND p."schoolId"=u."schoolId" AND p."canKpiRead" AND p."canKpiWrite") OR
+   TG_TABLE_NAME IN('KpiCycle','KpiResolution','KpiFinal','KpiParticipant','KpiReminder') AND u.role='ASSISTANT' AND EXISTS(SELECT 1 FROM "CommunityPermission" p JOIN "KpiCycle" c ON c.id=COALESCE(cid,NULLIF(d->>'id','')::uuid) AND c."schoolId"=p."schoolId" WHERE p."userId"=u.id AND p."canKpiRead" AND p."canKpiWrite" AND u.id=ANY(c."approverIds")) OR
+   TG_TABLE_NAME='KpiReminder' AND u.id=(d->>'userId')::uuid AND TG_OP='UPDATE' OR
+   TG_TABLE_NAME='KpiAppeal' AND TG_OP='INSERT' AND u.id=(d->>'authorId')::uuid AND EXISTS(SELECT 1 FROM "StaffProfile" p WHERE p.id=(d->>'staffId')::uuid AND p."schoolId"=u."schoolId" AND p."userId"=u.id AND p.active) OR
+   TG_TABLE_NAME='KpiPayrollAdvice' AND u.role='ACCOUNTANT' AND TG_OP='UPDATE'
+  ) OR a."actorId" IS NULL AND a."actorRole"='SYSTEM' AND TG_TABLE_NAME IN('KpiParticipant','KpiCycle','KpiReminder')
+ )) THEN RAISE EXCEPTION 'KPI audit required';END IF;RETURN NULL;
+END $$;
+DO $$ DECLARE t text;BEGIN FOREACH t IN ARRAY ARRAY['KpiTemplateVersion','KpiCycle','KpiParticipant','KpiAssignment','KpiRating','KpiResolution','KpiFinal','KpiAppeal','KpiReminder','KpiPayrollAdvice'] LOOP
+ EXECUTE format('CREATE TRIGGER kpi_studio_guard BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION kpi_studio_guard()',t);
+ EXECUTE format('CREATE CONSTRAINT TRIGGER kpi_studio_audit AFTER INSERT OR UPDATE ON %I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION kpi_studio_audit()',t);
+END LOOP;END $$;
+REVOKE ALL ON FUNCTION kpi_studio_guard(),kpi_studio_audit() FROM PUBLIC;
+COMMIT;
