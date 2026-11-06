@@ -28,7 +28,7 @@ function unseal(id:string,value:string):Preview{const b=Buffer.from(value,'base6
 const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
 const clean=(v:string)=>v.trim().toLowerCase().replace(/[‘’ʻʼ`']/g,'').replace(/\s+/g,'');
 function mapped<T extends Record<string,string>>(value:string,labels:T){const v=clean(value)==='bugalter'?'buxgalter':clean(value);return Object.entries(labels).find(([key,label])=>clean(key)===v||clean(label)===v)?.[0]}
-function date(value:string,fallback=''){const v=value.trim();if(!v)return fallback;const m=/^(\d{2})\.(\d{2})\.(20\d{2})$/.exec(v);return m?m[3]+'-'+m[2]+'-'+m[1]:v}
+function date(value:string,fallback=''){const v=value.trim();if(!v)return fallback;const m=/^(\d{2})\.(\d{2})\.((?:19|20)\d{2})$/.exec(v);return m?m[3]+'-'+m[2]+'-'+m[1]:v}
 class ImportPage{@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(20) page=1;@IsOptional() @IsIn(['NEW','EXISTS','ERROR']) result?:Result}
 class Confirm{@IsInt() @Min(1) @Max(1) version!:number}
 const reportFields={id:true,status:true,total:true,errors:true,accepted:true,expiresAt:true} as const;
@@ -44,12 +44,12 @@ export class StaffImportService implements OnModuleDestroy{
   const phones=input.map(row=>normalizeStaffPhone(row.values[3])).filter((v):v is string=>typeof v==='string');
   const existing=new Set((await tx.staffProfile.findMany({where:{schoolId:r.actor.schoolId,phone:{in:phones}},select:{phone:true}})).map(v=>v.phone)),seen=new Set<string>(),rows:PreviewRow[]=[];
   for(const row of input){
-   const [firstName,lastName,middleName,rawPhone,type,start,codes,state,end]=row.values.map(v=>v.trim()),phone=normalizeStaffPhone(rawPhone) as string;
+   const [firstName,lastName,middleName,rawPhone,type,start,codes,state,end,born]=row.values.map(v=>v.trim()),phone=normalizeStaffPhone(rawPhone) as string;
    const missing=!middleName||['mavjudemas','yoq','-'].includes(clean(middleName)),staffType=mapped(type,staffTypes),employmentStatus=state?mapped(state,staffStates):'ACTIVE';
    const subjectCodes=codes?codes.split(/[;,]/).map(v=>v.trim().toUpperCase()):[],issues:string[]=[];
-   const body=Object.assign(new StaffDirectoryBody(),{firstName,lastName,middleName:missing?'':middleName,middleNameMissing:missing,phone,staffType,employmentStatus,startDate:date(start,today),endDate:date(end)||null,subjectIds:subjectCodes.filter(v=>byCode.has(v)).map(v=>byCode.get(v)!)});
+   const body=Object.assign(new StaffDirectoryBody(),{firstName,lastName,middleName:missing?'':middleName,middleNameMissing:missing,phone,staffType,employmentStatus,startDate:date(start,today),endDate:date(end)||null,birthDate:born?date(born):null,subjectIds:subjectCodes.filter(v=>byCode.has(v)).map(v=>byCode.get(v)!)});
    const errors=await validate(body,{whitelist:true,forbidNonWhitelisted:true,validationError:{target:false,value:false}});
-   const labels:Record<string,string>={firstName:'Ism',lastName:'Familiya',phone:'Telefon raqam',staffType:'Xodim turi',startDate:'Ish boshlash sanasi',endDate:'Ketgan sanasi',employmentStatus:'Holati',subjectIds:'Fanlar'};
+   const labels:Record<string,string>={birthDate:'Tug‘ilgan sana',firstName:'Ism',lastName:'Familiya',phone:'Telefon raqam',staffType:'Xodim turi',startDate:'Ish boshlash sanasi',endDate:'Ketgan sanasi',employmentStatus:'Holati',subjectIds:'Fanlar'};
    for(const e of errors)issues.push((labels[e.property]||'Maydon')+' noto‘g‘ri yoki kiritilmagan.');
    if(new Set(subjectCodes).size!==subjectCodes.length||subjectCodes.length>30||subjectCodes.some(v=>!byCode.has(v)))issues.push('Faol fan kodlari topilmadi yoki takrorlangan; ko‘pi bilan 30 ta.');
    if(!errors.length)try{this.staff.validate(body)}catch(e){issues.push(e instanceof Error?e.message:'Maydonlar noto‘g‘ri.')}

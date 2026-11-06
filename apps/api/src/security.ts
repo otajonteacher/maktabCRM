@@ -1,3 +1,4 @@
+import {staffCredentialAllowed} from './staff-security';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
@@ -31,6 +32,7 @@ export class SecurityGuard implements CanActivate {
     const session = await this.db.session.findUnique({where: {tokenHash: digest(raw)}, include: {user: {select: {id: true, name: true, login: true, role: true, schoolId: true, active: true, securityVersion: true, mustChangePassword:true}}}});
     const now = new Date();
     if (!session || !session.user.active || session.securityVersion !== session.user.securityVersion || session.expiresAt <= now || now.getTime() - session.lastSeenAt.getTime() >= 30 * 60_000) throw new UnauthorizedException();
+    if(!await staffCredentialAllowed(this.db,session.user))throw new UnauthorizedException();
     if (!['director', 'session'].includes(access || '') || (access === 'director' && session.user.role !== 'DIRECTOR')) {
       await this.db.$transaction(tx => audit(tx, {actorId: session.user.id, actorName: session.user.name, actorRole: session.user.role, action: 'ACCESS_DENIED', entityId: 'authorization'}));
       throw new ForbiddenException();

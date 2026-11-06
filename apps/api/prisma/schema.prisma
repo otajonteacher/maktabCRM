@@ -624,6 +624,7 @@ model StaffProfileDetails {
   secondaryPhone String @default("")
   email String @default("")
   telegram String @default("")
+  birthdayHidden Boolean @default(false)
   emergencyName String @default("")
   emergencyPhone String @default("")
   education String @default("")
@@ -1130,6 +1131,7 @@ model JournalPermission {
 }
 
 model StaffAccessPermission {
+  canManage Boolean @default(false)
   userId String @id @db.Uuid
   schoolId String
   canRead Boolean @default(false)
@@ -1829,4 +1831,87 @@ model StaffPointEvent {
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@unique([schoolId, requestKey])
  @@index([schoolId, staffId, date])
+}
+
+model StaffAccountSecurity {
+ userId String @id @db.Uuid
+ schoolId String
+ temporaryIssuedAt DateTime? @db.Timestamptz(3)
+ temporaryExpiresAt DateTime? @db.Timestamptz(3)
+ passwordChangedAt DateTime? @db.Timestamptz(3)
+ lastLoginAt DateTime? @db.Timestamptz(3)
+ failedStreak Int @default(0)
+ lockedUntil DateTime? @db.Timestamptz(3)
+ employmentBlocked Boolean @default(false)
+ @@index([schoolId, temporaryExpiresAt])
+}
+model StaffBirthdayPolicy {
+ schoolId String @id
+ enabled Boolean @default(false)
+ channel String @default("SMS")
+ minute Int @default(480)
+ scope String @default("ALL")
+ staffTypes Json @default("[]")
+ template String
+ jubileeEnabled Boolean @default(true)
+ jubileeTemplate String
+ skipHidden Boolean @default(true)
+ retirementEnabled Boolean @default(false)
+ retirementAge Int?
+ blockOnLeave Boolean @default(false)
+ passwordReminder Boolean @default(true)
+ createdById String? @db.Uuid
+ version Int @default(0)
+}
+model StaffNotification {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ batchId String @db.Uuid
+ staffId String @db.Uuid
+ ownerId String @db.Uuid
+ ownerVersion Int
+ requestKey String
+ kind String
+ channel String
+ contentEncrypted String
+ scheduledAt DateTime @db.Timestamptz(3)
+ state String @default("PENDING")
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ finishedAt DateTime? @db.Timestamptz(3)
+ policyVersion Int?
+ @@unique([schoolId, requestKey, staffId, channel])
+ @@index([state, scheduledAt])
+ @@index([schoolId, staffId, createdAt])
+}
+model StaffTelegramInvite {
+ tokenHash String @id
+ schoolId String
+ staffId String @db.Uuid
+ userId String @db.Uuid
+ expiresAt DateTime @db.Timestamptz(3)
+ consumedAt DateTime? @db.Timestamptz(3)
+ @@index([expiresAt])
+}
+model StaffBotCursor {
+ id String @id
+ offset BigInt @default(0)
+}
+model StaffOfficeOperation {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ requestKey String @db.Uuid
+ fingerprint String
+ result Json
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,ownerId,requestKey])
+}
+model StaffSelfPreference {
+ staffId String @id @db.Uuid
+ schoolId String
+ userId String @unique @db.Uuid
+ birthdayHidden Boolean @default(false)
+ telegramChatEncrypted String?
+ telegramChatHash String? @unique
+ version Int @default(0)
 }

@@ -59,6 +59,7 @@ export class StaffProfileUpdate {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   attestationDate?: string | null;
   @IsInt() @Min(1) @Max(60) weeklyLimit = 18;
+  @IsBoolean() birthdayHidden=false;
 }
 export class StaffProof extends AdminProof {
   @IsUUID() requestKey!: string;

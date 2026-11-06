@@ -24,6 +24,9 @@ class TeacherBatch extends UserReason {
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(25) @ArrayUnique() @IsUUID('all',{each:true}) profileIds!:string[];
 }
 class StaffPermission extends UserVersion {
+ @IsOptional() @IsBoolean() canManage=false;
+ @IsOptional() @IsString() @MaxLength(128) currentPassword?:string;
+ @IsOptional() @Matches(/^\d{6}$/) code?:string;
  @IsInt() @Min(0) permissionVersion!:number;
  @IsBoolean() canRead!:boolean;
  @IsBoolean() canExport!:boolean;
@@ -116,14 +119,17 @@ export class StaffAccessService {
  permissionInfo(r:AuthRequest,id:string){return this.users.transaction(r,async tx=>{
   const u=await this.users.target(tx,r,id);if(u.role!=='ASSISTANT')throw new UserError('USER_PROTECTED',403);
   const p=await tx.staffAccessPermission.findFirst({where:{userId:id,schoolId:r.actor.schoolId}});
-  return {version:u.securityVersion,permissionVersion:p?.version||0,canRead:!!p?.canRead,canExport:!!p?.canExport};
+  return {version:u.securityVersion,permissionVersion:p?.version||0,canRead:!!p?.canRead,canExport:!!p?.canExport,canManage:!!p?.canManage};
  },undefined,true)}
- permission(r:AuthRequest,id:string,b:StaffPermission){return this.users.transaction(r,async tx=>{
-  const u=await this.users.target(tx,r,id);if(u.role!=='ASSISTANT')throw new UserError('USER_PROTECTED',403);if(u.securityVersion!==b.version)throw new UserError('USER_STALE',409);if(b.canExport&&!b.canRead)throw new UserError('USER_PERMISSION');
+ async permission(r:AuthRequest,id:string,b:StaffPermission){this.users.admin(r);const previous=await this.db.staffAccessPermission.findFirst({where:{schoolId:r.actor.schoolId,userId:id}});let proof:Awaited<ReturnType<UsersService['proof']>>|undefined;if(b.canManage&&!previous?.canManage){if(!b.currentPassword||!b.code)throw new UserError('USER_STEP_UP',403);proof=await this.users.proof(r,b.currentPassword);}return this.users.transaction(r,async tx=>{
+  const u=await this.users.target(tx,r,id);if(u.role!=='ASSISTANT')throw new UserError('USER_PROTECTED',403);if(u.securityVersion!==b.version)throw new UserError('USER_STALE',409);if((b.canExport||b.canManage)&&!b.canRead)throw new UserError('USER_PERMISSION');
   const before=await tx.staffAccessPermission.findFirst({where:{userId:id,schoolId:r.actor.schoolId}});if((before?.version||0)!==b.permissionVersion)throw new UserError('USER_STALE',409);
+  if(proof)await this.users.otp(tx,r,proof,b.code!);
+  if(before?.canManage&&!b.canManage)await tx.$executeRaw`SELECT set_staff_management(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,false)`;
   await tx.$queryRaw`SELECT set_staff_access(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.permissionVersion},${b.canRead},${b.canExport})`;
-  await this.users.record(tx,r,'STAFF_ACCESS_PERMISSION_CHANGED',id,{canRead:b.canRead,canExport:b.canExport},before?{canRead:before.canRead,canExport:before.canExport}:{canRead:false,canExport:false},b.reason);
-  if(before?.canRead&&!b.canRead||before?.canExport&&!b.canExport)await revokeUserSessions(tx,r,id,b.reason);
+  await tx.$executeRaw`SELECT set_staff_management(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.canManage})`;
+  await this.users.record(tx,r,'STAFF_ACCESS_PERMISSION_CHANGED',id,{canRead:b.canRead,canExport:b.canExport,canManage:b.canManage},before?{canRead:before.canRead,canExport:before.canExport}:{canRead:false,canExport:false},b.reason);
+  if(before?.canManage&&!b.canManage||before?.canRead&&!b.canRead||before?.canExport&&!b.canExport)await revokeUserSessions(tx,r,id,b.reason);
   return {ok:true};
  },id)}
  reset(r:AuthRequest,id:string,b:AdminProof){this.users.admin(r);return this.users.hashWork(r,async()=>{

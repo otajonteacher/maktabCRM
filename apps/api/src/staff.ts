@@ -264,7 +264,8 @@ export class StaffService {
       if (old.active !== archiving) throw new StaffError("STAFF_STATE", 409);
       if (endDate && endDate < old.startDate.toISOString().slice(0, 10))
         throw new StaffError("STAFF_DATES");
-      // The database trigger revokes a linked account on archive; restoring a card never restores account access.
+      // Restore only a block caused by employment policy; preserve manual blocks.
+      const linked=await tx.staffProfile.findUnique({where:{id},select:{user:{select:{id:true,active:true,securityVersion:true}}}}),previous=linked?.user;
       if(archiving)await assertTeacherSources(tx,req.actor.schoolId,id,{active:false,kind:old.kind,startDate:old.startDate,endDate:new Date(endDate+'T00:00:00Z'),subjectIds:old.subjects.map(s=>s.subject.id)});
       const row = await tx.staffProfile.update({
         where: { id, schoolId: req.actor.schoolId, version: body.version },
@@ -275,6 +276,7 @@ export class StaffService {
         },
         select: detailFields,
       });
+      if(previous){const current=await tx.user.findUniqueOrThrow({where:{id:previous.id},select:{active:true,securityVersion:true}});if(current.securityVersion!==previous.securityVersion)await audit(tx,{actorId:req.actor.id,actorName:req.actor.name,actorRole:req.actor.role,action:'USER_SECURITY_CHANGED',entityId:previous.id,before:{active:previous.active},after:{active:current.active,version:current.securityVersion,operation:'EMPLOYMENT_POLICY'},reason:body.reason});}
       await audit(tx, {
         actorId: req.actor.id,
         actorName: req.actor.name,

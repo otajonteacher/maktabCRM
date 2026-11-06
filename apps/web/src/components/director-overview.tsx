@@ -14,6 +14,7 @@ import {useHomeData} from '@/lib/use-dashboard-data';
 import {DashboardTab,DashboardWidgets} from '@/lib/dashboard-widgets';
 import {DashboardEducation,DashboardHr,DashboardFinance,DashboardSystem} from './dashboard-panels';
 import {Button} from './button';
+import {StaffTodayBirthdays} from './staff-today-birthdays';
 import {SchoolBrand} from '@/lib/branding';
 const tabs:{id:DashboardTab;label:string}[]=[{id:'education',label:'O‘quv jarayoni'},{id:'hr',label:'Kadrlar'},{id:'finance',label:'Moliya'},{id:'system',label:'Tizim va xavfsizlik'}];
 export function DirectorOverview({students,staff}:{students:StudentSummary|null;staff:StaffSummary|null}){
@@ -24,7 +25,7 @@ export function DirectorOverview({students,staff}:{students:StudentSummary|null;
  const today=data?.date||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date());
  const dateLabel=dashboardDay(today);
  const journalLink=year?'/dashboard/reports/lessons?'+new URLSearchParams({academicYearId:year.id,from:year.startDate.slice(0,10),to:today<year.endDate.slice(0,10)?today:year.endDate.slice(0,10),lessonState:'INCOMPLETE'}):'/dashboard/journal';
- return <div className="director-home" aria-label="Direktor bosh sahifasi">
+ return <div className="director-home" aria-label="Direktor bosh sahifasi"><StaffTodayBirthdays/>
   <div className="dh-heading"><div><h1>Bosh sahifa</h1><p>{tab==='education'?dateLabel:tabs.find(t=>t.id===tab)?.label+' · '+dateLabel}{data?' · Toshkent vaqti':''}</p></div><div className="dh-heading-badges">{tab==='education'?<><span>{term?term.name+' · '+remainingDays(term.endDate,today)+' kun qoldi':'Joriy chorak belgilanmagan'}</span><span>{year?year.name+' o‘quv yili':'O‘quv yili belgilanmagan'}</span></>:<span>Faqat direktor ko‘radi</span>}<button className="dh-refresh" aria-label="Bosh sahifani yangilash" title="Yangilash" onClick={()=>setRevision(v=>v+1)}><RefreshCw size={17}/></button></div></div>
   {error&&<p className="alert error" role="alert">{error} Ko‘rsatilgan qiymatlarning yangilanish vaqtini tekshiring.</p>}
   {tab==='education'&&<div className="dh-top-grid"><div className="dh-metrics">{[

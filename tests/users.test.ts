@@ -228,7 +228,7 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
    expect((await db.user.findUnique({where:{id:u.id}})).active).toBe(true);expect(await db.session.count({where:{id:s.id}})).toBe(1);
   }finally{
    await migration.query('DELETE FROM "Session" WHERE "userId" IN(SELECT "id" FROM "User" WHERE "schoolId"=$1)',['synthetic-user-other-school']);
-   await migration.query('DELETE FROM "Guardian" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "GuardianNumberCounter" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "School" WHERE "id"=$1',['synthetic-user-other-school']);
+   await migration.query('DELETE FROM "Guardian" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "GuardianNumberCounter" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "StaffAccountSecurity" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',['synthetic-user-other-school']);await migration.query('DELETE FROM "School" WHERE "id"=$1',['synthetic-user-other-school']);
    await migration.query('ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"=\'school\')');
   }
  });

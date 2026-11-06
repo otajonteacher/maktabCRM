@@ -22,6 +22,7 @@ export class StaffDirectoryBody{
  @Trim() @IsString() @MinLength(1) @MaxLength(100) lastName!:string;
  @Trim() @IsString() @MaxLength(100) middleName='';
  @IsBoolean() middleNameMissing=false;
+ @IsOptional() @Matches(/^(?:19|20)\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) birthDate?:string|null;
  @Transform(({value})=>normalizeStaffPhone(value)) @IsString() @Matches(/^\+[1-9]\d{7,14}$/) phone!:string;
  @IsIn(Object.keys(staffTypes)) staffType!:keyof typeof staffTypes;
  @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) startDate=schoolToday();
@@ -64,6 +65,7 @@ export class StaffDirectoryService{
  validate(body:StaffDirectoryBody){
   if(!body.middleNameMissing&&!body.middleName.trim())throw new SettingsError('Otasining ismini kiriting yoki mavjud emasligini belgilang.');
   if(body.middleNameMissing&&body.middleName.trim())throw new SettingsError('Otasining ismi mavjud emas bo‘lsa, maydonni bo‘sh qoldiring.');
+  if(body.birthDate&&(body.birthDate>schoolToday()||body.birthDate<'1900-01-01'))throw new SettingsError('Tug‘ilgan sanani tekshiring.');
   if(body.staffType!=='TEACHER'&&body.subjectIds.length)throw new SettingsError('Fanlar faqat o‘qituvchiga biriktiriladi.');
   if(body.employmentStatus==='LEFT'){
    if(!body.endDate||body.endDate<body.startDate||body.endDate>schoolToday())throw new SettingsError('Ketgan sana ish boshlash sanasidan oldin yoki bugundan keyin bo‘lmasin.');
@@ -79,7 +81,7 @@ export class StaffDirectoryService{
   const data=bodies.map((body,i)=>{const n=first+BigInt(i);return {schoolId:r.actor.schoolId,...this.data(body),employeeNo:'ustoz'+n.toString().padStart(3,'0'),employeeSequence:n,...(importId?{importId}:{})}});
   const created=await tx.staffProfile.createManyAndReturn({data,select:{id:true,employeeNo:true}}),byCode=new Map(created.map(v=>[v.employeeNo,v.id]));
   const assignments=bodies.flatMap((body,i)=>body.subjectIds.map(subjectId=>({schoolId:r.actor.schoolId,staffId:byCode.get(data[i].employeeNo)!,subjectId})));
-  if(assignments.length)await tx.staffSubject.createMany({data:assignments});return data.map(d=>({id:byCode.get(d.employeeNo)!,employeeNo:d.employeeNo}));
+  if(assignments.length)await tx.staffSubject.createMany({data:assignments});for(let i=0;i<bodies.length;i++){if(bodies[i].birthDate){const staffId=byCode.get(data[i].employeeNo)!;await tx.staffProfileDetails.create({data:{staffId,schoolId:r.actor.schoolId,birthDate:new Date(bodies[i].birthDate!+'T00:00:00Z')}});await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_BIRTHDATE_SET',entityId:staffId,after:{provided:true}})}}return data.map(d=>({id:byCode.get(d.employeeNo)!,employeeNo:d.employeeNo}));
  }
  create(r:AuthRequest,b:StaffDirectoryBody){return this.academic.write(r,async tx=>{
   this.validate(b);await this.phoneAvailable(tx,r.actor.schoolId,b.phone);await this.subjects(tx,r,b);
@@ -94,7 +96,10 @@ export class StaffDirectoryService{
   await assertTeacherSources(tx,r.actor.schoolId,id,{active:data.active,kind:data.kind,startDate:data.startDate,endDate:data.endDate,subjectIds:b.subjectIds});
   await tx.staffSubject.updateMany({where:{schoolId:r.actor.schoolId,staffId:id,active:true,subjectId:{notIn:b.subjectIds}},data:{active:false,endedAt:new Date()}});
   const added=b.subjectIds.filter(v=>!retained.includes(v));if(added.length)await tx.staffSubject.createMany({data:added.map(subjectId=>({schoolId:r.actor.schoolId,staffId:id,subjectId}))});
+  const previousAccount=await tx.user.findFirst({where:{schoolId:r.actor.schoolId,staff:{is:{id}}},select:{id:true,active:true,securityVersion:true}});
   const row=await tx.staffProfile.update({where:{id,schoolId:r.actor.schoolId,version:b.version},data:{...data,version:{increment:1}},select:fields});
+  if(b.birthDate!==undefined){const detail=await tx.staffProfileDetails.findUnique({where:{staffId:id}});if(b.birthDate||detail?.birthDate){await tx.staffProfileDetails.upsert({where:{staffId:id},create:{staffId:id,schoolId:r.actor.schoolId,birthDate:b.birthDate?new Date(b.birthDate+'T00:00:00Z'):null},update:{birthDate:b.birthDate?new Date(b.birthDate+'T00:00:00Z'):null,version:{increment:1}}});await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_BIRTHDATE_SET',entityId:id,after:{provided:!!b.birthDate}})}}
+  if(previousAccount){const current=await tx.user.findUniqueOrThrow({where:{id:previousAccount.id},select:{securityVersion:true,active:true}});if(current.securityVersion!==previousAccount.securityVersion)await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'USER_SECURITY_CHANGED',entityId:previousAccount.id,before:{active:previousAccount.active},after:{active:current.active,version:current.securityVersion,operation:'EMPLOYMENT_POLICY'},reason:'Xodimning ish holati o‘zgardi'})}
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:old.active&&!row.active?'STAFF_ARCHIVED':!old.active&&row.active?'STAFF_RESTORED':'STAFF_UPDATED',entityId:id,before:json(snapshot(old)),after:json({...snapshot(row),...(old.phone!==row.phone?{contactChanged:true}:{})}),...(!row.active&&old.active?{reason:'Ish holati: ishdan ketgan'}:{})});return row;
  })}
  remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{

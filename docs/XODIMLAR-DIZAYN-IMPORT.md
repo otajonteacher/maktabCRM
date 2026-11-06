@@ -6,7 +6,7 @@ Ro‘yxat standart 25 tadan sahifalanadi; 25/50/75/100 tanlanadi. Markazda faqat
 
 Yangi xodim modalida ism, familiya va telefon majburiy. Ota ismi bo‘lmasa tegishli checkbox belgilanadi: bazada bo‘sh qiymat va mavjud emas belgisi, interfeys/eksportda “Mavjud emas” ishlatiladi. Boshlash sanasi Asia/Tashkent bo‘yicha bugungi sana; o‘zgartirish mumkin. Xodim turi: o‘qituvchi, MMIBDO‘, O‘IBDO‘, buxgalter, kassir, boshqa. Faqat o‘qituvchiga ko‘p tanlovli faol fanlar beriladi; tanlangan belgilarni X bilan olib tashlash mumkin.
 
-Foydalanuvchi tasdiqlagan to‘rtta holat qo‘lda va importda bir xil: **faol, ta’tilda, sinovda, ishdan ketgan**. Ishdan ketgan holatida ketgan sana majburiy; boshlanishdan oldin yoki bugundan keyin bo‘lmaydi. Faol/ta’tilda/sinovda karta amaldagi ish munosabatini saqlaydi. Ishdan ketish bog‘langan akkauntni bloklab, sessiyalarini bekor qiladi; kartani tiklash akkauntni avtomatik tiklamaydi. Amaldagi fan/guruh/jadval rejalarini yakunlash qoidalari saqlanadi.
+Foydalanuvchi tasdiqlagan to‘rtta holat qo‘lda va importda bir xil: **faol, ta’tilda, sinovda, ishdan ketgan**. Ishdan ketgan holatida ketgan sana majburiy; boshlanishdan oldin yoki bugundan keyin bo‘lmaydi. Faol/ta’tilda/sinovda karta amaldagi ish munosabatini saqlaydi. Ishdan ketish bog‘langan akkauntni bloklab, sessiyalarini bekor qiladi; 2026-11-06 qoidasi bo‘yicha kartani tiklash faqat ish holati sababli qo‘yilgan blokni oladi, qo‘lda qo‘yilgan blok saqlanadi. Amaldagi fan/guruh/jadval rejalarini yakunlash qoidalari saqlanadi.
 
 ## Telefon, kod va moslik
 
@@ -65,3 +65,5 @@ Dependency tekshiruvida `body-parser` 2.4.0, `multer` 2.5.0 va `fast-uri` 3.1.9 
 ## Tekshiruvlar
 
 `tests/director.test.ts`dagi `managed staff directory, protected export and mixed staff import`, `tests/staff-xlsx.test.ts` va mavjud xodim/import/security to‘plamlari. Migratsiya sinovi eski takror telefonlar, kodlar va profil qiymatlarini oldingi/keyingi snapshot bilan solishtiradi. Yakuniy build, typecheck, to‘liq CI va brauzer natijalari PR tavsifida qayd etiladi.
+
+2026-11-06: xodim XLSX shabloni v2 bo‘ldi; oxirida ixtiyoriy `Tug‘ilgan sana` ustuni qo‘shildi. [Hisoblar va tug‘ilgan kunlar](XODIMLAR-HISOBLAR-TABRIKLAR.md).

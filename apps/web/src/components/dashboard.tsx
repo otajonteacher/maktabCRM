@@ -27,6 +27,7 @@ import {GroupDirectory,GroupDirectoryWorkspace} from './group-directory';
 import {LevelGroupPersonal} from './level-group-workspace';
 import {GroupManager} from './group-manager';
 import {UsersManager} from './users-manager';
+import {StaffOfficeWorkspace} from './staff-office-workspace';
 import {StaffAccessManager,StaffAccessWorkspace} from './staff-access';
 import {UserView,userViews} from '@/lib/users';
 import {ReportsManager} from './reports-manager';
@@ -78,6 +79,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   if(user&&page==='group-list'&&user.role!=='DIRECTOR')return ['TEACHER','ASSISTANT'].includes(user.role)?<GroupDirectoryWorkspace name={user.name} role={user.role}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='exams'&&user.role!=='DIRECTOR')return ['TEACHER','PARENT','STUDENT','ASSISTANT'].includes(user.role)?<ExamWorkspace name={user.name} role={user.role} view={examView}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&['messages','announcements','points','kpi','inbox'].includes(page)&&user.role!=='DIRECTOR')return <CommunityWorkspace name={user.name} role={user.role} page={page as CommunityPage} view={communityView}/>;
+  if(user&&['staff','staff-access'].includes(page)&&user.role==='ASSISTANT')return <StaffOfficeWorkspace name={user.name}/>;
   if(user&&page==='staff-access'&&user.role!=='DIRECTOR')return user.role==='ASSISTANT'?<StaffAccessWorkspace name={user.name} role={user.role}/>:<UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='users'&&user.role!=='DIRECTOR')return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='reports'&&user.role!=='DIRECTOR')return <ReportsWorkspace name={user.name} role={user.role} section={reportSection}/>;

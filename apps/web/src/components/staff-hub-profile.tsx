@@ -104,8 +104,10 @@ export function StaffProfileView({
   onSms,
   onDelete,
   onPackage,
+  director = true,
 }: {
   id: string;
+  director?: boolean;
   onBack: () => void;
   onEdit: (r: StaffDirectoryRow) => void;
   onIds: () => void;
@@ -309,21 +311,27 @@ export function StaffProfileView({
           </div>
         </div>
         <div className={s.actions}>
-          <button onClick={() => onEdit(p)}>
-            <Pencil size={14} />
-            Tahrirlash
-          </button>
+          {director && (
+            <button onClick={() => onEdit({ ...p, birthDate: x.birthDate })}>
+              <Pencil size={14} />
+              Tahrirlash
+            </button>
+          )}
           <button onClick={onIds}>
             <Printer size={14} />
             ID karta chop etish
           </button>
-          <button className={s.danger} onClick={() => onDelete(p)}>
-            O‘chirish
-          </button>
-          <button onClick={onSms}>
-            <MessageSquare size={14} />
-            Xabar yuborish
-          </button>
+          {director && (
+            <button className={s.danger} onClick={() => onDelete(p)}>
+              O‘chirish
+            </button>
+          )}
+          {director && (
+            <button onClick={onSms}>
+              <MessageSquare size={14} />
+              Xabar yuborish
+            </button>
+          )}
         </div>
       </header>
       <div className={s.tabs} role="tablist" aria-label="Xodim profili">
@@ -483,7 +491,14 @@ export function StaffProfileView({
                   ]}
                 />
               </Section>
-              <Section title="O‘qitadigan fanlar" edit={() => onEdit(p)}>
+              <Section
+                title="O‘qitadigan fanlar"
+                edit={
+                  director
+                    ? () => onEdit({ ...p, birthDate: x.birthDate })
+                    : undefined
+                }
+              >
                 <div className={s.tags} style={{ marginTop: 12 }}>
                   {p.subjects.length ? (
                     p.subjects.map((t) => (
@@ -702,7 +717,7 @@ export function StaffProfileView({
             <div className={s.actions}>
               <button
                 className={s.primary}
-                disabled={!p.active}
+                disabled={!director || !p.active}
                 onClick={() => setPointOpen(true)}
               >
                 + Ball qayd etish
@@ -770,7 +785,7 @@ export function StaffProfileView({
                 required
                 maxLength={120}
                 value={docTitle}
-                disabled={busy}
+                disabled={busy || !director}
                 onChange={(e) => setDocTitle(e.target.value)}
                 placeholder="Masalan: diplom"
               />
@@ -782,11 +797,11 @@ export function StaffProfileView({
                 required
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
-                disabled={busy}
+                disabled={busy || !director}
                 onChange={(e) => setDoc(e.target.files?.[0] || null)}
               />
             </label>
-            <button className={s.primary} disabled={busy || !doc}>
+            <button className={s.primary} disabled={busy || !director || !doc}>
               <Upload size={14} />
               {busy ? "Saqlanmoqda…" : "Hujjat yuklash"}
             </button>
@@ -801,7 +816,7 @@ export function StaffProfileView({
                 <button
                   className={s.icon}
                   aria-label={d.title + "ni yuklab olish"}
-                  disabled={busy}
+                  disabled={busy || !director}
                   onClick={() =>
                     void staffDownload(
                       hub + "/" + id + "/documents/" + d.id,
@@ -815,7 +830,7 @@ export function StaffProfileView({
                 <button
                   className={s.icon + " " + s.danger}
                   aria-label={d.title + "ni o‘chirish"}
-                  disabled={busy}
+                  disabled={busy || !director}
                   onClick={() => void removeDoc(d.id)}
                 >
                   <Trash2 size={14} />
@@ -848,7 +863,7 @@ export function StaffProfileView({
             <div className={s.stack}>
               <Section title="Hisob">
                 <div className={s.actions} style={{ marginTop: 10 }}>
-                  <button onClick={() => proof("role")}>
+                  <button disabled={!director} onClick={() => proof("role")}>
                     Rolni o‘zgartirish
                   </button>
                   <button
@@ -1099,6 +1114,7 @@ function ProfileDetailsEditor({
   const [draft, setDraft] = useState({
       version: extra.version,
       birthDate: extra.birthDate?.slice(0, 10) || "",
+      birthdayHidden: !!extra.birthdayHidden,
       gender: extra.gender || "UNKNOWN",
       address: extra.address || "",
       secondaryPhone: extra.secondaryPhone || "",
@@ -1217,6 +1233,16 @@ function ProfileDetailsEditor({
               />
             </label>
           </div>
+          <label className={s.check}>
+            <input
+              type="checkbox"
+              checked={draft.birthdayHidden}
+              onChange={(e) =>
+                setDraft((v) => ({ ...v, birthdayHidden: e.target.checked }))
+              }
+            />
+            Tug‘ilgan kunini ro‘yxatda yashirish va tabrik yubormaslik
+          </label>
           {error && (
             <p className={s.error} role="alert">
               {error}
