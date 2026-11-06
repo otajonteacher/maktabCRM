@@ -2467,3 +2467,12 @@ describe("results reference metadata and permissions", () => {
     });
   });
 });
+
+it('feeds quarterly KPI only from the published exam snapshot and respects subject and teacher scope', async()=>{
+ const f=fixture,e=await exam();await plan(e);await grading(e);await grade(e,f.students[0].id,8);await grade(e,f.students[1].id);await decision(e,'approve');await decision(e,'publish');
+ const {KpiStudioSources}=require('../apps/api/dist/kpi-studio-sources'),{starterKpi}=require('../apps/api/dist/kpi-studio-rules'),sources=app.get(KpiStudioSources),spec=starterKpi('TEACHER'),criterion=spec.groups[0].criteria.find((c:any)=>c.source==='EXAM'),person=await app.get(require('../apps/api/dist/kpi-studio-core').KpiStudioCore).person(fixtures,'school',f.teacher.id),scope={schoolId:'school',term:f.term,spec},learning={own:[],peers:[],prior:new Map()};
+ const value=await sources.raw(fixtures,scope,person,criterion,f.d,f.d,[],learning);expect(value.value).toBe(80);expect(value.count).toBe(1);
+ await expect(fixtures.examAttempt.updateMany({where:{examId:e.id},data:{percent:1}})).rejects.toThrow();
+ expect((await sources.raw(fixtures,scope,person,{...criterion,subjectIds:[randomUUID()]},f.d,f.d,[],learning)).value).toBeNull();
+ expect((await sources.raw(fixtures,scope,{...person,id:randomUUID()},criterion,f.d,f.d,[],learning)).value).toBeNull();
+});

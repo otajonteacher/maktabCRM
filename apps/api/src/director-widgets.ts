@@ -56,6 +56,8 @@ export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsServic
 
 export async function hrWidgets(tx:Tx,r:AuthRequest){
  const month=schoolClock().date.slice(0,7);
+ const latestQuarter=await tx.kpiFinal.findFirst({where:{schoolId:r.actor.schoolId,voidedAt:null},select:{cycleId:true},orderBy:{createdAt:'desc'}});
+ if(latestQuarter){const cycle=await tx.kpiCycle.findUniqueOrThrow({where:{id:latestQuarter.cycleId}}),term=await tx.term.findUniqueOrThrow({where:{id:cycle.termId}}),cycles=await tx.kpiCycle.findMany({where:{schoolId:r.actor.schoolId,termId:term.id},select:{id:true}}),finals=await tx.kpiFinal.findMany({where:{schoolId:r.actor.schoolId,voidedAt:null,cycleId:{in:cycles.map(c=>c.id)},score:{not:null}},select:{score:true,snapshot:true},orderBy:{score:'desc'},take:1001}),rows=finals.filter(f=>(f.snapshot as any).person?.staffType==='TEACHER').map(f=>({name:(f.snapshot as any).person.name as string,score:Number(f.score),status:'APPROVED'}));return {month:term.name,highest:rows.length<=1000?rows.slice(0,5):[],lowest:rows.length<=1000?[...rows].reverse().slice(0,5):[],total:rows.length<=1000?rows.length:null,limited:rows.length>1000};}
  // Rank the latest revision for each teacher across the entire school, never a paginated subset.
  const rows=await tx.$queryRaw<{name:string;score:number;status:string}[]>`
   WITH latest AS(SELECT DISTINCT ON(k."staffId") k."staffId",k.snapshot,k.status FROM "KpiResult" k

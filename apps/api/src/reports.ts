@@ -203,7 +203,9 @@ export class ReportsService {
     // A single occurrence per series/date, even when multiple classes participate.
     // Saved snapshots survive edits to a series; unsaved future dates remain plans.
     lessonCte(r: AuthRequest, q: ReportQuery, a: Access, c: {year:{id:string};from:string;to:string}) {
-        const sid = r.actor.schoolId;
+        return this.lessonSchoolCte(r.actor.schoolId,q,a,c);
+    }
+    lessonSchoolCte(sid:string,q:ReportQuery,a:Access,c:{year:{id:string};from:string;to:string}) {
         const f = (alias: string) => {
             const l = Prisma.raw(alias);
             return Prisma.sql `
