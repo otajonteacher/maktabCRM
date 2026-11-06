@@ -37,10 +37,20 @@ function Brand({ school }: { school: Organisation }) {
     </div>
   );
 }
+function brandInk(color: string) {
+  const rgb = /^#[a-f0-9]{6}$/i.test(color)
+    ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+    : [20, 33, 61];
+  return rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 158
+    ? "#14213d"
+    : "#ffffff";
+}
 function brandStyle(school: Organisation) {
   return {
     "--card-brand": school.color,
     "--card-accent": school.accent,
+    "--card-brand-ink": brandInk(school.color),
+    "--card-accent-ink": brandInk(school.accent),
   } as CSSProperties;
 }
 export function StaffPackageView({
@@ -539,6 +549,11 @@ export function StaffIdCards({
                         </div>
                         <h2>{c.name}</h2>
                         <p className={s.help}>{c.role}</p>
+                        {c.typeLabel && (
+                          <span className={s.tag + " " + s.blue}>
+                            {c.typeLabel}
+                          </span>
+                        )}
                       </div>
                       <div className={s.idFoot}>
                         <div>

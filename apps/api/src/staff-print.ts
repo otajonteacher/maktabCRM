@@ -14,12 +14,25 @@ export type StaffPrintCard = {
   name: string;
   employeeNo: string;
   role: string;
+  typeLabel?: string;
   login?: string;
   password?: string;
   initials: string;
   year: string;
   qr: string;
 };
+export function staffIdCardBounds(format: string, index: number, back = false) {
+  const slot = index % 6,
+    x = format === "CR80" ? 0 : 92 + (back ? 1 - (slot % 2) : slot % 2) * 258,
+    y = format === "CR80" ? 0 : 553 - Math.floor(slot / 2) * 251;
+  return {
+    x,
+    y,
+    width: 153,
+    height: 244,
+    avatar: { x: x + 45.5, y: y + 150, size: 62 },
+  };
+}
 type Design = {
   mode: "LOGIN" | "ID";
   format: "A4" | "CR80";
@@ -211,22 +224,119 @@ async function textPdf(
     const { cards, design } = options,
       plastic = design.mode === "ID" && design.format === "CR80",
       perPage = plastic ? 1 : 6;
+    const ink = "0.0784 0.1294 0.2392",
+      muted = "0.3569 0.4196 0.5294",
+      pale = "0.9569 0.9647 0.9804";
+    const measure = (value: string, size: number) =>
+      [...value].reduce(
+        (n, c) => n + (width(glyph(c.codePointAt(0)!)) * size) / 1000,
+        0,
+      );
+    const text = (
+      value: string,
+      x: number,
+      y: number,
+      size = 9,
+      color = ink,
+      bold = false,
+    ) =>
+      "q " +
+      color +
+      " rg " +
+      color +
+      " RG " +
+      (bold ? "0.19 w 2 Tr " : "0 Tr ") +
+      "BT /F1 " +
+      size +
+      " Tf " +
+      x +
+      " " +
+      y +
+      " Td <" +
+      encode(
+        value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " "),
+      ) +
+      "> Tj ET Q\n";
+    const fit = (value: string, max: number, size: number) => {
+      let result = "";
+      for (const c of value) {
+        if (measure(result + c + "…", size) > max && measure(value, size) > max)
+          return result + "…";
+        result += c;
+      }
+      return result;
+    };
+    const wrap = (value: string, max: number, size: number) => {
+      const lines: string[] = [];
+      let line = "";
+      for (const word of value.trim().split(/\s+/)) {
+        if (line && measure(line + " " + word, size) > max) {
+          lines.push(line);
+          line = word;
+        } else line += (line ? " " : "") + word;
+      }
+      if (line) lines.push(line);
+      return lines;
+    };
+    const centered = (
+      value: string,
+      x: number,
+      y: number,
+      w: number,
+      size = 9,
+      color = ink,
+      bold = false,
+    ) => text(value, x + (w - measure(value, size)) / 2, y, size, color, bold);
+    const right = (
+      value: string,
+      x: number,
+      y: number,
+      size = 9,
+      color = ink,
+      bold = false,
+    ) => text(value, x - measure(value, size), y, size, color, bold);
+    const rect = (x: number, y: number, w: number, h: number, color: string) =>
+      "q " + color + " rg " + x + " " + y + " " + w + " " + h + " re f Q\n";
+    const roundPath = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      r: number,
+    ) => {
+      const k = 0.55228475 * r;
+      return `${x + r} ${y} m ${x + w - r} ${y} l ${x + w - r + k} ${y} ${x + w} ${y + r - k} ${x + w} ${y + r} c ${x + w} ${y + h - r} l ${x + w} ${y + h - r + k} ${x + w - r + k} ${y + h} ${x + w - r} ${y + h} c ${x + r} ${y + h} l ${x + r - k} ${y + h} ${x} ${y + h - r + k} ${x} ${y + h - r} c ${x} ${y + r} l ${x} ${y + r - k} ${x + r - k} ${y} ${x + r} ${y} c h `;
+    };
+    const circle = (cx: number, cy: number, r: number, color: string) => {
+      const k = 0.55228475 * r;
+      return `q ${color} rg ${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c f Q\n`;
+    };
+    const pill = (label: string, cx: number, y: number) => {
+      const size = 7,
+        w = Math.min(128, measure(label, size) + 13),
+        x = cx - w / 2;
+      return (
+        "q 0.89 0.92 0.99 rg " +
+        roundPath(x, y, w, 13, 6.5) +
+        "f Q\n" +
+        centered(
+          fit(label, w - 10, size),
+          x,
+          y + 4,
+          w,
+          size,
+          "0.20 0.31 0.56",
+          true,
+        )
+      );
+    };
     const qr = (value: string, x: number, y: number, size: number) => {
       const matrix = QRCode.create(value, {
           errorCorrectionLevel: "M",
         }).modules,
         n = matrix.size,
         cell = size / (n + 8);
-      let result =
-        "q 1 1 1 rg " +
-        x +
-        " " +
-        y +
-        " " +
-        size +
-        " " +
-        size +
-        " re f 0.09 0.13 0.23 rg ";
+      let result = rect(x, y, size, size, "1 1 1") + "q " + ink + " rg ";
       for (let row = 0; row < n; row++)
         for (let col = 0; col < n; col++)
           if (matrix.get(row, col))
@@ -241,50 +351,12 @@ async function textPdf(
               " re f ";
       return result + "Q\n";
     };
-    const text = (
-      value: string,
-      x: number,
-      y: number,
-      size = 9,
-      white = false,
-    ) =>
-      "q " +
-      (white ? "1 1 1" : "0.09 0.13 0.23") +
-      " rg BT /F1 " +
-      size +
-      " Tf " +
-      x +
-      " " +
-      y +
-      " Td <" +
-      encode(value.replace(/[\u0000-\u001f\u007f]/g, " ")) +
-      "> Tj ET Q\n";
-    const fit = (value: string, max: number, size: number) => {
-      let result = "";
-      for (const c of value) {
-        if (
-          [...(result + c)].reduce(
-            (a, ch) => a + (width(glyph(ch.codePointAt(0)!)) * size) / 1000,
-            0,
-          ) > max
-        )
-          return result + "…";
-        result += c;
-      }
-      return result;
-    };
-    const wrap = (value: string, max: number, size: number) => {
-      const lines: string[] = [];
-      let line = "";
-      for (const word of value.split(/\s+/)) {
-        if (line && fit(line + " " + word, max, size) !== line + " " + word) {
-          lines.push(line);
-          line = word;
-        } else line += (line ? " " : "") + word;
-      }
-      if (line) lines.push(line);
-      return lines;
-    };
+    const headerColor = rgb || ink,
+      channels = headerColor.split(" ").map(Number),
+      headerInk =
+        channels[0] * 0.299 + channels[1] * 0.587 + channels[2] * 0.114 > 0.62
+          ? ink
+          : "1 1 1";
     pageStreams = [];
     for (let start = 0; start < cards.length; start += perPage) {
       for (const back of design.mode === "ID" && design.back
@@ -293,123 +365,257 @@ async function textPdf(
         let content = "";
         cards.slice(start, start + perPage).forEach((c, index) => {
           const login = design.mode === "LOGIN",
-            w = login ? 259 : 153,
-            h = login ? 239 : 244,
-            x = plastic
-              ? 0
-              : login
-                ? 30 + (index % 2) * 273
-                : 92 + (back ? 1 - (index % 2) : index % 2) * 258,
-            y = plastic ? 0 : 797 - h - Math.floor(index / 2) * 251;
+            bounds = staffIdCardBounds(design.format, index, back),
+            w = login ? 259 : bounds.width,
+            h = login ? 239 : bounds.height,
+            x = login ? 30 + (index % 2) * 273 : bounds.x,
+            y = login ? 558 - Math.floor(index / 2) * 251 : bounds.y,
+            r = login ? 9 : 10;
+          const outline = roundPath(x, y, w, h, r);
           content +=
-            "q 1 1 1 rg " +
-            x +
-            " " +
-            y +
-            " " +
-            w +
-            " " +
-            h +
-            " re f 0.75 0.80 0.88 RG 0.5 w [3 3] 0 d " +
-            x +
-            " " +
-            y +
-            " " +
-            w +
-            " " +
-            h +
-            " re S Q\n";
+            "q 1 1 1 rg 0.84 0.88 0.94 RG 0.5 w " +
+            (login ? "[2 2] 0 d " : "") +
+            outline +
+            "B " +
+            outline +
+            "W n\n";
           if (back) {
-            content += qr(c.qr, x + 34, y + 116, 85);
-            content += text("Kartani skanerlang", x + 20, y + 100, 9);
-            content += text(fit(design.schoolName, 135, 8), x + 10, y + 75, 8);
-            content += text(
-              fit(design.address || "Maktabga qaytaring", 135, 7),
-              x + 10,
-              y + 57,
-              7,
-            );
-            content +=
-              text(design.phone, x + 10, y + 42, 8) +
-              text(fit(design.website, 135, 7), x + 10, y + 26, 7);
-          } else {
-            content +=
-              "q " +
-              (rgb || "0.08 0.13 0.24") +
-              " rg " +
-              x +
-              " " +
-              (y + h - 40) +
-              " " +
-              w +
-              " 40 re f Q\n";
-            if (logo)
-              content +=
-                "q 26 0 0 26 " +
-                (x + 9) +
-                " " +
-                (y + h - 33) +
-                " cm /BrandLogo Do Q\n";
-            content += text(
-              fit(design.schoolName, w - (logo ? 52 : 20), login ? 10 : 8),
-              x + (logo ? 43 : 10),
-              y + h - 24,
-              login ? 10 : 8,
+            content += qr(c.qr, x + 38, y + 126, 77);
+            content += centered(
+              "Kartani skanerlang",
+              x,
+              y + 115,
+              w,
+              8,
+              ink,
               true,
             );
-            if (login) {
+            content += centered(
+              "Xodim profili · kirish talab qilinadi",
+              x,
+              y + 104,
+              w,
+              5.6,
+              muted,
+            );
+            const schoolLines = wrap(design.schoolName, 133, 7).slice(0, 2);
+            schoolLines.forEach((line, n) => {
+              content += centered(
+                fit(line, 133, 7),
+                x,
+                y + 82 - n * 9,
+                w,
+                7,
+                ink,
+                true,
+              );
+            });
+            const addressLines = wrap(
+              design.address || "Maktab manzili kiritilmagan",
+              133,
+              6.3,
+            ).slice(0, 2);
+            addressLines.forEach((line, n) => {
+              content += centered(
+                fit(line, 133, 6.3),
+                x,
+                y + 59 - n * 8,
+                w,
+                6.3,
+                muted,
+              );
+            });
+            content +=
+              centered(design.phone, x, y + 34, w, 7, muted) +
+              centered(
+                fit(design.website.replace(/^https?:\/\//, ""), 133, 6.2),
+                x,
+                y + 23,
+                w,
+                6.2,
+                muted,
+              ) +
+              centered(
+                "Topib olgan bo‘lsangiz, maktabga qaytaring",
+                x,
+                y + 11,
+                w,
+                5.3,
+                muted,
+              );
+          } else {
+            const headerHeight = login ? 40 : 63;
+            content += rect(
+              x,
+              y + h - headerHeight,
+              w,
+              headerHeight,
+              headerColor,
+            );
+            if (logo) {
+              const size = login ? 21 : 16,
+                lx = x + (login ? 10 : 9),
+                ly = y + h - (login ? 31 : 27);
               content +=
-                wrap(c.name, 235, 10)
-                  .slice(0, 2)
-                  .map((line, n) =>
-                    text(fit(line, 235, 10), x + 12, y + h - 60 - n * 13, 10),
-                  )
-                  .join("") + text(fit(c.role, 235, 9), x + 12, y + h - 85, 9);
+                "q 1 1 1 rg " +
+                roundPath(lx - 1, ly - 1, size + 2, size + 2, 3) +
+                "f Q\nq " +
+                size +
+                " 0 0 " +
+                size +
+                " " +
+                lx +
+                " " +
+                ly +
+                " cm /BrandLogo Do Q\n";
+            } else {
+              const size = login ? 20 : 16,
+                lx = x + 9,
+                ly = y + h - (login ? 30 : 27);
+              content +=
+                "q 0.988 0.639 0.067 rg " +
+                roundPath(lx, ly, size, size, 4) +
+                "f Q\n" +
+                centered(
+                  design.schoolName
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((v) => v[0])
+                    .join(""),
+                  lx,
+                  ly + (login ? 6 : 4.5),
+                  size,
+                  login ? 8 : 6,
+                  ink,
+                  true,
+                );
+            }
+            const brandX = x + (login ? 40 : 32),
+              brandWidth = w - (login ? 50 : 41),
+              brandSize = login ? 9.5 : 6.8;
+            const brandLines = wrap(
+              design.schoolName,
+              brandWidth,
+              brandSize,
+            ).slice(0, 2);
+            brandLines.forEach((line, n) => {
+              content += text(
+                fit(line, brandWidth, brandSize),
+                brandX,
+                y +
+                  h -
+                  (brandLines.length === 1 ? 23 : 18) -
+                  n * (brandSize + 2),
+                brandSize,
+                headerInk,
+                true,
+              );
+            });
+            if (login) {
+              wrap(c.name, 235, 10)
+                .slice(0, 2)
+                .forEach((line, n) => {
+                  content += text(
+                    fit(line, 235, 10),
+                    x + 12,
+                    y + h - 60 - n * 13,
+                    10,
+                    ink,
+                    true,
+                  );
+                });
+              content += text(
+                fit(c.role, 235, 9),
+                x + 12,
+                y + h - 87,
+                9,
+                muted,
+              );
               for (const [i, label, value] of [
                 [0, "Login", c.login || ""],
                 [1, "Vaqtinchalik parol", c.password || ""],
               ] as [number, string, string][]) {
                 const lineY = y + h - 118 - i * 30;
                 content +=
-                  "q 0.95 0.96 0.98 rg " +
-                  (x + 12) +
-                  " " +
-                  (lineY - 9) +
-                  " 235 24 re f Q\n";
-                content +=
-                  text(label, x + 18, lineY, 8) +
-                  text(value, x + 132, lineY, 10);
+                  "q " +
+                  pale +
+                  " rg " +
+                  roundPath(x + 12, lineY - 9, 235, 24, 5) +
+                  "f Q\n" +
+                  text(label, x + 18, lineY, 8, muted);
+                const size =
+                  measure(value, 10) <= 112
+                    ? 10
+                    : Math.max(6, 112 / measure(value, 1));
+                content += right(value, x + 239, lineY, size, ink, true);
               }
               content +=
                 qr(c.qr, x + w - 66, y + 13, 52) +
-                text(fit(design.website, 170, 8), x + 12, y + 42, 8) +
+                text(
+                  fit(design.website.replace(/^https?:\/\//, ""), 170, 8),
+                  x + 12,
+                  y + 42,
+                  8,
+                  muted,
+                ) +
                 text(
                   "Birinchi kirishda parolni almashtiring",
                   x + 12,
                   y + 24,
                   7,
+                  muted,
                 );
             } else {
+              const avatar = bounds.avatar,
+                cx = avatar.x + avatar.size / 2,
+                cy = avatar.y + avatar.size / 2;
               content +=
-                "q 0.88 0.91 0.97 rg " +
-                (x + 42) +
-                " " +
-                (y + 125) +
-                " 70 70 re f Q\n";
+                circle(cx, cy, avatar.size / 2 + 3, "1 1 1") +
+                circle(cx, cy, avatar.size / 2, "0.86 0.89 0.96");
+              content += centered(c.initials, x, cy - 9, w, 26, ink, true);
+              let nameSize = 10.5,
+                nameLines = wrap(c.name, 131, nameSize);
+              while (nameLines.length > 3 && nameSize > 7) {
+                nameSize -= 0.5;
+                nameLines = wrap(c.name, 131, nameSize);
+              }
+              const nameStart =
+                122 +
+                ((Math.min(nameLines.length, 3) - 1) * (nameSize + 2)) / 2;
+              nameLines.slice(0, 3).forEach((line, n) => {
+                content += centered(
+                  fit(line, 131, nameSize),
+                  x,
+                  y + nameStart - n * (nameSize + 2),
+                  w,
+                  nameSize,
+                  ink,
+                  true,
+                );
+              });
+              wrap(c.role, 131, 7.5)
+                .slice(0, 2)
+                .forEach((line, n) => {
+                  content += centered(
+                    fit(line, 131, 7.5),
+                    x,
+                    y + 84 - n * 10,
+                    w,
+                    7.5,
+                    muted,
+                    true,
+                  );
+                });
+              content += pill(c.typeLabel || c.role, x + w / 2, y + 53);
               content +=
-                text(c.initials, x + 54, y + 149, 24) +
-                wrap(c.name, 135, 9)
-                  .slice(0, 3)
-                  .map((line, n) =>
-                    text(fit(line, 135, 9), x + 10, y + 106 - n * 11, 9),
-                  )
-                  .join("") +
-                text(fit(c.role, 135, 8), x + 10, y + 66, 8);
-              content +=
-                text(c.employeeNo, x + 10, y + 33, 9) +
-                text(c.year, x + 10, y + 16, 8);
+                rect(x, y, w, 31, pale) +
+                text("Kod", x + 10, y + 21, 5.8, muted) +
+                text(fit(c.employeeNo, 68, 8), x + 10, y + 8, 8, ink, true) +
+                right("Amal qiladi", x + w - 10, y + 21, 5.8, muted) +
+                right(fit(c.year, 64, 8), x + w - 10, y + 8, 8, ink, true);
             }
           }
+          content += "Q\n";
         });
         if (!plastic)
           content += text(
@@ -420,6 +626,7 @@ async function textPdf(
             30,
             24,
             7,
+            muted,
           );
         pageStreams.push(content);
       }

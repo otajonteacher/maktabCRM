@@ -64,6 +64,7 @@ export type PrintCard = {
   password?: string;
   cabinetRole?: string;
   initials?: string;
+  typeLabel?: string;
   year?: string;
   photo?: string | null;
   qrImage?: string;

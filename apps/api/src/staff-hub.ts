@@ -11,7 +11,7 @@ import * as argon2 from "argon2";
 import QRCode from "qrcode";
 import { Database } from "./database";
 import { UsersService } from "./users";
-import { StaffDirectoryService } from "./staff-directory";
+import { StaffDirectoryService, staffTypes } from "./staff-directory";
 import { AuthRequest } from "./security";
 import { SettingsError } from "./settings-rules";
 import { teacherLoginStem } from "./staff-credentials";
@@ -23,7 +23,11 @@ import { SmsProvider } from "./sms-provider";
 import { TeachingAssignmentService } from "./teaching-assignments";
 import { sanitizeExcuseDocument } from "./excuse-document";
 import { brandImage } from "./branding";
-import { staffPrintPdf, StaffPrintCard } from "./staff-print";
+import {
+  staffPrintPdf,
+  staffIdCardBounds,
+  StaffPrintCard,
+} from "./staff-print";
 import { workbookParts, worksheet } from "./xlsx-workbook";
 import { zipParts } from "./teacher-xlsx";
 import * as D from "./staff-hub-dto";
@@ -1524,6 +1528,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           name: nameOf(p),
           employeeNo: p.employeeNo,
           role: p.position,
+          typeLabel: staffTypes[p.staffType as keyof typeof staffTypes],
           initials: [p.lastName[0], p.firstName[0]].join(""),
           year: year?.name || String(new Date().getFullYear()),
           qr: config.origin + "/dashboard/staff?profile=" + p.id,
@@ -1573,11 +1578,36 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         if (!c.photo) continue;
         const perPage = b.format === "CR80" ? 1 : 6,
           page = doc.getPage(Math.floor(i / perPage) * (b.back ? 2 : 1)),
-          image = await doc.embedPng(Buffer.from(decrypt(c.photo), "base64")),
-          index = i % perPage,
-          x = b.format === "CR80" ? 42 : 134 + (index % 2) * 258,
-          y = b.format === "CR80" ? 125 : 678 - Math.floor(index / 2) * 251;
-        page.drawImage(image, { x, y, width: 70, height: 70 });
+          slot = i % perPage,
+          bounds = staffIdCardBounds(b.format, slot),
+          size = bounds.avatar.size;
+        const sharp = (await import("sharp")).default,
+          raw = Buffer.from(decrypt(c.photo), "base64");
+        let circular: Buffer | undefined;
+        try {
+          circular = await sharp(raw, { limitInputPixels: 300000 })
+            .resize(256, 256, { fit: "cover" })
+            .composite([
+              {
+                input: Buffer.from(
+                  '<svg width="256" height="256"><circle cx="128" cy="128" r="128" fill="white"/></svg>',
+                ),
+                blend: "dest-in",
+              },
+            ])
+            .png()
+            .toBuffer();
+          const image = await doc.embedPng(circular);
+          page.drawImage(image, {
+            x: bounds.avatar.x,
+            y: bounds.avatar.y,
+            width: size,
+            height: size,
+          });
+        } finally {
+          raw.fill(0);
+          circular?.fill(0);
+        }
       }
       pdf = Buffer.from(await doc.save());
     }
