@@ -764,7 +764,11 @@ describe("staff hub scoped accounts, profiles and private exports", () => {
       return { status: r.status, data: await r.json() };
     }
     const photo = await upload(
-      hub + "/" + p.id + "/photo?version="+(await ok(f.a,hub+"/"+p.id)).extra.version,
+      hub +
+        "/" +
+        p.id +
+        "/photo?version=" +
+        (await ok(f.a, hub + "/" + p.id)).extra.version,
       f.a,
       bytes,
       "synthetic.png",
@@ -777,6 +781,17 @@ describe("staff hub scoped accounts, profiles and private exports", () => {
         .subarray(0, 8)
         .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
     ).toBe(true);
+    for (const format of ["CR80", "A4"]) {
+      const b = { ids: [p.id], all: false, format, back: true, reason };
+      const printed = await f.a.send(hub + "/id-cards/pdf", "POST", b);
+      expect(printed.status, JSON.stringify(printed.data)).toBe(201);
+      const { PDFDocument } = require("pdf-lib"),
+        pdf = await PDFDocument.load(printed.data);
+      expect(pdf.getPageCount()).toBe(2);
+      expect(
+        (await f.TEACHER.send(hub + "/id-cards/pdf", "POST", b)).status,
+      ).toBe(403);
+    }
     const doc = await upload(
       hub + "/" + p.id + "/documents?title=Synthetic%20diploma",
       f.a,
