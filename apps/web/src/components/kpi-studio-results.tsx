@@ -7,103 +7,279 @@ import { staffDownload, staffTypes } from "@/lib/staff-directory";
 import {
   kpi,
   KpiRanking,
-  KpiFinal,
-  KpiCycle,
-  KpiComputed,
+  KpiMeta,
+  KpiEstimate,
+  KpiRate,
+  KpiResultCycle,
   kpiFormat,
+  kpiMoney,
   kpiLevelNames,
 } from "@/lib/kpi-studio";
-import { KpiAction, KpiStats, KpiPager } from "./kpi-studio-common";
+import { KpiAction } from "./kpi-studio-common";
+import { KpiFinalCard, KpiChange } from "./kpi-results-card";
+import { KpiResultsAnalysis, KpiEstimateDialog } from "./kpi-results-analysis";
 import s from "./staff-hub.module.css";
 import c from "./kpi-studio.module.css";
-export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
+import r from "./kpi-results.module.css";
+export { KpiFinalCard } from "./kpi-results-card";
+type Mine = {
+  items: {
+    id: string;
+    score: number | null;
+    level: string;
+    publishedAt: string;
+    voidedAt: string | null;
+  }[];
+  live: {
+    cycleId: string;
+    title: string;
+    automatic: {
+      key: string;
+      name?: string;
+      value: number | null;
+      points: number | null;
+      detail: string;
+    }[];
+    updatedAt: string | null;
+  }[];
+};
+export function KpiResultsStudio({
+  personal = false,
+  meta,
+}: {
+  personal?: boolean;
+  meta?: KpiMeta;
+}) {
   const [data, setData] = useState<KpiRanking | null>(null),
-    [mine, setMine] = useState<{
-      items: {
-        id: string;
-        score: number | null;
-        level: string;
-        publishedAt: string;
-        voidedAt: string | null;
-      }[];
-      live: {
-        cycleId: string;
-        title: string;
-        automatic: {
-          key: string;
-          name?: string;
-          value: number | null;
-          points: number | null;
-          detail: string;
-        }[];
-        updatedAt: string | null;
-      }[];
-    } | null>(null),
-    [cycles, setCycles] = useState<KpiCycle[]>([]),
+    [mine, setMine] = useState<Mine | null>(null),
+    [termId, setTermId] = useState(""),
     [cycleId, setCycleId] = useState(""),
+    [staffType, setStaffType] = useState(
+      meta?.staffCounts.some((v) => v.staffType === "TEACHER" && v.count > 0)
+        ? "TEACHER"
+        : "",
+    ),
+    [subjectId, setSubjectId] = useState(""),
+    [level, setLevel] = useState(""),
     [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
     [revision, refresh] = useState(0),
     [finalId, setFinalId] = useState(""),
     [tab, setTab] = useState("ranking"),
+    [hydrated, setHydrated] = useState(false),
     [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
+    [estimator, setEstimator] = useState(false),
+    [estimate, setEstimate] = useState<KpiEstimate | null>(null),
+    [rates, setRates] = useState<KpiRate[]>([]),
     [action, setAction] = useState<{
       title: string;
       description: string;
       act: (reason: string) => Promise<unknown>;
     } | null>(null);
   useEffect(() => {
-    const p = new URLSearchParams(location.search);
-    setCycleId(p.get("cycleId") || "");
-    setFinalId(p.get("finalId") || "");
+    const read = () => {
+      const p = new URLSearchParams(location.search);
+      setTermId(p.get("termId") || "");
+      setCycleId(p.get("cycleId") || "");
+      if (p.has("staffType")) setStaffType(p.get("staffType") || "");
+      setSubjectId(p.get("subjectId") || "");
+      setLevel(p.get("level") || "");
+      setQ(p.get("q") || "");
+      setSearch(p.get("q") || "");
+      setPage(Math.max(1, Math.min(10000, Number(p.get("page")) || 1)));
+      setFinalId(p.get("finalId") || "");
+      setHydrated(true);
+      setTab(p.get("tab") === "analysis" ? "analysis" : "ranking");
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
   }, []);
   useEffect(() => {
-    const abort = new AbortController();
+    const a = new AbortController();
+    setLoading(true);
     setError("");
     if (personal) {
-      api<typeof mine>(kpi + "/mine", { signal: abort.signal })
+      api<Mine>(kpi + "/mine", { signal: a.signal })
         .then((x) => {
-          if (!abort.signal.aborted) setMine(x);
+          if (!a.signal.aborted) setMine(x);
         })
         .catch((e) => {
-          if (!abort.signal.aborted) setError(errorMessage(e));
+          if (!a.signal.aborted) setError(errorMessage(e));
+        })
+        .finally(() => {
+          if (!a.signal.aborted) setLoading(false);
         });
     } else {
-      api<{ items: KpiCycle[] }>(kpi + "/cycles", { signal: abort.signal })
-        .then((x) => {
-          if (!abort.signal.aborted) setCycles(x.items);
-        })
-        .catch((e) => {
-          if (!abort.signal.aborted) setError(errorMessage(e));
-        });
       api<KpiRanking>(
         kpi +
           "/results?" +
           new URLSearchParams({
             page: String(page),
-            q: search,
+            ...(termId ? { termId } : {}),
             ...(cycleId ? { cycleId } : {}),
+            ...(staffType ? { staffType } : {}),
+            ...(subjectId ? { subjectId } : {}),
+            ...(level ? { level } : {}),
+            ...(search ? { q: search } : {}),
           }),
-        { signal: abort.signal },
+        { signal: a.signal },
       )
         .then((x) => {
-          if (!abort.signal.aborted) setData(x);
+          if (!a.signal.aborted) setData(x);
         })
         .catch((e) => {
-          if (!abort.signal.aborted) setError(errorMessage(e));
+          if (!a.signal.aborted) {
+            setData(null);
+            setError(errorMessage(e));
+          }
+        })
+        .finally(() => {
+          if (!a.signal.aborted) setLoading(false);
         });
     }
-    return () => abort.abort();
-  }, [personal, cycleId, page, search, revision]);
+    return () => a.abort();
+  }, [
+    personal,
+    termId,
+    cycleId,
+    staffType,
+    subjectId,
+    level,
+    search,
+    page,
+    revision,
+  ]);
+  useEffect(() => {
+    setEstimate(null);
+    setRates([]);
+    setNotice("");
+  }, [termId, cycleId, staffType, subjectId, level, search]);
+  useEffect(() => {
+    if (!hydrated || personal) return;
+    const p = new URLSearchParams(location.search);
+    for (const [key, value] of Object.entries({
+      termId,
+      cycleId,
+      staffType,
+      subjectId,
+      level,
+      q: search,
+      page: page > 1 ? String(page) : "",
+    })) {
+      if (value || key === "staffType") p.set(key, value);
+      else p.delete(key);
+    }
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + (p.size ? "?" + p : ""),
+    );
+  }, [
+    hydrated,
+    personal,
+    termId,
+    cycleId,
+    staffType,
+    subjectId,
+    level,
+    search,
+    page,
+  ]);
+  function url(next: { finalId?: string; tab?: string }) {
+    const p = new URLSearchParams(location.search);
+    for (const [k, v] of Object.entries(next)) v ? p.set(k, v) : p.delete(k);
+    history.pushState(null, "", location.pathname + (p.size ? "?" + p : ""));
+  }
+  function openFinal(id: string) {
+    setFinalId(id);
+    url({ finalId: id });
+  }
+  function changeTab(value: string) {
+    setTab(value);
+    url({ tab: value === "analysis" ? "analysis" : "" });
+  }
+  const chosen = data?.cycles[0],
+    unpublished =
+      data?.cycles.filter(
+        (v) => v.stage === "CLOSED" && !v.publishedAt && v.hasResults,
+      ) || [],
+    publishTarget = unpublished[0],
+    settings = data?.policies[0]?.settings,
+    canEstimate =
+      !!data &&
+      data.cycles.length === 1 &&
+      chosen?.stage === "CLOSED" &&
+      !subjectId &&
+      !level &&
+      !search &&
+      (!staffType || chosen.policy.staffTypes.every((t) => t === staffType)),
+    canPropose =
+      !!chosen?.canPropose &&
+      !chosen.advice &&
+      canEstimate &&
+      !!estimate &&
+      estimate.missing === 0;
+  function publish(cycle: KpiResultCycle) {
+    setAction({
+      title: "Natijalarni e’lon qilish",
+      description:
+        cycle.title +
+        " · " +
+        cycle.policy.name +
+        ". Xodim faqat o‘z natijasini ko‘radi, e’tiroz uchun 5 kun beriladi.",
+      act: (reason) =>
+        api(
+          kpi + "/cycles/" + cycle.id + "/stage",
+          post({ version: cycle.version, action: "PUBLISH", reason }),
+        ),
+    });
+  }
+  function propose() {
+    if (!chosen) return;
+    setAction({
+      title: "Mukofotni Moliyaga yuborish",
+      description:
+        chosen.title +
+        " · " +
+        chosen.policy.name +
+        ". " +
+        (estimate?.total
+          ? "Taxminiy summa " + kpiMoney(estimate.total) + ". "
+          : "Stavka kiritilmagan: foiz bo‘yicha tavsiya yuboriladi. ") +
+        "To‘lovni buxgalter alohida tasdiqlaydi.",
+      act: (reason) =>
+        api(
+          kpi + "/cycles/" + chosen.id + "/payroll",
+          post({
+            requestKey: crypto.randomUUID(),
+            revision: chosen.revision,
+            rates,
+            reason,
+          }),
+        ),
+    });
+  }
   async function download() {
     setBusy(true);
     setError("");
     try {
       await staffDownload(kpi + "/export", "kpi-reyting.xlsx", {
         format: "XLSX",
+        ...(termId
+          ? { termId }
+          : data?.period
+            ? { termId: data.period.id }
+            : {}),
         ...(cycleId ? { cycleId } : {}),
+        ...(staffType ? { staffType } : {}),
+        ...(subjectId ? { subjectId } : {}),
+        ...(level ? { level } : {}),
+        ...(search ? { q: search } : {}),
       });
     } catch (e) {
       setError(errorMessage(e));
@@ -113,35 +289,168 @@ export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
   }
   if (finalId)
     return (
-      <KpiFinalCard
-        id={finalId}
-        back={() => {
-          setFinalId("");
-          history.replaceState(null, "", location.pathname);
-        }}
-      />
+      <div className={r.root}>
+        <KpiFinalCard
+          id={finalId}
+          back={() => {
+            setFinalId("");
+            url({ finalId: "" });
+          }}
+          open={openFinal}
+        />
+      </div>
     );
-  const chosen = cycles.find((x) => x.id === cycleId) || data?.cycles[0],
-    published = chosen?.publishedAt;
+  const period = data?.period,
+    periodText = period?.name || "Chorak",
+    filters = (
+      <form
+        className={r.filters}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSearch(q.trim());
+          setPage(1);
+        }}
+      >
+        <select
+          aria-label="Natijalar choragi"
+          value={termId || period?.id || ""}
+          onChange={(e) => {
+            setTermId(e.target.value);
+            setCycleId("");
+            setPage(1);
+          }}
+        >
+          <option value="">Oxirgi chorak</option>
+          {meta?.terms.map((t) => (
+            <option value={t.id} key={t.id}>
+              {t.name} ·{" "}
+              {meta.years.find((y) => y.id === t.academicYearId)?.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Xodim turi"
+          value={staffType}
+          onChange={(e) => {
+            setStaffType(e.target.value);
+            setCycleId("");
+            setPage(1);
+          }}
+        >
+          <option value="">Turi: hammasi</option>
+          {Object.entries(staffTypes).map(([v, t]) => (
+            <option key={v} value={v}>
+              {t}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="KPI fani"
+          value={subjectId}
+          onChange={(e) => {
+            setSubjectId(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Fan</option>
+          {meta?.subjects.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="KPI darajasi"
+          value={level}
+          onChange={(e) => {
+            setLevel(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Daraja</option>
+          {Object.entries(kpiLevelNames).map(([v, t]) => (
+            <option key={v} value={v}>
+              {t}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="KPI natijalarida xodim qidirish"
+          maxLength={100}
+          placeholder="Xodim qidirish…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button>Qidirish</button>
+        {!!cycleId && (
+          <button type="button" onClick={() => setCycleId("")}>
+            Barcha shablonlar
+          </button>
+        )}
+      </form>
+    );
   return (
-    <>
+    <div className={r.root}>
       <header className={s.heading}>
         <div>
-          <p className={s.muted}>Xodimlar KPI › Natijalar</p>
-          <h1>{personal ? "Mening KPI natijalarim" : "KPI natijalari"}</h1>
+          <div className={r.breadcrumb}>
+            <span>Xodimlar KPI ›</span>
+            {tab === "analysis" ? (
+              <>
+                <button onClick={() => changeTab("ranking")}>Natijalar</button>
+                <span>› Tahlil</span>
+              </>
+            ) : (
+              <span>Natijalar</span>
+            )}
+          </div>
+          <h1>
+            {personal
+              ? "Mening KPI natijalarim"
+              : tab === "analysis"
+                ? "KPI tahlili"
+                : "Natijalar"}
+          </h1>
           <p className={s.help}>
-            Yakuniy ball, chorak dinamikasi va mukofot tavsiyasi
+            {personal
+              ? "Chorak natijalari va shaxsiy KPI kartasi"
+              : periodText +
+                (tab === "analysis"
+                  ? " · maktab bo‘yicha tahlil va mukofot jadvali"
+                  : " KPI natijalari, reyting va tahlil")}
           </p>
         </div>
         {!personal && (
-          <div className={s.actions}>
-            <Link href="/dashboard/kpi/archive">Oylik arxiv</Link>
+          <div className={r.headerActions}>
             <button
-              disabled={busy || !data?.total}
+              title="Filtrlangan reytingni Excelga eksport qilish"
+              disabled={busy || loading || !data?.total}
               onClick={() => void download()}
             >
-              Reyting · Excel
+              {busy ? "Tayyorlanmoqda…" : "Eksport"}
             </button>
+            {tab === "ranking" ? (
+              <>
+                <button onClick={() => changeTab("analysis")}>Tahlil</button>
+                {data?.access.director && (
+                  <button
+                    className={s.primary}
+                    disabled={!publishTarget || loading || busy}
+                    onClick={() => publishTarget && publish(publishTarget)}
+                  >
+                    E’lon qilish
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                className={s.primary}
+                disabled={!canPropose || loading || busy}
+                onClick={propose}
+              >
+                Mukofotni Moliyaga yuborish
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -150,217 +459,257 @@ export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
           {error}
         </p>
       )}
+      {notice && (
+        <p className={s.notice} role="status">
+          {notice}
+        </p>
+      )}
       {personal ? (
         <>
-          {!mine ? (
-            <p role="status">Yuklanmoqda…</p>
-          ) : (
-            <>
-              <section className={s.card + " " + s.stack}>
-                <h2>E’lon qilingan natijalar</h2>
-                {mine.items.map((x) => (
-                  <div className={s.between} key={x.id}>
-                    <div>
-                      <strong>
-                        {shortDate(x.publishedAt)} · {kpiFormat(x.score)} / 100
-                      </strong>
-                      <p className={s.help}>
-                        {kpiLevelNames[x.level]}
-                        {x.voidedAt ? " · Qayta ko‘rib chiqilmoqda" : ""}
-                      </p>
-                    </div>
-                    <button onClick={() => setFinalId(x.id)}>
-                      KPI kartasi →
-                    </button>
+          <section className={s.card + " " + s.stack}>
+            <h2>E’lon qilingan natijalar</h2>
+            {loading && <p role="status">Yuklanmoqda…</p>}
+            {mine?.items.map((x) => (
+              <div className={s.between} key={x.id}>
+                <div>
+                  <strong>
+                    {shortDate(x.publishedAt)} · {kpiFormat(x.score)} / 100
+                  </strong>
+                  <p className={s.help}>
+                    {kpiLevelNames[x.level]}
+                    {x.voidedAt ? " · Qayta ko‘rib chiqilmoqda" : ""}
+                  </p>
+                </div>
+                <button onClick={() => openFinal(x.id)}>KPI kartasi →</button>
+              </div>
+            ))}
+            {mine && !mine.items.length && (
+              <p className={s.help}>
+                Direktor e’lon qilgandan keyin natija shu yerda ko‘rinadi.
+              </p>
+            )}
+          </section>
+          {mine?.live.map((x) => (
+            <section className={s.card + " " + s.stack} key={x.cycleId}>
+              <h2>{x.title} · jonli oldindan ko‘rish</h2>
+              <p className={s.help}>
+                Avtomatik ko‘rsatkichlar · {shortDate(x.updatedAt)} · yakuniy
+                natija tasdiqlangach e’lon qilinadi.
+              </p>
+              {x.automatic.map((v) => (
+                <div className={s.between} key={v.key}>
+                  <div>
+                    <strong>{v.name || "Avtomatik mezon"}</strong>
+                    <p className={s.help}>{v.detail}</p>
                   </div>
-                ))}
-                {!mine.items.length && (
-                  <p className={s.help}>
-                    Direktor e’lon qilgandan keyin natija shu yerda ko‘rinadi.
-                  </p>
-                )}
-              </section>
-              {mine.live.map((x) => (
-                <section className={s.card + " " + s.stack} key={x.cycleId}>
-                  <h2>{x.title} · jonli oldindan ko‘rish</h2>
-                  <p className={s.help}>
-                    Avtomatik ko‘rsatkichlar · {shortDate(x.updatedAt)} ·
-                    yakuniy natija tasdiqlangach e’lon qilinadi.
-                  </p>
-                  {x.automatic.map((v) => (
-                    <div className={s.between} key={v.key}>
-                      <div>
-                        <strong>{v.name || "Avtomatik mezon"}</strong>
-                        <p className={s.help}>{v.detail}</p>
-                      </div>
-                      <span>
-                        {kpiFormat(v.value)} · {kpiFormat(v.points)} ball
-                      </span>
-                    </div>
-                  ))}
-                </section>
+                  <span>
+                    {kpiFormat(v.value)} · {kpiFormat(v.points)} ball
+                  </span>
+                </div>
               ))}
-            </>
-          )}
+            </section>
+          ))}
         </>
       ) : (
         <>
-          {chosen?.stage === "CLOSED" && !published && (
-            <section className={s.warning + " " + s.card + " " + s.between}>
-              <p>
-                {chosen.title} natijalari tasdiqlangan. Xodimlarga hali e’lon
-                qilinmagan.
-              </p>
-              {data?.access.director && (
-                <button
-                  className={s.primary}
-                  onClick={() =>
-                    setAction({
-                      title: "Natijalarni e’lon qilish",
-                      description:
-                        "Har bir xodim faqat o‘z natijasini ko‘radi. E’tiroz bildirish uchun 5 kun beriladi.",
-                      act: (reason) =>
-                        api(
-                          kpi + "/cycles/" + chosen.id + "/stage",
-                          post({
-                            action: "PUBLISH",
-                            version: chosen.version,
-                            reason,
-                          }),
-                        ),
-                    })
-                  }
-                >
-                  E’lon qilish
-                </button>
-              )}
-            </section>
-          )}
-          <KpiStats
-            items={[
-              { label: "Baholangan", value: data?.summary.evaluated ?? 0 },
-              {
-                label: "O‘rtacha KPI",
-                value: kpiFormat(data?.summary.average),
-              },
-              {
-                label: "A’lo",
-                value: data?.summary.excellent ?? 0,
-                tone: "green",
-              },
-              { label: "Past", value: data?.summary.low ?? 0, tone: "red" },
-              {
-                label: "Mukofotga tavsiya",
-                value: data?.summary.recommended ?? 0,
-                tone: "yellow",
-              },
-            ]}
-          />
-          <section className={s.card + " " + s.stack}>
-            <div className={s.between}>
-              <div className={c.segments}>
+          {tab === "ranking" && (
+            <>
+              {unpublished.map((cycle) => (
+                <section className={r.banner} key={cycle.id}>
+                  <p>
+                    {cycle.period.name} natijalari tasdiqlangan (
+                    {shortDate(cycle.approvedAt).slice(0, 5)}). Xodimlarga hali
+                    e’lon qilinmagan.
+                    {unpublished.length > 1
+                      ? " " + cycle.policy.name + "."
+                      : ""}
+                  </p>
+                  {cycle.canPublish && (
+                    <button disabled={loading} onClick={() => publish(cycle)}>
+                      E’lon qilish →
+                    </button>
+                  )}
+                </section>
+              ))}
+              <div className={r.stats}>
                 {[
-                  ["ranking", "Reyting"],
-                  ["analysis", "Tahlil va mukofot"],
-                ].map(([key, name]) => (
-                  <button
-                    key={key}
-                    aria-pressed={tab === key}
-                    onClick={() => setTab(key)}
+                  {
+                    label: "Baholangan xodimlar",
+                    value: data?.summary.evaluated ?? 0,
+                  },
+                  {
+                    label: "O‘rtacha KPI",
+                    value: kpiFormat(data?.summary.average),
+                    tone: "blue",
+                    help:
+                      "oldingi chorak: " +
+                      kpiFormat(data?.summary.previousAverage),
+                  },
+                  {
+                    label:
+                      "A’lo" +
+                      (settings && data?.policies.length === 1
+                        ? " (" + settings.excellent + " va yuqori)"
+                        : ""),
+                    value: data?.summary.excellent ?? 0,
+                    tone: "green",
+                  },
+                  {
+                    label:
+                      "Past" +
+                      (settings && data?.policies.length === 1
+                        ? " (" + settings.satisfactory + " dan past)"
+                        : ""),
+                    value: data?.summary.low ?? 0,
+                    tone: "red",
+                  },
+                  {
+                    label: "Mukofotga tavsiya",
+                    value: data?.summary.recommended ?? 0,
+                    help: "Moliyaga yuboriladi",
+                  },
+                ].map((v) => (
+                  <section
+                    className={s.card + " " + r.stat}
+                    data-tone={v.tone}
+                    key={v.label}
                   >
-                    {name}
-                  </button>
+                    <p>{v.label}</p>
+                    <strong>{loading ? "…" : v.value}</strong>
+                    {v.help && <small>{v.help}</small>}
+                  </section>
                 ))}
               </div>
-              <select
-                aria-label="Natijalar sikli"
-                value={cycleId}
-                onChange={(e) => {
-                  setCycleId(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">Oxirgi chorak · barcha shablonlar</option>
-                {cycles.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {tab === "ranking" ? (
-              <>
-                <form
-                  className={c.toolbar}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    setSearch(q);
+            </>
+          )}
+          <section
+            className={tab === "analysis" ? s.stack : s.card + " " + s.stack}
+            aria-busy={loading}
+          >
+            {tab === "ranking" && filters}
+            {tab === "analysis" && (subjectId || level || search) && (
+              <div className={s.card + " " + s.between}>
+                <p className={s.help}>
+                  Tanlangan filtrlar:{" "}
+                  {[
+                    meta?.subjects.find((v) => v.id === subjectId)?.name,
+                    level ? kpiLevelNames[level] : "",
+                    search,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <button
+                  onClick={() => {
+                    setSubjectId("");
+                    setLevel("");
+                    setQ("");
+                    setSearch("");
+                  }}
+                >
+                  Filtrlarni tozalash
+                </button>
+              </div>
+            )}
+            {data && data.cycles.length > 1 && (
+              <label className={r.toolbarNote}>
+                Shablon bo‘yicha sikl
+                <select
+                  aria-label="Natijalar sikli"
+                  value={cycleId}
+                  onChange={(e) => {
+                    setCycleId(e.target.value);
+                    setSubjectId("");
+                    setLevel("");
+                    setQ("");
+                    setSearch("");
                     setPage(1);
                   }}
                 >
-                  <input
-                    aria-label="Natijalarda xodimni qidirish"
-                    maxLength={100}
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    placeholder="Xodim bo‘yicha qidirish…"
-                  />
-                  <button>Qidirish</button>
-                </form>
+                  <option value="">Barchasi</option>
+                  {data.cycles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.title} · {v.policy.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {loading ? (
+              <p className={r.empty} role="status">
+                KPI natijalari yuklanmoqda…
+              </p>
+            ) : tab === "analysis" ? (
+              data && (
+                <KpiResultsAnalysis
+                  data={data}
+                  estimate={estimate}
+                  onEstimate={() => setEstimator(true)}
+                  canEstimate={canEstimate}
+                />
+              )
+            ) : (
+              <>
                 <div className={s.tableWrap}>
-                  <table className={s.table + " " + c.rankingTable}>
+                  <table className={s.table + " " + r.rankTable}>
                     <thead>
                       <tr>
                         <th>O‘rin</th>
                         <th>Xodim</th>
+                        <th>Turi</th>
                         <th>KPI</th>
                         <th>O‘zgarish</th>
                         <th>Daraja</th>
-                        <th>Guruhlar</th>
-                        <th>Amal</th>
+                        <th>Guruhlar bo‘yicha</th>
+                        <th aria-label="Amal" />
                       </tr>
                     </thead>
                     <tbody>
-                      {data?.items.map((x) => (
-                        <tr key={x.id}>
-                          <td>{x.rank ?? "—"}</td>
+                      {data?.items.map((v) => (
+                        <tr key={v.id}>
                           <td>
-                            <strong>{x.person.name}</strong>
-                            <small className={c.smallLabel}>
-                              {x.person.employeeNo} ·{" "}
-                              {staffTypes[
-                                x.person.staffType as keyof typeof staffTypes
-                              ] || x.person.staffType}
+                            <strong>{v.rank ?? "—"}</strong>
+                          </td>
+                          <td>
+                            <button
+                              className={r.staffName}
+                              onClick={() => openFinal(v.id)}
+                            >
+                              {v.person.name}
+                            </button>
+                            <small className={r.staffCode}>
+                              {v.person.employeeNo}
                             </small>
                           </td>
-                          <td className={c.ratingNumber}>
-                            {kpiFormat(x.score)}
+                          <td>
+                            {staffTypes[
+                              v.person.staffType as keyof typeof staffTypes
+                            ] || v.person.staffType}
                           </td>
                           <td>
-                            {x.change === null || x.change === undefined
-                              ? "—"
-                              : (x.change >= 0 ? "▲ " : "▼ ") +
-                                kpiFormat(Math.abs(x.change))}
+                            <strong className={r.rankScore}>
+                              {kpiFormat(v.score)}
+                            </strong>
                           </td>
                           <td>
-                            <span
-                              className={s.tag + " " + c.scoreColor}
-                              data-level={x.level}
-                            >
-                              {kpiLevelNames[x.level]}
+                            <KpiChange value={v.change} />
+                          </td>
+                          <td>
+                            <span className={r.level} data-level={v.level}>
+                              {kpiLevelNames[v.level]}
                             </span>
                           </td>
                           <td>
-                            <div className={c.groupMini}>
-                              {x.groups
+                            <div className={r.miniBars}>
+                              {v.groups
                                 .filter((g) => g.max > 0)
                                 .map((g) => (
                                   <i
                                     key={g.key}
                                     style={{
                                       height: Math.max(
-                                        2,
-                                        (g.points / g.max) * 24,
+                                        3,
+                                        (g.points / g.max) * 25,
                                       ),
                                       background: g.color,
                                     }}
@@ -376,8 +725,14 @@ export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
                             </div>
                           </td>
                           <td>
-                            <button onClick={() => setFinalId(x.id)}>
-                              Ochish →
+                            <button
+                              className={r.menuButton}
+                              aria-label={
+                                v.person.name + " KPI kartasini ochish"
+                              }
+                              onClick={() => openFinal(v.id)}
+                            >
+                              ···
                             </button>
                           </td>
                         </tr>
@@ -386,138 +741,61 @@ export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
                   </table>
                 </div>
                 {data && !data.total && (
-                  <p className={s.empty}>
-                    Yakunlangan KPI natijasi yo‘q. Baholash siklini yakunlang.
+                  <p className={r.empty}>
+                    Filtrga mos yakunlangan KPI natijasi topilmadi.
                   </p>
                 )}
-                {data && (
-                  <KpiPager
-                    page={page}
-                    pages={data.pages}
-                    total={data.total}
-                    onPage={setPage}
-                  />
-                )}
-                <p className={s.help}>
-                  Aniq ball va o‘rin vakolatli rahbarlargagina ko‘rinadi. Xodim
-                  o‘z natijasini e’lon qilingandan keyin ko‘radi.
-                </p>
-              </>
-            ) : (
-              data && (
-                <>
-                  <div className={c.analyticsGrid}>
-                    <section className={s.card + " " + s.stack}>
-                      <h2>KPI taqsimoti</h2>
-                      <div className={c.chartBars}>
-                        {data.analysis.histogram.map((b) => (
-                          <div className={c.chartBar} key={b.from}>
-                            <strong>{b.count}</strong>
-                            <i
-                              style={{
-                                height: Math.max(
-                                  3,
-                                  (b.count /
-                                    Math.max(
-                                      1,
-                                      ...data.analysis.histogram.map(
-                                        (x) => x.count,
-                                      ),
-                                    )) *
-                                    110,
-                                ),
-                              }}
-                            />
-                            <small>
-                              {b.from}–{Math.min(100, b.to - 1)}
-                            </small>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                    <section className={s.card + " " + s.stack}>
-                      <h2>Fanlar bo‘yicha o‘rtacha</h2>
-                      {data.analysis.bySubject.map((x) => (
-                        <div className={s.between} key={x.id}>
-                          <span>
-                            {x.name} · {x.count} xodim
-                          </span>
-                          <strong>{kpiFormat(x.value)}</strong>
-                        </div>
-                      ))}
-                      {!data.analysis.bySubject.length && (
-                        <p className={s.help}>Natija yo‘q.</p>
-                      )}
-                    </section>
-                    <section className={s.card + " " + s.stack}>
-                      <h2>Rivojlantirish yo‘nalishi</h2>
-                      {data.analysis.lowest ? (
-                        <>
-                          <strong>
-                            {data.analysis.lowest.name} ·{" "}
-                            {kpiFormat(data.analysis.lowest.value)}%
-                          </strong>
-                          <p className={s.help}>
-                            Shu guruh mezonlari va dalillarini ko‘rib, jamoaga
-                            kerakli yordamni belgilang.
-                          </p>
-                        </>
-                      ) : (
-                        <p className={s.help}>Natijalar kutilmoqda.</p>
-                      )}
-                      {data.analysis.byType.map((x) => (
-                        <div className={s.between} key={x.name}>
-                          <span>
-                            {staffTypes[x.name as keyof typeof staffTypes] ||
-                              x.name}
-                          </span>
-                          <strong>{kpiFormat(x.value)}</strong>
-                        </div>
-                      ))}
-                    </section>
-                    <section className={s.card + " " + s.stack}>
-                      <h2>Mukofot tavsiyasi</h2>
-                      <p>{data.payroll.count} xodim tavsiya qilingan</p>
-                      <p className={s.help}>
-                        {data.payroll.note} Foizlar tasdiqlangan shablon
-                        darajalaridan olinadi, har bir xodim kartasida
-                        ko‘rinadi.
-                      </p>
-                      <p className={s.help}>
-                        To‘lov alohida moliyaviy qaror bilan amalga oshiriladi.
-                      </p>
-                      {data.access.director && chosen && (
-                        <button
-                          className={s.primary}
-                          disabled={chosen.stage !== "CLOSED" || !published}
-                          onClick={() =>
-                            setAction({
-                              title: "Moliyaga yuborish",
-                              description:
-                                "Faqat mukofot foizi bo‘yicha tavsiya yaratiladi. Buxgalter alohida ko‘rib chiqadi.",
-                              act: (reason) =>
-                                api(
-                                  kpi + "/cycles/" + chosen.id + "/payroll",
-                                  post({
-                                    requestKey: crypto.randomUUID(),
-                                    reason,
-                                  }),
-                                ),
-                            })
-                          }
-                        >
-                          Moliyaga yuborish
-                        </button>
-                      )}
-                      <Link href="/dashboard/finance/kpi-bonuses">
-                        Moliya · KPI tavsiyalari →
-                      </Link>
-                    </section>
+                <div className={r.tableFooter}>
+                  <div className={r.legend}>
+                    {data?.legend.map((g) => (
+                      <span key={g.key + ":" + g.name}>
+                        <i style={{ background: g.color }} />
+                        {g.name}
+                      </span>
+                    ))}
                   </div>
-                </>
-              )
+                  <div className={r.pager}>
+                    <span>
+                      {data?.total
+                        ? (page - 1) * 25 +
+                          1 +
+                          "–" +
+                          Math.min(page * 25, data.total)
+                        : "0"}{" "}
+                      / {data?.total ?? 0}
+                    </span>
+                    <button
+                      aria-label="Oldingi natijalar sahifasi"
+                      disabled={page <= 1}
+                      onClick={() => setPage((v) => v - 1)}
+                    >
+                      ‹
+                    </button>
+                    <button
+                      aria-label="Keyingi natijalar sahifasi"
+                      disabled={!data || page >= data.pages}
+                      onClick={() => setPage((v) => v + 1)}
+                    >
+                      ›
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
           </section>
+          {tab === "ranking" && (
+            <p className={r.privacy}>
+              Reyting faqat ruxsati bor rahbarlarga ko‘rinadi. Xodim e’londan
+              keyin faqat o‘z natijasi va darajasini ko‘radi, boshqalarning
+              balli va o‘rnini ko‘rmaydi.
+            </p>
+          )}
+          <div>
+            <Link href="/dashboard/kpi/archive" className={s.help}>
+              Oylik KPI arxivi →
+            </Link>
+          </div>
+          {data?.access.director && <KpiAppeals />}
         </>
       )}
       {action && (
@@ -526,12 +804,27 @@ export function KpiResultsStudio({ personal = false }: { personal?: boolean }) {
           close={() => setAction(null)}
           done={() => {
             setAction(null);
-            refresh((x) => x + 1);
+            setNotice("Amal bajarildi.");
+            refresh((v) => v + 1);
           }}
         />
       )}
-      {data?.access.director && <KpiAppeals />}
-    </>
+      {estimator && chosen && (
+        <KpiEstimateDialog
+          cycleId={chosen.id}
+          initialRates={rates}
+          close={() => setEstimator(false)}
+          applied={(value, newRates) => {
+            setEstimate(value);
+            setRates(newRates);
+            setEstimator(false);
+            setNotice(
+              "Taxminiy mukofot hisoblandi. Moliyaga yuborish uchun alohida tasdiqlang.",
+            );
+          }}
+        />
+      )}
+    </div>
   );
 }
 function KpiAppeals() {
@@ -600,239 +893,6 @@ function KpiAppeals() {
     </>
   );
 }
-export function KpiFinalCard({ id, back }: { id: string; back: () => void }) {
-  const [data, setData] = useState<KpiFinal | null>(null),
-    [error, setError] = useState(""),
-    [revision, refresh] = useState(0),
-    [appeal, setAppeal] = useState(false),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const a = new AbortController();
-    setData(null);
-    api<KpiFinal>(kpi + "/finals/" + id, { signal: a.signal })
-      .then(setData)
-      .catch((e) => {
-        if (!a.signal.aborted) setError(errorMessage(e));
-      });
-    return () => a.abort();
-  }, [id, revision]);
-  async function pdf() {
-    if (!data) return;
-    setBusy(true);
-    try {
-      await staffDownload(kpi + "/export", "kpi-varaqasi.pdf", {
-        format: "PDF",
-        cycleId: data.cycleId,
-        staffId: data.staffId,
-      });
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const x = data?.snapshot;
-  return (
-    <>
-      <div className={s.between}>
-        <button onClick={back}>‹ Natijalarga qaytish</button>
-        <button disabled={!data || busy} onClick={() => void pdf()}>
-          KPI varaqasi · PDF
-        </button>
-      </div>
-      {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
-      )}
-      {!x ? (
-        <p role="status">Yuklanmoqda…</p>
-      ) : (
-        <>
-          {data?.voidedAt && (
-            <p className={s.warning + " " + s.card}>
-              Bu natija qayta ko‘rib chiqilmoqda: {data.voidReason}
-            </p>
-          )}
-          <section className={s.card + " " + c.scoreHeader}>
-            <div
-              className={c.circleScore}
-              style={{
-                background:
-                  "conic-gradient(#17764e " + (x.score || 0) + "%, #e8edf5 0)",
-              }}
-            >
-              <div>
-                <strong>{kpiFormat(x.score)}</strong>
-                <small>/ 100</small>
-              </div>
-            </div>
-            <div>
-              <h1>{x.person.name}</h1>
-              <p className={s.help}>
-                {x.person.employeeNo} ·{" "}
-                {staffTypes[x.person.staffType as keyof typeof staffTypes] ||
-                  x.person.staffType}
-              </p>
-              <div className={s.row}>
-                <span
-                  className={s.tag + " " + c.scoreColor}
-                  data-level={x.level}
-                >
-                  {kpiLevelNames[x.level]}
-                </span>
-                <span>Qo‘shimcha yutuq: +{kpiFormat(x.bonus)}</span>
-              </div>
-              <p className={s.help}>
-                {x.eligibility.reason}
-                {x.bonusReason ? " " + x.bonusReason : ""}
-              </p>
-            </div>
-          </section>
-          <div className={c.cycleLayout}>
-            <div className={s.stack}>
-              <section className={s.card + " " + s.stack}>
-                <h2>Guruhlar bo‘yicha ball</h2>
-                {x.groups
-                  .filter((g) => g.max > 0)
-                  .map((g) => (
-                    <div key={g.key}>
-                      <div className={s.between}>
-                        <span>{g.name}</span>
-                        <strong>
-                          {kpiFormat(g.points)} / {g.max}
-                        </strong>
-                      </div>
-                      <div className={c.progressTrack}>
-                        <i
-                          style={{
-                            width: (g.points / g.max) * 100 + "%",
-                            background: g.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-              </section>
-              <section className={s.card + " " + s.stack}>
-                <h2>Mezonlar va izohlar</h2>
-                {x.measures.map((m) => (
-                  <details className={c.group} key={m.key}>
-                    <summary>
-                      <span>{m.name}</span>
-                      <small>
-                        {m.excluded
-                          ? "Hisobdan chiqarilgan"
-                          : !m.applicable
-                            ? "Qo‘llanmaydi"
-                            : kpiFormat(m.points) + " / " + m.weight}
-                      </small>
-                    </summary>
-                    <div className={s.stack} style={{ padding: 10 }}>
-                      <p className={s.help}>
-                        Haqiqiy: {kpiFormat(m.value)} · Maqsad: {m.target}.{" "}
-                        {m.detail}
-                      </p>
-                      {m.months.map((v) => (
-                        <div className={s.between} key={v.month}>
-                          <span>{v.month}</span>
-                          <span>{kpiFormat(v.value)}</span>
-                        </div>
-                      ))}
-                      {m.resolution && (
-                        <p className={c.scopeNote}>{m.resolution.reason}</p>
-                      )}
-                      {m.ratings.map((v) => (
-                        <div className={c.ratingComment} key={v.evaluatorId}>
-                          <strong>
-                            {v.name} · {kpiFormat(v.points)} ball
-                          </strong>
-                          <p>{v.comment || "Izoh kiritilmagan."}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                ))}
-              </section>
-            </div>
-            <aside className={s.stack}>
-              <section className={s.card + " " + s.stack}>
-                <h2>Choraklar dinamikasi</h2>
-                <div className={c.trendBars}>
-                  {data?.history.map((v) => (
-                    <button
-                      key={v.id}
-                      style={{ height: Math.max(34, v.score || 0) + 40 }}
-                      title={shortDate(v.createdAt)}
-                      onClick={() =>
-                        location.assign(
-                          "/dashboard/kpi/results?finalId=" + v.id,
-                        )
-                      }
-                    >
-                      {kpiFormat(v.score)}
-                      <small>{shortDate(v.createdAt)}</small>
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <section className={s.card + " " + s.stack}>
-                <h2>Kuchli va rivojlantiriladigan jihatlar</h2>
-                {[...x.groups]
-                  .filter((g) => g.max > 0)
-                  .sort((a, b) => b.points / b.max - a.points / a.max)
-                  .map((g) => (
-                    <div className={s.between} key={g.key}>
-                      <span>{g.name}</span>
-                      <strong>{kpiFormat((g.points / g.max) * 100)}%</strong>
-                    </div>
-                  ))}
-              </section>
-              <section className={s.card + " " + s.stack}>
-                <h2>Mukofot tavsiyasi · {x.bonusPercent}%</h2>
-                <p className={s.help}>
-                  Shablon darajasiga ko‘ra tavsiya. Buxgalter qarori va alohida
-                  to‘lov talab qilinadi.
-                </p>
-                {data?.canAppeal && (
-                  <button onClick={() => setAppeal(true)}>
-                    E’tiroz bildirish · 5 kun
-                  </button>
-                )}
-                {data?.appeal && (
-                  <div className={c.scopeNote}>
-                    <strong>
-                      {data.appeal.status === "OPEN"
-                        ? "E’tiroz ko‘rib chiqilmoqda"
-                        : "Javob berilgan"}
-                    </strong>
-                    <p>{data.appeal.body}</p>
-                    {data.appeal.response && <p>{data.appeal.response}</p>}
-                  </div>
-                )}
-              </section>
-            </aside>
-          </div>
-        </>
-      )}
-      {appeal && (
-        <KpiAction
-          title="E’tiroz bildirish"
-          description="Sabab va dalilingizni yozing. E’tiroz direktorga boradi."
-          label="Yuborish"
-          act={(body) =>
-            api(kpi + "/finals/" + id + "/appeals", post({ body }))
-          }
-          close={() => setAppeal(false)}
-          done={() => {
-            setAppeal(false);
-            refresh((n) => n + 1);
-          }}
-        />
-      )}
-    </>
-  );
-}
 export function KpiPayroll() {
   const [items, setItems] = useState<
       {
@@ -849,7 +909,8 @@ export function KpiPayroll() {
           name: string;
           employeeNo: string;
           percent: number;
-          amount: null;
+          amount: string | null;
+          monthlySalary?: string | null;
         }[];
       }[]
     >([]),
@@ -914,6 +975,7 @@ export function KpiPayroll() {
                 <tr>
                   <th>Xodim</th>
                   <th>Kod</th>
+                  <th>Oylik stavka</th>
                   <th>Tavsiya</th>
                   <th>Summa</th>
                 </tr>
@@ -923,8 +985,13 @@ export function KpiPayroll() {
                   <tr key={p.staffId}>
                     <td>{p.name}</td>
                     <td>{p.employeeNo}</td>
+                    <td>{kpiMoney(p.monthlySalary)}</td>
                     <td>+{p.percent}%</td>
-                    <td>Ish haqi stavkasi kutilmoqda</td>
+                    <td>
+                      {p.amount === null
+                        ? "Stavka kiritilmagan"
+                        : kpiMoney(p.amount)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

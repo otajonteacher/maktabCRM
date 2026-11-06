@@ -267,8 +267,42 @@ export type KpiRankingRow = Omit<KpiComputed, "measures"> & {
   publishedAt: string | null;
   createdAt: string;
 };
+export type KpiPeriod = {
+  id: string;
+  name: string;
+  yearName: string;
+  startDate: string;
+  endDate?: string;
+};
+export type KpiResultPolicy = {
+  id: string;
+  name: string;
+  revision: number;
+  staffTypes: string[];
+  settings: KpiSettings;
+};
+export type KpiResultCycle = {
+  id: string;
+  title: string;
+  termId: string;
+  stage: string;
+  revision: number;
+  version: number;
+  publishedAt: string | null;
+  approvedAt: string | null;
+  hasResults: boolean;
+  canPublish: boolean;
+  canPropose: boolean;
+  period: KpiPeriod;
+  policy: KpiResultPolicy;
+  advice: { id: string; status: string } | null;
+};
 export type KpiRanking = {
-  cycles: KpiCycle[];
+  cycles: KpiResultCycle[];
+  availableCycles: KpiResultCycle[];
+  period?: KpiPeriod;
+  policies: KpiResultPolicy[];
+  legend: { key: string; name: string; color: string }[];
   items: KpiRankingRow[];
   total: number;
   page: number;
@@ -277,18 +311,62 @@ export type KpiRanking = {
   summary: {
     evaluated: number;
     average: number | null;
+    previousAverage: number | null;
+    highest: number | null;
+    lowest: number | null;
     excellent: number;
     low: number;
     recommended: number;
   };
   analysis: {
     histogram: { from: number; to: number; count: number }[];
+    levels: { level: string; count: number }[];
     byType: { name: string; value: number; count: number }[];
     bySubject: { id: string; name: string; value: number; count: number }[];
-    groups: { key: string; name: string; value: number }[];
+    groups: { key: string; name: string; color: string; value: number }[];
+    criteria: {
+      key: string;
+      name: string;
+      groupName: string;
+      value: number;
+      count: number;
+    }[];
     lowest: { name: string; value: number } | null;
+    lowestCriterion: { name: string; value: number } | null;
   };
-  payroll: { count: number; amount: null; note: string };
+  payroll: {
+    count: number;
+    amount: string | null;
+    currency: string;
+    excellent: number;
+    good: number;
+    note: string;
+  };
+};
+export type KpiRate = { staffId: string; monthlySalary: string };
+export type KpiEstimate = {
+  cycleId: string;
+  revision: number;
+  missing: number;
+  total: string | null;
+  items: {
+    staffId: string;
+    name: string;
+    employeeNo: string;
+    percent: number;
+    monthlySalary: string | null;
+    amount: string | null;
+  }[];
+};
+export const kpiMoney = (amount: string | null | undefined) => {
+  if (amount === null || amount === undefined) return "—";
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(amount)) return "—";
+  const [whole, fraction = "00"] = amount.split(".");
+  return (
+    new Intl.NumberFormat("uz-UZ").format(BigInt(whole)) +
+    (fraction.padEnd(2, "0") === "00" ? "" : "," + fraction.padEnd(2, "0")) +
+    " so‘m"
+  );
 };
 export type KpiFinal = {
   id: string;
@@ -300,9 +378,18 @@ export type KpiFinal = {
   voidReason: string;
   createdAt: string;
   snapshot: KpiComputed;
+  period?: KpiPeriod;
+  policy?: Omit<KpiResultPolicy, "staffTypes">;
+  previousScore?: number | null;
+  change?: number | null;
+  appealDeadline?: string | null;
+  recommendationStatus?: string | null;
   history: {
     id: string;
     cycleId: string;
+    startDate?: string;
+    termName?: string;
+    yearName?: string;
     score: number | null;
     publishedAt: string | null;
     createdAt: string;

@@ -85,7 +85,7 @@ export function KpiManager({
       ) : view === "evaluation" ? (
         <KpiEvaluationStudio meta={meta} />
       ) : (
-        <KpiResultsStudio />
+        <KpiResultsStudio meta={meta} />
       )}
     </div>
   );

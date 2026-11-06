@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { Prisma, KpiFinal as FinalEntity } from "@prisma/client";
 import { KpiStudioCore } from "./kpi-studio-core";
 import { CommunityTx, fail, json } from "./community-core";
 import { AuthRequest } from "./security";
@@ -32,185 +33,410 @@ export class KpiStudioResults {
     readonly core: KpiStudioCore,
     readonly finance: FinanceService,
   ) {}
-  async rows(tx: CommunityTx, r: AuthRequest, q: D.KpiList) {
-    const a = await this.core.access(tx, r);
-    if (!a.read) throw new ForbiddenException();
-    let cycles = await tx.kpiCycle.findMany({
-      where: {
-        schoolId: r.actor.schoolId,
-        ...(q.cycleId ? { id: q.cycleId } : {}),
-        ...(q.termId ? { termId: q.termId } : {}),
-      },
+  async context(tx: CommunityTx, r: AuthRequest) {
+    const access = await this.core.access(tx, r);
+    if (!access.read) throw new ForbiddenException();
+    const rows = await tx.kpiCycle.findMany({
+      where: { schoolId: r.actor.schoolId },
       select: {
         id: true,
         title: true,
         termId: true,
+        templateVersionId: true,
         stage: true,
         publishedAt: true,
         approverIds: true,
         revision: true,
+        version: true,
       },
       orderBy: { createdAt: "desc" },
       take: 501,
     });
-    if (cycles.length > 500) fail("Davrni filtrlang.", 413);
-    if (!q.cycleId && cycles.length)
-      cycles = cycles.filter((c) => c.termId === cycles[0].termId);
-    const allowed = cycles.filter(
-        (c) =>
-          a.director ||
-          c.publishedAt ||
-          (a.write && c.approverIds.includes(r.actor.id)),
-      ),
-      finals = await tx.kpiFinal.findMany({
+    if (rows.length > 500) fail("Davrlar hajmi chegaradan oshdi.", 413);
+    const allowed = rows.filter(
+      (c) =>
+        access.director ||
+        c.publishedAt ||
+        (access.write && c.approverIds.includes(r.actor.id)),
+    );
+    const [terms, templates] = await Promise.all([
+      tx.term.findMany({
         where: {
           schoolId: r.actor.schoolId,
-          cycleId: { in: allowed.map((c) => c.id) },
-          voidedAt: null,
-          ...(q.staffId ? { staffId: q.staffId } : {}),
+          id: { in: allowed.map((c) => c.termId) },
         },
-        orderBy: [{ score: "desc" }, { staffId: "asc" }],
-        take: 2001,
-      });
+        select: {
+          id: true,
+          name: true,
+          startDate: true,
+          endDate: true,
+          academicYear: { select: { name: true } },
+        },
+      }),
+      tx.kpiTemplateVersion.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          id: { in: allowed.map((c) => c.templateVersionId) },
+        },
+        select: { id: true, revision: true, spec: true },
+      }),
+    ]);
+    const cycles = allowed.map(({ approverIds, ...c }) => {
+      const t = terms.find((t) => t.id === c.termId)!,
+        v = templates.find((t) => t.id === c.templateVersionId)!,
+        spec = v.spec as unknown as D.KpiTemplateSpec;
+      return {
+        ...c,
+        period: {
+          id: t.id,
+          name: t.name,
+          yearName: t.academicYear.name,
+          startDate: t.startDate.toISOString().slice(0, 10),
+          endDate: t.endDate.toISOString().slice(0, 10),
+        },
+        policy: {
+          id: v.id,
+          name: spec.name,
+          revision: v.revision,
+          staffTypes: spec.staffTypes,
+          settings: spec.settings,
+        },
+        legend: spec.groups
+          .filter((g) => g.weight > 0)
+          .map((g) => ({ key: g.key, name: g.name, color: g.color })),
+        canPublish: access.director && c.stage === "CLOSED" && !c.publishedAt,
+        canPropose: access.director && c.stage === "CLOSED" && !!c.publishedAt,
+      };
+    });
+    return { access, cycles };
+  }
+  async rows(tx: CommunityTx, r: AuthRequest, q: D.KpiResultsQuery) {
+    const context = await this.context(tx, r);
+    let cycles = context.cycles;
+    if (q.cycleId) cycles = cycles.filter((c) => c.id === q.cycleId);
+    if (q.termId) cycles = cycles.filter((c) => c.termId === q.termId);
+    if (!q.cycleId && !q.termId && cycles.length) {
+      const latest =
+        [...cycles]
+          .filter((c) => c.stage === "CLOSED")
+          .sort((a, b) =>
+            b.period.startDate.localeCompare(a.period.startDate),
+          )[0] || cycles[0];
+      cycles = cycles.filter((c) => c.termId === latest.termId);
+    }
+    if (q.staffType)
+      cycles = cycles.filter((c) => c.policy.staffTypes.includes(q.staffType!));
+    const finals = await tx.kpiFinal.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        cycleId: { in: cycles.map((c) => c.id) },
+        voidedAt: null,
+        ...(q.staffId ? { staffId: q.staffId } : {}),
+      },
+      orderBy: [{ score: { sort: "desc", nulls: "last" } }, { staffId: "asc" }],
+      take: 2001,
+    });
     if (finals.length > 2000) fail("Natijalar hajmi katta.", 413);
     return {
-      access: a,
-      cycles: allowed,
-      finals: finals.filter(
-        (f) =>
-          !q.q ||
-          (f.snapshot as unknown as KpiComputed).person.name
-            .toLowerCase()
-            .includes(q.q.toLowerCase()),
-      ),
+      ...context,
+      availableCycles: context.cycles,
+      cycles,
+      finals: finals.filter((f) => {
+        const s = f.snapshot as unknown as KpiComputed;
+        return (
+          (!q.q ||
+            s.person.name
+              .toLocaleLowerCase()
+              .includes(q.q.toLocaleLowerCase())) &&
+          (!q.staffType || s.person.staffType === q.staffType) &&
+          (!q.subjectId ||
+            s.person.subjects.some((x) => x.id === q.subjectId)) &&
+          (!q.level || s.level === q.level)
+        );
+      }),
     };
   }
-  list(r: AuthRequest, q: D.KpiList) {
+  async history(
+    tx: CommunityTx,
+    r: AuthRequest,
+    staffIds: string[],
+    before: string,
+    director: boolean,
+  ) {
+    if (!staffIds.length) return [];
+    const rows = await tx.$queryRaw<
+      {
+        id: string;
+        staffId: string;
+        cycleId: string;
+        score: string | null;
+        createdAt: Date;
+        publishedAt: Date | null;
+        startDate: string;
+        termName: string;
+        yearName: string;
+      }[]
+    >(
+      Prisma.sql`WITH h AS(SELECT f.id,f."staffId",f."cycleId",f.score::text,f."createdAt",f."publishedAt",t."startDate"::text AS "startDate",t.name AS "termName",y.name AS "yearName",row_number() OVER(PARTITION BY f."staffId" ORDER BY t."startDate" DESC,f."createdAt" DESC) AS n FROM "KpiFinal" f JOIN "KpiCycle" c ON c.id=f."cycleId" AND c."schoolId"=f."schoolId" JOIN "Term" t ON t.id=c."termId" AND t."schoolId"=c."schoolId" JOIN "AcademicYear" y ON y.id=t."academicYearId" AND y."schoolId"=t."schoolId" WHERE f."schoolId"=${r.actor.schoolId} AND f."staffId" IN (${Prisma.join(staffIds.map((id) => Prisma.sql`${id}::uuid`))}) AND f."voidedAt" IS NULL AND t."startDate"<=${before}::date ${director ? Prisma.empty : Prisma.sql`AND f."publishedAt" IS NOT NULL`}) SELECT id,"staffId","cycleId",score,"createdAt","publishedAt","startDate","termName","yearName" FROM h WHERE n<=6 ORDER BY "startDate" DESC,"createdAt" DESC`,
+    );
+    return rows.map((v) => ({
+      ...v,
+      score: v.score === null ? null : Number(v.score),
+    }));
+  }
+  list(r: AuthRequest, q: D.KpiResultsQuery) {
     return this.core.run(r, async (tx) => {
       const data = await this.rows(tx, r, q),
-        all = data.finals.map((f) => ({
-          id: f.id,
-          cycleId: f.cycleId,
-          staffId: f.staffId,
-          publishedAt: f.publishedAt,
-          createdAt: f.createdAt,
-          revision: f.revision,
-          ...(f.snapshot as unknown as KpiComputed),
-        })),
-        eligible = all.filter((x) => x.eligible && x.score !== null),
-        previous = await tx.kpiFinal.findMany({
-          where: {
-            schoolId: r.actor.schoolId,
-            staffId: { in: all.map((x) => x.staffId) },
-            voidedAt: null,
-            publishedAt: { not: null },
-            cycleId: { notIn: data.cycles.map((c) => c.id) },
-          },
-          select: { staffId: true, score: true, createdAt: true },
-          orderBy: { createdAt: "desc" },
-          take: 5000,
-        });
-      for (const p of all) {
-        const prior = previous.find(
-          (x) => x.staffId === p.staffId && x.createdAt < p.createdAt,
-        );
-        p.previousScore =
-          prior?.score === null || prior?.score === undefined
-            ? null
-            : Number(prior.score);
-        p.change =
-          p.previousScore === null || p.score === null
-            ? null
-            : kpiRound(p.score - p.previousScore);
-      }
-      const average = eligible.length
-          ? kpiRound(
-              eligible.reduce((s, x) => s + x.score!, 0) / eligible.length,
+        period = data.cycles[0]?.period,
+        history = period
+          ? await this.history(
+              tx,
+              r,
+              data.finals.map((f) => f.staffId),
+              period.startDate,
+              data.access.director,
             )
-          : null,
-        byType = [...new Set(eligible.map((x) => x.person.staffType))].map(
-          (type) => {
-            const rows = eligible.filter((x) => x.person.staffType === type);
+          : [],
+        all = data.finals.map((f) => {
+          const s = f.snapshot as unknown as KpiComputed,
+            start = data.cycles.find((c) => c.id === f.cycleId)!.period
+              .startDate,
+            previous = history.find(
+              (v) => v.staffId === f.staffId && v.startDate < start,
+            ),
+            previousScore = previous?.score ?? null;
+          return {
+            id: f.id,
+            cycleId: f.cycleId,
+            staffId: f.staffId,
+            publishedAt: f.publishedAt,
+            createdAt: f.createdAt,
+            revision: f.revision,
+            ...s,
+            previousScore,
+            change:
+              previousScore === null || s.score === null
+                ? null
+                : kpiRound(s.score - previousScore),
+          };
+        }),
+        eligible = all.filter((s) => s.eligible && s.score !== null),
+        mean = (values: number[]) =>
+          values.length
+            ? kpiRound(values.reduce((n, v) => n + v, 0) / values.length)
+            : null;
+      const byType = [...new Set(eligible.map((s) => s.person.staffType))].map(
+          (name) => {
+            const rows = eligible.filter((s) => s.person.staffType === name);
             return {
-              name: type,
-              value: kpiRound(
-                rows.reduce((s, x) => s + x.score!, 0) / rows.length,
-              ),
+              name,
+              value: mean(rows.map((s) => s.score!))!,
               count: rows.length,
             };
           },
         ),
         bySubject = [
           ...new Map(
-            eligible.flatMap((p) =>
-              p.person.subjects.map((s) => [s.id, s] as const),
+            eligible.flatMap((s) =>
+              s.person.subjects.map((v) => [v.id, v] as const),
             ),
           ).values(),
-        ].map((subject) => {
-          const rows = eligible.filter((p) =>
-            p.person.subjects.some((s) => s.id === subject.id),
-          );
-          return {
-            id: subject.id,
-            name: subject.name,
-            value: kpiRound(
-              rows.reduce((n, p) => n + p.score!, 0) / rows.length,
-            ),
-            count: rows.length,
-          };
-        }),
+        ]
+          .map((subject) => {
+            const rows = eligible.filter((s) =>
+              s.person.subjects.some((v) => v.id === subject.id),
+            );
+            return {
+              ...subject,
+              value: mean(rows.map((s) => s.score!))!,
+              count: rows.length,
+            };
+          })
+          .sort((a, b) => b.value - a.value),
         groups = new Map<
           string,
-          { name: string; points: number; max: number }
+          { name: string; color: string; points: number; max: number }
+        >(),
+        criteria = new Map<
+          string,
+          { name: string; groupName: string; percent: number; count: number }
         >();
-      for (const p of eligible)
-        for (const g of p.groups) {
-          const old = groups.get(g.key) || { name: g.name, points: 0, max: 0 };
+      for (const s of eligible) {
+        for (const g of s.groups) {
+          const identity = g.key + ":" + g.name;
+          const old = groups.get(identity) || {
+            name: g.name,
+            color: g.color,
+            points: 0,
+            max: 0,
+          };
           old.points += g.points;
           old.max += g.max;
-          groups.set(g.key, old);
+          groups.set(identity, old);
         }
+        for (const m of s.measures.filter(
+          (m) => m.applicable && !m.excluded && m.percent !== null,
+        )) {
+          const identity = m.key + ":" + m.name;
+          const old = criteria.get(identity) || {
+            name: m.name,
+            groupName: m.groupName,
+            percent: 0,
+            count: 0,
+          };
+          old.percent += m.percent!;
+          old.count++;
+          criteria.set(identity, old);
+        }
+      }
       const groupAnalysis = [...groups]
-        .map(([key, g]) => ({
-          key,
-          name: g.name,
-          value: g.max ? kpiRound((g.points / g.max) * 100) : 0,
-        }))
-        .sort((a, b) => a.value - b.value);
+          .filter(([, g]) => g.max > 0)
+          .map(([key, g]) => ({
+            key,
+            name: g.name,
+            color: g.color,
+            value: kpiRound((g.points / g.max) * 100),
+          }))
+          .sort((a, b) => a.value - b.value),
+        criterionAnalysis = [...criteria]
+          .map(([key, g]) => ({
+            key,
+            name: g.name,
+            groupName: g.groupName,
+            value: kpiRound(g.percent / g.count),
+            count: g.count,
+          }))
+          .sort((a, b) => a.value - b.value),
+        policies = [
+          ...new Map(data.cycles.map((c) => [c.policy.id, c.policy])).values(),
+        ],
+        legend = [
+          ...new Map(
+            data.cycles.flatMap((c) =>
+              c.legend.map((g) => [g.key + ":" + g.name, g] as const),
+            ),
+          ).values(),
+        ],
+        advice = await tx.kpiPayrollAdvice.findMany({
+          where: {
+            schoolId: r.actor.schoolId,
+            cycleId: {
+              in: data.cycles
+                .filter((c) => c.stage === "CLOSED")
+                .map((c) => c.id),
+            },
+          },
+          select: {
+            id: true,
+            cycleId: true,
+            revision: true,
+            status: true,
+            items: true,
+          },
+          take: 500,
+        });
+      const summaries = data.cycles.map((c) => {
+        const f = data.finals.filter((f) => f.cycleId === c.id),
+          a = advice.find(
+            (a) => a.cycleId === c.id && a.revision === c.revision,
+          );
+        return {
+          ...c,
+          approvedAt: f[0]?.createdAt ?? null,
+          hasResults: !!f.length,
+          advice: a ? { id: a.id, status: a.status } : null,
+        };
+      });
+      let amount: string | null = null;
+      if (data.access.director) {
+        const recommended = eligible.filter((s) => s.bonusPercent > 0),
+          saved = recommended.map(
+            (s) =>
+              (
+                advice.find(
+                  (a) => a.cycleId === s.cycleId && a.revision === s.revision,
+                )?.items as unknown as
+                  | { staffId: string; amount: string | null }[]
+                  | undefined
+              )?.find((v) => v.staffId === s.staffId)?.amount,
+          );
+        if (recommended.length && saved.every((v) => typeof v === "string"))
+          amount = saved
+            .reduce<Prisma.Decimal>((n, v) => n.add(v!), new Prisma.Decimal(0))
+            .toFixed(2);
+      }
       return {
-        cycles: data.cycles,
+        cycles: summaries,
+        availableCycles: data.availableCycles.map(
+          ({ legend, policy, ...c }) => ({
+            ...c,
+            policy: {
+              id: policy.id,
+              name: policy.name,
+              staffTypes: policy.staffTypes,
+            },
+          }),
+        ),
+        policies,
+        legend,
+        period,
         items: all
           .slice((q.page - 1) * 25, q.page * 25)
-          .map(({ measures, ...row }) => row),
+          .map(({ measures, ...s }) => s),
         total: all.length,
         page: q.page,
         pages: Math.max(1, Math.ceil(all.length / 25)),
         access: data.access,
         summary: {
           evaluated: eligible.length,
-          average,
-          excellent: eligible.filter((x) => x.level === "EXCELLENT").length,
-          low: eligible.filter((x) => x.level === "LOW").length,
-          recommended: eligible.filter((x) => x.bonusPercent > 0).length,
+          average: mean(eligible.map((s) => s.score!)),
+          previousAverage: mean(
+            eligible.flatMap((s) =>
+              s.previousScore === null ? [] : [s.previousScore],
+            ),
+          ),
+          highest: eligible.length
+            ? Math.max(...eligible.map((s) => s.score!))
+            : null,
+          lowest: eligible.length
+            ? Math.min(...eligible.map((s) => s.score!))
+            : null,
+          excellent: eligible.filter((s) => s.level === "EXCELLENT").length,
+          low: eligible.filter((s) => s.level === "LOW").length,
+          recommended: eligible.filter((s) => s.bonusPercent > 0).length,
         },
         analysis: {
           histogram: [0, 20, 40, 60, 75, 90].map((from, i, arr) => ({
             from,
             to: arr[i + 1] || 101,
             count: eligible.filter(
-              (x) => x.score! >= from && x.score! < (arr[i + 1] || 101),
+              (s) => s.score! >= from && s.score! < (arr[i + 1] || 101),
             ).length,
+          })),
+          levels: ["LOW", "SATISFACTORY", "GOOD", "EXCELLENT"].map((level) => ({
+            level,
+            count: eligible.filter((s) => s.level === level).length,
           })),
           byType,
           bySubject,
           groups: groupAnalysis,
+          criteria: criterionAnalysis,
           lowest: groupAnalysis[0] || null,
+          lowestCriterion: criterionAnalysis[0] || null,
         },
         payroll: {
-          count: eligible.filter((x) => x.bonusPercent > 0).length,
-          amount: null,
+          count: eligible.filter((s) => s.bonusPercent > 0).length,
+          amount,
           currency: "UZS",
-          note: "Ish haqi stavkalari kiritilmaguncha summa hisoblanmaydi.",
+          excellent: eligible.filter(
+            (s) => s.level === "EXCELLENT" && s.bonusPercent > 0,
+          ).length,
+          good: eligible.filter((s) => s.level === "GOOD" && s.bonusPercent > 0)
+            .length,
+          note:
+            amount === null
+              ? "Taxminiy summa uchun oylik stavkalarni kiriting."
+              : "Kiritilgan oylik stavkalar asosidagi tavsiya. To‘lovni buxgalter alohida tasdiqlaydi.",
         },
       };
     });
@@ -241,22 +467,25 @@ export class KpiStudioResults {
       async (tx) => {
         const { row, a, own } = await this.final(tx, r, id),
           snapshot = row.snapshot as unknown as KpiComputed,
-          history = await tx.kpiFinal.findMany({
+          cycle = await this.core.cycle(tx, r, row.cycleId),
+          history = await this.history(
+            tx,
+            r,
+            [row.staffId],
+            cycle.term.startDate.toISOString().slice(0, 10),
+            a.director,
+          ),
+          prior = history.find(
+            (v) =>
+              v.startDate < cycle.term.startDate.toISOString().slice(0, 10),
+          ),
+          recommendation = await tx.kpiPayrollAdvice.findFirst({
             where: {
               schoolId: r.actor.schoolId,
-              staffId: row.staffId,
-              voidedAt: null,
-              ...(!a.director ? { publishedAt: { not: null } } : {}),
+              cycleId: row.cycleId,
+              revision: row.revision,
             },
-            select: {
-              id: true,
-              cycleId: true,
-              score: true,
-              publishedAt: true,
-              createdAt: true,
-            },
-            orderBy: { createdAt: "asc" },
-            take: 30,
+            select: { status: true },
           }),
           appeal = await tx.kpiAppeal.findUnique({
             where: { finalId: id },
@@ -279,7 +508,32 @@ export class KpiStudioResults {
           voidReason: row.voidReason,
           createdAt: row.createdAt,
           snapshot: { ...snapshot, ...(own ? { rank: null } : {}) },
-          history,
+          history: history.slice(0, 5).reverse(),
+          period: {
+            id: cycle.term.id,
+            name: cycle.term.name,
+            yearName: cycle.term.academicYear.name,
+            startDate: cycle.term.startDate.toISOString().slice(0, 10),
+          },
+          policy: {
+            id: cycle.template.id,
+            name: cycle.spec.name,
+            revision: cycle.template.revision,
+            settings: cycle.spec.settings,
+          },
+          previousScore: prior?.score ?? null,
+          change:
+            prior?.score === null ||
+            prior?.score === undefined ||
+            snapshot.score === null
+              ? null
+              : kpiRound(snapshot.score - prior.score),
+          appealDeadline: row.publishedAt
+            ? kpiDay(schoolClock(row.publishedAt).date, 5)
+            : null,
+          recommendationStatus: row.voidedAt
+            ? "WITHDRAWN"
+            : recommendation?.status || null,
           appeal,
           canAppeal:
             own &&
@@ -494,7 +748,10 @@ export class KpiStudioResults {
         const access = await this.core.access(tx, r),
           own = !access.read ? await this.core.ownStaff(tx, r) : null;
         let rows;
-        if (own) {
+        if (b.finalId) {
+          if (b.format !== "PDF") throw new ForbiddenException();
+          rows = [(await this.final(tx, r, b.finalId)).row];
+        } else if (own) {
           if (b.format !== "PDF") throw new ForbiddenException();
           rows = await tx.kpiFinal.findMany({
             where: {
@@ -518,6 +775,11 @@ export class KpiStudioResults {
           {
             format: b.format,
             count: rows.length,
+            finalId: b.finalId || null,
+            termId: b.termId || null,
+            staffType: b.staffType || null,
+            subjectId: b.subjectId || null,
+            level: b.level || null,
             cycleId: b.cycleId || null,
             staffId: b.staffId || own,
           },
@@ -529,6 +791,12 @@ export class KpiStudioResults {
             ...rows.flatMap((f) => {
               const s = f.snapshot as unknown as KpiComputed;
               return [
+                ...(f.voidedAt
+                  ? [
+                      "QAYTA KO‘RIB CHIQILMOQDA · AMALDAGI YAKUN EMAS",
+                      f.voidReason,
+                    ]
+                  : []),
                 s.person.name + " · " + s.person.employeeNo,
                 "KPI: " +
                   (s.score ?? "Baholanmaydi") +
@@ -601,6 +869,85 @@ export class KpiStudioResults {
       "own",
     );
   }
+  priced(finals: FinalEntity[], rates: D.KpiSalary[]) {
+    const eligible = finals.filter(
+        (f) => (f.snapshot as unknown as KpiComputed).bonusPercent > 0,
+      ),
+      map = new Map(
+        rates.map((v) => [v.staffId, new Prisma.Decimal(v.monthlySalary)]),
+      );
+    if (map.size !== rates.length) fail("Xodim stavkasi takrorlangan.");
+    if (rates.some((v) => !eligible.some((f) => f.staffId === v.staffId)))
+      throw new NotFoundException();
+    const items = eligible.map((f) => {
+        const s = f.snapshot as unknown as KpiComputed,
+          salary = map.get(f.staffId),
+          amount =
+            salary === undefined
+              ? null
+              : salary
+                  .mul(s.bonusPercent)
+                  .div(100)
+                  .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+                  .toFixed(2);
+        return {
+          finalId: f.id,
+          staffId: f.staffId,
+          name: s.person.name,
+          employeeNo: s.person.employeeNo,
+          percent: s.bonusPercent,
+          monthlySalary: salary?.toFixed(2) ?? null,
+          amount,
+        };
+      }),
+      missing = items.filter((v) => v.amount === null).length;
+    return {
+      items,
+      missing,
+      total:
+        items.length && !missing
+          ? items
+              .reduce((n, v) => n.add(v.amount!), new Prisma.Decimal(0))
+              .toFixed(2)
+          : null,
+    };
+  }
+  estimate(r: AuthRequest, b: D.KpiEstimateBody) {
+    return this.core.run(
+      r,
+      async (tx) => {
+        const c = await this.core.cycle(tx, r, b.cycleId);
+        if (c.stage !== "CLOSED")
+          fail("Taxminiy mukofot yopilgan sikl natijasidan hisoblanadi.");
+        const finals = await tx.kpiFinal.findMany({
+          where: {
+            schoolId: r.actor.schoolId,
+            cycleId: c.id,
+            revision: c.revision,
+            voidedAt: null,
+          },
+          take: 501,
+        });
+        if (finals.length > 500) fail("Sikl hajmi katta.", 413);
+        const result = this.priced(finals, b.rates);
+        await this.core.record(
+          tx,
+          r,
+          "BONUS_ESTIMATED",
+          c.id,
+          {
+            revision: c.revision,
+            count: result.items.length,
+            missing: result.missing,
+            total: result.total,
+          },
+          "Oylik stavkalar asosida taxminiy KPI mukofoti hisoblandi",
+        );
+        return { cycleId: c.id, revision: c.revision, ...result };
+      },
+      "director",
+    );
+  }
   propose(r: AuthRequest, id: string, b: D.KpiAdviceBody) {
     return this.core.run(
       r,
@@ -608,6 +955,8 @@ export class KpiStudioResults {
         const c = await this.core.cycle(tx, r, id);
         if (c.stage !== "CLOSED" || !c.publishedAt)
           fail("Avval yakuniy natijalarni e’lon qiling.");
+        if (b.revision !== undefined && b.revision !== c.revision)
+          fail("Natija qayta tasdiqlangan. Mukofotni qayta hisoblang.", 409);
         const old = await tx.kpiPayrollAdvice.findFirst({
           where: {
             schoolId: r.actor.schoolId,
@@ -620,6 +969,24 @@ export class KpiStudioResults {
         if (old) {
           if (old.cycleId !== id || old.revision !== c.revision)
             fail("So‘rov kaliti boshqa tavsiyada ishlatilgan.", 409);
+          if (b.rates.length) {
+            const saved = old.items as unknown as {
+              staffId: string;
+              monthlySalary?: string | null;
+            }[];
+            if (
+              saved.length !== b.rates.length ||
+              b.rates.some(
+                (v) =>
+                  saved.find((s) => s.staffId === v.staffId)?.monthlySalary !==
+                  new Prisma.Decimal(v.monthlySalary).toFixed(2),
+              )
+            )
+              fail(
+                "Bu yakun uchun boshqa stavkali tavsiya allaqachon yuborilgan.",
+                409,
+              );
+          }
           return { id: old.id };
         }
         const finals = await tx.kpiFinal.findMany({
@@ -630,21 +997,12 @@ export class KpiStudioResults {
               voidedAt: null,
             },
           }),
-          items = finals.flatMap((f) => {
-            const s = f.snapshot as unknown as KpiComputed;
-            return s.bonusPercent > 0
-              ? [
-                  {
-                    finalId: f.id,
-                    staffId: f.staffId,
-                    name: s.person.name,
-                    employeeNo: s.person.employeeNo,
-                    percent: s.bonusPercent,
-                    amount: null,
-                  },
-                ]
-              : [];
-          });
+          priced = this.priced(finals, b.rates),
+          items = priced.items;
+        if (b.rates.length && priced.missing)
+          fail(
+            "Barcha tavsiya qilingan xodimlarning oylik stavkasini kiriting.",
+          );
         if (!items.length) fail("Mukofotga tavsiya qilingan xodim yo‘q.");
         const row = await tx.kpiPayrollAdvice.create({
           data: {
@@ -662,7 +1020,13 @@ export class KpiStudioResults {
           r,
           "PAYROLL_PROPOSED",
           row.id,
-          { cycleId: id, revision: c.revision, count: items.length },
+          {
+            cycleId: id,
+            revision: c.revision,
+            count: items.length,
+            total: priced.total,
+            hasRates: b.rates.length > 0,
+          },
           b.reason,
         );
         return { id: row.id };
