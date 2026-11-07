@@ -203,13 +203,13 @@ export function starterKpi(family: string): KpiTemplateSpec {
         },
         {
           key: "points",
-          name: "Jarima va rag‘bat",
+          name: "Sinf intizomi",
           color: "#8997ae",
           weight: 5,
           criteria: [
             criterion(
               "points",
-              "Jarima va rag‘bat natijasi",
+              "Sinfdagi bir o‘quvchiga intizom balansi",
               5,
               "POINTS",
               -10,
@@ -312,13 +312,13 @@ export function starterKpi(family: string): KpiTemplateSpec {
       },
       {
         key: "points",
-        name: "Jarima va rag‘bat",
+        name: "Sinf intizomi",
         color: "#8997ae",
         weight: 5,
         criteria: [
           criterion(
             "points",
-            "Jarima va rag‘bat natijasi",
+            "Sinfdagi bir o‘quvchiga intizom balansi",
             5,
             "POINTS",
             -10,

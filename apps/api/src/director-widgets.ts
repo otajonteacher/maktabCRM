@@ -45,10 +45,9 @@ export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsServic
  }
  const penalties=await tx.$queryRaw<{code:string;points:number}[]>`
   SELECT c.code,sum(s.points)::int AS points FROM "StudentPoint" s
-  JOIN "JournalParticipant" p ON p."schoolId"=s."schoolId" AND p."lessonId"=s."lessonId" AND p."studentId"=s."studentId"
-  JOIN "SchoolClass" c ON c.id=p."classId" AND c."schoolId"=p."schoolId"
-  WHERE s."schoolId"=${sid} AND s.kind='PENALTY' AND s."voidedAt" IS NULL AND c."academicYearId"=${year.id}::uuid
-   AND s."createdAt">=((${date.slice(0,7)+'-01'}::date)::timestamp AT TIME ZONE 'Asia/Tashkent') AND s."createdAt"<=${new Date()}
+  JOIN "SchoolClass" c ON c.id=s."classId" AND c."schoolId"=s."schoolId"
+  WHERE s."schoolId"=${sid} AND s.kind='PENALTY' AND s."voidedAt" IS NULL AND s.status IN('APPROVED','REVIEW') AND c."academicYearId"=${year.id}::uuid
+   AND s."eventDate" BETWEEN ${date.slice(0,7)+'-01'}::date AND ${date}::date
   GROUP BY c.id ORDER BY points DESC,c.code LIMIT 5`;
  const counts=await tx.$queryRaw<{mode:string;count:number}[]>`SELECT s.mode::text,count(*)::int AS count FROM "TeachingGroup" g JOIN "GroupScheme" s ON s.id=g."schemeId" AND s."schoolId"=g."schoolId" WHERE g."schoolId"=${sid} AND s."academicYearId"=${year.id}::uuid AND g.active AND g."deletedAt" IS NULL AND s.active AND s."deletedAt" IS NULL AND g."startDate"<=${date}::date AND g."endDate">${date}::date GROUP BY s.mode`;
  return {attendance,incomplete,exams:[...upcoming,...published],classes:classes.slice(0,5),penalties,groupCounts:{internal:counts.find(x=>x.mode==='INTERNAL_GROUP')?.count??0,level:counts.find(x=>x.mode==='LEVEL_GROUP')?.count??0}};

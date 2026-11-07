@@ -58,6 +58,7 @@ export class KpiStudioCompute {
         .map((c) => {
           const applicable =
               (!c.homeroomOnly || !!person.homeroom.length) &&
+              (c.source !== "POINTS" || !!person.homeroom.length) &&
               (!c.position || c.position === person.position) &&
               (!c.subjectIds.length ||
                 person.subjects.some((s) => c.subjectIds.includes(s.id))),

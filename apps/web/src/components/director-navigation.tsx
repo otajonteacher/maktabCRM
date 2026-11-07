@@ -54,6 +54,12 @@ function entries(p: Props): Section[] {
         link('student-withdrawn', 'Ketganlar', 'students?status=WITHDRAWN', p.page === 'students' && p.studentStatus === 'WITHDRAWN'),
         link('student-archive', 'Arxiv / Bitiruvchilar', 'students?status=GRADUATED', p.page === 'students' && p.studentStatus === 'GRADUATED'),
       ] },
+      { id: 'points', label: 'Jarima va rag‘bat', icon: Award, children: [
+        link('penalty-criteria', 'Jarima mezonlari', 'points/penalty-criteria', p.page === 'points' && p.communityView === 'penalty-criteria'),
+        link('penalties', 'Jarima ball', 'points/penalties', p.page === 'points' && p.communityView === 'penalties'),
+        link('reward-criteria', 'Rag‘bat mezonlari', 'points/reward-criteria', p.page === 'points' && p.communityView === 'reward-criteria'),
+        link('rewards', 'Rag‘bat ball', 'points/rewards', p.page === 'points' && p.communityView === 'rewards'),
+      ] },
       { id: 'classes-groups', label: 'Sinflar va Guruhlar', icon: Layers, children: [
         link('classes', 'Sinflar', 'classes', p.page === 'classes'),
         link('internal', 'Sinf guruhlari', 'groups/internal', p.page === 'groups' && p.groupMode === 'INTERNAL_GROUP'),
@@ -82,12 +88,6 @@ function entries(p: Props): Section[] {
         link('kpi-criteria', 'KPI mezonlari', 'kpi/criteria', p.page === 'kpi' && p.communityView === 'criteria'),
         link('kpi-evaluation', 'Baholash', 'kpi/evaluation', p.page === 'kpi' && p.communityView === 'evaluation'),
         link('kpi-results', 'Natijalar', 'kpi/results', p.page === 'kpi' && p.communityView === 'results'),
-      ] },
-      { id: 'points', label: 'Jarima va rag‘bat', icon: Award, children: [
-        link('penalty-criteria', 'Jarima mezonlari', 'points/penalty-criteria', p.page === 'points' && p.communityView === 'penalty-criteria'),
-        link('penalties', 'Jarima ball', 'points/penalties', p.page === 'points' && p.communityView === 'penalties'),
-        link('reward-criteria', 'Rag‘bat mezonlari', 'points/reward-criteria', p.page === 'points' && p.communityView === 'reward-criteria'),
-        link('rewards', 'Rag‘bat ball', 'points/rewards', p.page === 'points' && p.communityView === 'rewards'),
       ] },
     ] },
     { id: 'finance-reports', label: 'MOLIYA VA HISOBOT', entries: [

@@ -60,7 +60,7 @@ export function DashboardHr({data}:{data:HrWidgets}){
    <h3 className="dh-subheading">Eng yuqori 5 ta</h3>{ranking(data.highest)}{!data.highest.length&&<Empty>{data.limited?'Qamrov katta. Batafsil KPI bo‘limidan foydalaning.':'Shu oy uchun to‘liq hisoblangan KPI natijalari yo‘q.'}</Empty>}
    <h3 className="dh-subheading">Eng past 5 ta</h3>{ranking(data.lowest,true)}{!data.lowest.length&&<Empty>Natijalar hisoblangach reyting ko‘rinadi.</Empty>}<More href="/dashboard/kpi/results">Barcha KPI natijalari</More>
   </Card>
-  <Card title="Jarima va rag‘bat ballari" meta="shu oy"><h3 className="dh-subheading">Eng ko‘p rag‘bat olganlar</h3><Unavailable>Xodimlarning rag‘bat hisobi hali yuritilmaydi.</Unavailable><h3 className="dh-subheading">Eng ko‘p jarima olganlar</h3><Unavailable>Xodimlarning jarima mezonlari va tasdiqlash tartibi belgilanadi. O‘quvchilar ballari bu hisobga qo‘shilmaydi.</Unavailable></Card>
+
   <Card title="Kechikish va dars qoldirish holatlari" meta="shu hafta" className="dh-full-width"><div className="dh-mini-metrics">{['Kechikishlar','Dars qoldirish','Almashtirish talab qilgan darslar'].map(label=><div key={label}><strong>—</strong><span>{label}</span></div>)}</div><Unavailable>Xodimlar davomati va dars almashtirish hisobi hali yaratilmagan. Shu sabab bu yerda nol yoki taxminiy raqam ko‘rsatilmaydi.</Unavailable><More href="/dashboard/staff">Xodimlar ro‘yxati</More></Card>
  </div>;
 }
