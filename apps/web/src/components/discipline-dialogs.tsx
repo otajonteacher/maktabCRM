@@ -1079,7 +1079,7 @@ export function DisciplineConfigDialog({
     </DisciplineDialog>
   );
 }
-export function DisciplineImportDialog({
+export function DisciplineImportPanel({
   kind,
   mode,
   close,
@@ -1088,7 +1088,7 @@ export function DisciplineImportDialog({
   kind: string;
   mode: string;
   close: () => void;
-  saved: () => void;
+  saved: (result: { imported: number; skipped: number }) => void;
 }) {
   type Preview = {
     id: string;
@@ -1100,6 +1100,19 @@ export function DisciplineImportDialog({
     [error, setError] = useState(""),
     [update, setUpdate] = useState(false),
     [filter, setFilter] = useState("ALL");
+  const panel = useRef<HTMLElement>(null),
+    heading = useId();
+  useEffect(() => {
+    panel.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+      block: "start",
+    });
+    panel.current
+      ?.querySelector<HTMLElement>("h2")
+      ?.focus({ preventScroll: true });
+  }, []);
   const query = new URLSearchParams({ kind, mode }).toString();
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -1135,7 +1148,7 @@ export function DisciplineImportDialog({
         },
       );
       setError("");
-      saved();
+      saved(d);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Import saqlanmadi.");
     } finally {
@@ -1143,18 +1156,37 @@ export function DisciplineImportDialog({
     }
   }
   return (
-    <DisciplineDialog
-      title={
-        (kind === "REWARD" ? "Rag‘bat" : "Jarima") +
-        (mode === "CRITERIA" ? " mezonlarini" : " yozuvlarini") +
-        " Excel’dan import qilish"
-      }
-      close={() => !busy && close()}
+    <section
+      ref={panel}
+      id="discipline-import"
+      aria-labelledby={heading}
+      className={s.card + " " + s.importPanel}
     >
+      <div className={s.dialogHeader}>
+        <div>
+          <h2 id={heading} tabIndex={-1}>
+            {(kind === "REWARD" ? "Rag‘bat" : "Jarima") +
+              (mode === "CRITERIA" ? " mezonlarini" : " yozuvlarini") +
+              " Excel’dan import qilish"}
+          </h2>
+          <p className={s.muted}>
+            O‘zbekcha shablon · faylni tekshirish · tasdiqlab saqlash
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={close}
+          aria-label="Import bo‘limini yopish"
+          className={s.icon}
+        >
+          <X size={16} />
+        </button>
+      </div>
       <div className={s.stepsNav}>
         {["Shablon", "Fayl yuklash", "Tekshirish va import"].map((name, i) => (
-          <span key={name}>
-            <b>{step > i ? "✓" : i + 1}</b>
+          <span key={name} aria-current={step === i + 1 ? "step" : undefined}>
+            <b>{step > i + 1 ? "✓" : i + 1}</b>
             {name}
           </span>
         ))}
@@ -1163,7 +1195,12 @@ export function DisciplineImportDialog({
         <div className={s.form}>
           <p>
             Ilova shablonini yuklab oling va “Malumotlar” varag‘ini to‘ldiring.
-            Ball musbat yoziladi. Kodni tizim beradi.
+            Ball musbat yoziladi.{" "}
+            {mode === "CRITERIA"
+              ? "Mezon kodini tizim beradi. Tanlovlar: Qat’iy yoki Oraliq, Yengil / O‘rta / Og‘ir, Ha / Yo‘q, Faol / Arxivlangan."
+              : "O‘quvchi va mezon kodlarini ro‘yxatdan oling. Sana yil-oy-kun shaklida, masalan 2026-11-07 yoziladi; 7 kungacha o‘tgan sana mumkin."}{" "}
+            “Namuna” varag‘idagi misolni o‘zingizga moslab ko‘chiring.
+            “Yoriqnoma”da har bir ustun tushuntirilgan.
           </p>
           <div className={s.actions}>
             <button
@@ -1171,7 +1208,9 @@ export function DisciplineImportDialog({
               onClick={() =>
                 disciplineDownload(
                   "/discipline/import/template?" + query,
-                  "intizom-shablon.xlsx",
+                  (kind === "REWARD" ? "ragbat" : "jarima") +
+                    (mode === "CRITERIA" ? "-mezonlari" : "-yozuvlari") +
+                    "-shablon.xlsx",
                 ).catch((e) => setError(e.message))
               }
             >
@@ -1233,8 +1272,22 @@ export function DisciplineImportDialog({
                 <thead>
                   <tr>
                     <th>№</th>
-                    <th>Nomi / kodi</th>
-                    <th>Ball / ma’lumot</th>
+                    {(mode === "CRITERIA"
+                      ? [
+                          "Nomi",
+                          "Toifa",
+                          "Ball",
+                          "Ball turi",
+                          "Og‘irlik",
+                          "Kimga",
+                          "Kim beradi",
+                          "Izoh majburiy",
+                          "Holat",
+                        ]
+                      : ["O‘quvchi kodi", "Mezon kodi", "Ball", "Sana", "Izoh"]
+                    ).map((label) => (
+                      <th key={label}>{label}</th>
+                    ))}
                     <th>Tekshiruv</th>
                   </tr>
                 </thead>
@@ -1244,8 +1297,36 @@ export function DisciplineImportDialog({
                     .map((r) => (
                       <tr key={r.row} data-state={r.state}>
                         <td>{r.row}</td>
-                        <td>{r.cells.slice(0, 2).join(" · ")}</td>
-                        <td>{r.cells.slice(2, 5).join(" · ")}</td>
+                        {r.cells.map((value, i) => (
+                          <td key={i}>
+                            {mode === "CRITERIA" && i >= 3
+                              ? value
+                                  .split(";")
+                                  .map(
+                                    (v) =>
+                                      (
+                                        ({
+                                          FIXED: "Qat’iy",
+                                          RANGE: "Oraliq",
+                                          LIGHT: "Yengil",
+                                          MEDIUM: "O‘rta",
+                                          HEAVY: "Og‘ir",
+                                          ALL: "Hamma",
+                                          TEACHER: "O‘qituvchi",
+                                          HOMEROOM: "Sinf rahbari",
+                                          DEPUTY: "Zavuch",
+                                          DIRECTOR: "Direktor",
+                                          YES: "Ha",
+                                          NO: "Yo‘q",
+                                          ACTIVE: "Faol",
+                                          ARCHIVED: "Arxivlangan",
+                                        }) as Record<string, string>
+                                      )[v] ?? v,
+                                  )
+                                  .join("; ")
+                              : value}
+                          </td>
+                        ))}
                         <td>{r.message}</td>
                       </tr>
                     ))}
@@ -1297,6 +1378,6 @@ export function DisciplineImportDialog({
         </p>
       )}
       {busy && <p className={s.muted}>Qayta ishlanmoqda…</p>}
-    </DisciplineDialog>
+    </section>
   );
 }

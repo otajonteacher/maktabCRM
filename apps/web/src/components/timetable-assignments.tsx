@@ -417,6 +417,12 @@ export function TimetableAssignments() {
           {error}
         </p>
       )}
+      <p className={s.info}>
+        Biriktirish haftalik yuklamani belgilaydi. Davomat va jurnalda dars
+        ko‘rinishi uchun uni jadvaldagi kun va soatga joylashtirib, «Nashr
+        etish»ni bosing.{" "}
+        <Link href="/dashboard/schedule">Dars jadvaliga o‘tish →</Link>
+      </p>
       {notice && (
         <p role="status" className={s.info}>
           {notice}
@@ -490,7 +496,9 @@ export function TimetableAssignments() {
                 <span>Yo‘q yoki oshgan</span>
               </div>
             </div>
-            <div className={`${s.matrixScroll} ${classes.length > 25 ? s.matrixScrollLimited : ""}`}>
+            <div
+              className={`${s.matrixScroll} ${classes.length > 25 ? s.matrixScrollLimited : ""}`}
+            >
               <table
                 className={s.matrix}
                 style={{ minWidth: 80 + subjects.length * 124 }}
@@ -1050,7 +1058,7 @@ export function TimetableAssignments() {
           saved={(date) => {
             setEdit(null);
             refresh(
-              "Biriktirish saqlandi. Avvalgi yozuvlar tarixda qoldi.",
+              "Biriktirish saqlandi. Yangi dars davomatda chiqishi uchun uni Dars jadvalida kun va soatga joylashtirib, «Nashr etish»ni bosing. Avvalgi yozuvlar tarixda qoldi.",
               date,
             );
           }}

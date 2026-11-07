@@ -2,6 +2,12 @@
 
 `Davomat` sahifasi va elektron jurnal bitta `JournalLesson` / `JournalParticipant` yozuvlaridan foydalanadi. Kunlik holat alohida tahrirlanmaydi. Namuna rasmlaridagi ismlar, sanalar va hisoblagichlar ishlab turgan bazaga kiritilmaydi.
 
+## Biriktirilgan dars davomatda chiqmasa
+
+**Fan va o‘qituvchi biriktirish** haftalik yuklamani belgilaydi. Yangi yuklama o‘z-o‘zidan kun va soatli dars yaratmaydi. Direktor/zavuch **Dars jadvali**ga o‘tib, darsni hafta kuni va qo‘ng‘iroq soatiga joylashtiradi, qoralamani saqlaydi va **Nashr etish**ni bosadi. Kuchga kirish sanasi va chorak dars olinadigan sanaga mos bo‘lishi kerak. Oldindan nashr qilingan dars biriktirishi almashtirilsa, mavjud tarixni saqlaydigan sanali yangilash oqimi ishlaydi.
+
+Bo‘sh davomat javobi endi umumiy xabar bilan cheklanmaydi: maktab taqvimidagi dars bo‘lmagan kun, chorakdan tashqari sana, boshqa hafta kunidagi dars, nashr qilinmagan yuklama va biriktirish yo‘qligi ajratiladi. O‘qituvchiga boshqa xodimlarning biriktirishlari, boshqaruv qoralamasi yoki taqvimning ichki sababi berilmaydi. Biriktirish sahifasida jadvalga o‘tish havolasi bor. Qoralama davomatga chiqarilmaydi va yashirin avtomatik nashr qilinmaydi.
+
 ## Belgilash va hisoblash
 
 - Faqat nashr etilgan jadvaldagi darslar, tegishli chorak sanalarida olinadi. Tasdiqlangan zamena, fan/xona almashishi va ko‘chirish hisobga olinadi; bekor dars chiqarilmaydi. Qo‘ng‘iroq jadvalidagi kun/smena/vaqtlar ishlatiladi. Chorak oralig‘i yoki jadvalsiz kun uchun davomat yaratilmaydi.

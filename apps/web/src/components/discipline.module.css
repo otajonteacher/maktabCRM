@@ -830,3 +830,22 @@
     flex-wrap: wrap;
   }
 }
+
+.importPanel {
+  scroll-margin-top: 90px;
+  margin-top: 18px;
+}
+.importPanel h2:focus {
+  outline: none;
+}
+.importPanel .importTable {
+  min-width: 850px;
+}
+
+.root .importPanel h2 {
+  font-size: 16px;
+}
+.importPanel [aria-current="step"] {
+  color: var(--ink);
+  font-weight: 700;
+}

@@ -352,6 +352,9 @@ function Marking({
   notify: (s: string) => void;
 }) {
   const [lessons, setLessons] = useState<Lesson[]>([]),
+    [empty, setEmpty] = useState<{ code: string; message: string } | null>(
+      null,
+    ),
     [source, setSource] = useState(""),
     [error, setError] = useState(""),
     [classFilter, setFilter] = useState(""),
@@ -361,12 +364,16 @@ function Marking({
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
-    api<{ lessons: Lesson[] }>("/attendance/day", {
-      ...post({ date, ...(classFilter ? { classId: classFilter } : {}) }),
-      signal: c.signal,
-    })
+    api<{ lessons: Lesson[]; empty: { code: string; message: string } | null }>(
+      "/attendance/day",
+      {
+        ...post({ date, ...(classFilter ? { classId: classFilter } : {}) }),
+        signal: c.signal,
+      },
+    )
       .then((b) => {
         setLessons(b.lessons);
+        setEmpty(b.empty);
         const requested =
             window.sessionStorage.getItem("attendance-source") ||
             new URLSearchParams(window.location.search).get("source"),
@@ -496,9 +503,22 @@ function Marking({
           <p role="status">Darslar yuklanmoqda…</p>
         ) : (
           !filtered.length && (
-            <p className={s.empty}>
-              Bu kunda sizga tegishli nashr etilgan dars yo‘q.
-            </p>
+            <div className={s.empty} role="status">
+              <p>
+                {error
+                  ? "Darslar olinmadi. So‘rovni qayta bajaring."
+                  : empty?.message ||
+                    "Tanlangan filtrlar bo‘yicha dars topilmadi. Boshqa sana yoki filtrni tanlang."}
+              </p>
+              {meta.access.manage && empty?.code === "TIMETABLE_REQUIRED" && (
+                <Link href="/dashboard/schedule">Dars jadvalini ochish →</Link>
+              )}
+              {meta.access.manage && empty?.code === "ASSIGNMENT_REQUIRED" && (
+                <Link href="/dashboard/schedule/assignments">
+                  Dars yuklamasini biriktirish →
+                </Link>
+              )}
+            </div>
           )
         )}
       </section>

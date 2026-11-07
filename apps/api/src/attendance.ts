@@ -380,8 +380,12 @@ export class AttendanceService {
             const m = lesson
                 ? markMap.get(lesson.id + ":" + p.studentId)
                 : null,
-              excuse = excuses.find((e) => e.studentId === p.studentId && excuseCovers(e,day,o.ordinal)),
-              status = excuse ? "EXCUSED" : m?.attendance ?? "UNKNOWN",
+              excuse = excuses.find(
+                (e) =>
+                  e.studentId === p.studentId &&
+                  excuseCovers(e, day, o.ordinal),
+              ),
+              status = excuse ? "EXCUSED" : (m?.attendance ?? "UNKNOWN"),
               note = m?.attendanceNote ?? "";
             return {
               id: p.studentId,
@@ -395,8 +399,8 @@ export class AttendanceService {
                     id: excuse.id,
                     reason: "OTHER",
                     application: excuse.application,
-                    schoolDuty:excuse.reason === "COMPETITION",
-                    version:excuse.version,
+                    schoolDuty: excuse.reason === "COMPETITION",
+                    version: excuse.version,
                   }
                 : null,
             };
@@ -495,7 +499,11 @@ export class AttendanceService {
       const ds = started.filter((d) => d.rows.some((p) => p.id === id)),
         first = ds[0],
         p = first?.rows.find((p) => p.id === id),
-        status = p?.excuse ? "EXCUSED" : first && marked(first) ? (p?.status ?? "UNKNOWN") : "UNKNOWN",
+        status = p?.excuse
+          ? "EXCUSED"
+          : first && marked(first)
+            ? (p?.status ?? "UNKNOWN")
+            : "UNKNOWN",
         skip =
           ["PRESENT", "LATE"].includes(status) &&
           ds
@@ -505,9 +513,11 @@ export class AttendanceService {
                 marked(d) &&
                 d.rows.some((p) => p.id === id && p.status === "ABSENT"),
             );
-      return { id, status, skip, schoolDuty:!!p?.excuse?.schoolDuty };
+      return { id, status, skip, schoolDuty: !!p?.excuse?.schoolDuty };
     });
-    const known = daily.filter((p) => p.status !== "UNKNOWN" && !p.schoolDuty).length,
+    const known = daily.filter(
+        (p) => p.status !== "UNKNOWN" && !p.schoolDuty,
+      ).length,
       present = daily.filter((p) =>
         ["PRESENT", "LATE"].includes(p.status),
       ).length;
@@ -523,24 +533,138 @@ export class AttendanceService {
     };
   }
 
+  async emptyDay(
+    tx: Tx,
+    r: AuthRequest,
+    date: string,
+    a: Awaited<ReturnType<AttendanceService["access"]>>,
+    classId?: string,
+  ) {
+    const schoolId = r.actor.schoolId,
+      day = dateOnly(date);
+    if (
+      await tx.schoolClosure.count({
+        where: {
+          schoolId,
+          startDate: { lte: day },
+          endDate: { gte: day },
+          cancelledAt: null,
+        },
+      })
+    )
+      return {
+        code: "CLOSED_DAY",
+        message:
+          "Bu sana maktab taqvimida dars bo‘lmaydigan kun deb belgilangan.",
+      };
+    if (
+      !(await tx.term.count({
+        where: { schoolId, startDate: { lte: day }, endDate: { gte: day } },
+      }))
+    )
+      return {
+        code: "OUTSIDE_TERM",
+        message:
+          "Tanlangan sana hech bir chorak ichiga kirmaydi. Chorak sanalarini tekshiring yoki boshqa kunni tanlang.",
+      };
+    const scope: Prisma.ScheduleLessonWhereInput = {
+      schoolId,
+      startDate: { lte: day },
+      endDate: { gt: day },
+      ...(!a.manage
+        ? {
+            OR: [
+              { teacherId: a.staffId! },
+              { plan: { classId: { in: a.homerooms } } },
+              {
+                group: {
+                  scheme: { plans: { some: { classId: { in: a.homerooms } } } },
+                },
+              },
+            ],
+          }
+        : {}),
+      ...(classId
+        ? {
+            AND: [
+              {
+                OR: [
+                  { plan: { classId } },
+                  { group: { scheme: { plans: { some: { classId } } } } },
+                ],
+              },
+            ],
+          }
+        : {}),
+    };
+    if (await tx.scheduleLesson.count({ where: scope }))
+      return {
+        code: "NO_LESSONS_TODAY",
+        message:
+          "Tanlangan kunda sizga tegishli dars yo‘q. Jadvaldagi hafta kuni, darsning amal qilish sanasi va choragini tekshiring.",
+      };
+    // Return a diagnosis only, never the management draft or another teacher's assignments.
+    const assigned =
+      !!(await tx.classTeachingPlan.count({
+        where: {
+          schoolId,
+          teacherId: a.manage ? { not: null } : a.staffId!,
+          startDate: { lte: day },
+          endDate: { gt: day },
+          ...(classId ? { classId } : {}),
+        },
+      })) ||
+      !!(await tx.groupTeacherAssignment.count({
+        where: {
+          schoolId,
+          ...(!a.manage ? { teacherId: a.staffId! } : {}),
+          startDate: { lte: day },
+          endDate: { gt: day },
+          ...(classId
+            ? { group: { scheme: { plans: { some: { classId } } } } }
+            : {}),
+        },
+      }));
+    return assigned
+      ? {
+          code: "TIMETABLE_REQUIRED",
+          message:
+            "Dars yuklamasi biriktirilgan, ammo bu sana uchun nashr etilgan jadval yo‘q. Direktor yoki zavuch Dars jadvalida darslarni kun va soatlarga joylashtirib, «Nashr etish»ni bosishi kerak. Shundan keyin davomatda ko‘rinadi.",
+        }
+      : {
+          code: "ASSIGNMENT_REQUIRED",
+          message:
+            "Bu sana va tanlov uchun faol dars yuklamasi topilmadi. Direktor yoki zavuch fan, sinf/guruh va biriktirish sanalarini tekshirishi kerak.",
+        };
+  }
   day(r: AuthRequest, b: D.AttendanceQuery) {
     return this.journal.read(r, async (tx) => {
       const a = await this.access(tx, r),
         data = await this.dayData(tx, r, b.date);
       if (b.classId && !a.manage && !a.homerooms.includes(b.classId))
         throw new ForbiddenException();
+      const lessons = data
+        .filter(
+          (d) =>
+            this.visible(a, d) &&
+            (!b.classId ||
+              d.rows.some((p) => p.classId === b.classId) ||
+              d.o.classes.some((c) => c.id === b.classId)),
+        )
+        .map((d) => this.publicDay(d, a, b.date))
+        .sort(
+          (a, b) =>
+            a.startMinute - b.startMinute ||
+            a.ordinal - b.ordinal ||
+            a.sourceId.localeCompare(b.sourceId),
+        );
       return {
         date: b.date,
         serverNow: new Date().toISOString(),
-        lessons: data
-          .filter(
-            (d) =>
-              this.visible(a, d) &&
-              (!b.classId ||
-                d.rows.some((p) => p.classId === b.classId) ||
-                d.o.classes.some((c) => c.id === b.classId)),
-          )
-          .map((d) => this.publicDay(d, a, b.date)).sort((a,b)=>a.startMinute-b.startMinute||a.ordinal-b.ordinal||a.sourceId.localeCompare(b.sourceId)),
+        lessons,
+        empty: lessons.length
+          ? null
+          : await this.emptyDay(tx, r, b.date, a, b.classId),
       };
     });
   }
@@ -1130,7 +1254,15 @@ export class AttendanceService {
     ]);
     if (enrollments.length > 500 || lessons.length > 15000)
       fail("Oylik jurnal chegarasi oshdi.", 413);
-    const approved = await tx.studentExcuse.findMany({where:{schoolId:sid,...approvedExcuses,startDate:{lt:to},endDate:{gte:from},studentId:{in:enrollments.map(e=>e.studentId)}}});
+    const approved = await tx.studentExcuse.findMany({
+      where: {
+        schoolId: sid,
+        ...approvedExcuses,
+        startDate: { lt: to },
+        endDate: { gte: from },
+        studentId: { in: enrollments.map((e) => e.studentId) },
+      },
+    });
     const seals = await tx.attendanceSeal.findMany({
       where: { schoolId: sid, lessonId: { in: lessons.map((l) => l.id) } },
       select: { lessonId: true, finalizedAt: true },
@@ -1211,9 +1343,17 @@ export class AttendanceService {
               sourceId: o.source.id,
               ordinal: o.ordinal,
               subject: o.subject,
-              schoolDuty: approved.some(e=>e.studentId===p.id&&e.reason==='COMPETITION'&&excuseCovers(e,at,o.ordinal)),
-              status:
-                approved.some(e=>e.studentId===p.id&&excuseCovers(e,at,o.ordinal)) ? "EXCUSED" : l && seals.some((s) => s.lessonId === l.id && !s.finalizedAt)
+              schoolDuty: approved.some(
+                (e) =>
+                  e.studentId === p.id &&
+                  e.reason === "COMPETITION" &&
+                  excuseCovers(e, at, o.ordinal),
+              ),
+              status: approved.some(
+                (e) => e.studentId === p.id && excuseCovers(e, at, o.ordinal),
+              )
+                ? "EXCUSED"
+                : l && seals.some((s) => s.lessonId === l.id && !s.finalizedAt)
                   ? "UNKNOWN"
                   : (m?.attendance ?? "UNKNOWN"),
               note: m?.attendanceNote ?? "",
@@ -1235,7 +1375,9 @@ export class AttendanceService {
             lessons: perLesson,
           };
         });
-      const known = days.filter((d) => d.status !== "UNKNOWN" && !d.schoolDuty).length,
+      const known = days.filter(
+          (d) => d.status !== "UNKNOWN" && !d.schoolDuty,
+        ).length,
         present = days.filter((d) =>
           ["PRESENT", "LATE"].includes(d.status),
         ).length;
@@ -1397,8 +1539,18 @@ export class AttendanceService {
       };
     });
   }
-  excuse(r: AuthRequest, b: D.AttendanceExcuse) { throw new SettingsError('Yangi arizani Sababli yo‘qliklar bo‘limida yarating va tasdiqlang.',409); }
-  voidExcuse(r: AuthRequest,b:D.AttendanceVoid) {throw new SettingsError('Yozuvni Sababli yo‘qliklar bo‘limida sabab bilan bekor qiling.',409);}
+  excuse(r: AuthRequest, b: D.AttendanceExcuse) {
+    throw new SettingsError(
+      "Yangi arizani Sababli yo‘qliklar bo‘limida yarating va tasdiqlang.",
+      409,
+    );
+  }
+  voidExcuse(r: AuthRequest, b: D.AttendanceVoid) {
+    throw new SettingsError(
+      "Yozuvni Sababli yo‘qliklar bo‘limida sabab bilan bekor qiling.",
+      409,
+    );
+  }
   remind(r: AuthRequest, b: D.AttendanceRemind) {
     return this.journal.transaction(r, async (tx) => {
       const a = await this.access(tx, r);
