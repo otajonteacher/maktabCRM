@@ -87,6 +87,7 @@ export class FinanceService {
         if (r.actor.role === 'PARENT')
             return { read: true, write: false, approve: false, export: false, parent: true };
         if (r.actor.role === 'ASSISTANT') {
+            if(await tx.staffProfile.count({where:{schoolId:r.actor.schoolId,userId:r.actor.id,staffType:'CASHIER',active:true}})) throw new ForbiddenException();
             const p = await tx.financePermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id } });
             if (p?.canRead)
                 return { read: true, write: p.canWrite, approve: false, export: p.canExport, parent: false };
@@ -140,15 +141,15 @@ export class FinanceService {
             const [years, services, tariffs, policy, assistants, permissions, classes] = await Promise.all([
                 tx.academicYear.findMany({ where: { schoolId: sid }, select: { id: true, name: true, status: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 30 }),
                 tx.financeService.findMany({ where: { schoolId: sid }, select: { id: true, code: true, name: true, active: true, version: true }, orderBy: { name: 'asc' }, take: 101 }),
-                tx.financeTariff.findMany({ where: { schoolId: sid }, select: { id: true, serviceId: true, amount: true, startMonth: true, revision: true, reason: true }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }, { id: 'asc' }], take: 1001 }),
+                tx.financeTariff.findMany({ where: { schoolId: sid }, select: { id: true, serviceId: true, amount: true, startMonth: true, endMonth:true, grades:true, revision: true, reason: true }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }, { id: 'asc' }], take: 1001 }),
                 tx.financePolicy.findUnique({ where: { schoolId: sid }, select: { dueDay: true, version: true } }),
                 a.approve ? tx.user.findMany({ where: { schoolId: sid, role: 'ASSISTANT', active: true }, select: { id: true, name: true }, take: 100 }) : [],
-                a.approve ? tx.financePermission.findMany({ where: { schoolId: sid }, select: { userId: true, canRead: true, canWrite: true, canExport: true, version: true }, take: 100 }) : [], tx.schoolClass.findMany({ where: { schoolId: sid }, select: { id: true, code: true, academicYearId: true }, orderBy: { code: 'asc' }, take: 501 })
+                a.approve ? tx.financePermission.findMany({ where: { schoolId: sid }, select: { userId: true, canRead: true, canWrite: true, canExport: true, version: true }, take: 100 }) : [], tx.schoolClass.findMany({ where: { schoolId: sid }, select: { id: true, code: true, academicYearId: true, grade:true }, orderBy: { code: 'asc' }, take: 501 })
             ]);
             cap(classes, 500);
             cap(services, 100);
             cap(tariffs, 1000);
-            return { years, classes, services, tariffs: tariffs.map(t => ({ ...t, amount: textMoney(t.amount), startMonth: monthOf(t.startMonth) })), policy: policy || { dueDay: 5, version: 0 }, assistants, permissions, access: a, today: schoolToday() };
+            return { years, classes, services, tariffs: tariffs.map(t => ({ ...t, amount: textMoney(t.amount), startMonth: monthOf(t.startMonth),endMonth:t.endMonth?monthOf(new Date(t.endMonth.getTime()-86400000)):null })), policy: policy || { dueDay: 5, version: 0 }, assistants, permissions, access: a, today: schoolToday() };
         });
     }
     async policy(r: AuthRequest, b: D.FinancePolicyBody) {
@@ -189,13 +190,14 @@ export class FinanceService {
         });
     }
     async makeTariff(tx: Tx, r: AuthRequest, b: D.FinanceTariffBody) {
+        if(b.endMonth && b.endMonth < b.startMonth) throw new FinanceError("FINANCE_INPUT",400);
         await this.openPeriod(tx, r, monthDate(b.startMonth));
         if (!await tx.financeService.count({ where: { id: b.serviceId, schoolId: r.actor.schoolId, active: true } }))
             throw new NotFoundException();
         const latest = await tx.financeTariff.findFirst({ where: { schoolId: r.actor.schoolId, serviceId: b.serviceId, startMonth: monthDate(b.startMonth) }, orderBy: { revision: 'desc' }, select: { revision: true } });
-        const row = await tx.financeTariff.create({ data: { revision: (latest?.revision ?? 0) + 1, schoolId: r.actor.schoolId, serviceId: b.serviceId, amount: money(b.amount, true), startMonth: monthDate(b.startMonth), createdById: r.actor.id, reason: b.reason } });
+        const row = await tx.financeTariff.create({ data: { revision: (latest?.revision ?? 0) + 1, schoolId: r.actor.schoolId, serviceId: b.serviceId, amount: money(b.amount, true), grades:b.grades,endMonth:b.endMonth?afterMonth(b.endMonth):null, startMonth: monthDate(b.startMonth), createdById: r.actor.id, reason: b.reason } });
         await this.record(tx, r, 'FINANCE_TARIFF_CREATED', row.id, row, undefined, b.reason);
-        return { id: row.id, serviceId: row.serviceId, amount: textMoney(row.amount), startMonth: b.startMonth, revision: row.revision, reason: row.reason };
+        return { id: row.id, serviceId: row.serviceId, amount: textMoney(row.amount), startMonth: b.startMonth,grades:row.grades,endMonth:b.endMonth??null, revision: row.revision, reason: row.reason };
     }
     async tariff(r: AuthRequest, b: D.FinanceTariffBody) { return this.command(r, 'TARIFF', b, 'approve', tx => this.makeTariff(tx, r, b)); }
     async validateContract(tx: Tx, r: AuthRequest, b: D.FinanceContractBody) {
@@ -289,11 +291,12 @@ export class FinanceService {
         const policy = await tx.financePolicy.findUnique({ where: { schoolId: r.actor.schoolId } }), services = await tx.financeService.findMany({ where: { schoolId: r.actor.schoolId, id: { in: v.serviceIds }, active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
         if (services.length !== v.serviceIds.length)
             throw new FinanceError('FINANCE_CONTRACT', 400);
+        const enrollment = await tx.classEnrollment.findFirst({where:{schoolId:r.actor.schoolId,studentId:c.studentId,schoolClass:{academicYearId:c.academicYearId},startDate:{lt:afterMonth(month)},endDate:{gt:monthDate(month)}},select:{schoolClass:{select:{grade:true}}},orderBy:{startDate:'desc'}});
         const tariffs = await tx.financeTariff.findMany({ where: { schoolId: r.actor.schoolId, serviceId: { in: v.serviceIds }, startMonth: { lte: monthDate(month) } }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }], take: 1001 });
         cap(tariffs, 1000);
         const discounts = await tx.financeDiscount.findMany({ where: { schoolId: r.actor.schoolId, contractId, active: true, startMonth: { lte: monthDate(month) }, endMonth: { gt: monthDate(month) } } });
         const lines = services.map(s => {
-            const t = tariffs.find(x => x.serviceId === s.id), d = discounts.find(x => x.serviceId === s.id);
+            const t = tariffs.find(x => x.serviceId === s.id && (!x.endMonth || x.endMonth > monthDate(month)) && (enrollment ? x.grades.includes(enrollment.schoolClass.grade) : x.grades.length===11)), d = discounts.find(x => x.serviceId === s.id);
             if (!t)
                 throw new FinanceError('FINANCE_TARIFF', 400);
             const values = discounted(t.amount, d?.kind, d?.value);
@@ -303,6 +306,7 @@ export class FinanceService {
     }
     async post(tx: Tx, r: AuthRequest, input: {
         studentId: string;
+        walletId?: string | null;
         kind: string;
         amount: Prisma.Decimal;
         debtDelta: Prisma.Decimal;
@@ -323,7 +327,19 @@ export class FinanceService {
         if (paidAt > todayDate())
             throw new FinanceError('FINANCE_INPUT', 400);
         await this.openPeriod(tx, r, paidAt);
-        const op = await tx.financeOperation.create({ data: { ...input, schoolId: r.actor.schoolId, actorId: r.actor.id, invoiceDelta: input.invoiceDelta ?? zero(), cashDelta: input.cashDelta ?? zero(), paidAt } });
+        const walletId = input.walletId ?? (input.sourceId ? (await tx.financeOperation.findFirst({where:{id:input.sourceId,schoolId:r.actor.schoolId},select:{walletId:true}}))?.walletId : null);
+        if(walletId){
+            const wallet=await tx.financeWallet.findFirst({where:{id:walletId,schoolId:r.actor.schoolId,active:true}});if(!wallet)throw new NotFoundException();
+            if(paidAt<wallet.openingDate)throw new FinanceError('FINANCE_INPUT',400);
+            if(input.cashDelta?.gt(0)&&((wallet.kind==='CASH')!==(input.method==='CASH')))throw new FinanceError('FINANCE_INPUT',400);
+            if(input.cashDelta?.lt(0)){
+                for(const end of [paidAt,todayDate()]){
+                    const [ops,entries]=await Promise.all([tx.financeOperation.aggregate({where:{schoolId:r.actor.schoolId,walletId,paidAt:{lte:end}},_sum:{cashDelta:true}}),tx.financeCashEntry.aggregate({where:{schoolId:r.actor.schoolId,walletId,date:{lte:end}},_sum:{amount:true}})]);
+                    if(wallet.opening.add(ops._sum.cashDelta??0).add(entries._sum.amount??0).add(input.cashDelta).lt(0))throw new FinanceError('FINANCE_BALANCE',400);
+                }
+            }
+        }
+        const op = await tx.financeOperation.create({ data: { ...input, walletId, schoolId: r.actor.schoolId, actorId: r.actor.id, invoiceDelta: input.invoiceDelta ?? zero(), cashDelta: input.cashDelta ?? zero(), paidAt } });
         await this.record(tx, r, 'FINANCE_POSTED', op.id, op, undefined, reason);
         return op;
     }
@@ -433,7 +449,7 @@ export class FinanceService {
             throw new FinanceError('FINANCE_INPUT', 400);
         if (b.method !== 'CASH' && b.reference.length < 3)
             throw new FinanceError('FINANCE_REFERENCE', 400);
-        const root = await this.post(tx, r, { studentId: b.studentId, kind: 'PAYMENT', amount, paidAt: date, payerName: b.payerName, method: b.method, reference: b.reference, note: b.note, receiptNumber: await this.number(tx, r, 'KV'), cashDelta: amount, debtDelta: zero(), advanceDelta: amount }, b.reason);
+        const root = await this.post(tx, r, { studentId: b.studentId, walletId:b.walletId, kind: 'PAYMENT', amount, paidAt: date, payerName: b.payerName, method: b.method, reference: b.reference, note: b.note, receiptNumber: await this.number(tx, r, 'KV'), cashDelta: amount, debtDelta: zero(), advanceDelta: amount }, b.reason);
         await this.allocateMoney(tx, r, root.id, b.allocations, b.reason);
         return { id: root.id, receiptNumber: root.receiptNumber, status: 'CONFIRMED', amount: textMoney(root.amount) };
     }
@@ -672,7 +688,8 @@ export class FinanceService {
             if (b.action === 'CLOSE' && await tx.financeInvoice.count({ where: { schoolId: r.actor.schoolId, period: monthDate(b.month), status: 'DRAFT' } }))
                 throw new FinanceError('FINANCE_DRAFTS');
             const balances = await tx.financeOperation.aggregate({ where: { schoolId: r.actor.schoolId, paidAt: { lt: afterMonth(b.month) } }, _sum: { debtDelta: true, advanceDelta: true, cashDelta: true }, _count: { id: true } });
-            const snapshot = { debt: textMoney(balances._sum.debtDelta ?? 0), advance: textMoney(balances._sum.advanceDelta ?? 0), cash: textMoney(balances._sum.cashDelta ?? 0), operations: balances._count.id, asOf: dateStamp(new Date(afterMonth(b.month).getTime() - 86400000)) };
+            const [entries,accounts]=await Promise.all([tx.financeCashEntry.aggregate({where:{schoolId:r.actor.schoolId,date:{lt:afterMonth(b.month)}},_sum:{amount:true}}),tx.financeWallet.aggregate({where:{schoolId:r.actor.schoolId,openingDate:{lt:afterMonth(b.month)}},_sum:{opening:true}})]);
+            const snapshot = { actualBalance:textMoney(new Prisma.Decimal(balances._sum.cashDelta??0).add(entries._sum.amount??0).add(accounts._sum.opening??0)), debt: textMoney(balances._sum.debtDelta ?? 0), advance: textMoney(balances._sum.advanceDelta ?? 0), cash: textMoney(balances._sum.cashDelta ?? 0), operations: balances._count.id, asOf: dateStamp(new Date(afterMonth(b.month).getTime() - 86400000)) };
             const data = { closedAt: b.action === 'CLOSE' ? new Date() : null, closedById: b.action === 'CLOSE' ? r.actor.id : null, reason: b.reason, snapshot: json(snapshot) };
             const next = await tx.financePeriod.upsert({ where, create: { schoolId: r.actor.schoolId, month: monthDate(b.month), ...data, version: 1 }, update: { ...data, version: { increment: 1 } } });
             await this.record(tx, r, 'FINANCE_PERIOD_CHANGED', dateStamp(next.month), next, old, b.reason);
@@ -768,7 +785,8 @@ export class FinanceService {
             if (state.available.gt(0) || f.kind === 'PAYMENT')
                 funds.push({ id: f.id, kind: f.kind, receiptNumber: f.receiptNumber, amount: textMoney(state.original), available: textMoney(state.available), returned: textMoney(state.returned), reversed: state.reversed, date: dateStamp(f.paidAt), method: f.method });
         }
-        const base = { student: { id: pupil.id, studentNo: pupil.studentNo, name: name(pupil) }, balance: { debt: textMoney(balance._sum.debtDelta ?? 0), advance: textMoney(balance._sum.advanceDelta ?? 0) }, contracts: contracts.map(c => { const v = versions.find(v => v.contractId === c.id); return { id: c.id, number: c.number, studentId: c.studentId, academicYearId: c.academicYearId, status: c.status, version: c.version, terms: v ? { id: v.id, payerId: v.payerId, billMonths: v.billMonths, serviceIds: v.serviceIds, dueDay: v.dueDay } : null }; }), invoices: invoiceRows, total: invoiceTotal, page: q.page, hasNext: q.page * 50 < invoiceTotal, funding: funds, fundingHasNext: funding.length > 50,
+        const currentClass=await tx.classEnrollment.findFirst({where:{schoolId:sid,studentId:id,startDate:{lte:todayDate()},endDate:{gt:todayDate()}},select:{schoolClass:{select:{grade:true,code:true}}}});
+        const base = { student: { id: pupil.id, studentNo: pupil.studentNo, name: name(pupil), grade:currentClass?.schoolClass.grade, classCode:currentClass?.schoolClass.code, status:pupil.status }, balance: { debt: textMoney(balance._sum.debtDelta ?? 0), advance: textMoney(balance._sum.advanceDelta ?? 0) }, contracts: contracts.map(c => { const v = versions.find(v => v.contractId === c.id); return { id: c.id, number: c.number, studentId: c.studentId, academicYearId: c.academicYearId, status: c.status, version: c.version, terms: v ? { id: v.id, payerId: v.payerId, billMonths: v.billMonths, serviceIds: v.serviceIds, dueDay: v.dueDay } : null }; }), invoices: invoiceRows, total: invoiceTotal, page: q.page, hasNext: q.page * 50 < invoiceTotal, funding: funds, fundingHasNext: funding.length > 50,
             operations: operations.slice(0, 50).map(o => ({ id: o.id, kind: o.kind, amount: textMoney(o.amount), debtDelta: textMoney(o.debtDelta), advanceDelta: textMoney(o.advanceDelta), date: dateStamp(o.paidAt), receiptNumber: o.receiptNumber, ...(a.parent ? {} : { reference: o.reference, note: o.note, sourceId: o.sourceId, approvalId: o.approvalId }) })), operationsHasNext: operations.length > 50, access: a };
         return a.parent ? base : { ...base, payers: payerLinks.map(x => ({ id: x.guardian.id, name: name(x.guardian) })), discounts: discounts.map(discountView) };
     }

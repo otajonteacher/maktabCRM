@@ -67,7 +67,7 @@ beforeEach(async () => {
         students.push(s);
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Financial guardian' } });
-    const link = await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
+    const link = await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
     fixture = { today, month, year, students, schoolClass, guardian, link, users, ...agents, a: agents.DIRECTOR, b: agents.ACCOUNTANT };
 });
 afterAll(async () => {
@@ -375,7 +375,7 @@ describe('finance: real API, immutable money and authorization', () => {
     });
     it('corrects a tariff through a new same-month revision, preserving issued invoices and invalidating old drafts', async () => {
         const { f, service, invoice } = await issued(false);
-        await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: f.students[1].id, guardianId: f.guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: f.users.DIRECTOR.id } });
+        await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: f.students[1].id, guardianId: f.guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: f.users.DIRECTOR.id } });
         const c = await ok(f.b, '/contracts', command({ studentId: f.students[1].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] })), before = await ok(f.b, '/invoices/generate', command({ contractIds: [c.contract.id], month: f.month }));
         const tariff = await ok(f.a, '/tariffs', command({ serviceId: service.id, amount: '3000000', startMonth: f.month }));
         expect(tariff.revision).toBe(2);
@@ -385,4 +385,124 @@ describe('finance: real API, immutable money and authorization', () => {
         expect((await db.financeInvoice.findUnique({ where: { id: invoice.id } })).total.toFixed(2)).toBe('2000000.00');
         expect(await db.financeTariff.count()).toBe(2);
     });
+});
+
+describe('finance desk: cash accounts, expense approval and private payroll',()=>{
+ const desk=(a:any,path:string,body?:unknown)=>ok(a,'/desk'+path,body);
+ const date=()=>stamp(fixture.today);
+ async function wallet(opening='1000000',who=fixture.a){return desk(who,'/wallets',command({name:'Synthetic cash account',kind:'CASH',opening,date:date()}))}
+ async function employee(role='TEACHER',type='TEACHER'){const f=fixture;return fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users[role].id,employeeNo:'F_'+role,firstName:'Synthetic',lastName:'Employee',position:type,kind:type==='TEACHER'?'TEACHER':'STAFF',staffType:type,startDate:new Date(f.today.getFullYear(),0,1)}})}
+ async function expense(w:any,status='PENDING',who=fixture.b){return desk(who,'/expenses',command({category:'Synthetic supplies',recipient:'Synthetic supplier',amount:'100000',walletId:w.id,date:date(),status}))}
+ it('keeps posted cash separate from pending expenses and records exactly one real outflow',async()=>{
+  const f=fixture,w=await wallet(),x=await expense(w);let o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('1000000.00');expect(o.expense).toBe('0.00');
+  expect((await f.b.send('/finance/desk/expenses/'+x.id+'/decision','POST',command({version:0,action:'APPROVE'}))).status).toBe(403);
+  await desk(f.a,'/expenses/'+x.id+'/decision',command({version:0,action:'APPROVE'}));o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('1000000.00');
+  const pay=command({version:1,action:'PAY',date:date(),reference:'Synthetic payout reference',walletId:w.id});const paid=await desk(f.b,'/expenses/'+x.id+'/decision',pay);expect(paid.status).toBe('PAID');expect(await desk(f.b,'/expenses/'+x.id+'/decision',pay)).toEqual(paid);
+  expect((await f.b.send('/finance/desk/expenses/'+x.id+'/decision','POST',command({version:1,action:'PAY',date:date(),reference:'Must not pay twice',walletId:w.id}))).status).toBe(409);
+  o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('900000.00');expect(o.expense).toBe('100000.00');expect(await db.financeCashEntry.count()).toBe(1);
+ });
+ it('allows active employees to submit only their own expense requests without finance or payroll data',async()=>{
+  const f=fixture;await employee();const w=await wallet(),own=await expense(w,'DRAFT',f.TEACHER),other=await expense(w);
+  expect((await desk(f.TEACHER,'/access')).access.mode).toBe('REQUESTOR');expect((await desk(f.TEACHER,'/access')).journalAllowed).toBe(true);const rows=await desk(f.TEACHER,'/list/expenses?month='+f.month);expect(rows.items.map((r:any)=>r.id)).toEqual([own.id]);expect(rows.budgets).toBeUndefined();
+  expect((await f.TEACHER.send('/finance/desk/expenses/'+other.id)).status).toBe(404);
+  for(const path of ['/overview?month='+f.month,'/list/payroll?month='+f.month,'/list/approvals?month='+f.month,'/export/payroll?month='+f.month])expect((await f.TEACHER.send('/finance/desk'+path)).status).toBe(403);
+  await desk(f.TEACHER,'/expenses/'+own.id+'/decision',command({version:0,action:'SUBMIT'}));expect((await f.TEACHER.send('/finance/desk/expenses/'+own.id+'/decision','POST',command({version:1,action:'APPROVE'}))).status).toBe(403);
+  const meta=await desk(f.TEACHER,'/access');expect(meta.wallets.every((x:any)=>x.balance===undefined)).toBe(true);
+ });
+ it('enforces assigned cashier wallets even when broad legacy permission exists',async()=>{
+  const f=fixture;await employee('ASSISTANT','CASHIER');const one=await wallet('0'),two=await wallet('0');await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:one.id}));
+  await fixtures.financePermission.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,canRead:true,canWrite:true,canExport:true}});
+  const paid=await desk(f.ASSISTANT,'/payments',{...payment(f.students[0].id,'500'),walletId:one.id});expect(paid.status).toBe('CONFIRMED');
+  expect((await f.ASSISTANT.send('/finance/desk/payments','POST',{...payment(f.students[0].id,'500'),walletId:two.id})).status).toBe(404);
+  const privatePayment=await desk(f.a,'/payments',{...payment(f.students[1].id,'700'),walletId:two.id});expect((await f.ASSISTANT.send('/finance/desk/payments/'+privatePayment.id)).status).toBe(404);expect((await f.ASSISTANT.send('/finance/desk/receipts/'+privatePayment.id)).status).toBe(404);
+  expect((await desk(f.ASSISTANT,'/list/payments?month='+f.month)).items.map((r:any)=>r.id)).toEqual([paid.id]);
+  for(const path of ['/finance/catalog','/finance/payments','/finance/desk/list/payroll?month='+f.month])expect((await f.ASSISTANT.send(path)).status).toBe(403);
+  expect((await f.ASSISTANT.send('/finance/payments','POST',payment(f.students[0].id,'100'))).status).toBe(403);
+  expect((await desk(f.ASSISTANT,'/access')).wallets.map((x:any)=>x.id)).toEqual([one.id]);const grant=await db.financeWalletGrant.findFirst({where:{walletId:one.id,userId:f.users.ASSISTANT.id}});await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:one.id,version:grant.version,active:false}));expect((await f.ASSISTANT.send('/finance/desk/receipts/'+paid.id)).status).toBe(404);expect((await desk(f.ASSISTANT,'/access')).wallets).toEqual([]);
+ });
+ it('counts internal transfers without inflating income or expenditure and rejects unavailable funds',async()=>{
+  const f=fixture,one=await wallet(),two=await wallet('0');const transfer=command({fromId:one.id,toId:two.id,amount:'250000',date:date()});await desk(f.b,'/transfers',transfer);await desk(f.b,'/transfers',transfer);const o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('1000000.00');expect(o.income).toBe('0.00');expect(o.expense).toBe('0.00');expect(o.transfers).toBe('0.00');
+  expect((await f.b.send('/finance/desk/transfers','POST',command({fromId:one.id,toId:two.id,amount:'900000',date:date()}))).status).toBe(409);expect(await db.financeCashEntry.count()).toBe(2);
+ });
+ it('preserves student debt, allocation, advance and originating wallet through a refund',async()=>{
+  const {f,invoice}=await issued(false,'1000'),w=await wallet('0');const p=await desk(f.b,'/payments',{...payment(f.students[0].id,'1200',invoice.id,'1000'),walletId:w.id});const detail=await desk(f.a,'/students/'+f.students[0].id+'?month='+f.month);expect(detail.balance).toEqual({debt:'0.00',advance:'200.00'});expect(detail.totals).toEqual({charged:'1000.00',paid:'1000.00'});
+  const requested=await ok(f.a,'/requests',command({kind:'REFUND',approveNow:true,data:{sourceId:p.id,amount:'200'}}));
+  const approval=await db.financeApproval.findUnique({where:{id:requested.approval.id}});await ok(f.b,'/approvals/'+approval.id+'/execute',command({version:approval.version,method:'CASH',reference:'Synthetic returned cash'}));
+  expect((await desk(f.a,'/overview?month='+f.month)).balance).toBe('1000.00');const refund=await db.financeOperation.findFirst({where:{kind:'REFUND'}});expect(refund.walletId).toBe(w.id);
+ });
+ it('calculates private payroll, locks approval, posts once and reopens closure without a second payout',async()=>{
+  const f=fixture,p=await employee(),w=await wallet();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'500000',extra:'20000',deduction:'10000',version:0}));const run=await desk(f.b,'/payroll/calculate',command({month:f.month,adviceIds:[],version:0}));let list=await desk(f.a,'/list/payroll?month='+f.month);expect(list.items[0].total).toBe('510000.00');expect(list.items[0].rows[0].bonus).toBe('0.00');
+  await desk(f.b,'/payroll/'+run.id+'/decision',command({version:0,action:'SUBMIT'}));expect((await desk(f.a,'/list/approvals?month='+f.month+'&category=PAYROLL')).items.every((x:any)=>x.kind==='PAYROLL')).toBe(true);expect((await desk(f.a,'/list/approvals?month='+f.month+'&category=EXPENSE')).items).toEqual([]);expect((await f.b.send('/finance/desk/payroll/'+run.id+'/decision','POST',command({version:1,action:'APPROVE'}))).status).toBe(403);
+  await desk(f.a,'/payroll/'+run.id+'/decision',command({version:1,action:'APPROVE'}));expect((await f.b.send('/finance/desk/salaries','POST',command({staffId:p.id,month:f.month,base:'1',extra:'0',deduction:'0',version:0}))).status).toBe(409);
+  const pay=command({version:2,action:'PAY',walletId:w.id,date:date(),reference:'Synthetic payroll transfer'});await desk(f.b,'/payroll/'+run.id+'/decision',pay);await desk(f.b,'/payroll/'+run.id+'/decision',pay);
+  await desk(f.a,'/payroll/'+run.id+'/decision',command({version:3,action:'CLOSE'}));await desk(f.a,'/payroll/'+run.id+'/decision',command({version:4,action:'REOPEN'}));expect((await desk(f.a,'/overview?month='+f.month)).balance).toBe('490000.00');expect(await db.financeCashEntry.count({where:{kind:'PAYROLL'}})).toBe(1);expect((await desk(f.a,'/list/payroll?month='+f.month)).items[0].status).toBe('PAID');
+ });
+ it('requires accepted current KPI advice and rejects fabricated bonus references',async()=>{
+  const f=fixture,p=await employee();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'100',version:0}));expect((await f.b.send('/finance/desk/payroll/calculate','POST',command({month:f.month,version:0,adviceIds:[randomUUID()]}))).status).toBe(400);expect(await db.financePayroll.count()).toBe(0);
+ });
+ it('checks CSRF, unknown fields, closed months, unauthenticated requests and foreign identifiers',async()=>{
+  const f=fixture,anonymous=new Agent();await anonymous.prepare();expect((await anonymous.send('/finance/desk/access')).status).toBe(401);expect((await f.PARENT.send('/finance/desk/access')).status).toBe(403);
+  expect((await f.a.send('/finance/desk/wallets','POST',command({name:'Synthetic',kind:'CASH',opening:'0',date:date()}),{'x-csrf-token':''})).status).toBe(403);
+  const w=await wallet();expect((await f.b.send('/finance/desk/expenses','POST',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:w.id,date:date(),status:'PENDING',approvedById:f.users.DIRECTOR.id}))).status).toBe(400);
+  expect((await f.b.send('/finance/desk/expenses','POST',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:randomUUID(),date:date(),status:'PENDING'}))).status).toBe(404);
+  await ok(f.a,'/periods',command({month:f.month,action:'CLOSE',version:0}));expect((await f.b.send('/finance/desk/salaries','POST',command({staffId:randomUUID(),month:f.month,base:'100',version:0}))).status).toBe(409);
+ });
+ it('exports the filtered full result and never turns cell text into executable formulas',async()=>{
+  const f=fixture,w=await wallet();await desk(f.b,'/expenses',command({category:'Supplies',recipient:'=Synthetic text',amount:'100',walletId:w.id,date:date(),status:'PENDING'}));await expense(w,'DRAFT');const result=await f.a.send('/finance/desk/export/expenses?'+new URLSearchParams({month:f.month,status:'PENDING',format:'XLSX'}));expect(result.status).toBe(200);const {readXlsx,sheetCells}=await import('./fixtures/read-xlsx');const parts=await readXlsx(result.data);const rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(2);expect(rows[1].map(x=>x.value).join(' ')).toContain('=Synthetic text');expect(parts['xl/worksheets/sheet1.xml']).not.toContain('<f>');
+ });
+ it('requires fresh payroll snapshots and complete staff rates before submission',async()=>{
+  const f=fixture,p=await employee();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'100',version:0}));const run=await desk(f.b,'/payroll/calculate',command({month:f.month,version:0}));
+  await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'200',version:0}));expect((await f.b.send('/finance/desk/payroll/'+run.id+'/decision','POST',command({version:0,action:'SUBMIT'}))).status).toBe(409);
+  await employee('ASSISTANT','CASHIER');expect((await f.b.send('/finance/desk/payroll/calculate','POST',command({month:f.month,version:0}))).status).toBe(400);expect((await db.financePayroll.findUnique({where:{id:run.id}})).status).toBe('DRAFT');
+ });
+ it('serializes competing real payouts and rolls all changes back if required audit is missing',async()=>{
+  const f=fixture,w=await wallet('150000'),x=await expense(w),y=await expense(w);for(const row of [x,y])await desk(f.a,'/expenses/'+row.id+'/decision',command({version:0,action:'APPROVE'}));
+  const results=await Promise.all([x,y].map(row=>f.b.send('/finance/desk/expenses/'+row.id+'/decision','POST',command({version:1,action:'PAY',date:date(),walletId:w.id,reference:'Synthetic competing payout'}))));expect(results.map(x=>x.status).sort()).toEqual([201,409]);expect(await db.financeCashEntry.count()).toBe(1);
+  const {FinanceDesk}=require('../apps/api/dist/finance-desk'),service=app.get(FinanceDesk),spy=vi.spyOn(service,'record').mockResolvedValue(undefined);try{expect((await f.a.send('/finance/desk/wallets','POST',command({name:'Synthetic audit rollback',kind:'CASH',opening:'0',date:date()}))).status).not.toBe(201)}finally{spy.mockRestore()}expect(await db.financeWallet.count()).toBe(1);
+ });
+ it('prepares reminders without sending and rechecks debt, guardian access and idempotency',async()=>{
+  const {f,invoice}=await issued(false,'100');const due=new Date(f.today.getTime()-86400000);await fixtures.financeInvoice.update({where:{id:invoice.id},data:{dueDate:due}});
+  const preview=await desk(f.a,'/reminders?month='+f.month);expect(preview.messages).toHaveLength(1);expect(await db.communication.count()).toBe(0);
+  const send=command({month:f.month,studentIds:preview.studentIds,fingerprint:preview.fingerprint});expect((await desk(f.a,'/reminders/send',send)).sent).toBe(1);await desk(f.a,'/reminders/send',send);expect(await db.communication.count()).toBe(1);
+  const recipient=await db.communicationRecipient.findFirst();const list=await f.PARENT.send('/community/inbox');expect(list.status).toBe(200);expect(JSON.stringify(list.data)).toContain('To‘lov bo‘yicha eslatma');
+  await fixtures.studentGuardian.update({where:{id:f.link.id},data:{validTo:new Date()}});expect((await f.a.send('/finance/desk/reminders/send','POST',command({month:f.month,studentIds:preview.studentIds,fingerprint:preview.fingerprint}))).status).toBe(409);
+  const revoked=await f.PARENT.send('/community/inbox');expect(JSON.stringify(revoked.data)).not.toContain('To‘lov bo‘yicha eslatma');expect((await f.PARENT.send('/community/inbox/'+recipient.id+'/read','POST',{})).status).not.toBe(201);
+ });
+ it('scopes grade tariffs and expiry without changing already issued totals',async()=>{
+  const {f,service,contract,invoice}=await issued(false,'100');await ok(f.a,'/tariffs',command({serviceId:service.id,amount:'50',startMonth:f.month,endMonth:f.month,grades:[1,2,3,4]}));
+  const detail=await desk(f.a,'/students/'+f.students[0].id+'?month='+f.month);expect(detail.totals.charged).toBe('100.00');
+  const list=await desk(f.a,'/list/tariffs?month='+f.month+'&classId='+f.schoolClass.id);expect(list.items.some((x:any)=>x.amount==='50.00')).toBe(false);
+  const statement=await f.a.send('/finance/desk/statements/'+f.students[0].id);expect(statement.status).toBe(200);expect(Buffer.from(statement.data).subarray(0,4).toString()).toBe('%PDF');expect((await f.PARENT.send('/finance/desk/statements/'+f.students[0].id)).status).toBe(403);
+ });
+ it('sorts the full filtered result before pagination and keeps budgets independent of search',async()=>{
+  const f=fixture,w=await wallet();await desk(f.a,'/budgets',command({month:f.month,category:'Synthetic supplies',amount:'200000',version:0}));const x=await expense(w);await desk(f.a,'/expenses/'+x.id+'/decision',command({version:0,action:'APPROVE'}));await desk(f.b,'/expenses/'+x.id+'/decision',command({version:1,action:'PAY',walletId:w.id,date:date(),reference:'Synthetic budget expense'}));
+  const q=await desk(f.a,'/list/expenses?'+new URLSearchParams({month:f.month,q:'Missing result',sort:'AMOUNT_DESC'}));expect(q.items).toEqual([]);expect(q.budgetSpent).toBe('100000.00');expect(q.budgets[0].amount).toBe('200000.00');
+  await desk(f.a,'/payments',{...payment(f.students[0].id,'10'),walletId:w.id});await desk(f.a,'/payments',{...payment(f.students[1].id,'20'),walletId:w.id});const sorted=await desk(f.a,'/list/payments?month='+f.month+'&sort=AMOUNT_DESC');expect(sorted.items.map((x:any)=>x.amount)).toEqual(['20.00','10.00']);
+ });
+
+ it('sanitizes private documents and enforces attachment ownership, lifetime and file type',async()=>{
+  const f=fixture;await employee();const w=await wallet();
+  async function upload(a:any,bytes:Buffer,filename:string){const form=new FormData();form.append('file',new Blob([new Uint8Array(bytes)]),filename);const r=await fetch(base+'/api/finance/desk/attachments',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v]:any)=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});return{status:r.status,data:await r.json()}}
+  const sharp=require('sharp'),png=await sharp({create:{width:8,height:8,channels:3,background:'#ffffff'}}).png().toBuffer();const file=await upload(f.TEACHER,png,'synthetic.png');expect(file.status).toBe(201);
+  const saved=await desk(f.TEACHER,'/expenses',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:w.id,date:date(),status:'DRAFT',attachmentId:file.data.id}));expect((await f.b.send('/finance/desk/attachments/'+file.data.id)).status).toBe(200);expect((await f.PARENT.send('/finance/desk/attachments/'+file.data.id)).status).toBe(403);
+  expect((await f.b.send('/finance/desk/expenses','POST',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:w.id,date:date(),status:'DRAFT',attachmentId:file.data.id}))).status).toBe(404);
+  await fixtures.financeAttachment.update({where:{id:file.data.id},data:{createdAt:new Date(Date.now()-172800000)}});await desk(f.TEACHER,'/expenses',command({id:saved.id,version:0,category:'Supplies',recipient:'Synthetic updated',amount:'100',walletId:w.id,date:date(),status:'DRAFT',attachmentId:file.data.id}));
+  expect((await upload(f.TEACHER,Buffer.from('<script>unsafe()</script>'),'synthetic.png')).status).toBe(400);expect((await upload(f.PARENT,png,'synthetic.png')).status).toBe(403);expect(await db.financeAttachment.count()).toBe(1);
+ });
+
+ it('uses accepted current KPI amounts exactly once and invalidates a reopened KPI revision',async()=>{
+  const f=fixture,p=await employee();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'100',extra:'10',deduction:'5',version:0}));
+  const term=await fixtures.term.create({data:{schoolId:'school',academicYearId:f.year.id,name:'Synthetic term',order:1,startDate:f.year.startDate,endDate:f.year.endDate,status:'OPEN'}});
+  const template=await fixtures.kpiTemplateVersion.create({data:{schoolId:'school',templateKey:'SYNTHETIC',revision:1,effectiveTermId:term.id,spec:{},status:'APPROVED',createdById:f.users.DIRECTOR.id}});
+  const cycle=await fixtures.kpiCycle.create({data:{schoolId:'school',requestKey:randomUUID(),termId:term.id,templateVersionId:template.id,title:'Synthetic closed KPI',stage:'CLOSED',deadline:f.today,approverIds:[f.users.DIRECTOR.id],createdById:f.users.DIRECTOR.id}});
+  const advice=await fixtures.kpiPayrollAdvice.create({data:{schoolId:'school',cycleId:cycle.id,revision:0,requestKey:randomUUID(),items:[{staffId:p.id,amount:'7.50'}],status:'ACCEPTED',reason:'Synthetic accepted advice',createdById:f.users.DIRECTOR.id,decidedById:f.users.ACCOUNTANT.id}});
+  const run=await desk(f.b,'/payroll/calculate',command({month:f.month,version:0,adviceIds:[advice.id]}));const stored=await db.financePayroll.findUnique({where:{id:run.id}});expect(stored.total.toFixed(2)).toBe('112.50');expect(stored.rows[0].bonus).toBe('7.50');
+  const previous=new Date(f.today);previous.setUTCMonth(previous.getUTCMonth()-1);const prev=stamp(previous).slice(0,7);await desk(f.b,'/salaries',command({staffId:p.id,month:prev,base:'100',version:0}));expect((await f.b.send('/finance/desk/payroll/calculate','POST',command({month:prev,version:0,adviceIds:[advice.id]}))).status).toBe(409);
+  await fixtures.kpiCycle.update({where:{id:cycle.id},data:{revision:1,stage:'REVIEW'}});expect((await f.b.send('/finance/desk/payroll/'+run.id+'/decision','POST',command({version:0,action:'SUBMIT'}))).status).toBe(409);
+ });
+ it('keeps payroll export search identical to the visible employee filter',async()=>{
+  const f=fixture,p=await employee();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'100',version:0}));await desk(f.b,'/payroll/calculate',command({month:f.month,version:0}));
+  const r=await f.a.send('/finance/desk/export/payroll?'+new URLSearchParams({month:f.month,q:'Missing employee',format:'XLSX'}));expect(r.status).toBe(200);const {readXlsx,sheetCells}=await import('./fixtures/read-xlsx');const parts=await readXlsx(r.data);expect(sheetCells(parts['xl/worksheets/sheet1.xml'])).toHaveLength(1);
+ });
+
 });

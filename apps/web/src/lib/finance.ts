@@ -1,4 +1,4 @@
-export type FinanceView = 'overview' | 'accounts' | 'payments' | 'tariffs' | 'approvals' | 'reports';
+export type FinanceView = 'overview' | 'accounts' | 'payments' | 'tariffs' | 'approvals' | 'reports' | 'expenses';
 export type FinanceAccess = {
     read: boolean;
     write: boolean;
@@ -22,6 +22,7 @@ export type FinanceCatalog = {
         id: string;
         code: string;
         academicYearId: string;
+        grade?:number;
     }[];
     years: {
         id: string;
@@ -42,6 +43,8 @@ export type FinanceCatalog = {
         serviceId: string;
         amount: string;
         startMonth: string;
+        endMonth?:string|null;
+        grades?:number[];
         revision: number;
         reason: string;
     }[];
@@ -161,6 +164,9 @@ export type FinanceDetail = {
         id: string;
         studentNo: string;
         name: string;
+        grade?:number;
+        classCode?:string;
+        status?:string;
     };
     balance: {
         debt: string;
@@ -254,4 +260,4 @@ export function moneyInput(value: string) {
     return clean;
 }
 export function minorMoney(value: string): bigint { const clean = moneyInput(value), [whole, fraction = ''] = clean.split('.'); return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, '0')); }
-export const fromMinor = (value: bigint) => String(value / BigInt(100)) + '.' + String(value % BigInt(100)).padStart(2, '0');
+export const fromMinor = (value:bigint) => {const negative=value<BigInt(0),n=negative?-value:value;return (negative?'-':'')+String(n/BigInt(100))+'.'+String(n%BigInt(100)).padStart(2,'0');};

@@ -95,7 +95,7 @@ function entries(p: Props): Section[] {
         link('finance-overview', 'Moliya holati', 'finance', p.page === 'finance' && p.financeView === 'overview'),
         link('accounts', 'Shartnomalar va hisoblar', 'finance/accounts', p.page === 'finance' && p.financeView === 'accounts'),
         link('payments', 'To‘lovlar', 'finance/payments', p.page === 'finance' && p.financeView === 'payments'),
-        { id: 'expenses-payroll', label: 'Xarajatlar va Ish haqi', unavailable: 'Xarajatlar va ish haqi bo‘limi keyin qo‘shiladi.' },
+        link('expenses-payroll', 'Xarajatlar va ish haqi', 'finance/expenses', p.page === 'finance' && p.financeView === 'expenses'),
         link('tariffs', 'Tariflar va chegirmalar', 'finance/tariffs', p.page === 'finance' && p.financeView === 'tariffs'),
         link('approvals', 'Tasdiqlashlar', 'finance/approvals', p.page === 'finance' && p.financeView === 'approvals'),
       ] },

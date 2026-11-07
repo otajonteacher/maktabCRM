@@ -1,5 +1,7 @@
 # Moliya — ishlash tartibi va dizayn taklifi
 
+**Yangilanish (2026-11-07):** amaldagi olti menyu va 18 ekran [MOLIYA-DIZAYN.md](MOLIYA-DIZAYN.md)da. Quyidagi matn dastlabki arxitektura qaydi; yangi qo‘llanma ustuvor.
+
 Sana: 2026-10-17. Holat: boshlang‘ich kelishuv va arxitektura qaydi. Foydalanuvchi ishni boshlashga ruxsat bergan. Amalga oshirilgan ishlash tartibi [Moliya qo‘llanmasi](MOLIYA-QOLLANMA.md)da, haqiqiy tekshiruvlar esa [tekshiruv qaydi](MOLIYA-TEKSHIRUV.md)da keltiriladi.
 
 Manbalar: [TZ 16–18-bo‘limlari](TZ-v1.1.md), [xavfsizlik siyosati](XAVFSIZLIK.md), [ishlab chiqish rejasi](ISHLAB-CHIQISH-REJASI.md).

@@ -76,6 +76,8 @@ export class FinanceServiceBody extends FinanceCommand {
     version?: number;
 }
 export class FinanceTariffBody extends FinanceCommand {
+    @IsArray() @ArrayMinSize(1) @ArrayMaxSize(11) @ArrayUnique() @IsInt({each:true}) @Min(1,{each:true}) @Max(11,{each:true}) grades:number[]=[1,2,3,4,5,6,7,8,9,10,11];
+    @IsOptional() @Matches(monthPattern) endMonth?:string;
     @IsUUID()
     serviceId!: string;
     @IsString()
@@ -175,6 +177,7 @@ export class FinanceAllocationItem {
     amount!: string;
 }
 export class FinancePaymentBody extends FinanceCommand {
+    @IsOptional() @IsUUID() walletId?: string;
     @IsUUID()
     studentId!: string;
     @Trim()

@@ -1,0 +1,1093 @@
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { AuthRequest } from "./security";
+import { JournalService } from "./journal";
+import { FinanceService } from "./finance";
+import { FinanceCommand } from "./finance-dto";
+import {
+  canonical,
+  money,
+  textMoney,
+  zero,
+  monthDate,
+  afterMonth,
+} from "./finance-rules";
+import { digest, encrypt, decrypt } from "./crypto";
+import { dateOnly, schoolToday } from "./student-rules";
+import { SettingsError } from "./settings-rules";
+import { sanitizeExcuseDocument } from "./excuse-document";
+import * as D from "./finance-desk-dto";
+type Tx = Prisma.TransactionClient;
+type DeskAccess = {
+  mode: "MANAGER" | "CASHIER" | "REQUESTOR";
+  approve: boolean;
+  payroll: boolean;
+  walletIds: string[];
+};
+const fail = (message: string, status = 400): never => {
+  throw new SettingsError(message, status);
+};
+const json = (x: unknown) =>
+  JSON.parse(JSON.stringify(x)) as Prisma.InputJsonValue;
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const named = (p: { lastName: string; firstName: string }) =>
+  p.lastName + " " + p.firstName;
+const cap = (rows: unknown[], n = 5000) => {
+  if (rows.length > n)
+    fail("Ma’lumot hajmi katta. Davr yoki sinf filtrini toraytiring.", 413);
+};
+const sum = (rows: Prisma.Decimal[]) => rows.reduce((a, b) => a.add(b), zero());
+@Injectable()
+export class FinanceDesk {
+  constructor(
+    readonly journal: JournalService,
+    readonly finance: FinanceService,
+  ) {}
+  async access(tx: Tx, r: AuthRequest): Promise<DeskAccess> {
+    if (["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role))
+      return {
+        mode: "MANAGER",
+        approve: r.actor.role === "DIRECTOR",
+        payroll: true,
+        walletIds: [],
+      };
+    const p = await tx.staffProfile.findFirst({
+      where: {
+        schoolId: r.actor.schoolId,
+        userId: r.actor.id,
+        active: true,
+        employmentStatus: { in: ["ACTIVE", "PROBATION"] },
+        startDate: { lte: dateOnly(schoolToday()) },
+        OR: [{ endDate: null }, { endDate: { gte: dateOnly(schoolToday()) } }],
+      },
+      select: { id: true, staffType: true },
+    });
+    if (!p || !["ASSISTANT", "TEACHER"].includes(r.actor.role))
+      throw new ForbiddenException();
+    if (p.staffType === "CASHIER")
+      return {
+        mode: "CASHIER",
+        approve: false,
+        payroll: false,
+        walletIds: (
+          await tx.financeWalletGrant.findMany({
+            where: {
+              schoolId: r.actor.schoolId,
+              userId: r.actor.id,
+              active: true,
+            },
+            select: { walletId: true },
+            take: 101,
+          })
+        ).map((g) => g.walletId),
+      };
+    return { mode: "REQUESTOR", approve: false, payroll: false, walletIds: [] };
+  }
+  run<T>(
+    r: AuthRequest,
+    work: (tx: Tx, a: DeskAccess) => Promise<T>,
+    write = false,
+  ) {
+    return this.journal.transaction(
+      r,
+      async (tx) => {
+        const a = await this.access(tx, r);
+        if (write)
+          await tx.$queryRaw`SELECT set_config('app.finance_actor',${r.actor.id},true),set_config('app.finance_session',${r.sessionId},true)`;
+        return work(tx, a);
+      },
+      !write,
+    );
+  }
+  command<T>(
+    r: AuthRequest,
+    kind: string,
+    b: FinanceCommand,
+    work: (tx: Tx, a: DeskAccess) => Promise<T>,
+  ) {
+    return this.run(
+      r,
+      async (tx, a) => {
+        const managerKinds = [
+          "DEBT_SEND",
+          "WALLET",
+          "GRANT",
+          "BUDGET",
+          "SALARY",
+          "CALCULATE",
+          "TRANSFER",
+        ];
+        if (managerKinds.includes(kind) || kind.startsWith("PAYROLL_"))
+          this.manager(a);
+        if (["WALLET", "GRANT", "BUDGET"].includes(kind) && !a.approve)
+          throw new ForbiddenException();
+        if (a.mode === "CASHIER" && kind !== "PAYMENT")
+          throw new ForbiddenException();
+        if (kind === "PAYMENT") {
+          if (a.mode === "REQUESTOR") throw new ForbiddenException();
+          await this.wallet(tx, r, a, (b as D.DeskPayment).walletId);
+        }
+        if (
+          (kind === "EXPENSE_APPROVE" ||
+            kind === "EXPENSE_RETURN" ||
+            [
+              "PAYROLL_APPROVE",
+              "PAYROLL_RETURN",
+              "PAYROLL_CLOSE",
+              "PAYROLL_REOPEN",
+            ].includes(kind)) &&
+          !a.approve
+        )
+          throw new ForbiddenException();
+        const hash = digest("finance-desk:" + canonical({ kind, body: b })),
+          where = {
+            schoolId: r.actor.schoolId,
+            actorId: r.actor.id,
+            key: b.key,
+          };
+        const prior = await tx.financeDeskRequest.findUnique({
+          where: { schoolId_actorId_key: where },
+        });
+        if (prior) {
+          if (prior.requestHash !== hash)
+            fail("Bu amal kaliti boshqa mazmun bilan ishlatilgan.", 409);
+          return prior.result as T;
+        }
+        const result = await work(tx, a);
+        const receipt = await tx.financeDeskRequest.create({
+          data: { ...where, requestHash: hash, result: json(result) },
+        });
+        await this.record(
+          tx,
+          r,
+          "REQUEST_COMMITTED",
+          receipt.id,
+          { kind },
+          undefined,
+          b.reason,
+        );
+        return result;
+      },
+      true,
+    );
+  }
+  manager(a: DeskAccess) {
+    if (a.mode !== "MANAGER") throw new ForbiddenException();
+  }
+  record(
+    tx: Tx,
+    r: AuthRequest,
+    kind: string,
+    id: string,
+    after: unknown,
+    before?: unknown,
+    reason?: string,
+  ) {
+    return this.finance.record(
+      tx,
+      r,
+      "FINANCE_DESK_" + kind,
+      id,
+      after,
+      before,
+      reason,
+    );
+  }
+  async wallet(tx: Tx, r: AuthRequest, a: DeskAccess, id: string) {
+    if (a.mode === "CASHIER" && !a.walletIds.includes(id))
+      throw new NotFoundException();
+    const w = await tx.financeWallet.findFirst({
+      where: { id, schoolId: r.actor.schoolId, active: true },
+    });
+    if (!w) throw new NotFoundException();
+    return w;
+  }
+  async balance(tx: Tx, r: AuthRequest, id: string, date = schoolToday()) {
+    const w = await tx.financeWallet.findFirst({
+      where: { id, schoolId: r.actor.schoolId },
+    });
+    if (!w) throw new NotFoundException();
+    const [ops, entries] = await Promise.all([
+      tx.financeOperation.aggregate({
+        where: {
+          schoolId: r.actor.schoolId,
+          walletId: id,
+          paidAt: { lte: dateOnly(date) },
+        },
+        _sum: { cashDelta: true },
+      }),
+      tx.financeCashEntry.aggregate({
+        where: {
+          schoolId: r.actor.schoolId,
+          walletId: id,
+          date: { lte: dateOnly(date) },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
+    return (iso(w.openingDate) <= date ? w.opening : zero())
+      .add(ops._sum.cashDelta ?? 0)
+      .add(entries._sum.amount ?? 0);
+  }
+  async dated(tx: Tx, r: AuthRequest, date: string) {
+    if (date > schoolToday())
+      fail("Kelgusi sanada pul operatsiyasi qayd etilmaydi.");
+    await this.finance.openPeriod(tx, r, dateOnly(date));
+  }
+  async spend(
+    tx: Tx,
+    r: AuthRequest,
+    a: DeskAccess,
+    walletId: string,
+    amount: Prisma.Decimal,
+    date: string,
+    kind: string,
+    sourceId: string,
+    reason: string,
+  ) {
+    const w = await this.wallet(tx, r, a, walletId);
+    await this.dated(tx, r, date);
+    if (iso(w.openingDate) > date) fail("Sana hisob ochilgan kundan oldin.");
+    if (
+      Prisma.Decimal.min(
+        await this.balance(tx, r, walletId, date),
+        await this.balance(tx, r, walletId),
+      ).lt(amount)
+    )
+      fail("Tanlangan kassa/bank hisobida mablag‘ yetarli emas.", 409);
+    const row = await tx.financeCashEntry.create({
+      data: {
+        schoolId: r.actor.schoolId,
+        walletId,
+        amount: amount.neg(),
+        date: dateOnly(date),
+        kind,
+        sourceId,
+        actorId: r.actor.id,
+        reason,
+      },
+    });
+    await this.record(tx, r, "CASH_POSTED", row.id, row, undefined, reason);
+    return row;
+  }
+  meta(r: AuthRequest) {
+    return this.run(r, async (tx, a) => {
+      const school = await tx.school.findUniqueOrThrow({
+          where: { id: r.actor.schoolId },
+          select: { name: true, shortName: true, color: true, slogan: true },
+        }),
+        wallets = await tx.financeWallet.findMany({
+          where: {
+            schoolId: r.actor.schoolId,
+            active: true,
+            ...(a.mode === "CASHIER" ? { id: { in: a.walletIds } } : {}),
+          },
+          orderBy: { name: "asc" },
+          take: 101,
+        });
+      cap(wallets, 100);
+      const years =
+        a.mode === "REQUESTOR"
+          ? []
+          : await tx.academicYear.findMany({
+              where: { schoolId: r.actor.schoolId },
+              select: { id: true, name: true, status: true },
+              orderBy: { startDate: "desc" },
+              take: 30,
+            });
+      const items = [];
+      for (const w of wallets)
+        items.push({
+          id: w.id,
+          name: w.name,
+          kind: w.kind,
+          currency: w.currency,
+          ...(a.mode === "REQUESTOR"
+            ? {}
+            : { balance: textMoney(await this.balance(tx, r, w.id)) }),
+        });
+      const cashiers = a.approve
+        ? await tx.staffProfile.findMany({
+            where: {
+              schoolId: r.actor.schoolId,
+              active: true,
+              staffType: "CASHIER",
+              employmentStatus: { in: ["ACTIVE", "PROBATION"] },
+              userId: { not: null },
+            },
+            select: { userId: true, firstName: true, lastName: true },
+            take: 101,
+          })
+        : [];
+      const grants = a.approve
+        ? await tx.financeWalletGrant.findMany({
+            where: { schoolId: r.actor.schoolId },
+            select: {
+              id: true,
+              userId: true,
+              walletId: true,
+              active: true,
+              version: true,
+            },
+            take: 1001,
+          })
+        : [];
+      return {
+        school,
+        grants,
+        cashiers: cashiers.map((c) => ({ id: c.userId, name: named(c) })),
+        access: a,
+        allowed: true,
+        journalAllowed:
+          r.actor.role === "TEACHER" ||
+          (r.actor.role === "ASSISTANT" &&
+            a.mode !== "CASHIER" &&
+            Boolean(
+              await tx.journalPermission.count({
+                where: {
+                  schoolId: r.actor.schoolId,
+                  userId: r.actor.id,
+                  canRead: true,
+                },
+              }),
+            )),
+        today: schoolToday(),
+        currency: "UZS",
+        years,
+        wallets: items,
+      };
+    });
+  }
+  createWallet(r: AuthRequest, b: D.DeskWallet) {
+    return this.command(r, "WALLET", b, async (tx, a) => {
+      this.manager(a);
+      if (!a.approve) throw new ForbiddenException();
+      await this.dated(tx, r, b.date);
+      if (
+        (await tx.financeWallet.count({
+          where: { schoolId: r.actor.schoolId },
+        })) >= 100
+      )
+        fail("100 ta hisob chegarasi.");
+      const row = await tx.financeWallet.create({
+        data: {
+          schoolId: r.actor.schoolId,
+          name: b.name,
+          kind: b.kind,
+          opening: money(b.opening, true),
+          openingDate: dateOnly(b.date),
+        },
+      });
+      await this.record(
+        tx,
+        r,
+        "WALLET_CREATED",
+        row.id,
+        row,
+        undefined,
+        b.reason,
+      );
+      return { id: row.id };
+    });
+  }
+  grant(r: AuthRequest, b: D.DeskGrant) {
+    return this.command(r, "GRANT", b, async (tx, a) => {
+      if (!a.approve) throw new ForbiddenException();
+      await this.wallet(tx, r, a, b.walletId);
+      if (
+        !(await tx.staffProfile.count({
+          where: {
+            schoolId: r.actor.schoolId,
+            userId: b.userId,
+            active: true,
+            staffType: "CASHIER",
+            employmentStatus: { in: ["ACTIVE", "PROBATION"] },
+          },
+        }))
+      )
+        throw new NotFoundException();
+      const old = await tx.financeWalletGrant.findUnique({
+        where: {
+          schoolId_userId_walletId: {
+            schoolId: r.actor.schoolId,
+            userId: b.userId,
+            walletId: b.walletId,
+          },
+        },
+      });
+      if (old && old.version !== b.version)
+        fail("Kassir huquqi o‘zgargan. Yangilang.", 409);
+      const row = old
+        ? await tx.financeWalletGrant.update({
+            where: { id: old.id, version: b.version },
+            data: { active: b.active, version: { increment: 1 } },
+          })
+        : await tx.financeWalletGrant.create({
+            data: {
+              schoolId: r.actor.schoolId,
+              userId: b.userId,
+              walletId: b.walletId,
+              active: b.active,
+            },
+          });
+      await this.record(
+        tx,
+        r,
+        "GRANT_CREATED",
+        row.id,
+        row,
+        undefined,
+        b.reason,
+      );
+      return { id: row.id };
+    });
+  }
+  budget(r: AuthRequest, b: D.DeskBudget) {
+    return this.command(r, "BUDGET", b, async (tx, a) => {
+      if (!a.approve) throw new ForbiddenException();
+      await this.finance.openPeriod(tx, r, monthDate(b.month));
+      const where = {
+          schoolId: r.actor.schoolId,
+          month: monthDate(b.month),
+          category: b.category,
+        },
+        old = await tx.financeBudget.findUnique({
+          where: { schoolId_month_category: where },
+        });
+      if ((old?.version ?? 0) !== b.version)
+        fail("Budjet o‘zgargan. Yangilang.", 409);
+      const row = old
+        ? await tx.financeBudget.update({
+            where: { id: old.id, version: b.version },
+            data: { amount: money(b.amount, true), version: { increment: 1 } },
+          })
+        : await tx.financeBudget.create({
+            data: { ...where, amount: money(b.amount, true) },
+          });
+      await this.record(tx, r, "BUDGET_SAVED", row.id, row, old, b.reason);
+      return { id: row.id };
+    });
+  }
+  expense(r: AuthRequest, b: D.DeskExpense) {
+    return this.command(r, "EXPENSE", b, async (tx, a) => {
+      if (a.mode === "CASHIER") throw new ForbiddenException();
+      await this.wallet(tx, r, a, b.walletId);
+      if (!money(b.amount).gt(0)) fail("Summa noldan katta bo‘lsin.");
+      await this.dated(tx, r, b.date);
+      let old = b.id
+        ? await tx.financeExpense.findFirst({
+            where: { id: b.id, schoolId: r.actor.schoolId },
+          })
+        : null;
+      if (b.id && !old) throw new NotFoundException();
+      if (
+        old &&
+        ((a.mode !== "MANAGER" && old.authorId !== r.actor.id) ||
+          !["DRAFT", "RETURNED"].includes(old.status) ||
+          old.version !== b.version)
+      )
+        fail(
+          "Faqat o‘zingizning qoralama/qaytarilgan so‘rovingizni tahrirlashingiz mumkin.",
+          409,
+        );
+      if (
+        b.attachmentId &&
+        b.attachmentId !== old?.attachmentId &&
+        !(await tx.financeAttachment.count({
+          where: {
+            id: b.attachmentId,
+            schoolId: r.actor.schoolId,
+            authorId: r.actor.id,
+            createdAt: { gte: new Date(Date.now() - 86400000) },
+          },
+        }))
+      )
+        throw new NotFoundException();
+      const values = {
+        category: b.category,
+        recipient: b.recipient,
+        amount: money(b.amount),
+        walletId: b.walletId,
+        date: dateOnly(b.date),
+        reason: b.reason,
+        attachmentId: b.attachmentId ?? null,
+        status: b.status,
+        decisionReason: "",
+      };
+      const row = old
+        ? await tx.financeExpense.update({
+            where: { id: old.id, version: b.version },
+            data: { ...values, version: { increment: 1 } },
+          })
+        : await tx.financeExpense.create({
+            data: {
+              ...values,
+              schoolId: r.actor.schoolId,
+              number:
+                "XP-" +
+                schoolToday().replace(/-/g, "") +
+                "-" +
+                randomUUID().slice(0, 8).toUpperCase(),
+              authorId: r.actor.id,
+            },
+          });
+      await this.record(tx, r, "EXPENSE_SAVED", row.id, row, old, b.reason);
+      return { id: row.id };
+    });
+  }
+  decideExpense(r: AuthRequest, id: string, b: D.DeskDecision) {
+    return this.command(r, "EXPENSE_" + b.action, b, async (tx, a) => {
+      const old = await tx.financeExpense.findFirst({
+        where: { id, schoolId: r.actor.schoolId },
+      });
+      if (!old) throw new NotFoundException();
+      if (old.version !== b.version)
+        fail("So‘rov yangilangan. Qayta oching.", 409);
+      const data: Prisma.FinanceExpenseUpdateInput = {
+        version: { increment: 1 },
+      };
+      if (b.action === "SUBMIT") {
+        if (old.authorId !== r.actor.id && a.mode !== "MANAGER")
+          throw new ForbiddenException();
+        if (!["DRAFT", "RETURNED"].includes(old.status))
+          fail("So‘rov qoralama emas.", 409);
+        data.status = "PENDING";
+      } else if (["APPROVE", "RETURN"].includes(b.action)) {
+        if (!a.approve) throw new ForbiddenException();
+        if (old.status !== "PENDING") fail("So‘rov tasdiq kutmayapti.", 409);
+        data.status = b.action === "APPROVE" ? "APPROVED" : "RETURNED";
+        data.decidedById = r.actor.id;
+        data.decisionReason = b.reason;
+      } else if (b.action === "PAY") {
+        this.manager(a);
+        if (old.status !== "APPROVED" || !b.date || b.reference.length < 3)
+          fail(
+            "Tasdiqlangan so‘rov, haqiqiy sana va to‘lov hujjati kerak.",
+            409,
+          );
+        if (b.walletId && b.walletId !== old.walletId)
+          fail(
+            "To‘lov hisobi tasdiqlangan so‘rovdagi hisobga mos bo‘lsin.",
+            409,
+          );
+        await this.spend(
+          tx,
+          r,
+          a,
+          old.walletId,
+          old.amount,
+          b.date!,
+          "EXPENSE",
+          old.id,
+          b.reason,
+        );
+        data.status = "PAID";
+        data.paidAt = dateOnly(b.date!);
+        data.reference = b.reference;
+      } else fail("Bu amal xarajatga mos emas.");
+      const row = await tx.financeExpense.update({
+        where: { id, version: b.version },
+        data,
+      });
+      await this.record(tx, r, "EXPENSE_" + b.action, id, row, old, b.reason);
+      return { id, status: row.status };
+    });
+  }
+  salary(r: AuthRequest, b: D.DeskSalary) {
+    return this.command(r, "SALARY", b, async (tx, a) => {
+      this.manager(a);
+      await this.finance.openPeriod(tx, r, monthDate(b.month));
+      if (
+        !(await tx.staffProfile.count({
+          where: {
+            id: b.staffId,
+            schoolId: r.actor.schoolId,
+            startDate: { lt: afterMonth(b.month) },
+            OR: [{ endDate: null }, { endDate: { gte: monthDate(b.month) } }],
+          },
+        }))
+      )
+        throw new NotFoundException();
+      const payroll = await tx.financePayroll.findUnique({
+        where: {
+          schoolId_month: {
+            schoolId: r.actor.schoolId,
+            month: monthDate(b.month),
+          },
+        },
+      });
+      if (payroll && !["DRAFT", "RETURNED"].includes(payroll.status))
+        fail("Hisob tasdiqlashga yuborilgan yoki yopilgan.", 409);
+      const where = {
+          schoolId: r.actor.schoolId,
+          staffId: b.staffId,
+          month: monthDate(b.month),
+        },
+        old = await tx.financeSalary.findUnique({
+          where: { schoolId_staffId_month: where },
+        });
+      if ((old?.version ?? 0) !== b.version) fail("Stavka yangilangan.", 409);
+      if (money(b.deduction, true).gt(money(b.base, true).add(b.extra)))
+        fail("Ushlanma asosiy va qo‘shimcha haqdan katta bo‘lmasin.");
+      const values = {
+        base: money(b.base, true),
+        extra: money(b.extra, true),
+        deduction: money(b.deduction, true),
+        reason: b.reason,
+      };
+      const row = old
+        ? await tx.financeSalary.update({
+            where: { id: old.id, version: b.version },
+            data: { ...values, version: { increment: 1 } },
+          })
+        : await tx.financeSalary.create({ data: { ...where, ...values } });
+      await this.record(tx, r, "SALARY_SAVED", row.id, row, old, b.reason);
+      return { id: row.id };
+    });
+  }
+  async validAdvice(tx: Tx, r: AuthRequest, ids: string[], month: string) {
+    const list = await tx.kpiPayrollAdvice.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        id: { in: ids },
+        status: "ACCEPTED",
+      },
+      take: 11,
+    });
+    if (list.length !== ids.length)
+      fail("Faqat buxgalter tasdiqlagan KPI tavsiyasini tanlang.");
+    for (const advice of list) {
+      const cycle = await tx.kpiCycle.findFirst({
+        where: {
+          id: advice.cycleId,
+          schoolId: r.actor.schoolId,
+          stage: "CLOSED",
+          revision: advice.revision,
+        },
+      });
+      if (!cycle) fail("KPI tavsiyasi eskirgan.", 409);
+      const reused = await tx.financePayroll.count({
+        where: {
+          schoolId: r.actor.schoolId,
+          month: { not: monthDate(month) },
+          adviceIds: { has: advice.id },
+        },
+      });
+      if (reused)
+        fail("KPI tavsiyasi boshqa oy hisobiga allaqachon biriktirilgan.", 409);
+    }
+    return list;
+  }
+  calculate(r: AuthRequest, b: D.DeskCalculate) {
+    return this.command(r, "CALCULATE", b, async (tx, a) => {
+      this.manager(a);
+      await this.finance.openPeriod(tx, r, monthDate(b.month));
+      const old = await tx.financePayroll.findUnique({
+        where: {
+          schoolId_month: {
+            schoolId: r.actor.schoolId,
+            month: monthDate(b.month),
+          },
+        },
+      });
+      if (
+        old &&
+        (!["DRAFT", "RETURNED"].includes(old.status) ||
+          old.version !== b.version)
+      )
+        fail("Davrni avval sabab bilan qayta oching.", 409);
+      const salaries = await tx.financeSalary.findMany({
+        where: { schoolId: r.actor.schoolId, month: monthDate(b.month) },
+        take: 1001,
+      });
+      cap(salaries, 1000);
+      if (!salaries.length)
+        fail("Avval xodimlarning oylik stavkalarini kiriting.");
+      const staff = await this.eligibleStaff(tx, r, b.month);
+      cap(staff, 1000);
+      const missing = staff.filter(
+        (p) => !salaries.some((s) => s.staffId === p.id),
+      );
+      if (missing.length)
+        fail(
+          missing.length +
+            " ta xodimning stavkasi kiritilmagan. Avval to‘ldiring.",
+        );
+      const advice = await this.validAdvice(tx, r, b.adviceIds, b.month);
+      const bonuses = new Map<string, Prisma.Decimal>();
+      for (const list of advice)
+        for (const item of list.items as unknown as {
+          staffId: string;
+          amount: string | null;
+        }[]) {
+          if (item.amount === null)
+            fail("KPI tavsiyasida summa belgilanmagan.");
+          if (!staff.some((s) => s.id === item.staffId))
+            fail("KPI xodimi uchun shu oy stavkasini kiriting.");
+          bonuses.set(
+            item.staffId,
+            (bonuses.get(item.staffId) ?? zero()).add(money(item.amount, true)),
+          );
+        }
+      const rows = salaries
+        .filter((s) => staff.some((p) => p.id === s.staffId))
+        .map((s) => {
+          const p = staff.find((p) => p.id === s.staffId)!,
+            bonus = bonuses.get(s.staffId) ?? zero();
+          return {
+            staffId: s.staffId,
+            salaryId: s.id,
+            salaryVersion: s.version,
+            name: named(p),
+            position: p.position,
+            employeeNo: p.employeeNo,
+            base: textMoney(s.base),
+            extra: textMoney(s.extra),
+            deduction: textMoney(s.deduction),
+            bonus: textMoney(bonus),
+            total: textMoney(s.base.add(s.extra).add(bonus).sub(s.deduction)),
+            reason: s.reason,
+          };
+        });
+      if (!rows.length) fail("Tanlangan oyda ishlagan xodim topilmadi.");
+      const data = {
+        rows: json(rows),
+        total: sum(rows.map((x) => money(x.total, true))),
+        adviceIds: b.adviceIds,
+        status: "DRAFT",
+        reason: b.reason,
+      };
+      const row = old
+        ? await tx.financePayroll.update({
+            where: { id: old.id, version: b.version },
+            data: { ...data, version: { increment: 1 } },
+          })
+        : await tx.financePayroll.create({
+            data: {
+              ...data,
+              month: monthDate(b.month),
+              schoolId: r.actor.schoolId,
+              authorId: r.actor.id,
+            },
+          });
+      await this.record(
+        tx,
+        r,
+        "PAYROLL_CALCULATED",
+        row.id,
+        row,
+        old,
+        b.reason,
+      );
+      return { id: row.id };
+    });
+  }
+  async eligibleStaff(tx: Tx, r: AuthRequest, month: string) {
+    return tx.staffProfile.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        startDate: { lt: afterMonth(month) },
+        AND: [
+          { OR: [{ endDate: null }, { endDate: { gte: monthDate(month) } }] },
+          {
+            OR: [
+              {
+                active: true,
+                employmentStatus: { in: ["ACTIVE", "PROBATION", "ON_LEAVE"] },
+              },
+              { endDate: { gte: monthDate(month) } },
+            ],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        position: true,
+        employeeNo: true,
+      },
+      take: 1001,
+    });
+  }
+  async checkRates(
+    tx: Tx,
+    r: AuthRequest,
+    old: { month: Date; rows: Prisma.JsonValue },
+  ) {
+    const rows = old.rows as unknown as {
+      salaryId: string;
+      salaryVersion: number;
+      staffId: string;
+    }[];
+    if (!rows.length) fail("Avval ish haqini hisoblang.");
+    const expected = await this.eligibleStaff(
+      tx,
+      r,
+      iso(old.month).slice(0, 7),
+    );
+    if (
+      expected.length !== rows.length ||
+      expected.some((p) => !rows.some((x) => x.staffId === p.id))
+    )
+      fail("Xodimlar ro‘yxati o‘zgargan. Ish haqini qayta hisoblang.", 409);
+    const salaries = await tx.financeSalary.findMany({
+      where: {
+        schoolId: r.actor.schoolId,
+        month: old.month,
+        id: { in: rows.map((x) => x.salaryId) },
+      },
+      select: { id: true, version: true },
+    });
+    if (
+      rows.some(
+        (x) =>
+          !salaries.some(
+            (s) => s.id === x.salaryId && s.version === x.salaryVersion,
+          ),
+      )
+    )
+      fail("Stavka o‘zgargan. Ish haqini qayta hisoblang.", 409);
+  }
+  decidePayroll(r: AuthRequest, id: string, b: D.DeskDecision) {
+    return this.command(r, "PAYROLL_" + b.action, b, async (tx, a) => {
+      this.manager(a);
+      const old = await tx.financePayroll.findFirst({
+        where: { id, schoolId: r.actor.schoolId },
+      });
+      if (!old) throw new NotFoundException();
+      if (old.version !== b.version)
+        fail("Hisob yangilangan. Qayta oching.", 409);
+      if (["SUBMIT", "APPROVE", "PAY"].includes(b.action))
+        await this.checkRates(tx, r, old);
+      const data: Prisma.FinancePayrollUpdateInput = {
+        version: { increment: 1 },
+      };
+      if (b.action === "SUBMIT") {
+        if (!["DRAFT", "RETURNED"].includes(old.status))
+          fail("Hisob qoralama emas.", 409);
+        await this.validAdvice(
+          tx,
+          r,
+          old.adviceIds,
+          iso(old.month).slice(0, 7),
+        );
+        data.status = "PENDING";
+      } else if (["APPROVE", "RETURN"].includes(b.action)) {
+        if (!a.approve) throw new ForbiddenException();
+        if (old.status !== "PENDING") fail("Hisob tasdiq kutmayapti.", 409);
+        await this.validAdvice(
+          tx,
+          r,
+          old.adviceIds,
+          iso(old.month).slice(0, 7),
+        );
+        data.status = b.action === "APPROVE" ? "APPROVED" : "RETURNED";
+        data.decidedById = r.actor.id;
+        data.decisionReason = b.reason;
+      } else if (b.action === "PAY") {
+        if (
+          old.status !== "APPROVED" ||
+          !b.walletId ||
+          !b.date ||
+          b.reference.length < 3
+        )
+          fail("Tasdiq, hisob, to‘lov sanasi va hujjati kerak.", 409);
+        await this.validAdvice(
+          tx,
+          r,
+          old.adviceIds,
+          iso(old.month).slice(0, 7),
+        );
+        await this.spend(
+          tx,
+          r,
+          a,
+          b.walletId!,
+          old.total,
+          b.date!,
+          "PAYROLL",
+          id,
+          b.reason,
+        );
+        data.status = "PAID";
+        data.walletId = b.walletId;
+        data.paidAt = dateOnly(b.date!);
+        data.reference = b.reference;
+      } else if (b.action === "CLOSE") {
+        if (!a.approve) throw new ForbiddenException();
+        if (old.status !== "PAID")
+          fail("Avval ish haqi amalda to‘lanishi kerak.", 409);
+        data.status = "CLOSED";
+      } else if (b.action === "REOPEN") {
+        if (!a.approve) throw new ForbiddenException();
+        if (old.status === "APPROVED" || old.status === "PENDING") {
+          data.status = "DRAFT";
+          data.decidedById = null;
+        } else if (old.status === "CLOSED") data.status = "PAID";
+        else
+          fail(
+            "Bu holat qayta ochilmaydi. To‘langan summa qayta yozilmaydi.",
+            409,
+          );
+        data.decisionReason = b.reason;
+      } else fail("Amal mos emas.");
+      const row = await tx.financePayroll.update({
+        where: { id, version: b.version },
+        data,
+      });
+      await this.record(tx, r, "PAYROLL_" + b.action, id, row, old, b.reason);
+      return { id, status: row.status };
+    });
+  }
+  transfer(r: AuthRequest, b: D.DeskTransfer) {
+    return this.command(r, "TRANSFER", b, async (tx, a) => {
+      this.manager(a);
+      if (b.fromId === b.toId || !money(b.amount).gt(0))
+        fail("Turli hisoblar va musbat summa kerak.");
+      const to = await this.wallet(tx, r, a, b.toId);
+      if (iso(to.openingDate) > b.date) fail("Hisob shu sanada ochilmagan.");
+      const id = randomUUID();
+      await this.spend(
+        tx,
+        r,
+        a,
+        b.fromId,
+        money(b.amount),
+        b.date,
+        "TRANSFER",
+        id,
+        b.reason,
+      );
+      const row = await tx.financeCashEntry.create({
+        data: {
+          schoolId: r.actor.schoolId,
+          walletId: b.toId,
+          amount: money(b.amount),
+          date: dateOnly(b.date),
+          kind: "TRANSFER",
+          sourceId: id,
+          actorId: r.actor.id,
+          reason: b.reason,
+        },
+      });
+      await this.record(tx, r, "TRANSFER_IN", row.id, row, undefined, b.reason);
+      return { id };
+    });
+  }
+  receive(r: AuthRequest, b: D.DeskPayment) {
+    return this.command(r, "PAYMENT", b, async (tx, a) => {
+      if (a.mode === "REQUESTOR") throw new ForbiddenException();
+      if (!b.confirmed) fail("Bu oynada haqiqiy kelgan to‘lov qayd etiladi.");
+      const w = await this.wallet(tx, r, a, b.walletId);
+      if (w.kind !== (b.method === "CASH" ? "CASH" : "BANK"))
+        fail("To‘lov usuliga mos kassa yoki bank hisobini tanlang.");
+      if (iso(w.openingDate) > b.date)
+        fail("To‘lov sanasi hisob ochilgan kundan oldin.");
+      return this.finance.confirmedPayment(tx, r, b);
+    });
+  }
+  async upload(
+    r: AuthRequest,
+    file?: { buffer: Buffer; size: number; originalname: string },
+  ) {
+    try {
+      await this.run(r, async (_tx, a) => {
+        if (a.mode === "CASHIER") throw new ForbiddenException();
+      });
+      const clean = await sanitizeExcuseDocument(r.actor.id, file);
+      return await this.run(
+        r,
+        async (tx, a) => {
+          if (a.mode === "CASHIER") throw new ForbiddenException();
+          if (
+            (await tx.financeAttachment.count({
+              where: {
+                schoolId: r.actor.schoolId,
+                authorId: r.actor.id,
+                createdAt: { gte: new Date(Date.now() - 3600000) },
+              },
+            })) >= 20
+          )
+            fail("Bir soatda 20 ta ilova chegarasi.", 429);
+          const stale = await tx.financeAttachment.findMany({
+            where: {
+              schoolId: r.actor.schoolId,
+              createdAt: { lt: new Date(Date.now() - 86400000) },
+            },
+            select: { id: true },
+            take: 100,
+          });
+          if (stale.length) {
+            const linked = await tx.financeExpense.findMany({
+              where: {
+                schoolId: r.actor.schoolId,
+                attachmentId: { in: stale.map((s) => s.id) },
+              },
+              select: { attachmentId: true },
+              take: 1000,
+            });
+            await tx.financeAttachment.deleteMany({
+              where: {
+                schoolId: r.actor.schoolId,
+                id: {
+                  in: stale
+                    .filter((s) => !linked.some((x) => x.attachmentId === s.id))
+                    .map((s) => s.id),
+                },
+              },
+            });
+          }
+          const row = await tx.financeAttachment.create({
+            data: {
+              schoolId: r.actor.schoolId,
+              authorId: r.actor.id,
+              name:
+                clean.mime === "application/pdf" ? "Hujjat.pdf" : "Hujjat.png",
+              mime: clean.mime,
+              bytes: clean.bytes.length,
+              encrypted: encrypt(clean.bytes.toString("base64")),
+            },
+          });
+          clean.bytes.fill(0);
+          await this.record(tx, r, "ATTACHMENT_CREATED", row.id, {
+            name: row.name,
+            bytes: row.bytes,
+          });
+          return { id: row.id, name: row.name, bytes: row.bytes };
+        },
+        true,
+      );
+    } finally {
+      file?.buffer.fill(0);
+    }
+  }
+  document(r: AuthRequest, id: string) {
+    return this.run(
+      r,
+      async (tx, a) => {
+        const row = await tx.financeAttachment.findFirst({
+          where: { id, schoolId: r.actor.schoolId },
+        });
+        if (
+          !row ||
+          a.mode === "CASHIER" ||
+          (a.mode === "REQUESTOR" && row.authorId !== r.actor.id)
+        )
+          throw new NotFoundException();
+        await this.record(tx, r, "ATTACHMENT_READ", id, { name: row.name });
+        return {
+          bytes: Buffer.from(decrypt(row.encrypted), "base64"),
+          mime: row.mime,
+          name: row.name,
+        };
+      },
+      true,
+    );
+  }
+}
