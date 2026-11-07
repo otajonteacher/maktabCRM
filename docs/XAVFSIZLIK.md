@@ -123,3 +123,7 @@ Foydalanuvchining elektron jurnal bo‘yicha aniq talabi asosida baholar uchun e
 ### Rasmiy sababli yo‘qlik — 2026-11-01
 
 Foydalanuvchining yangi talabi bo‘yicha, tasdiqlangan sababli yo‘qlik arizasi oxirgi 7 kun ichidagi ABSENT yozuvlarini EXCUSED ga rasmiy asos va audit bilan o‘tkazishi mumkin. Bu umumiy davomat tuzatish oynasini kengaytirmaydi. 3 kungacha faqat o‘z sinf rahbari, uzoq muddatga amaldagi O‘IBDO‘ yoki direktor tasdiqlaydi; yopilgan chorakka tasdiq orqali yashirincha o‘zgartirish kiritilmaydi. Oddiy fan o‘qituvchisi tibbiy ariza/hujjatga kira olmaydi; unga faqat natijaviy S va o‘z darsida erta kelishni tasdiqlash imkoni beriladi. Hujjat shifrlangan, yuklab olish qamrovli va xususiy. Batafsil: [Sababli yo‘qliklar](SABABLI-YOQLIKLAR.md).
+
+### Moliya importidagi cheklangan arifmetika — 2026-11-07
+
+Foydalanuvchi tasdiqlagan [moliya importi rejasi](MOLIYA-IMPORT.md) bo‘yicha faqat moliya shablonining Ma’lumotlar varag‘idagi ruxsatli son ustunlarida cheklangan arifmetik ifoda qabul qilinadi. Sonlar, + - * /, qavs va shu qatordagi oddiy son kataklari alohida cheklangan parserda Decimal bilan hisoblanadi; Excel bajarilmaydi va keshlangan natija ishlatilmaydi. Funksiya, makros, tashqi manba, boshqa qator/varaq, formulalar zanjiri va xavfli tuzilmalar taqiqi saqlanadi. O‘quvchi, xodim, jadval va boshqa importlarning katak formulasi taqiqi o‘zgarmaydi. Moliyaviy tasdiq, KPI, audit muallifi/vaqti va vakolatlar fayldan olinmaydi.

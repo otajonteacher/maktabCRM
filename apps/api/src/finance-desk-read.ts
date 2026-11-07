@@ -410,6 +410,7 @@ export class FinanceDeskRead {
         amount: true,
         cashDelta: true,
         paidAt: true,
+        createdAt: true,
         method: true,
         receiptNumber: true,
         sourceId: true,
@@ -454,7 +455,7 @@ export class FinanceDeskRead {
     });
     const wallets = await tx.financeWallet.findMany({
       where: { schoolId: r.actor.schoolId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, kind: true },
     });
     const fundingIds = ops.filter((o) => o.kind === "PAYMENT").map((o) => o.id);
     const [allocationTotals, returnTotals] = fundingIds.length
@@ -519,6 +520,7 @@ export class FinanceDeskRead {
         amount: textMoney(o.amount),
         delta: textMoney(o.cashDelta),
         date: iso(o.paidAt),
+        createdAt: o.createdAt,
         method: o.method,
         number: o.receiptNumber || "",
         reference: o.reference,
@@ -547,7 +549,11 @@ export class FinanceDeskRead {
         amount: textMoney(e.amount.abs()),
         delta: textMoney(e.amount),
         date: iso(e.date),
-        method: "BANK",
+        createdAt: e.createdAt,
+        method:
+          wallets.find((w) => w.id === e.walletId)?.kind === "CASH"
+            ? "CASH"
+            : "BANK",
         number: "",
         walletId: e.walletId,
         wallet: wallets.find((w) => w.id === e.walletId)?.name || "",
@@ -1350,7 +1356,15 @@ export class FinanceDeskRead {
           where: { schoolId: r.actor.schoolId, month: monthDate(q.month) },
           take: 1001,
         });
+        const rates = await this.desk.ratesForMonth(tx, r, q.month);
         context.staff = staff.map((p) => ({
+          rate: rates.has(p.id)
+            ? {
+                ...rates.get(p.id),
+                base: textMoney(rates.get(p.id)!.base),
+                month: iso(rates.get(p.id)!.month).slice(0, 7),
+              }
+            : null,
           ...p,
           name: named(p),
           salary: (() => {

@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { FinanceImportPanel, financeWhen } from "./finance-import-panel";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -85,6 +86,9 @@ const defaults: Record<string, string> = {
 const asContract = (r: DeskRow) => ({ ...r, studentName: r.name }) as any;
 export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
   const router = useRouter(),
+    [importOpen, setImportOpen] = useState(false),
+    [importBlocked, setImportBlocked] = useState(false),
+    importAnchor = useRef<HTMLDivElement>(null),
     [meta, setMeta] = useState<DeskMeta | null>(null),
     [catalog, setCatalog] = useState<FinanceCatalog | null>(null),
     [resource, setResource] = useState<{
@@ -321,7 +325,22 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     return () => c.abort();
   }, [child?.id, child?.kind, revision, detailPage]);
   useEffect(() => {
-    if (!commands.blocked) return;
+    if (!importOpen) return;
+    const t = requestAnimationFrame(() => {
+      importAnchor.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+      importAnchor.current
+        ?.querySelector<HTMLElement>("h2")
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(t);
+  }, [importOpen]);
+  useEffect(() => {
+    if (!commands.blocked && !importBlocked) return;
     const before = (e: BeforeUnloadEvent) => e.preventDefault(),
       click = (e: MouseEvent) => {
         const el =
@@ -343,7 +362,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       window.removeEventListener("beforeunload", before);
       document.removeEventListener("click", click, true);
     };
-  }, [commands.blocked, tick]);
+  }, [commands.blocked, tick, importBlocked]);
   useEffect(() => {
     if (!reminder) return;
     const c = new AbortController();
@@ -693,6 +712,23 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           )}
           {!child && !legacyInline && action?.kind !== "expense" && (
             <>
+              <button
+                disabled={commands.blocked || importBlocked}
+                onClick={() => {
+                  if (importOpen)
+                    importAnchor.current?.scrollIntoView({
+                      behavior: window.matchMedia(
+                        "(prefers-reduced-motion: reduce)",
+                      ).matches
+                        ? "auto"
+                        : "smooth",
+                      block: "start",
+                    });
+                  else setImportOpen(true);
+                }}
+              >
+                ↑ Excel’dan import
+              </button>
               {exportButton}
               {view === "accounts" && isManager && (
                 <button
@@ -2134,7 +2170,12 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                           </button>
                           <small>{x.number}</small>
                         </td>
-                        <td data-label="Sana">{civil(x.date)}</td>
+                        <td data-label="Sana">
+                          {civil(x.date)}
+                          {x.createdAt && (
+                            <small>Kiritildi: {financeWhen(x.createdAt)}</small>
+                          )}
+                        </td>
                         <td data-label="Usul">
                           {deskTitle(x.method || x.kind)}
                         </td>
@@ -2287,7 +2328,14 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                               </small>
                             </td>
                             <td data-label="Toifa">{x.category}</td>
-                            <td data-label="Sana">{civil(x.date)}</td>
+                            <td data-label="Sana">
+                              {civil(x.date)}
+                              {x.createdAt && (
+                                <small>
+                                  Kiritildi: {financeWhen(x.createdAt)}
+                                </small>
+                              )}
+                            </td>
                             <td data-label="Summa" data-money>
                               <Cash value={x.amount} />
                             </td>
@@ -2320,15 +2368,26 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     <h2>Ish haqi hisob-kitobi · {month}</h2>
                     <div className={s.actions}>
                       <button
+                        disabled={!list?.staff?.length}
                         onClick={() =>
                           openAction({
                             kind: "salary",
                             staff: list?.staff || [],
                           })
                         }
+                      >
+                        Oylik tuzatma
+                      </button>
+                      <button
+                        onClick={() =>
+                          openAction({
+                            kind: "rate",
+                            staff: list?.staff || [],
+                          })
+                        }
                         disabled={!list?.staff?.length}
                       >
-                        Stavka kiritish
+                        Doimiy stavka
                       </button>
                       <button
                         className={s.primary}
@@ -2348,10 +2407,11 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                       </button>
                     </div>
                   </div>
-                  {list?.staff?.some((p) => !p.salary) && (
+                  {list?.staff?.some((p) => !p.salary && !p.rate) && (
                     <Notice>
-                      {list.staff.filter((p) => !p.salary).length} ta xodim
-                      uchun stavka kiritilmagan. Hisoblashdan oldin to‘ldiring.
+                      {list.staff.filter((p) => !p.salary && !p.rate).length} ta
+                      xodim uchun stavka kiritilmagan. Hisoblashdan oldin
+                      to‘ldiring.
                     </Notice>
                   )}
                   {payroll ? (
@@ -2581,19 +2641,24 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                                 <td>{p.name}</td>
                                 <td>{p.position}</td>
                                 <td>
-                                  <Cash value={p.salary?.base} />
+                                  <Cash
+                                    value={p.salary?.base ?? p.rate?.base}
+                                  />
+                                  {p.rate && (
+                                    <small>{p.rate.month} dan doimiy</small>
+                                  )}
                                 </td>
                                 <td>
                                   <button
                                     onClick={() =>
                                       openAction({
-                                        kind: "salary",
+                                        kind: "rate",
                                         row: p,
                                         staff: list?.staff,
                                       })
                                     }
                                   >
-                                    Stavka kiritish
+                                    Doimiy stavka
                                   </button>
                                 </td>
                               </>
@@ -2997,6 +3062,43 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           )}
         </>
       )}
+      <div ref={importAnchor} className={s.importAnchor}>
+        {importOpen && (
+          <FinanceImportPanel
+            key={view + ":" + section}
+            preferred={
+              view === "expenses"
+                ? tab === "payroll"
+                  ? "RATES"
+                  : "EXPENSES"
+                : view === "accounts"
+                  ? tab === "invoices"
+                    ? "INVOICES"
+                    : "CONTRACTS"
+                  : view === "tariffs"
+                    ? tab === "discounts"
+                      ? "DISCOUNTS"
+                      : "TARIFFS"
+                    : view === "payments"
+                      ? tab === "outflow"
+                        ? "OUTFLOW"
+                        : tab === "refunds"
+                          ? "REFUNDS"
+                          : "PAYMENTS"
+                      : view === "approvals"
+                        ? "EXPENSES"
+                        : view === "reports"
+                          ? "OPENINGS"
+                          : "PAYMENTS"
+            }
+            close={() => {
+              if (!importBlocked) setImportOpen(false);
+            }}
+            saved={refresh}
+            blocking={setImportBlocked}
+          />
+        )}
+      </div>
       {action && action.kind !== "expense" && meta && (
         <FinanceDeskForm
           key={action.kind + action.row?.id + action.action}

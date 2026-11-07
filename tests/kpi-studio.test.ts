@@ -162,17 +162,13 @@ beforeAll(async () => {
     timeCost: 3,
   });
   app = await createApp();
-  app
-    .get(
-      require("../apps/api/dist/staff-notifications").StaffNotificationWorker,
-    )
-    .onModuleDestroy();
-  app
-    .get(require("../apps/api/dist/kpi-studio-worker").KpiStudioWorker)
-    .onModuleDestroy();
   await app.listen(0, "127.0.0.1");
   base = await app.getUrl();
+  // listen() starts lifecycle timers; stop them afterwards so only explicit
+  // worker ticks advance the fixtures, without a competing background refresh.
   for (const [m, n] of [
+    ["staff-notifications", "StaffNotificationWorker"],
+    ["kpi-studio-worker", "KpiStudioWorker"],
     ["level-groups", "LevelGroupService"],
     ["pupil-import", "PupilImportService"],
     ["staff-import", "StaffImportService"],

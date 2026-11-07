@@ -2166,6 +2166,8 @@ model KpiPayrollAdvice {
 
 // Cash accounts and controlled operating expenses. School-scoped FKs live in SQL.
 model FinanceWallet {
+ code String @default(dbgenerated("('H-'::text || nextval('finance_wallet_codes'::regclass))"))
+ @@unique([schoolId,code])
  id String @id @default(uuid()) @db.Uuid
  schoolId String
  name String
@@ -2233,6 +2235,7 @@ model FinanceExpense {
  @@index([schoolId,date,status])
 }
 model FinanceSalary {
+ sourceRateId String? @db.Uuid
  id String @id @default(uuid()) @db.Uuid
  schoolId String
  staffId String @db.Uuid
@@ -2285,4 +2288,39 @@ model FinanceDeskRequest {
  result Json
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@unique([schoolId,actorId,key])
+}
+
+model FinanceSalaryRate {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ staffId String @db.Uuid
+ month DateTime @db.Date
+ base Decimal @db.Decimal(14,2)
+ revision Int @default(1)
+ reason String
+ createdById String? @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@unique([schoolId,staffId,month,revision])
+ @@index([schoolId,staffId,month])
+}
+model FinanceImport {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ actorId String @db.Uuid
+ kind String
+ state String @default("PREVIEW")
+ encrypted String?
+ fingerprint String
+ contentHash String
+ options Json
+ walletIds String[] @db.Uuid
+ rowCount Int
+ result Json?
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ appliedAt DateTime? @db.Timestamptz(3)
+ expiresAt DateTime @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@index([schoolId,actorId,createdAt])
+ @@index([schoolId,contentHash,state])
 }

@@ -34,7 +34,7 @@ Budjet va sarf bir xil oy/toifa bo‘yicha ko‘rsatiladi. Haqiqiy sarf to‘lov
 
 ## Ish haqi
 
-Faqat direktor va buxgalter ko‘radi. Har oy xodimlarning asosiy haqi, qo‘shimcha haqi va asosli ushlanmasi kiritiladi. Shu oy ishlagan barcha xodimlarda stavka bo‘lishi kerak; yetishmayotgan stavka yashirin nol bilan almashtirilmaydi.
+Faqat direktor va buxgalter ko‘radi. Asosiy haq doimiy stavka sifatida amal boshlanish oyidan bir marta belgilanadi va keyingi oylarga olinadi. Har oy faqat tegishli qo‘shimcha haq va asosli ushlanmalar kiritiladi. Shu oy ishlagan barcha xodimlarda stavka bo‘lishi kerak; yetishmayotgan stavka yashirin nol bilan almashtirilmaydi.
 
 **Hisoblash → Tekshirish → Tasdiqlashga yuborish → Direktor tasdig‘i → Haqiqiy to‘lov → Davrni yopish**. KPI bonusi faqat buxgalter qabul qilgan, amaldagi yopiq KPI yakunining summasi belgilangan tavsiyasidan olinadi. Bitta tavsiya boshqa oyda ikkinchi marta ishlatilmaydi. Stavka, xodimlar ro‘yxati yoki KPI yakuni o‘zgarsa, eski hisob qayta hisoblanishi kerak.
 
@@ -65,3 +65,5 @@ Direktor — barcha moliya, hisoblar/budjet/kassir vakolatlari va tasdiq. Buxgal
 Muhim yozuvlar audit bilan bir tranzaksiyada saqlanadi; takroriy kalit va parallel operatsiyalar qayta pul yozmaydi. Javob kelmasa yangi operatsiya bloklanadi. **Ayni so‘rovni qayta tekshirish** o‘sha so‘rovni takrorlaydi; tasdiq kelmaguncha saqlandi deb hisoblamang. Chiqish tugmasi saqlanadi.
 
 Bank/Click/Payme orqali avtomatik pul yuborish, fiskal chek, imzolangan shartnoma fayli va ko‘p valyutali/filialli konsolidatsiya bu versiyada yo‘q. Haqiqiy tashqi to‘lovlar hujjati tekshirilib tizimga qayd etiladi.
+
+Excel importi va doimiy stavkalar: [MOLIYA-IMPORT.md](MOLIYA-IMPORT.md).

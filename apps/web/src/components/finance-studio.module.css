@@ -1093,3 +1093,94 @@
   color: var(--muted);
   width: 44px;
 }
+
+.importAnchor {
+  scroll-margin-top: 22px;
+}
+.importPanel {
+  margin-top: 20px;
+}
+.importUpload {
+  display: flex;
+  flex-direction: row;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.importUpload label:first-child {
+  flex: 1 1 250px;
+}
+.importUpload label span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.importCounts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.importCounts > span {
+  padding: 7px 10px;
+  border-radius: 20px;
+  background: #eef2f7;
+}
+.importCounts [data-tone="green"] {
+  background: #e8f7ef;
+  color: #176c44;
+}
+.importCounts [data-tone="amber"] {
+  background: #fff4d9;
+  color: #925900;
+}
+.importCounts [data-tone="red"] {
+  background: #fff0ef;
+  color: #ab241f;
+}
+.importPanel tr[data-import-status="ERROR"] {
+  background: #fff8f7;
+}
+.importPanel tr[data-import-status="UPDATE"] {
+  background: #fffcef;
+}
+.importPanel .table td {
+  white-space: normal;
+  max-width: 320px;
+}
+.importPanel .table details {
+  min-width: 120px;
+}
+.importValues {
+  display: grid;
+  gap: 6px;
+  max-width: 260px;
+}
+.importValues > div {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
+}
+.importValues dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+.importValues dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.importPanel .preview {
+  margin: 14px 0;
+}
+@media (max-width: 600px) {
+  .importUpload {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .importUpload label:first-child {
+    flex-basis: auto;
+  }
+  .importPanel .table {
+    min-width: 570px;
+  }
+}

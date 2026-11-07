@@ -131,3 +131,10 @@ export class DeskReminder extends FinanceCommand {
   studentIds: string[] = [];
   @Matches(/^[a-f0-9]{64}$/) fingerprint!: string;
 }
+
+export class DeskSalaryRate extends FinanceCommand {
+  @IsUUID() staffId!: string;
+  @Matches(/^20\d\d-(0[1-9]|1[0-2])$/) month!: string;
+  @Matches(/^\d{1,10}(\.\d{1,2})?$/) base!: string;
+  @IsInt() @Min(0) revision = 0;
+}
