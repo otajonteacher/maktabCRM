@@ -733,58 +733,9 @@ export function StaffProfileView({
               KPI baholashni ochish →
             </a>
           </Section>
-          <Section title="Jarima va rag‘bat tarixi">
-            <div className={s.actions}>
-              <button
-                className={s.primary}
-                disabled={!director || !p.active}
-                onClick={() => setPointOpen(true)}
-              >
-                + Ball qayd etish
-              </button>
-            </div>
-            <p className={s.help}>
-              Xodim ballari tarixi. Moliyaviy ish haqi hisobiga avtomatik
-              o‘tkazilmaydi.
-            </p>
-            <div className={s.tableWrap}>
-              <table className={s.table}>
-                <thead>
-                  <tr>
-                    <th>Sana</th>
-                    <th>Tur</th>
-                    <th>Ball</th>
-                    <th>Sabab</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.points.map((v) => (
-                    <tr key={v.id}>
-                      <td>{shortDate(v.date)}</td>
-                      <td>
-                        <span
-                          className={
-                            s.tag +
-                            " " +
-                            (v.kind === "REWARD" ? s.green : s.red)
-                          }
-                        >
-                          {v.kind === "REWARD" ? "Rag‘bat" : "Jarima"}
-                        </span>
-                      </td>
-                      <td>
-                        {v.kind === "REWARD" ? "+" : "−"}
-                        {v.points}
-                      </td>
-                      <td>{v.note}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!data.points.length && (
-                <p className={s.empty}>Ballar hali qayd etilmagan.</p>
-              )}
-            </div>
+          <Section title="Sinf intizomi">
+            <p className={s.help}>KPI uchun sinf rahbarining sinfidagi bir o‘quvchiga o‘rtacha rag‘bat va jarima balansi hisoblanadi. Xodimning shaxsiy ballari bu mezonga kirmaydi.</p>
+            <a href="/dashboard/points/penalties">O‘quvchilar intizom ballari →</a>
           </Section>
         </div>
       )}

@@ -307,24 +307,51 @@ export class KpiStudioSources {
       return { value, count: deltas.length, detail };
     }
     if (criterion.source === "POINTS") {
-      const events = await tx.staffPointEvent.findMany({
+      const classes = await tx.schoolClass.findMany({
         where: {
           schoolId: c.schoolId,
-          staffId: p.id,
-          date: { gte: dateOnly(from), lte: dateOnly(to) },
+          academicYearId: c.term.academicYearId,
+          homeroomTeacherId: p.id,
+        },
+        select: { id: true },
+      });
+      const classIds = classes.map((x) => x.id);
+      const population = await tx.classEnrollment.findMany({
+        where: {
+          schoolId: c.schoolId,
+          classId: { in: classIds },
+          startDate: { lte: dateOnly(to) },
+          endDate: { gt: dateOnly(from) },
+        },
+        select: { studentId: true },
+        distinct: ["studentId"],
+        take: 5001,
+      });
+      if (population.length > 5000) fail("Sinf qamrovi katta.", 413);
+      const events = await tx.studentPoint.findMany({
+        where: {
+          schoolId: c.schoolId,
+          classId: { in: classIds },
+          termId: c.term.id,
+          status: { in: ["APPROVED", "REVIEW"] },
+          voidedAt: null,
+          eventDate: { gte: dateOnly(from), lte: dateOnly(to) },
         },
         select: { kind: true, points: true },
         take: 10001,
       });
-      if (events.length > 10000) fail("Ballar hajmi juda katta.", 413);
-      const net = events.reduce(
-        (s, x) => s + (x.kind === "REWARD" ? x.points : -x.points),
-        0,
-      );
+      if (events.length > 10000) fail("Ballar hajmi katta.", 413);
+      const penalty = events
+          .filter((x) => x.kind === "PENALTY")
+          .reduce((n, x) => n + x.points, 0),
+        reward = events
+          .filter((x) => x.kind === "REWARD")
+          .reduce((n, x) => n + x.points, 0),
+        count = population.length;
       return {
-        value: net,
-        count: events.length,
-        detail: `${events.length} hodisa; sof ${net} ball. Faqat shu bitta, 5 ballgacha mezonda hisoblanadi.`,
+        value: count ? kpiRound((reward - penalty) / count) : null,
+        count,
+        detail: `Sinf intizomi: ${count} o‘quvchi; rag‘bat ${reward}, jarima ${penalty}; bir o‘quvchiga sof ${(count ? (reward - penalty) / count : 0).toFixed(2)} ball. Faqat sinf rahbariga, ko‘pi bilan 5 ball. Xodimning shaxsiy ballari olinmaydi.`,
       };
     }
     if (criterion.source === "SUBSTITUTIONS") {

@@ -1,4 +1,5 @@
 "use client";
+import {DisciplineStudentSummary} from "./discipline-student-summary";
 import { useEffect, useState } from "react";
 import { GraduationCap, Pencil, History } from "lucide-react";
 import { api } from "@/lib/api";
@@ -111,6 +112,7 @@ export function StudentCard({
               ["profile", "Ma’lumotlar"],
               ["classes", "Sinf va tarix"],
               ["guardians", "Ota-ona / vasiy"],
+              ["discipline", "Intizom"],
             ].map(([key, name]) => (
               <button
                 key={key}
@@ -223,6 +225,7 @@ export function StudentCard({
                 onSaved={changed}
               />
             )}
+            {tab === "discipline" && <DisciplineStudentSummary studentId={id}/>}
             {tab === "guardians" && (
               <GuardianPanel key={revision} row={row} onSaved={changed} />
             )}

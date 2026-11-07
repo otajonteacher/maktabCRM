@@ -29,7 +29,7 @@ export const kpiSourceNames = {
   ATTENDANCE: "Davomatni o‘z vaqtida belgilash",
   JOURNAL: "Jurnalni to‘ldirish",
   SUBSTITUTIONS: "O‘tkazilgan zamenalar",
-  POINTS: "Jarima va rag‘bat",
+  POINTS: "Sinf intizomi",
   MANUAL: "Baholovchi rubrikasi",
   LATENESS: "Kechikish · manba ulanmagan",
   SURVEY: "So‘rov · keyingi bosqich",

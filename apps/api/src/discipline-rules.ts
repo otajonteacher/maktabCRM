@@ -1,0 +1,126 @@
+import { DisciplineRules } from "./discipline-dto";
+export const rulesOf = (v: unknown, points = 1): DisciplineRules =>
+  Object.assign(new DisciplineRules(), { maximum: points }, v || {});
+export const disciplineDefaults = {
+  actions: [
+    {
+      key: "conversation",
+      name: "Sinf rahbari suhbati",
+      threshold: 5,
+      reward: "Ota-onaga ogohlantirish",
+      director: false,
+    },
+    {
+      key: "meeting",
+      name: "Ota-onani maktabga chaqirish",
+      threshold: 10,
+      reward: "Sinf rahbari va zavuch uchrashuvi",
+      director: false,
+    },
+    {
+      key: "commission",
+      name: "Intizom komissiyasi",
+      threshold: 20,
+      reward: "Zavuch ko‘rib chiqadi, direktor tasdiqlaydi",
+      director: true,
+    },
+  ],
+  awards: [
+    {
+      key: "bronze",
+      name: "Bronza",
+      threshold: 20,
+      reward: "E’londa tabriklash",
+      director: false,
+    },
+    {
+      key: "silver",
+      name: "Kumush",
+      threshold: 40,
+      reward: "Sertifikat",
+      director: true,
+    },
+    {
+      key: "gold",
+      name: "Oltin",
+      threshold: 70,
+      reward: "Sertifikat va sovg‘a",
+      director: true,
+    },
+  ],
+};
+export const disciplineStarters = [
+  ["PENALTY", "Darsga kechikish", "Intizom", 1, "LIGHT", "LATE"],
+  ["PENALTY", "Sababsiz dars qoldirish", "Intizom", 3, "MEDIUM", "ABSENT"],
+  ["PENALTY", "Forma qoidasini buzish", "Intizom", 1, "LIGHT", "NONE"],
+  [
+    "PENALTY",
+    "Uy vazifasini bajarmaslik",
+    "O‘quv jarayoni",
+    1,
+    "LIGHT",
+    "JOURNAL",
+  ],
+  [
+    "PENALTY",
+    "Dars paytida telefon ishlatish",
+    "O‘quv jarayoni",
+    2,
+    "LIGHT",
+    "NONE",
+  ],
+  ["PENALTY", "Sinf tartibini buzish", "Xulq-atvor", 2, "LIGHT", "NONE"],
+  ["PENALTY", "Boshqa o‘quvchi bilan janjal", "Xulq-atvor", 5, "HEAVY", "NONE"],
+  ["PENALTY", "Maktab mulkiga zarar", "Maktab mulki", 10, "HEAVY", "NONE"],
+  ["PENALTY", "Imtihonda qoidabuzarlik", "O‘quv jarayoni", 5, "HEAVY", "EXAM"],
+  [
+    "REWARD",
+    "Olimpiada yoki musobaqada g‘alaba",
+    "Tadbirlar va sport",
+    10,
+    "HEAVY",
+    "NONE",
+  ],
+  [
+    "REWARD",
+    "Dars davomida faol qatnashish",
+    "Dars va o‘quv",
+    1,
+    "LIGHT",
+    "NONE",
+  ],
+  [
+    "REWARD",
+    "Tadbirda faol ishtirok",
+    "Tadbirlar va sport",
+    3,
+    "LIGHT",
+    "NONE",
+  ],
+  [
+    "REWARD",
+    "Sinfga yoki do‘stiga yordam",
+    "Sinfga yordam",
+    2,
+    "LIGHT",
+    "NONE",
+  ],
+  [
+    "REWARD",
+    "Bir oy davomida 100% davomat",
+    "Chorak natijalari",
+    5,
+    "MEDIUM",
+    "ATTENDANCE",
+  ],
+  ["REWARD", "Namunali xulq oyi", "Xulq-atvor", 5, "MEDIUM", "NONE"],
+  [
+    "REWARD",
+    "Chorak a’lo o‘zlashtirishi",
+    "Chorak natijalari",
+    10,
+    "MEDIUM",
+    "EXCELLENT",
+  ],
+] as const;
+export const stamp = (d: Date) => d.toISOString().slice(0, 10);

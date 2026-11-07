@@ -58,7 +58,7 @@ export async function studentRanking(tx:Tx,r:AuthRequest,q:{termId?:string;grade
   }
  }
  const attendance=await tx.$queryRaw<{studentId:string;rate:number|null}[]>`SELECT p."studentId",100.0*count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE'))/NULLIF(count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE','ABSENT','EXCUSED')),0)::float8 AS rate FROM "JournalParticipant" p JOIN "JournalLesson" l ON l.id=p."lessonId" AND l."schoolId"=p."schoolId" WHERE p."schoolId"=${sid} AND l."termId"=${term.id}::uuid AND NOT l.cancelled AND l.date BETWEEN ${from}::date AND ${to}::date AND (l.date<${today}::date OR l."startMinute"<=${schoolClock().minute}) GROUP BY p."studentId"`;
- const penalties=await tx.$queryRaw<{studentId:string;points:number}[]>`SELECT s."studentId",sum(s.points)::float8 AS points FROM "StudentPoint" s JOIN "JournalLesson" l ON l.id=s."lessonId" AND l."schoolId"=s."schoolId" WHERE s."schoolId"=${sid} AND l."termId"=${term.id}::uuid AND NOT l.cancelled AND l.date BETWEEN ${from}::date AND ${to}::date AND s.kind='PENALTY' AND s."voidedAt" IS NULL AND s."createdAt"<=${new Date()} GROUP BY s."studentId"`;
+ const penalties=await tx.$queryRaw<{studentId:string;points:number}[]>`SELECT s."studentId",sum(s.points)::float8 AS points FROM "StudentPoint" s LEFT JOIN "JournalLesson" l ON l.id=s."lessonId" AND l."schoolId"=s."schoolId" WHERE s."schoolId"=${sid} AND COALESCE(s."termId",l."termId")=${term.id}::uuid AND (l.id IS NULL OR NOT l.cancelled) AND COALESCE(s."eventDate",l.date) BETWEEN ${from}::date AND ${to}::date AND s.kind='PENALTY' AND s."voidedAt" IS NULL AND s.status IN('APPROVED','REVIEW') AND s."createdAt"<=${new Date()} GROUP BY s."studentId"`;
  const att=new Map(attendance.map(x=>[x.studentId,x.rate])),pen=new Map(penalties.map(x=>[x.studentId,x.points]));
  const candidates:RankingCandidate[]=[];
  for(const p of pupils){const scores=values.get(p.id)||[],count=scores.reduce((n,v)=>n+v.count,0);if(count<5||!scores.length||scores.some(v=>!v.valid))continue;
@@ -75,10 +75,10 @@ export async function classPoints(tx:Tx,r:AuthRequest,period:'WEEK'|'MONTH'|'TER
  if((dateOnly(to).getTime()-dateOnly(from).getTime())/86400000>370)throw new ReportError('Davr sanalarini tekshiring.',413);
  const items=await tx.$queryRaw<{code:string;students:number;penalty:number;reward:number}[]>`
   WITH population AS(SELECT e."classId",count(DISTINCT e."studentId")::int AS students FROM "ClassEnrollment" e WHERE e."schoolId"=${sid} AND e."startDate"<${to}::date+1 AND e."endDate">${from}::date AND e."startDate"<e."endDate" GROUP BY e."classId"),
-  points AS(SELECT p."classId",COALESCE(sum(s.points) FILTER(WHERE s.kind='PENALTY'),0)::float8 AS penalty,COALESCE(sum(s.points) FILTER(WHERE s.kind='REWARD'),0)::float8 AS reward
-   FROM "StudentPoint" s JOIN "JournalParticipant" p ON p."schoolId"=s."schoolId" AND p."lessonId"=s."lessonId" AND p."studentId"=s."studentId"
-   JOIN "JournalLesson" l ON l.id=s."lessonId" AND l."schoolId"=s."schoolId"
-   WHERE s."schoolId"=${sid} AND NOT l.cancelled AND s."voidedAt" IS NULL AND l.date BETWEEN ${from}::date AND ${to}::date AND s."createdAt"<=${new Date()} GROUP BY p."classId")
+  points AS(SELECT COALESCE(s."classId",p."classId") AS "classId",COALESCE(sum(s.points) FILTER(WHERE s.kind='PENALTY'),0)::float8 AS penalty,COALESCE(sum(s.points) FILTER(WHERE s.kind='REWARD'),0)::float8 AS reward
+   FROM "StudentPoint" s LEFT JOIN "JournalParticipant" p ON p."schoolId"=s."schoolId" AND p."lessonId"=s."lessonId" AND p."studentId"=s."studentId"
+   LEFT JOIN "JournalLesson" l ON l.id=s."lessonId" AND l."schoolId"=s."schoolId"
+   WHERE s."schoolId"=${sid} AND (l.id IS NULL OR NOT l.cancelled) AND s."voidedAt" IS NULL AND s.status IN('APPROVED','REVIEW') AND COALESCE(s."eventDate",l.date) BETWEEN ${from}::date AND ${to}::date AND s."createdAt"<=${new Date()} GROUP BY COALESCE(s."classId",p."classId"))
   SELECT c.code,n.students,round((p.penalty/n.students)::numeric,1)::float8 AS penalty,round((p.reward/n.students)::numeric,1)::float8 AS reward
   FROM points p JOIN population n ON n."classId"=p."classId" JOIN "SchoolClass" c ON c.id=p."classId" AND c."schoolId"=${sid}
   WHERE c."academicYearId"=${year.id}::uuid AND c.active AND n.students>0 AND p.penalty+p.reward>0 ORDER BY penalty DESC,reward DESC,c.code LIMIT 6`;

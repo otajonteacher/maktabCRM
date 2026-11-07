@@ -1,4 +1,5 @@
 "use client";
+import {DisciplineQuick} from "./discipline-quick";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -790,6 +791,9 @@ function LessonEditor({
                         earlyReturn={() => setReturning(p)}
                         key={p.id}
                         pupil={p}
+                        lessonId={detail.lessonId||''}
+                        sourceId={detail.sourceId}
+                        date={detail.date}
                         row={row}
                         number={i + 1}
                         skip={skip}
@@ -1019,6 +1023,9 @@ function LessonEditor({
 }
 function PupilRow({
   earlyReturn,
+  lessonId,
+  sourceId,
+  date,
   pupil: p,
   row,
   number,
@@ -1029,6 +1036,9 @@ function PupilRow({
   change,
 }: {
   earlyReturn: () => void;
+  lessonId:string;
+  sourceId:string;
+  date:string;
   pupil: Detail["rows"][number];
   row: Edit;
   number: number;
@@ -1045,6 +1055,7 @@ function PupilRow({
         <td>
           <strong>{name(p)}</strong>{" "}
           <small className={s.code}>{p.studentNo}</small>
+          <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>
         </td>
         <td>
           <div className={s.statusButtons}>

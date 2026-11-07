@@ -71,6 +71,9 @@ model StudentPointCriterion {
   points Int
   active Boolean @default(true)
   version Int @default(0)
+  code String @default(dbgenerated())
+  category String @default("Intizom")
+  rules Json @default("{}")
   @@unique([id, schoolId])
   @@index([schoolId, kind, active])
 }
@@ -78,7 +81,7 @@ model StudentPoint {
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   requestKey String @db.Uuid
-  lessonId String @db.Uuid
+  lessonId String? @db.Uuid
   studentId String @db.Uuid
   criterionId String @db.Uuid
   kind String
@@ -90,11 +93,93 @@ model StudentPoint {
   voidedAt DateTime? @db.Timestamptz(3)
   voidReason String?
   version Int @default(0)
+  code String @default(dbgenerated())
+  termId String? @db.Uuid
+  classId String? @db.Uuid
+  eventDate DateTime? @db.Date
+  status String @default("APPROVED")
+  approvedAt DateTime? @default(now()) @db.Timestamptz(3)
+  snapshot Json @default("{}")
+  evidenceId String? @db.Uuid
+  requestHash String @default("")
+  appeal Json?
   @@unique([schoolId, requestKey])
   @@unique([id, schoolId])
   @@index([schoolId, studentId, createdAt])
   @@index([schoolId, lessonId])
   @@index([schoolId, createdById, createdAt])
+}
+model DisciplineSettings {
+  schoolId String @id
+  config Json
+  version Int @default(0)
+}
+model DisciplineTermPolicy {
+  termId String @id @db.Uuid
+  schoolId String
+  config Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model DisciplineTask {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  termId String @db.Uuid
+  studentId String @db.Uuid
+  classId String @db.Uuid
+  key String
+  kind String
+  threshold Int
+  title String
+  status String @default("OPEN")
+  version Int @default(0)
+  reason String @default("")
+  @@unique([schoolId, termId, studentId, key])
+}
+model DisciplineEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  ownerId String @db.Uuid
+  document String
+  mime String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model DisciplineImport {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  ownerId String @db.Uuid
+  kind String
+  mode String
+  data String
+  result Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+}
+model DisciplineDismissal {
+  schoolId String
+  sourceKey String
+  actorId String @db.Uuid
+  reason String
+  @@id([schoolId, sourceKey])
+}
+model DisciplinePreference {
+  schoolId String
+  userId String @db.Uuid
+  enabled Boolean @default(true)
+  @@id([schoolId, userId])
+}
+model DisciplineNotice {
+  id String @id @default(uuid()) @db.Uuid
+  schoolId String
+  pointId String @db.Uuid
+  userId String @db.Uuid
+  state String @default("PLATFORM")
+  phoneHash String?
+  actorId String? @db.Uuid
+  securityVersion Int?
+  providerId String?
+  attemptedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([pointId, userId])
 }
 model JournalCompletion {
   lessonId String @id @db.Uuid
