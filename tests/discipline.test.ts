@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { Client } from "pg";
+import { readXlsx, sheetCells } from "./fixtures/read-xlsx";
 // Validate BOTH endpoints before importing application code or creating clients.
 function localTestTarget(value: string | undefined, role: string) {
   try {
@@ -893,6 +894,142 @@ function xlsx(mode: string, rows: string[][]) {
   );
 }
 describe("discipline private files, controlled import, SMS queue and certificates", () => {
+  it.each([
+    ["PENALTY", "CRITERIA"],
+    ["REWARD", "CRITERIA"],
+    ["PENALTY", "RECORDS"],
+    ["REWARD", "RECORDS"],
+  ])(
+    "round-trips the actual Uzbek %s %s template through preview and confirmation",
+    async (kind, mode) => {
+      const f = fixture,
+        template = await f.a.send(
+          "/discipline/import/template?" + new URLSearchParams({ kind, mode }),
+        );
+      expect(template.status).toBe(200);
+      expect(template.headers.get("cache-control")).toContain("no-store");
+      const parts = await readXlsx(template.data),
+        example = sheetCells(parts["xl/worksheets/sheet3.xml"])[1].map(
+          (c) => c.value,
+        );
+      const instructions = sheetCells(parts["xl/worksheets/sheet1.xml"])
+        .flat()
+        .map((c) => c.value)
+        .join(" ");
+      expect(instructions).not.toMatch(
+        /FIXED|RANGE|LIGHT|MEDIUM|HEAVY|TEACHER|HOMEROOM|DEPUTY|DIRECTOR|YES|NO|ACTIVE|ARCHIVED/,
+      );
+      if (mode === "CRITERIA") {
+        expect(example.slice(3)).toEqual([
+          "Qat’iy",
+          "Yengil",
+          "Hamma",
+          "O‘qituvchi;Sinf rahbari;Zavuch;Direktor",
+          "Ha",
+          "Faol",
+        ]);
+        expect(example[0]).toBe(
+          kind === "PENALTY" ? "Darsga kechikish" : "Darsda faol qatnashish",
+        );
+      } else {
+        expect(example[1]).toBe(kind === "PENALTY" ? "JM-001" : "RM-001");
+        // As the workbook instructs, substitute real school codes for the illustrative codes.
+        const c = await criterion(kind);
+        example[0] = f.students[0].studentNo;
+        example[1] = c.code;
+      }
+      const { worksheet } = require("../apps/api/dist/xlsx-workbook"),
+        { zipParts } = require("../apps/api/dist/teacher-xlsx");
+      const header = sheetCells(parts["xl/worksheets/sheet2.xml"])[0].map(
+        (c) => c.value,
+      );
+      parts["xl/worksheets/sheet2.xml"] = worksheet(
+        [header, example],
+        header.map(() => 25),
+      );
+      const preview = await upload(
+        "import?" + new URLSearchParams({ kind, mode }),
+        await zipParts(parts),
+        "ozbekcha-shablon.xlsx",
+      );
+      expect(preview.status, JSON.stringify(preview.data)).toBe(201);
+      expect(preview.data.rows[0].state, JSON.stringify(preview.data)).toBe(
+        "NEW",
+      );
+      const saved = await post("import/" + preview.data.id + "/confirm", {
+        reason,
+        updateExisting: false,
+      });
+      expect(saved).toEqual({ imported: 1, skipped: 0 });
+      if (mode === "CRITERIA") {
+        const c = await fixtures.studentPointCriterion.findFirst({
+          where: { kind },
+        });
+        expect(c.rules).toMatchObject({
+          pointType: "FIXED",
+          severity: "LIGHT",
+          noteRequired: true,
+          givers: ["TEACHER", "HOMEROOM", "DEPUTY", "DIRECTOR"],
+        });
+      } else expect(await fixtures.studentPoint.count()).toBe(1);
+    },
+  );
+  it("accepts Uzbek apostrophe variants and ranges, but rejects unknown choices and malformed ranges", async () => {
+    const row = [
+      "Sun’iy oraliq mezon",
+      "Intizom",
+      "1–5",
+      "Oraliq",
+      "O'rta",
+      "1–4;5-9;10-11",
+      "O'qituvchi;Sinf rahbari",
+      "Yo'q",
+      "Arxivlangan",
+    ];
+    const rows = [
+      row,
+      ...[
+        [3, "qatty"],
+        [4, "juda ogir"],
+        [5, "12-13"],
+        [6, "Admin"],
+        [7, "balki"],
+        [8, "noma’lum"],
+        [2, "5-1"],
+        [2, "-2"],
+      ].map(([col, value], i) => {
+        const r = [...row];
+        r[0] += " " + i;
+        r[Number(col)] = String(value);
+        return r;
+      }),
+    ];
+    const p = await upload(
+      "import?kind=PENALTY&mode=CRITERIA",
+      await xlsx("criteria", rows),
+      "tanlovlar.xlsx",
+    );
+    expect(p.data.rows.map((r: any) => r.state)).toEqual([
+      "NEW",
+      ...Array(8).fill("ERROR"),
+    ]);
+    expect(
+      await post("import/" + p.data.id + "/confirm", {
+        reason,
+        updateExisting: false,
+      }),
+    ).toEqual({ imported: 1, skipped: 8 });
+    const c = await fixtures.studentPointCriterion.findFirst();
+    expect(c.active).toBe(false);
+    expect(c.rules).toMatchObject({
+      pointType: "RANGE",
+      maximum: 5,
+      severity: "MEDIUM",
+      noteRequired: true,
+      grades: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      givers: ["TEACHER", "HOMEROOM"],
+    });
+  });
   it("previews criteria rows, imports only valid rows and rechecks owner and expiry", async () => {
     const bytes = await xlsx("criteria", [
         [

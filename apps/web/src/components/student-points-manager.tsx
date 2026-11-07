@@ -19,7 +19,7 @@ import {
   DisciplineGiveDialog,
   DisciplineReasonDialog,
   DisciplineConfigDialog,
-  DisciplineImportDialog,
+  DisciplineImportPanel,
   Segments,
 } from "./discipline-dialogs";
 import s from "./discipline.module.css";
@@ -286,7 +286,17 @@ export function StudentPointsManager({
                     >
                       Tayyor to‘plam
                     </button>
-                    <button onClick={() => setImportOpen(true)}>
+                    <button
+                      onClick={() => {
+                        setImportOpen(true);
+                        document
+                          .getElementById("discipline-import")
+                          ?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "start",
+                          });
+                      }}
+                    >
                       ↑ Excel import
                     </button>
                   </>
@@ -317,7 +327,17 @@ export function StudentPointsManager({
                     : "Chop etish"}
                 </button>
                 {meta?.access.director && (
-                  <button onClick={() => setImportOpen(true)}>
+                  <button
+                    onClick={() => {
+                      setImportOpen(true);
+                      document
+                        .getElementById("discipline-import")
+                        ?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                    }}
+                  >
                     ↑ Excel import
                   </button>
                 )}
@@ -1523,13 +1543,16 @@ export function StudentPointsManager({
             />
           )}
           {importOpen && (
-            <DisciplineImportDialog
+            <DisciplineImportPanel
               kind={kind}
               mode={criteriaView ? "CRITERIA" : "RECORDS"}
               close={() => setImportOpen(false)}
-              saved={() => {
+              saved={(result) => {
                 setImportOpen(false);
                 refresh();
+                setMessage(
+                  `${result.imported} ta qator import qilindi, ${result.skipped} ta qator o‘tkazib yuborildi.`,
+                );
               }}
             />
           )}

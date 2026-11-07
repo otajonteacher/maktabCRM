@@ -18,6 +18,15 @@ import { randomUUID } from "node:crypto";
 import { dateOnly } from "./student-rules";
 import { schoolClock } from "./school-clock";
 import { rulesOf } from "./discipline-rules";
+import {
+  importChoice,
+  importGrades,
+  pointChoices,
+  severityChoices,
+  giverChoices,
+  noteChoices,
+  statusChoices,
+} from "./discipline-import-values";
 const headers = {
   CRITERIA: [
     "Nomi",
@@ -54,20 +63,70 @@ export class DisciplineExchange {
                     [
                       "Faqat Malumotlar varag‘i import qilinadi. 500 qatorgacha. Ball musbat.",
                     ],
+                    ...(q.mode === "CRITERIA"
+                      ? [
+                          [
+                            "Ball turi",
+                            "Qat’iy yoki Oraliq. Qat’iy uchun 2, oraliq uchun 1-5 kabi musbat ball yozing.",
+                          ],
+                          ["Og‘irlik", "Yengil, O‘rta yoki Og‘ir."],
+                          [
+                            "Kimga",
+                            "Hamma yoki 1-4;5-9;10-11. Sinflar 1 dan 11 gacha.",
+                          ],
+                          [
+                            "Kim beradi",
+                            "O‘qituvchi;Sinf rahbari;Zavuch;Direktor. Bir nechtasini nuqtali vergul bilan ajrating.",
+                          ],
+                          [
+                            "Izoh majburiy",
+                            "Ha yoki Yo‘q. Jarimada izoh baribir majburiy.",
+                          ],
+                          ["Holat", "Faol yoki Arxivlangan."],
+                          [
+                            "Bo‘sh ixtiyoriy kataklar",
+                            "Toifa: Intizom; ball turi: Qat’iy; og‘irlik: Yengil; kimga: Hamma; kim beradi: hamma vakolatli xodim; izoh: Ha; holat: Faol.",
+                          ],
+                          [
+                            "Kod",
+                            "Mezon kodi avtomatik beriladi. Ishlatilgan mezon o‘chirilmaydi, arxivlanadi.",
+                          ],
+                        ]
+                      : [
+                          [
+                            "O‘quvchi kodi",
+                            "O‘quvchilar ro‘yxatidagi haqiqiy kodni yozing. Namunadagi stud0108 kodini o‘z o‘quvchingiz kodi bilan almashtiring.",
+                          ],
+                          [
+                            "Mezon kodi",
+                            (q.kind === "PENALTY" ? "JM-001" : "RM-001") +
+                              " — namuna. Mezonlar katalogidagi faol mezonning haqiqiy kodini yozing.",
+                          ],
+                          [
+                            "Ball",
+                            "Musbat butun son. Qat’iy mezon balliga teng yoki oraliq mezon chegaralari ichida bo‘lsin. Jarima uchun minusni tizim qo‘yadi.",
+                          ],
+                          [
+                            "Sana",
+                            "Yil-oy-kun shaklida, masalan " +
+                              schoolClock().date +
+                              ". Bugundan ortga 7 kungacha; kelgusi sana qabul qilinmaydi.",
+                          ],
+                          [
+                            "Izoh",
+                            "Hodisa sababini tushunarli yozing. Jarimada majburiy. Dalil talab qiladigan mezonlar fayldan kiritilmaydi — Ball qo‘yish oynasidan foydalaning.",
+                          ],
+                          [
+                            "Takroriy yozuv",
+                            "Bir o‘quvchiga bir mezon va sana takrorlansa qator xato deb belgilanadi.",
+                          ],
+                        ]),
                     [
-                      "Ball turi: FIXED yoki RANGE; oraliq 1-5. Og‘irlik: LIGHT, MEDIUM, HEAVY.",
+                      "Qanday to‘ldiriladi",
+                      "Namuna varag‘i faqat tushuntirish uchun. Kerakli qatorni Malumotlar varag‘iga ko‘chirib, o‘zingizga moslang. Sarlavhalarni o‘zgartirmang.",
                     ],
-                    [
-                      "Kimga: 1-4;5-9;10-11 yoki ALL. Kim beradi: TEACHER;HOMEROOM;DEPUTY;DIRECTOR.",
-                    ],
-                    [
-                      "Izoh majburiy: YES yoki NO. Holat: ACTIVE yoki ARCHIVED.",
-                    ],
-                    [
-                      "Kod avtomatik. Ishlatilgan mezonlar o‘chirilmaydi; arxivlanadi.",
-                    ],
-                  ],
-                  [100],
+                  ].map((row) => [row.join(": ")]),
+                  [110],
                 ),
               },
               {
@@ -84,22 +143,24 @@ export class DisciplineExchange {
                     headers[q.mode as keyof typeof headers],
                     q.mode === "CRITERIA"
                       ? [
-                          "Darsda faol qatnashish",
-                          "Dars va o‘quv",
+                          q.kind === "PENALTY"
+                            ? "Darsga kechikish"
+                            : "Darsda faol qatnashish",
+                          q.kind === "PENALTY" ? "Intizom" : "Dars va o‘quv",
                           "2",
-                          "FIXED",
-                          "LIGHT",
-                          "ALL",
-                          "TEACHER;HOMEROOM;DEPUTY;DIRECTOR",
-                          "YES",
-                          "ACTIVE",
+                          "Qat’iy",
+                          "Yengil",
+                          "Hamma",
+                          "O‘qituvchi;Sinf rahbari;Zavuch;Direktor",
+                          "Ha",
+                          "Faol",
                         ]
                       : [
                           "stud0108",
-                          "RM-001",
+                          q.kind === "PENALTY" ? "JM-001" : "RM-001",
                           "2",
                           schoolClock().date,
-                          "Sun’iy namuna yozuv",
+                          "Darsdagi hodisa haqida izoh",
                         ],
                   ],
                   [],
@@ -133,7 +194,35 @@ export class DisciplineExchange {
           note,
           active,
         ] = cellsSafe,
-        range = raw.split(/\s*[-–]\s*/).map(Number);
+        range = raw.split(/\s*[-–—]\s*/).map(Number);
+      const pointValue = importChoice(
+          pointType,
+          pointChoices,
+          "FIXED",
+          "Ball turi",
+        ),
+        severityValue = importChoice(
+          severity,
+          severityChoices,
+          "LIGHT",
+          "Og‘irlik",
+        ),
+        statusValue = importChoice(active, statusChoices, "ACTIVE", "Holat"),
+        noteValue = importChoice(note, noteChoices, "YES", "Izoh majburiy"),
+        givers = giverText
+          ? giverText
+              .split(/[;,]/)
+              .map((value) =>
+                importChoice(value, giverChoices, "", "Kim beradi"),
+              )
+          : Object.values(giverChoices);
+      if (
+        !/^\d+(?:\s*[-–—]\s*\d+)?$/.test(raw) ||
+        (pointValue === "FIXED" ? range.length !== 1 : range.length !== 2)
+      )
+        fail(
+          "Ball: Qat’iy uchun 2, Oraliq uchun 1-5 kabi musbat butun son yozing.",
+        );
       const old = name
         ? await tx.studentPointCriterion.findFirst({
             where: {
@@ -143,18 +232,7 @@ export class DisciplineExchange {
             },
           })
         : null;
-      const grades =
-        gradeText && gradeText !== "ALL"
-          ? gradeText.split(/[;,]/).flatMap((x) => {
-              const [a, b] = x.split("-").map(Number);
-              return b
-                ? Array.from(
-                    { length: Math.max(0, Math.min(11, b - a + 1)) },
-                    (_, n) => n + a,
-                  )
-                : [a];
-            })
-          : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+      const grades = importGrades(gradeText);
       const body = plainToInstance(D.DisciplineCriterion, {
         ...(old ? { id: old.id } : {}),
         version: old?.version || 0,
@@ -162,16 +240,14 @@ export class DisciplineExchange {
         name,
         category: category || "Intizom",
         points: range[0],
-        active: active ? active === "ACTIVE" : true,
+        active: statusValue === "ACTIVE",
         rules: {
-          pointType: pointType || "FIXED",
-          maximum: range[1] || range[0],
-          severity: severity || "LIGHT",
+          pointType: pointValue,
+          maximum: range[1] ?? range[0],
+          severity: severityValue,
           grades,
-          givers: giverText
-            ? giverText.split(/[;,]/)
-            : ["TEACHER", "HOMEROOM", "DEPUTY", "DIRECTOR"],
-          noteRequired: note !== "NO",
+          givers,
+          noteRequired: noteValue === "YES",
         },
         reason: "Tekshirilgan Excel importidan saqlandi.",
       });
@@ -179,13 +255,7 @@ export class DisciplineExchange {
         whitelist: true,
         forbidNonWhitelisted: true,
       });
-      if (
-        errors.length ||
-        (active && !["ACTIVE", "ARCHIVED"].includes(active)) ||
-        (note && !["YES", "NO"].includes(note)) ||
-        body.rules.maximum < body.points ||
-        range.length > 2
-      )
+      if (errors.length || body.rules.maximum < body.points || range.length > 2)
         fail("Nomi, musbat ball, toifa va tanlovlarni tekshiring.");
       return {
         body,
