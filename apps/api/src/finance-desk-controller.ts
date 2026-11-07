@@ -140,6 +140,7 @@ export class FinanceDeskController {
   ) {
     return this.s.decideExpense(r, id, b);
   }
+  @Post("salary-rates") rate(@Req()r:AuthRequest,@Body()b:D.DeskSalaryRate){return this.s.rate(r,b)}
   @Post("salaries") salary(@Req() r: AuthRequest, @Body() b: D.DeskSalary) {
     return this.s.salary(r, b);
   }

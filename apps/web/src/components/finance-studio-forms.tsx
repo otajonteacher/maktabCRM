@@ -17,7 +17,8 @@ const titles: Record<string, string> = {
   payment: "To‘lov qabul qilish",
   wallet: "Kassa yoki bank hisobi",
   budget: "Budjet belgilash",
-  salary: "Xodim ish haqi stavkasi",
+  salary: "Oylik qo‘shimcha haq va ushlanmalar",
+  rate: "Doimiy ish haqi stavkasi",
   expense: "Xarajat so‘rovi",
   decision: "So‘rov bo‘yicha amal",
   calculate: "Ish haqini hisoblash",
@@ -55,10 +56,12 @@ export function FinanceDeskForm({
       recipient: row?.recipient || "",
       reference: "",
       base: "",
+      rateMonth: month,
       extra: "0",
       deduction: "0",
-      staffId:
-        action.kind === "salary" ? row?.id || action.staff?.[0]?.id || "" : "",
+      staffId: ["salary", "rate"].includes(action.kind)
+        ? row?.id || action.staff?.[0]?.id || ""
+        : "",
       toId: meta.wallets[1]?.id || "",
       userId: "",
       grantActive: "YES",
@@ -136,14 +139,18 @@ export function FinanceDeskForm({
     return () => c.abort();
   }, [query, findPage, action.kind, month, row?.id, row?.studentId]);
   useEffect(() => {
-    if (action.kind !== "salary") return;
+    if (!["salary", "rate"].includes(action.kind)) return;
     const p = action.staff?.find((x) => x.id === v.staffId) || row;
     setV((old) => ({
       ...old,
-      base: p?.salary?.base || "0",
+      base:
+        (action.kind === "rate"
+          ? p?.rate?.base
+          : p?.salary?.base || p?.rate?.base) || "0",
       extra: p?.salary?.extra || "0",
       deduction: p?.salary?.deduction || "0",
-      reason: p?.salary?.reason || "",
+      reason:
+        (action.kind === "rate" ? p?.rate?.reason : p?.salary?.reason) || "",
     }));
   }, [v.staffId, action.kind]);
   const input = (
@@ -303,6 +310,16 @@ export function FinanceDeskForm({
           status: button?.value === "PENDING" ? "PENDING" : "DRAFT",
           ...(row ? { id: row.id, version: row.version } : {}),
           ...(attachment ? { attachmentId: attachment.id } : {}),
+        });
+      }
+      if (action.kind === "rate") {
+        path = "salary-rates";
+        const p = action.staff?.find((x) => x.id === v.staffId) || row;
+        Object.assign(b, {
+          staffId: v.staffId,
+          month: v.rateMonth,
+          base: moneyInput(v.base),
+          revision: p?.rate?.month === v.rateMonth ? p.rate.revision : 0,
         });
       }
       if (action.kind === "salary") {
@@ -475,7 +492,7 @@ export function FinanceDeskForm({
             {input("amount", "Oylik budjet summasi", "number")}
           </div>
         )}
-        {action.kind === "salary" && (
+        {["salary", "rate"].includes(action.kind) && (
           <>
             <label>
               Xodim *
@@ -493,10 +510,22 @@ export function FinanceDeskForm({
             </label>
             <div className={s.formGrid}>
               {input("base", "Asosiy haq", "number")}
-              {input("extra", "Qo‘shimcha haq", "number")}
-              {input("deduction", "Asoslangan ushlanma", "number")}
+              {action.kind === "rate" ? (
+                input("rateMonth", "Amal boshlanish oyi", "month")
+              ) : (
+                <>
+                  {input("extra", "Qo‘shimcha haq", "number")}
+                  {input("deduction", "Asoslangan ushlanma", "number")}
+                </>
+              )}
             </div>
             <Notice>
+              {action.kind === "rate" && (
+                <>
+                  Asosiy stavka bir marta belgilanadi, o‘zgartirilguncha keyingi
+                  oylarga olinadi.{" "}
+                </>
+              )}
               KPI bonusi bu yerga qo‘lda kiritilmaydi. Hisoblashda tasdiqlangan
               KPI tavsiyasi alohida tanlanadi.
             </Notice>

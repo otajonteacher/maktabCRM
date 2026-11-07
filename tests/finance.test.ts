@@ -506,3 +506,998 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
  });
 
 });
+
+describe("finance Excel imports: real APIs and durable salary rates", () => {
+  const desk = (a: any, path: string, body?: unknown) =>
+    ok(a, "/desk" + path, body);
+  async function wallet(kind = "CASH") {
+    const x = await desk(
+      fixture.a,
+      "/wallets",
+      command({
+        name: "Synthetic import wallet",
+        kind,
+        opening: "1000000",
+        date: stamp(fixture.today),
+      }),
+    );
+    return db.financeWallet.findUnique({ where: { id: x.id } });
+  }
+  async function employee(role = "TEACHER", type = "TEACHER") {
+    return fixtures.staffProfile.create({
+      data: {
+        schoolId: "school",
+        userId: fixture.users[role].id,
+        employeeNo: "IMP_" + role,
+        firstName: "Synthetic",
+        lastName: "Importer",
+        position: type,
+        kind: type === "TEACHER" ? "TEACHER" : "STAFF",
+        staffType: type,
+        startDate: new Date(fixture.today.getFullYear(), 0, 1),
+      },
+    });
+  }
+  async function xlsx(
+    kind: string,
+    rows: string[][],
+    alter?: (s: string) => string,
+  ) {
+    const {
+        financeImports,
+        financeVersion,
+        financeSheets,
+      } = require("../apps/api/dist/finance-import-schema"),
+      { worksheet, workbookParts } = require("../apps/api/dist/xlsx-workbook"),
+      { zipParts } = require("../apps/api/dist/teacher-xlsx"),
+      h = financeImports[kind].headers;
+    const parts = workbookParts([
+      {
+        name: financeSheets[0],
+        xml: worksheet(
+          [[financeVersion(kind)], ["Synthetic import test"]],
+          [80],
+        ),
+      },
+      {
+        name: financeSheets[1],
+        xml: worksheet(
+          [h, ...rows],
+          h.map(() => 25),
+        ),
+      },
+      {
+        name: financeSheets[2],
+        xml: worksheet(
+          [h],
+          h.map(() => 25),
+        ),
+      },
+      {
+        name: financeSheets[3],
+        xml: worksheet(
+          [["Turi", "Kod", "Nomi", "Qo‘shimcha"]],
+          [25, 25, 25, 25],
+        ),
+      },
+    ]);
+    if (alter)
+      parts["xl/worksheets/sheet2.xml"] = alter(
+        parts["xl/worksheets/sheet2.xml"],
+      );
+    return zipParts(parts);
+  }
+  async function upload(
+    a: any,
+    kind: string,
+    rows: string[][],
+    options: {
+      update?: boolean;
+      alter?: (s: string) => string;
+      csrf?: string;
+    } = {},
+  ) {
+    const bytes = await xlsx(kind, rows, options.alter),
+      form = new FormData();
+    form.append(
+      "file",
+      new Blob([new Uint8Array(bytes)]),
+      "synthetic-finance.xlsx",
+    );
+    const res = await fetch(
+      base +
+        "/api/finance/imports/preview?" +
+        new URLSearchParams({ kind, update: String(options.update ?? false) }),
+      {
+        method: "POST",
+        headers: {
+          cookie: [...a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
+          origin: process.env.APP_ORIGIN!,
+          "x-csrf-token": options.csrf ?? a.csrf,
+        },
+        body: form,
+      },
+    );
+    return { status: res.status, data: await res.json() };
+  }
+  async function preview(
+    a: any,
+    kind: string,
+    rows: string[][],
+    options?: Parameters<typeof upload>[3],
+  ) {
+    const r = await upload(a, kind, rows, options);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    return r.data;
+  }
+  async function confirm(a: any, p: any, extra = {}) {
+    const r = await a.send(
+      "/finance/imports/" + p.id + "/confirm",
+      "POST",
+      command({ fingerprint: p.fingerprint, repeatNew: false, ...extra }),
+    );
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    return r.data;
+  }
+  const expenseRow = (w: any) => [
+    "Synthetic supplies",
+    "Synthetic supplier",
+    "=100*2",
+    w.code,
+    "",
+    "Yuborish",
+    "Synthetic verified expense",
+  ];
+  it("previews without side effects, accepts genuinely repeated expenses and keeps each real registration time", async () => {
+    const f = fixture,
+      w = await wallet(),
+      rows = [expenseRow(w), expenseRow(w)],
+      p = await preview(f.b, "EXPENSES", rows);
+    expect(p.summary).toMatchObject({
+      new: 2,
+      errors: 0,
+      amount: "400.00",
+      cashDelta: "0.00",
+    });
+    expect(await db.financeExpense.count()).toBe(0);
+    expect(await db.financeDeskRequest.count()).toBe(1); // only wallet creation
+    const saved = await confirm(f.b, p);
+    expect(saved.result.new).toBe(2);
+    await confirm(f.b, p);
+    expect(await db.financeExpense.count()).toBe(2);
+    const first = await db.financeExpense.findMany();
+    expect(
+      first.every(
+        (x: any) => x.status === "PENDING" && x.createdAt instanceof Date,
+      ),
+    ).toBe(true);
+    const again = await preview(f.b, "EXPENSES", rows);
+    expect(again.duplicateFile).toBe(true);
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + again.id + "/confirm",
+          "POST",
+          command({ fingerprint: again.fingerprint }),
+        )
+      ).status,
+    ).toBe(409);
+    await confirm(f.b, again, { repeatNew: true });
+    const all = await db.financeExpense.findMany({
+      orderBy: { createdAt: "asc" },
+    });
+    expect(all).toHaveLength(4);
+    expect(all[2].createdAt.getTime()).toBeGreaterThan(
+      first[0].createdAt.getTime(),
+    );
+    expect((await desk(f.a, "/overview?month=" + f.month)).balance).toBe(
+      "1000000.00",
+    );
+  });
+  it("carries a permanent base into new months and does not carry monthly additions or deductions", async () => {
+    const f = fixture,
+      p = await employee();
+    const rate = await desk(
+      f.b,
+      "/salary-rates",
+      command({ staffId: p.id, month: f.month, base: "500", revision: 0 }),
+    );
+    await desk(
+      f.b,
+      "/salaries",
+      command({
+        staffId: p.id,
+        month: f.month,
+        base: "500",
+        extra: "20",
+        deduction: "10",
+        version: 0,
+      }),
+    );
+    const current = await desk(
+      f.b,
+      "/payroll/calculate",
+      command({ month: f.month, version: 0 }),
+    );
+    expect(
+      (
+        await db.financePayroll.findUnique({ where: { id: current.id } })
+      ).total.toFixed(2),
+    ).toBe("510.00");
+    const nextDate = new Date(f.today);
+    nextDate.setUTCMonth(nextDate.getUTCMonth() + 1);
+    const next = stamp(nextDate).slice(0, 7),
+      run = await desk(
+        f.b,
+        "/payroll/calculate",
+        command({ month: next, version: 0 }),
+      );
+    let nextRun = await db.financePayroll.findUnique({ where: { id: run.id } });
+    expect(nextRun.total.toFixed(2)).toBe("500.00");
+    expect(nextRun.rows[0]).toMatchObject({ extra: "0.00", deduction: "0.00" });
+    const salary = await db.financeSalary.findFirst({
+      where: { staffId: p.id, month: new Date(next + "-01") },
+    });
+    expect(salary.sourceRateId).toBe(rate.id);
+    await desk(
+      f.a,
+      "/salary-rates",
+      command({ staffId: p.id, month: next, base: "600", revision: 0 }),
+    );
+    expect(
+      (
+        await f.b.send(
+          "/finance/desk/payroll/" + run.id + "/decision",
+          "POST",
+          command({ version: 0, action: "SUBMIT" }),
+        )
+      ).status,
+    ).toBe(409);
+    await desk(f.b, "/payroll/calculate", command({ month: next, version: 0 }));
+    nextRun = await db.financePayroll.findUnique({ where: { id: run.id } });
+    expect(nextRun.total.toFixed(2)).toBe("600.00");
+    expect(
+      (
+        await db.financePayroll.findUnique({ where: { id: current.id } })
+      ).total.toFixed(2),
+    ).toBe("510.00");
+  });
+  it("supports rate import updates with a new immutable version and rejects duplicate employee/month rows", async () => {
+    const f = fixture,
+      p = await employee(),
+      rows = [[p.employeeNo, f.month, "=1000/2", "Synthetic permanent salary"]];
+    const first = await preview(f.b, "RATES", rows);
+    expect(first.summary.errors).toBe(0);
+    await confirm(f.b, first);
+    const duplicate = await preview(f.b, "RATES", rows);
+    expect(duplicate.summary.duplicates).toBe(1);
+    await confirm(f.b, duplicate);
+    expect(await db.financeSalaryRate.count()).toBe(1);
+    const updated = await preview(
+      f.b,
+      "RATES",
+      [[p.employeeNo, f.month, "700", "Synthetic rate update"]],
+      { update: true },
+    );
+    expect(updated.summary.updated).toBe(1);
+    await confirm(f.b, updated);
+    expect(await db.financeSalaryRate.count()).toBe(2);
+    const repeated = await preview(f.b, "RATES", [rows[0], rows[0]], {
+      update: true,
+    });
+    expect(repeated.summary.errors).toBeGreaterThan(0);
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + repeated.id + "/confirm",
+          "POST",
+          command({ fingerprint: repeated.fingerprint }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+  it("evaluates only same-row arithmetic and ignores forged Excel cached results", async () => {
+    const f = fixture,
+      p = await employee();
+    await desk(
+      f.b,
+      "/salary-rates",
+      command({ staffId: p.id, month: f.month, base: "100", revision: 0 }),
+    );
+    const row = [
+      p.employeeNo,
+      f.month,
+      "100",
+      "=C2*0.1",
+      "2",
+      "Synthetic monthly adjustment",
+    ];
+    const result = await preview(f.b, "SALARIES", [row], {
+      alter: (s) =>
+        s.replace(
+          /<c r="D2"[^>]*>.*?<\/c>/,
+          '<c r="D2"><f>C2*0.1</f><v>9999999</v></c>',
+        ),
+    });
+    expect(result.summary.errors, JSON.stringify(result.rows)).toBe(0);
+    expect(result.rows[0].formulas[0].value).toBe("10.00");
+    await confirm(f.b, result);
+    const salary = await db.financeSalary.findFirst({
+      where: { staffId: p.id },
+    });
+    expect(salary.extra.toFixed(2)).toBe("10.00");
+    expect(salary.sourceRateId).not.toBeNull();
+    const invalid = await preview(
+      f.b,
+      "SALARIES",
+      [
+        [
+          p.employeeNo,
+          f.month,
+          "100",
+          "=SUM(C2:C3)",
+          "2",
+          "Synthetic forbidden formula",
+        ],
+      ],
+      { update: true },
+    );
+    expect(invalid.summary.errors).toBe(1);
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + invalid.id + "/confirm",
+          "POST",
+          command({ fingerprint: invalid.fingerprint }),
+        )
+      ).status,
+    ).toBe(400);
+    const wrongColumn = await upload(f.b, "SALARIES", [row], {
+      alter: (s) =>
+        s.replace(
+          /<c r="A2"[^>]*>.*?<\/c>/,
+          '<c r="A2"><f>1+1</f><v>2</v></c>',
+        ),
+    });
+    expect(wrongColumn.status).toBe(400);
+  });
+  it("preserves allocation and advance, and rechecks the wallet after preview", async () => {
+    const { f, invoice } = await issued(false, "100"),
+      w = await wallet();
+    const rows = [
+        [
+          f.students[0].studentNo,
+          "Synthetic parent",
+          "120",
+          "",
+          "Naqd",
+          w.code,
+          "",
+          invoice.number,
+          "100",
+          "Synthetic imported payment",
+        ],
+      ],
+      p = await preview(f.b, "PAYMENTS", rows);
+    expect(p.summary.errors, JSON.stringify(p.rows)).toBe(0);
+    expect(
+      await db.financeOperation.count({ where: { kind: "PAYMENT" } }),
+    ).toBe(0);
+    await confirm(f.b, p);
+    expect((await ok(f.a, "/accounts/" + f.students[0].id)).balance).toEqual({
+      debt: "0.00",
+      advance: "20.00",
+    });
+    await confirm(f.b, p);
+    expect(
+      await db.financeOperation.count({ where: { kind: "PAYMENT" } }),
+    ).toBe(1);
+    const newRows = [
+        [
+          f.students[1].studentNo,
+          "Synthetic parent",
+          "10",
+          "",
+          "Naqd",
+          w.code,
+          "",
+          "",
+          "",
+          "Synthetic second payment",
+        ],
+      ],
+      stale = await preview(f.b, "PAYMENTS", newRows);
+    await desk(f.a, "/payments", {
+      ...payment(f.students[1].id, "5"),
+      walletId: w.id,
+    });
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + stale.id + "/confirm",
+          "POST",
+          command({ fingerprint: stale.fingerprint }),
+        )
+      ).status,
+    ).toBe(409);
+    expect(
+      await db.financeOperation.count({ where: { kind: "PAYMENT" } }),
+    ).toBe(2);
+  });
+  it("posts imported outflow only for an approved expense and never pays it twice", async () => {
+    const f = fixture,
+      w = await wallet(),
+      x = await desk(
+        f.b,
+        "/expenses",
+        command({
+          category: "Supplies",
+          recipient: "Synthetic supplier",
+          amount: "100",
+          walletId: w.id,
+          date: stamp(f.today),
+          status: "PENDING",
+        }),
+      ),
+      entity = await db.financeExpense.findUnique({ where: { id: x.id } }),
+      rows = [
+        [
+          entity.number,
+          "100",
+          "",
+          "Synthetic outflow",
+          "Synthetic actual paid expense",
+        ],
+      ];
+    const pending = await preview(f.b, "OUTFLOW", rows);
+    expect(pending.summary.errors).toBe(1);
+    await desk(
+      f.a,
+      "/expenses/" + x.id + "/decision",
+      command({ version: 0, action: "APPROVE" }),
+    );
+    const approved = await preview(f.b, "OUTFLOW", rows);
+    expect(approved.summary.errors, JSON.stringify(approved.rows)).toBe(0);
+    await confirm(f.b, approved);
+    expect((await desk(f.a, "/overview?month=" + f.month)).balance).toBe(
+      "999900.00",
+    );
+    const again = await preview(f.b, "OUTFLOW", rows);
+    expect(again.summary.duplicates).toBe(1);
+    expect(await db.financeCashEntry.count()).toBe(1);
+    const outflow = await desk(f.a, "/list/outflow?month=" + f.month);
+    const entry = await db.financeCashEntry.findFirst();
+    expect(outflow.items[0].createdAt).toBe(entry.createdAt.toISOString());
+    expect(outflow.items[0].method).toBe("CASH");
+  });
+  it("validates all staff in an approved payroll and pays one monthly batch exactly once", async () => {
+    const f = fixture,
+      p = await employee(),
+      q = await employee("ASSISTANT", "CASHIER"),
+      w = await wallet();
+    for (const [staff, amount] of [
+      [p, "100"],
+      [q, "200"],
+    ])
+      await desk(
+        f.b,
+        "/salary-rates",
+        command({
+          staffId: staff.id,
+          month: f.month,
+          base: amount,
+          revision: 0,
+        }),
+      );
+    const run = await desk(
+      f.b,
+      "/payroll/calculate",
+      command({ month: f.month, version: 0 }),
+    );
+    await desk(
+      f.b,
+      "/payroll/" + run.id + "/decision",
+      command({ version: 0, action: "SUBMIT" }),
+    );
+    await desk(
+      f.a,
+      "/payroll/" + run.id + "/decision",
+      command({ version: 1, action: "APPROVE" }),
+    );
+    const rows = [
+      [
+        p.employeeNo,
+        f.month,
+        "100",
+        w.code,
+        "",
+        "Synthetic payroll batch",
+        "Synthetic payroll paid",
+      ],
+      [
+        q.employeeNo,
+        f.month,
+        "200",
+        w.code,
+        "",
+        "Synthetic payroll batch",
+        "Synthetic payroll paid",
+      ],
+    ];
+    const missing = await preview(f.b, "PAYROLL_PAY", [rows[0]]);
+    expect(missing.summary.errors).toBe(1);
+    const full = await preview(f.b, "PAYROLL_PAY", rows);
+    expect(full.summary.errors, JSON.stringify(full.rows)).toBe(0);
+    expect(full.summary.cashDelta).toBe("-300.00");
+    await confirm(f.b, full);
+    await confirm(f.b, full);
+    expect(
+      await db.financeCashEntry.count({ where: { kind: "PAYROLL" } }),
+    ).toBe(1);
+    expect(
+      (await db.financePayroll.findUnique({ where: { id: run.id } })).status,
+    ).toBe("PAID");
+  });
+  it("limits employees and cashiers, blocks CSRF and hides other users import receipts", async () => {
+    const f = fixture;
+    await employee();
+    const w = await wallet(),
+      anon = new Agent();
+    await anon.prepare();
+    expect((await anon.send("/finance/imports/catalog")).status).toBe(401);
+    expect((await f.PARENT.send("/finance/imports/catalog")).status).toBe(403);
+    const catalog = await f.TEACHER.send("/finance/imports/catalog");
+    expect(catalog.data.items.map((x: any) => x.kind)).toEqual(["EXPENSES"]);
+    expect((await upload(f.TEACHER, "RATES", [])).status).toBe(403);
+    expect(
+      (await upload(f.b, "EXPENSES", [expenseRow(w)], { csrf: "" })).status,
+    ).toBe(403);
+    const own = await preview(f.TEACHER, "EXPENSES", [expenseRow(w)]);
+    expect((await f.b.send("/finance/imports/" + own.id)).status).toBe(404);
+    expect(
+      (await f.b.send("/finance/imports/" + own.id + "/errors")).status,
+    ).toBe(404);
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + own.id + "/confirm",
+          "POST",
+          command({ fingerprint: own.fingerprint }),
+        )
+      ).status,
+    ).toBe(404);
+    await confirm(f.TEACHER, own);
+    await employee("ASSISTANT", "CASHIER");
+    await desk(
+      f.a,
+      "/grants",
+      command({ userId: f.users.ASSISTANT.id, walletId: w.id }),
+    );
+    const cash = await preview(f.ASSISTANT, "PAYMENTS", [
+      [
+        f.students[0].studentNo,
+        "Synthetic parent",
+        "10",
+        "",
+        "Naqd",
+        w.code,
+        "",
+        "",
+        "",
+        "Synthetic cashier import",
+      ],
+    ]);
+    const grant = await db.financeWalletGrant.findFirst({
+      where: { userId: f.users.ASSISTANT.id, walletId: w.id },
+    });
+    await desk(
+      f.a,
+      "/grants",
+      command({
+        userId: f.users.ASSISTANT.id,
+        walletId: w.id,
+        version: grant.version,
+        active: false,
+      }),
+    );
+    expect(
+      (
+        await f.ASSISTANT.send(
+          "/finance/imports/" + cash.id + "/confirm",
+          "POST",
+          command({ fingerprint: cash.fingerprint }),
+        )
+      ).status,
+    ).toBe(404);
+  });
+  it("expires preview jobs, blocks closed periods and rolls the whole file back on a changed source", async () => {
+    const f = fixture,
+      w = await wallet(),
+      p = await preview(f.b, "EXPENSES", [expenseRow(w)]);
+    await fixtures.financeImport.update({
+      where: { id: p.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + p.id + "/confirm",
+          "POST",
+          command({ fingerprint: p.fingerprint }),
+        )
+      ).status,
+    ).toBe(410);
+    expect(await db.financeExpense.count()).toBe(0);
+    const current = await preview(f.b, "EXPENSES", [expenseRow(w)]);
+    await ok(
+      f.a,
+      "/periods",
+      command({ month: f.month, action: "CLOSE", version: 0 }),
+    );
+    expect(
+      (
+        await f.b.send(
+          "/finance/imports/" + current.id + "/confirm",
+          "POST",
+          command({ fingerprint: current.fingerprint }),
+        )
+      ).status,
+    ).toBe(409);
+    expect(await db.financeExpense.count()).toBe(0);
+  });
+  it("downloads Uzbek templates, scoped codes and non-executable error exports", async () => {
+    const f = fixture,
+      w = await wallet(),
+      { readXlsx, sheetCells } = await import("./fixtures/read-xlsx"),
+      template = await f.a.send("/finance/imports/template?kind=EXPENSES");
+    expect(template.status).toBe(200);
+    const parts = await readXlsx(template.data);
+    expect(parts["xl/workbook.xml"]).toContain("Ma’lumotnoma");
+    expect(parts["xl/worksheets/sheet4.xml"]).toContain(w.code);
+    expect(parts["xl/worksheets/sheet1.xml"]).toContain("Yuborish");
+    const p = await preview(f.b, "EXPENSES", [
+      [
+        "=Synthetic text",
+        "Synthetic supplier",
+        "no amount",
+        w.code,
+        "",
+        "Yuborish",
+        "Synthetic invalid row",
+      ],
+    ]);
+    const errors = await f.b.send("/finance/imports/" + p.id + "/errors");
+    expect(errors.status).toBe(200);
+    const e = await readXlsx(errors.data);
+    expect(sheetCells(e["xl/worksheets/sheet1.xml"])).toHaveLength(2);
+    expect(e["xl/worksheets/sheet1.xml"]).not.toContain("<f>");
+  });
+  for (const kind of [
+    "SERVICES",
+    "WALLETS",
+    "BUDGETS",
+    "TRANSFERS",
+    "OPENINGS",
+  ] as const)
+    it(
+      "imports " + kind + " through its existing financial rules",
+      async () => {
+        const f = fixture,
+          w = await wallet(),
+          other = await desk(
+            f.a,
+            "/wallets",
+            command({
+              name: "Synthetic destination wallet",
+              kind: "CASH",
+              opening: "0",
+              date: stamp(f.today),
+            }),
+          ),
+          two = await db.financeWallet.findUnique({ where: { id: other.id } });
+        const rows = {
+          SERVICES: [
+            [
+              "IMPORT_TUITION",
+              "Synthetic import service",
+              "Synthetic service creation",
+            ],
+          ],
+          WALLETS: [
+            [
+              "Synthetic new wallet",
+              "Naqd",
+              "50",
+              "",
+              "Synthetic opening balance",
+            ],
+          ],
+          BUDGETS: [[f.month, "Supplies", "500", "Synthetic monthly budget"]],
+          TRANSFERS: [
+            [w.code, two.code, "50", "", "Synthetic internal transfer"],
+          ],
+          OPENINGS: [
+            [
+              f.students[0].studentNo,
+              "30",
+              "10",
+              "",
+              "Synthetic opening debt and advance",
+            ],
+          ],
+        }[kind];
+        const p = await preview(f.a, kind, rows);
+        expect(p.summary.errors, JSON.stringify(p.rows)).toBe(0);
+        await confirm(f.a, p);
+        if (kind === "SERVICES")
+          expect(
+            await db.financeService.count({
+              where: { code: "IMPORT_TUITION" },
+            }),
+          ).toBe(1);
+        if (kind === "WALLETS")
+          expect((await desk(f.a, "/overview?month=" + f.month)).balance).toBe(
+            "1000050.00",
+          );
+        if (kind === "BUDGETS") expect(await db.financeBudget.count()).toBe(1);
+        if (kind === "TRANSFERS")
+          expect((await desk(f.a, "/overview?month=" + f.month)).balance).toBe(
+            "1000000.00",
+          );
+        if (kind === "OPENINGS")
+          expect(
+            (await ok(f.a, "/accounts/" + f.students[0].id)).balance,
+          ).toEqual({ debt: "30.00", advance: "10.00" });
+      },
+    );
+  it("imports contracts, generates draft invoices and requests refunds without faking cash", async () => {
+    const f = fixture,
+      service = await ok(
+        f.a,
+        "/services",
+        command({ code: "IMP_TUITION", name: "Synthetic imported tuition" }),
+      );
+    await ok(
+      f.a,
+      "/tariffs",
+      command({ serviceId: service.id, amount: "100", startMonth: f.month }),
+    );
+    const c = await preview(f.a, "CONTRACTS", [
+      [
+        f.students[0].studentNo,
+        f.guardian.guardianNo,
+        f.year.name,
+        service.code,
+        f.month,
+        "5",
+        "Synthetic imported contract",
+      ],
+    ]);
+    expect(c.summary.errors, JSON.stringify(c.rows)).toBe(0);
+    await confirm(f.a, c);
+    const contract = await db.financeContract.findFirst(),
+      i = await preview(f.b, "INVOICES", [
+        [contract.number, f.month, "100", "Synthetic monthly invoice"],
+      ]);
+    expect(i.summary.errors, JSON.stringify(i.rows)).toBe(0);
+    await confirm(f.b, i);
+    const invoice = await db.financeInvoice.findFirst();
+    expect(invoice.status).toBe("DRAFT");
+    expect((await ok(f.a, "/accounts/" + f.students[0].id)).balance.debt).toBe(
+      "0.00",
+    );
+    const pay = await ok(f.b, "/payments", payment(f.students[0].id, "20")),
+      op = await db.financeOperation.findUnique({ where: { id: pay.id } }),
+      refund = await preview(f.b, "REFUNDS", [
+        [op.receiptNumber, "10", "Synthetic refund request"],
+      ]);
+    expect(refund.summary.errors, JSON.stringify(refund.rows)).toBe(0);
+    await confirm(f.b, refund);
+    expect(
+      await db.financeApproval.count({
+        where: { kind: "REFUND", status: "PENDING" },
+      }),
+    ).toBe(1);
+    expect(await db.financeOperation.count({ where: { kind: "REFUND" } })).toBe(
+      0,
+    );
+  });
+  it("imports tariffs and discounts as accountant approval requests", async () => {
+    const { f, service, contract } = await billing("100");
+    const tariff = await preview(f.b, "TARIFFS", [
+      [service.code, "1-11", "200", f.month, "", "Synthetic imported tariff"],
+    ]);
+    expect(tariff.summary.errors, JSON.stringify(tariff.rows)).toBe(0);
+    await confirm(f.b, tariff);
+    expect(
+      await db.financeApproval.count({
+        where: { kind: "TARIFF", status: "PENDING" },
+      }),
+    ).toBe(1);
+    const d = await preview(f.b, "DISCOUNTS", [
+      [
+        contract.number,
+        service.code,
+        "Foiz",
+        "10",
+        f.month,
+        f.month,
+        "Synthetic imported discount",
+      ],
+    ]);
+    expect(d.summary.errors, JSON.stringify(d.rows)).toBe(0);
+    await confirm(f.b, d);
+    expect(
+      await db.financeApproval.count({
+        where: { kind: "DISCOUNT", status: "PENDING" },
+      }),
+    ).toBe(1);
+    expect(await db.financeDiscount.count()).toBe(0);
+  });
+  it("requires current audit events inside savepoints and cannot reuse an old committed audit", async () => {
+    const f = fixture,
+      w = await wallet(),
+      budget = await desk(
+        f.a,
+        "/budgets",
+        command({
+          month: f.month,
+          category: "Synthetic audit category",
+          amount: "100",
+          version: 0,
+        }),
+      );
+    const { FinanceDesk } = require("../apps/api/dist/finance-desk"),
+      service = app.get(FinanceDesk),
+      record = service.record.bind(service);
+    let spy = vi
+      .spyOn(service, "record")
+      .mockImplementation((tx: any, r: any, kind: string, ...args: any[]) =>
+        kind === "BUDGET_SAVED"
+          ? Promise.resolve()
+          : record(tx, r, kind, ...args),
+      );
+    try {
+      expect(
+        (
+          await f.a.send(
+            "/finance/desk/budgets",
+            "POST",
+            command({
+              month: f.month,
+              category: "Synthetic audit category",
+              amount: "200",
+              version: 0,
+            }),
+          )
+        ).status,
+      ).not.toBe(201);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      (
+        await db.financeBudget.findUnique({ where: { id: budget.id } })
+      ).amount.toFixed(2),
+    ).toBe("100.00");
+    spy = vi
+      .spyOn(service, "record")
+      .mockImplementation((tx: any, r: any, kind: string, ...args: any[]) =>
+        kind === "EXPENSE_SAVED"
+          ? Promise.resolve()
+          : record(tx, r, kind, ...args),
+      );
+    try {
+      const p = await preview(f.b, "EXPENSES", [expenseRow(w)]);
+      expect(p.summary.errors).toBe(1);
+      expect(
+        (
+          await f.b.send(
+            "/finance/imports/" + p.id + "/confirm",
+            "POST",
+            command({ fingerprint: p.fingerprint }),
+          )
+        ).status,
+      ).toBe(400);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.financeExpense.count()).toBe(0);
+  });
+  it("blocks a bank transaction number shared by manual and imported payments", async () => {
+    const f = fixture,
+      w = await wallet("BANK");
+    await desk(f.b, "/payments", {
+      ...payment(f.students[0].id, "10"),
+      method: "BANK",
+      reference: "SYNTHETIC-BANK-001",
+      walletId: w.id,
+    });
+    const old = await preview(f.b, "PAYMENTS", [
+      [
+        f.students[0].studentNo,
+        "Synthetic parent",
+        "10",
+        "",
+        "Bank",
+        w.code,
+        "SYNTHETIC-BANK-001",
+        "",
+        "",
+        "Synthetic already paid",
+      ],
+    ]);
+    expect(old.summary.errors).toBe(1);
+    const fresh = await preview(f.b, "PAYMENTS", [
+      [
+        f.students[0].studentNo,
+        "Synthetic parent",
+        "10",
+        "",
+        "Bank",
+        w.code,
+        "SYNTHETIC-BANK-002",
+        "",
+        "",
+        "Synthetic new bank payment",
+      ],
+    ]);
+    expect(fresh.summary.errors).toBe(0);
+    await confirm(f.b, fresh);
+    expect(
+      (
+        await f.b.send("/finance/desk/payments", "POST", {
+          ...payment(f.students[0].id, "10"),
+          method: "BANK",
+          reference: "SYNTHETIC-BANK-002",
+          walletId: w.id,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      await db.financeOperation.count({ where: { kind: "PAYMENT" } }),
+    ).toBe(2);
+  });
+  it("does not create repeated pending requests when an approved import file is uploaded again", async () => {
+    const { f, service } = await billing("100"),
+      rows = [
+        [
+          service.code,
+          "1-11",
+          "200",
+          f.month,
+          "",
+          "Synthetic unchanged tariff proposal",
+        ],
+      ],
+      p = await preview(f.b, "TARIFFS", rows);
+    await confirm(f.b, p);
+    const again = await preview(f.b, "TARIFFS", rows);
+    expect(again.summary.duplicates).toBe(1);
+    await confirm(f.b, again);
+    expect(await db.financeApproval.count({ where: { kind: "TARIFF" } })).toBe(
+      1,
+    );
+  });
+  it("handles the supported 100-row batch atomically and rejects row 101", async () => {
+    const f = fixture,
+      w = await wallet(),
+      rows = Array.from({ length: 100 }, (_, i) => {
+        const row = expenseRow(w);
+        row[1] = "Synthetic supplier " + i;
+        return row;
+      });
+    const p = await preview(f.b, "EXPENSES", rows);
+    expect(
+      p.summary.errors,
+      JSON.stringify(p.rows.filter((x: any) => x.status === "ERROR")),
+    ).toBe(0);
+    expect(p.summary.new).toBe(100);
+    expect(await db.financeExpense.count()).toBe(0);
+    await confirm(f.b, p);
+    expect(await db.financeExpense.count()).toBe(100);
+    expect(
+      (await upload(f.b, "EXPENSES", [...rows, expenseRow(w)])).status,
+    ).toBe(400);
+  });
+});

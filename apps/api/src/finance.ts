@@ -1,3 +1,5 @@
+import {financeBankReference} from './finance-bank-reference';
+import {financeTransaction} from './finance-scope';
 import {overdueBalances} from './finance-overdue';
 import { contractView, approvalView, discountView, serviceView, policyView, permissionView, periodView } from './finance-views';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, Query, Req, Res, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
@@ -45,6 +47,7 @@ export class FinanceService {
     private readonly accountJobs = new Set<string>();
     constructor(private readonly db: Database) { }
     async transaction<T>(r: AuthRequest, work: (tx: Tx, a: Access) => Promise<T>, write = false, otherUserId?: string) {
+        const scoped=financeTransaction(r);if(scoped){const a=await this.access(scoped,r);if(write&&!a.write)throw new ForbiddenException();return work(scoped,a);}
         try {
             return await this.db.$transaction(async (tx) => {
                 if (otherUserId)
@@ -339,6 +342,7 @@ export class FinanceService {
                 }
             }
         }
+        if(walletId&&input.kind==='PAYMENT')await financeBankReference(tx,r.actor.schoolId,walletId,input.reference);
         const op = await tx.financeOperation.create({ data: { ...input, walletId, schoolId: r.actor.schoolId, actorId: r.actor.id, invoiceDelta: input.invoiceDelta ?? zero(), cashDelta: input.cashDelta ?? zero(), paidAt } });
         await this.record(tx, r, 'FINANCE_POSTED', op.id, op, undefined, reason);
         return op;

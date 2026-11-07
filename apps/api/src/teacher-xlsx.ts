@@ -1,3 +1,4 @@
+import {financeImports,financeKinds,financeVersion,financeSheets,FinanceImportKind} from "./finance-import-schema";
 import { ZipFile } from "yazl";
 import { worksheet, workbookStyles, workbookParts } from "./xlsx-workbook";
 import { fromBuffer, Entry } from "yauzl";
@@ -67,6 +68,7 @@ export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+
 export const ASSIGNMENT_HEADERS=["Sinf kodi","Fan kodi","O‘qituvchi kodi","Haftalik soat","Boshlanish sanasi","Tugash sanasi","Ikkinchi o‘qituvchi kodi","Ikkinchi o‘qituvchi soati"];
 export const EXAM_BANK_HEADERS=["Fan kodi","Sinf","Mavzu","Tur","Savol","A","B","C","D","E","F","To‘g‘ri javob","Qiyinlik","Ball","Tushuntirish"];
 type ImportKind =
+ | `finance-${Lowercase<FinanceImportKind>}`
  | "discipline-criteria"
  | "discipline-records"
  | "exam-questions"
@@ -83,6 +85,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind.startsWith("finance-")){const k=kind.slice(8).toUpperCase() as FinanceImportKind;if(!financeKinds.includes(k))throw Error("Unknown finance schema");return{headers:financeImports[k].headers,version:financeVersion(k)}}
   if(kind==='discipline-criteria')return {headers:["Nomi","Toifa","Ball","Ball turi","Og‘irlik","Kimga","Kim beradi","Izoh majburiy","Holat"],version:"maktabcrm:discipline-criteria:v1"};
   if(kind==='discipline-records')return {headers:["O‘quvchi kodi","Mezon kodi","Ball","Sana","Izoh"],version:"maktabcrm:discipline-records:v1"};
   if(kind==='exam-questions')return {headers:EXAM_BANK_HEADERS,version:"maktabcrm:exam-questions:v1"};
@@ -406,6 +409,7 @@ function xml(
   part: string,
   columns: number,
   consumeRow?: (row: Node) => void,
+  financeFormulas=false,
 ): Node {
   const parser = new SaxesParser({ xmlns: true });
   const expected = expectedXmlNamespace(part);
@@ -449,7 +453,7 @@ function xml(
       ++count > maxNodes ||
       stack.length >= 24 ||
       (tag.local === "definedName" && !filterName) ||
-      forbiddenXmlElements.has(tag.local) ||
+      (forbiddenXmlElements.has(tag.local)&&!(financeFormulas&&tag.local==="f"&&tag.uri===SS&&stack.length===4&&stack.every(x=>x.uri===SS)&&stack[0].name==="worksheet"&&stack[1].name==="sheetData"&&stack[2].name==="row"&&stack[3].name==="c")) ||
       (tag.local === "extLst" &&
         !(
           stack.length === 1 &&
@@ -730,7 +734,7 @@ const child = (node: Node, name: string) => {
   if (!found) throw Error("Structure");
   return found;
 };
-async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
+async function unpack(buffer: Buffer,financial=false): Promise<Map<string, Buffer>> {
   if (
     buffer.length > XLSX_LIMIT ||
     buffer.length < 22 ||
@@ -786,7 +790,7 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
             if (entry.fileComment) throw Error("Comment");
             if (
               ++count > 512 ||
-              !ALLOWED_PART.test(name) ||
+              !(ALLOWED_PART.test(name)||(financial&&name==="xl/worksheets/sheet4.xml")) ||
               parts.has(name) ||
               !/^([\w[\].-]+\/)*[\w[\].-]+$/.test(name) ||
               name.startsWith("/") ||
@@ -863,7 +867,7 @@ async function unpack(buffer: Buffer): Promise<Map<string, Buffer>> {
     );
   });
 }
-function rowCollector(shared: string[], columns: number, maxRows: number) {
+function rowCollector(shared: string[], columns: number, maxRows: number,financeNumbers?:readonly number[]) {
   let lastRow = 0,
     count = 0;
   const result: string[][] = [];
@@ -896,7 +900,12 @@ function rowCollector(shared: string[], columns: number, maxRows: number) {
         throw Error("Columns");
       seen.add(index);
       let value = "";
-      if (c.attrs.t === "inlineStr" && !c.children.length) {
+      if(c.children.some(x=>x.name==='f')){
+        const fs=c.children.filter(x=>x.name==='f');if(!financeNumbers?.includes(index)||fs.length!==1||Object.keys(fs[0].attrs).length||fs[0].children.length||!fs[0].text||fs[0].text.length>200||![undefined,'n'].includes(c.attrs.t)||c.children.some(x=>!['f','v'].includes(x.name)))throw Error('Unsafe financial formula');
+        value='='+fs[0].text;
+      } else if(financeNumbers!==undefined&&[undefined,'n'].includes(c.attrs.t)&&c.children.length===1&&c.children[0].name==='v'){
+        value=c.children[0].text;if(!/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d{1,2})?$/.test(value)||value.length>40)throw Error('Financial number');
+      } else if (c.attrs.t === "inlineStr" && !c.children.length) {
         value = "";
       } else if (c.attrs.t === "inlineStr") {
         const inline = child(c, "is");
@@ -968,10 +977,12 @@ export async function parseTeacherXlsx(
   kind: ImportKind = "teachers",
 ): Promise<string[][]> {
   const { headers, version } = schema(kind);
-  const parts = await unpack(buffer);
+  const financial=kind.startsWith("finance-")?kind.slice(8).toUpperCase() as FinanceImportKind:null;
+  const sheetNames=financial?financeSheets:["Yoriqnoma","Malumotlar","Namuna"];
+  const parts = await unpack(buffer,Boolean(financial));
   const parsed = new Map<string, Node>();
   for (const [name, data] of parts) {
-    if (!ALLOWED_PART.test(name)) throw Error("Unsupported part");
+    if (!ALLOWED_PART.test(name)&&!(financial&&name==="xl/worksheets/sheet4.xml")) throw Error("Unsupported part");
     // Defer worksheets until their named sheet, column and row limits are known.
     if (name.startsWith("xl/worksheets/")) continue;
     const node = xml(data, name, headers.length);
@@ -1013,7 +1024,7 @@ export async function parseTeacherXlsx(
       "/xl/workbook.xml",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
     ],
-    ...[1, 2, 3].map(
+    ...(financial?[1,2,3,4]:[1,2,3]).map(
       (i) =>
         [
           `/xl/worksheets/sheet${i}.xml`,
@@ -1096,7 +1107,7 @@ export async function parseTeacherXlsx(
   const book = get("xl/workbook.xml");
   if (book.name !== "workbook") throw Error("Workbook");
   const sheets = children(child(book, "sheets"), "sheet");
-  if (sheets.length !== 3) throw Error("Sheets");
+  if (sheets.length !== sheetNames.length) throw Error("Sheets");
   const sharedNode = parsed.get("xl/sharedStrings.xml");
   const shared = sharedNode
     ? children(sharedNode, "si").map((si) =>
@@ -1122,7 +1133,7 @@ export async function parseTeacherXlsx(
     const name = sheet.attrs.name,
       ref = refs.get(sheet.attrs.id);
     if (
-      !["Yoriqnoma", "Malumotlar", "Namuna"].includes(name) ||
+      !sheetNames.includes(name) ||
       data.has(name) ||
       (sheet.attrs.state && sheet.attrs.state !== "visible") ||
       !ref ||
@@ -1133,13 +1144,14 @@ export async function parseTeacherXlsx(
     )
       throw Error("Sheet");
     used.add(ref.target);
-    const columns = name === "Yoriqnoma" ? 1 : headers.length;
+    const columns = name === sheetNames[0] ? 1 : name===sheetNames[3]?4:headers.length;
     const maxRows =
-      name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : kind==="pupils" ? PUPIL_IMPORT_MAX_ROWS+1 : (kind==="classes"||kind==="staff") ? 501 : 5001) : 100;
-    const reader = rowCollector(shared, columns, maxRows);
+      financial ? (name===sheetNames[1]?101:name===sheetNames[3]?5001:100) : name === "Malumotlar" ? (kind.startsWith("schedule") ? 31 : kind==="pupils" ? PUPIL_IMPORT_MAX_ROWS+1 : (kind==="classes"||kind==="staff") ? 501 : 5001) : 100;
+    const financeNumbers=financial&&name===sheetNames[1]?financeImports[financial].numbers:undefined;
+    const reader = rowCollector(shared, columns, maxRows,financeNumbers);
     const bytes = parts.get(ref.target);
     if (!bytes) throw Error("Missing part");
-    const sheetNode = xml(bytes, ref.target, headers.length, reader.add);
+    const sheetNode = xml(bytes, ref.target, headers.length, reader.add,financeNumbers!==undefined);
     data.set(name, cells(sheetNode, shared, columns, maxRows, reader.result));
   }
   // An unreferenced permitted part is still scanned; hidden unsafe XML cannot
@@ -1148,8 +1160,8 @@ export async function parseTeacherXlsx(
     if (name.startsWith("xl/worksheets/") && !used.has(name))
       xml(bytes, name, headers.length);
 
-  if (data.get("Yoriqnoma")?.[0]?.[0] !== version) throw Error("Version");
-  const rows = data.get("Malumotlar")!;
+  if (data.get(sheetNames[0])?.[0]?.[0] !== version) throw Error("Version");
+  const rows = data.get(sheetNames[1])!;
   if (JSON.stringify(rows[0]) !== JSON.stringify(headers))
     throw Error("Headers");
   return rows.slice(1);

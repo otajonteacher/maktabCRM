@@ -1,3 +1,5 @@
+import { financeBankReference } from "./finance-bank-reference";
+import { financeTransaction } from "./finance-scope";
 import {
   Injectable,
   ForbiddenException,
@@ -93,6 +95,8 @@ export class FinanceDesk {
     work: (tx: Tx, a: DeskAccess) => Promise<T>,
     write = false,
   ) {
+    const scoped = financeTransaction(r);
+    if (scoped) return this.access(scoped, r).then((a) => work(scoped, a));
     return this.journal.transaction(
       r,
       async (tx) => {
@@ -119,6 +123,7 @@ export class FinanceDesk {
           "GRANT",
           "BUDGET",
           "SALARY",
+          "SALARY_RATE",
           "CALCULATE",
           "TRANSFER",
         ];
@@ -305,6 +310,7 @@ export class FinanceDesk {
         items.push({
           id: w.id,
           name: w.name,
+          code: w.code,
           kind: w.kind,
           currency: w.currency,
           ...(a.mode === "REQUESTOR"
@@ -575,6 +581,12 @@ export class FinanceDesk {
             "To‘lov hisobi tasdiqlangan so‘rovdagi hisobga mos bo‘lsin.",
             409,
           );
+        await financeBankReference(
+          tx,
+          r.actor.schoolId,
+          old.walletId,
+          b.reference,
+        );
         await this.spend(
           tx,
           r,
@@ -597,6 +609,112 @@ export class FinanceDesk {
       await this.record(tx, r, "EXPENSE_" + b.action, id, row, old, b.reason);
       return { id, status: row.status };
     });
+  }
+  async ratesForMonth(tx: Tx, r: AuthRequest, month: string) {
+    const all = await tx.financeSalaryRate.findMany({
+      where: { schoolId: r.actor.schoolId, month: { lte: monthDate(month) } },
+      orderBy: [{ month: "desc" }, { revision: "desc" }],
+      take: 10001,
+    });
+    cap(all, 10000);
+    const rates = new Map<string, (typeof all)[number]>();
+    for (const x of all) if (!rates.has(x.staffId)) rates.set(x.staffId, x);
+    return rates;
+  }
+  rate(r: AuthRequest, b: D.DeskSalaryRate) {
+    return this.command(r, "SALARY_RATE", b, async (tx, a) => {
+      this.manager(a);
+      await this.finance.openPeriod(tx, r, monthDate(b.month));
+      if (
+        !(await tx.staffProfile.count({
+          where: {
+            id: b.staffId,
+            schoolId: r.actor.schoolId,
+            active: true,
+            employmentStatus: { in: ["ACTIVE", "PROBATION"] },
+          },
+        }))
+      )
+        throw new NotFoundException();
+      const old = await tx.financeSalaryRate.findFirst({
+        where: {
+          schoolId: r.actor.schoolId,
+          staffId: b.staffId,
+          month: monthDate(b.month),
+        },
+        orderBy: { revision: "desc" },
+      });
+      if ((old?.revision ?? 0) !== b.revision)
+        fail("Stavka o‘zgargan. Qayta tekshiring.", 409);
+      const paid = await tx.financePayroll.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          month: { gte: monthDate(b.month) },
+          status: { in: ["PAID", "CLOSED"] },
+        },
+        select: { rows: true },
+        take: 1001,
+      });
+      cap(paid, 1000);
+      if (
+        paid.some((x) =>
+          (x.rows as unknown as { staffId: string }[]).some(
+            (y) => y.staffId === b.staffId,
+          ),
+        )
+      )
+        fail(
+          "To‘langan oylikka ta’sir qiluvchi stavka o‘zgartirilmaydi. Keyingi oydan belgilang.",
+          409,
+        );
+      const row = await tx.financeSalaryRate.create({
+        data: {
+          schoolId: r.actor.schoolId,
+          staffId: b.staffId,
+          month: monthDate(b.month),
+          base: money(b.base, true),
+          revision: b.revision + 1,
+          reason: b.reason,
+          createdById: r.actor.id,
+        },
+      });
+      await this.record(tx, r, "SALARY_RATE_SAVED", row.id, row, old, b.reason);
+      return { id: row.id, revision: row.revision };
+    });
+  }
+  async syncRates(tx: Tx, r: AuthRequest, month: string, reason: string) {
+    const rates = await this.ratesForMonth(tx, r, month),
+      staff = await this.eligibleStaff(tx, r, month);
+    const salaries = await tx.financeSalary.findMany({
+      where: { schoolId: r.actor.schoolId, month: monthDate(month) },
+      take: 1001,
+    });
+    cap(salaries, 1000);
+    for (const p of staff) {
+      const rate = rates.get(p.id),
+        old = salaries.find((x) => x.staffId === p.id);
+      if (!rate || (old && !old.sourceRateId) || old?.sourceRateId === rate.id)
+        continue;
+      if (old && old.deduction.gt(rate.base.add(old.extra)))
+        fail(
+          "Yangi stavka ushlanmadan kichik. Oylik tuzatmalarini tekshiring.",
+        );
+      const values = { base: rate.base, sourceRateId: rate.id, reason },
+        row = old
+          ? await tx.financeSalary.update({
+              where: { id: old.id, version: old.version },
+              data: { ...values, version: { increment: 1 } },
+            })
+          : await tx.financeSalary.create({
+              data: {
+                schoolId: r.actor.schoolId,
+                staffId: p.id,
+                month: monthDate(month),
+                ...values,
+              },
+            });
+      await this.record(tx, r, "SALARY_INHERITED", row.id, row, old, reason);
+    }
   }
   salary(r: AuthRequest, b: D.DeskSalary) {
     return this.command(r, "SALARY", b, async (tx, a) => {
@@ -635,6 +753,7 @@ export class FinanceDesk {
       if (money(b.deduction, true).gt(money(b.base, true).add(b.extra)))
         fail("Ushlanma asosiy va qo‘shimcha haqdan katta bo‘lmasin.");
       const values = {
+        sourceRateId: null,
         base: money(b.base, true),
         extra: money(b.extra, true),
         deduction: money(b.deduction, true),
@@ -701,6 +820,7 @@ export class FinanceDesk {
           old.version !== b.version)
       )
         fail("Davrni avval sabab bilan qayta oching.", 409);
+      await this.syncRates(tx, r, b.month, b.reason);
       const salaries = await tx.financeSalary.findMany({
         where: { schoolId: r.actor.schoolId, month: monthDate(b.month) },
         take: 1001,
@@ -842,8 +962,15 @@ export class FinanceDesk {
         month: old.month,
         id: { in: rows.map((x) => x.salaryId) },
       },
-      select: { id: true, version: true },
+      select: { id: true, version: true, sourceRateId: true, staffId: true },
     });
+    const rates = await this.ratesForMonth(tx, r, iso(old.month).slice(0, 7));
+    if (
+      salaries.some(
+        (s) => s.sourceRateId && rates.get(s.staffId)?.id !== s.sourceRateId,
+      )
+    )
+      fail("Doimiy stavka o‘zgargan. Hisobni qayta hisoblang.", 409);
     if (
       rows.some(
         (x) =>
@@ -903,6 +1030,12 @@ export class FinanceDesk {
           r,
           old.adviceIds,
           iso(old.month).slice(0, 7),
+        );
+        await financeBankReference(
+          tx,
+          r.actor.schoolId,
+          b.walletId!,
+          b.reference,
         );
         await this.spend(
           tx,
