@@ -1282,6 +1282,8 @@ model FinanceService {
   @@unique([id, schoolId])
 }
 model FinanceTariff {
+  grades Int[] @default([1,2,3,4,5,6,7,8,9,10,11])
+  endMonth DateTime? @db.Date
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   serviceId String @db.Uuid
@@ -1382,6 +1384,7 @@ model FinanceApproval {
   @@index([schoolId, status, createdAt])
 }
 model FinanceOperation {
+  walletId String? @db.Uuid
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   studentId String @db.Uuid
@@ -2159,4 +2162,127 @@ model KpiPayrollAdvice {
  @@unique([schoolId,requestKey])
  @@unique([cycleId,revision])
  @@unique([id,schoolId])
+}
+
+// Cash accounts and controlled operating expenses. School-scoped FKs live in SQL.
+model FinanceWallet {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ name String
+ kind String
+ currency String @default("UZS")
+ opening Decimal @default(0) @db.Decimal(14,2)
+ openingDate DateTime @db.Date
+ active Boolean @default(true)
+ version Int @default(0)
+ @@unique([id,schoolId])
+}
+model FinanceWalletGrant {
+ active Boolean @default(true)
+ version Int @default(0)
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ walletId String @db.Uuid
+ @@unique([schoolId,userId,walletId])
+}
+model FinanceCashEntry {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ walletId String @db.Uuid
+ amount Decimal @db.Decimal(14,2)
+ date DateTime @db.Date
+ kind String
+ sourceId String @db.Uuid
+ actorId String @db.Uuid
+ reason String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,kind,sourceId,walletId])
+ @@index([schoolId,date])
+}
+model FinanceBudget {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ month DateTime @db.Date
+ category String
+ amount Decimal @db.Decimal(14,2)
+ version Int @default(0)
+ @@unique([schoolId,month,category])
+}
+model FinanceExpense {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ number String
+ category String
+ recipient String
+ amount Decimal @db.Decimal(14,2)
+ walletId String @db.Uuid
+ date DateTime @db.Date
+ reason String
+ attachmentId String? @db.Uuid
+ status String @default("DRAFT")
+ decisionReason String @default("")
+ authorId String @db.Uuid
+ decidedById String? @db.Uuid
+ paidAt DateTime? @db.Date
+ reference String @default("")
+ version Int @default(0)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@unique([schoolId,number])
+ @@index([schoolId,date,status])
+}
+model FinanceSalary {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ staffId String @db.Uuid
+ month DateTime @db.Date
+ base Decimal @db.Decimal(14,2)
+ extra Decimal @default(0) @db.Decimal(14,2)
+ deduction Decimal @default(0) @db.Decimal(14,2)
+ reason String
+ version Int @default(0)
+ @@unique([schoolId,staffId,month])
+}
+model FinancePayroll {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ month DateTime @db.Date
+ rows Json
+ adviceIds String[] @db.Uuid
+ total Decimal @db.Decimal(14,2)
+ status String @default("DRAFT")
+ reason String
+ decisionReason String @default("")
+ authorId String @db.Uuid
+ decidedById String? @db.Uuid
+ walletId String? @db.Uuid
+ paidAt DateTime? @db.Date
+ reference String @default("")
+ version Int @default(0)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@unique([schoolId,month])
+}
+model FinanceAttachment {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ authorId String @db.Uuid
+ encrypted String
+ name String
+ mime String
+ bytes Int
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+}
+
+model FinanceDeskRequest {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ actorId String @db.Uuid
+ key String @db.Uuid
+ requestHash String
+ result Json
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,actorId,key])
 }

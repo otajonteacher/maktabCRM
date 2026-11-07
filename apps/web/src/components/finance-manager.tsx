@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import {FinanceStudio} from './finance-studio';
 import { ArrowDownToLine, ArrowUpRight, CheckCircle2, Clock, Plus, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { FinanceCommands } from '@/lib/finance-commands';
@@ -9,15 +10,18 @@ import { Dialog } from './student-controls';
 import { FinanceAction, FinanceEditor } from './finance-editor';
 const label = (s: string) => financeNames[s] || s;
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'Ma’lumot ochilmadi.';
-export const financeViews: {
-    id: FinanceView;
-    title: string;
-    description: string;
-}[] = [{ id: 'overview', title: 'Moliya holati', description: 'Tushum, qarz va avans — bir joyda' }, { id: 'accounts', title: 'Shartnomalar va hisoblar', description: 'O‘quvchi hisobi, to‘lanadigan oylar va oylik hisoblar' }, { id: 'payments', title: 'To‘lovlar', description: 'Qabul qilingan to‘lovlar, qoralamalar va kvitansiyalar' }, { id: 'tariffs', title: 'Tariflar va chegirmalar', description: 'Xizmat narxlari, to‘lov muddati va moliya vakolatlari' }, { id: 'approvals', title: 'Tasdiqlashlar', description: 'Direktor qarorlari va pul qaytarish so‘rovlari' }];
-export function FinanceMenu({ view, navigate }: {
+export const financeViews:{id:FinanceView;title:string;description:string}[]=[
+{id:'overview',title:'Moliya holati',description:'Balans, tushum va xarajatlar'},
+{id:'accounts',title:'Shartnomalar va hisoblar',description:'O‘quvchi shartnomalari va oylik hisoblar'},
+{id:'payments',title:'To‘lovlar',description:'Kirim, chiqim va qaytarishlar'},
+{id:'expenses',title:'Xarajatlar va ish haqi',description:'Budjet, xarajat so‘rovlari va ish haqi'},
+{id:'tariffs',title:'Tariflar va chegirmalar',description:'O‘quv xizmatlari va narxlar'},
+{id:'approvals',title:'Tasdiqlashlar',description:'Moliyaviy so‘rovlar va qarorlar'}];
+export function FinanceMenu({ view, navigate, allowed }: {
+    allowed?:FinanceView[];
     view: FinanceView;
     navigate: (view: FinanceView) => void;
-}) { return <div className="finance-menu">{financeViews.map(v => <button key={v.id} className={'nav-item ' + (v.id === view ? 'active' : '')} aria-current={v.id === view ? 'page' : undefined} onClick={() => navigate(v.id)}>{v.title}</button>)}</div>; }
+}) { return <div className="finance-menu">{financeViews.filter(v=>!allowed||allowed.includes(v.id)).map(v => <button key={v.id} className={'nav-item ' + (v.id === view ? 'active' : '')} aria-current={v.id === view ? 'page' : undefined} onClick={() => navigate(v.id)}>{v.title}</button>)}</div>; }
 async function download(path: string, name: string, body?: Record<string, unknown>) {
     let headers: Record<string, string> = {};
     if (body) {
@@ -35,7 +39,7 @@ async function download(path: string, name: string, body?: Record<string, unknow
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-export function FinanceManager({ view = 'overview', personal = false }: {
+function FinanceLegacy({ view = 'overview', personal = false }: {
     view?: FinanceView;
     personal?: boolean;
 }) {
@@ -206,3 +210,5 @@ export function FinanceManager({ view = 'overview', personal = false }: {
             }}/>}
  </div>;
 }
+
+export function FinanceManager({view='overview',personal=false}:{view?:FinanceView;personal?:boolean}){return personal?<FinanceLegacy view={view} personal/>:<FinanceStudio key={view} view={view}/>;}

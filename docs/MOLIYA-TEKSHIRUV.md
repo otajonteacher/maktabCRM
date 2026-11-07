@@ -1,62 +1,40 @@
-# Moliya implementatsiyasi va tekshiruv qaydi
+# Moliya: implementatsiya va tekshiruv dalillari
 
-Sana: 2026-10-17. Ushbu qayd lokal tekshiruv dalillaridir; production infratuzilmasi, bank yoki fiskal integratsiya ishlayotganini bildirmaydi.
+2026-11-07. Bu lokal tekshiruv qaydi; production deploy, bank/fiskal integratsiya yoki zaxira tiklash sinovi emas. Ekranlar: [18 ko‘rinish xaritasi](MOLIYA-DIZAYN.md). Ishlatish: [qo‘llanma](MOLIYA-QOLLANMA.md).
 
-## Tayyorlangan qism
+## Qamrov
 
-- Besh ichki menyu, moliyaviy hisobot, direktor/buxgalter/yordamchi kabineti va `financialAccess` asosidagi ota-ona ko‘rinishi.
-- Xizmat, shu oyda ham yangi versiyasi yaratiladigan tarif, shartnoma shartlari versiyalari va shartnomada aniq tanlangan to‘lanadigan oylar.
-- Bitta faol individual chegirma; hisob qatori yakunini 0,01 UZSgacha ROUND_HALF_UP bilan yaxlitlash; 100% bepul hisob.
-- Qoralama va chiqarilgan hisob; stale pricing/version tekshiruvi; to‘liq, qisman, muddati o‘tgan holatlar.
-- Tasdiqlangan/qoralama to‘lov, qo‘lda ko‘rib chiqiladigan taqsimlash, alohida qarz va avans; himoyalangan Unicode PDF kvitansiya.
-- Direktor tasdiqlaydigan chegirma, hisob tuzatishi, bekor qilish, qarshi yozuv va haqiqiy pul qaytarish. Qaytarish tasdig‘i hamda hujjat bilan bajarilishi alohida bosqichlar.
-- Soxta yangi tushum bo‘lmagan boshlang‘ich qoldiq; davr yopish/qayta ochish va yakuniy qoldiq nusxasi.
-- 50 tadan sahifalangan ro‘yxatlar va ayni sahifa uchun ruxsatli XLSX eksporti. Hisob tayyorlash/chiqarish APIlari bir amalda 100 tagacha yozuv bilan cheklangan.
+Oltita asosiy menyu, moliyaviy karta, kiritish va qaror shakllari, qarzdorlik hisoboti, bo‘sh/qidiruv/yuklanish/xatolik/huquq holatlari va mobil ekranlar. Avvalgi hisob, shartnoma, taqsimlash, qaytarish va ota-ona kabineti saqlanadi; yangi kassa/bank, haqiqiy xarajatlar, budjet va yopiladigan ish haqi jarayoni ularga ulanadi.
 
-## Xavfsizlik va hisob invariantlari
+Pul `NUMERIC`/Prisma `Decimal`, API summalari satr, brauzerdagi hisoblash namunalari `BigInt`. Audit va pul yozuvlari atomar. Yangi SQL cheklovlari maktabga tegishlilik, joriy sessiya/rol, o‘zgarmas pul tarixi, xarajat/ish haqi chiqimiga mos tasdiqlangan manba va muvozanatli ichki o‘tkazmani tekshiradi. Runtimega yangi jadvallar uchun minimal huquqlar ochiq belgilanadi; migrator vakolati berilmaydi.
 
-Pul `NUMERIC(14,2)` / Prisma `Decimal` bilan, API miqdorlari satr bilan yuritiladi. UI taqsimlash arifmetikasi butun kopekdagi `BigInt` orqali bajariladi. Pul va audit bitta tranzaksiyada. Mutatsiyalar joriy actor/session, securityVersion, rol, permission, maktab va tegishli o‘quvchini qayta tekshiradi; keyin oldingi idempotent natijani qaytarishi mumkin.
+## Bajarilgan avtomatik tekshiruvlar
 
-Bir xil actor/kalit/mazmun bir xil natija beradi. Boshqa mazmun rad etiladi. Javob noaniq bo‘lsa forma yangi pul amalini bloklaydi va ayni payload/kalitni qayta yuboradi. Bu holatda ham tizimdan chiqish tugmasi mavjud. Doimiy brauzer omboriga moliyaviy so‘rov yoki parol yozilmaydi.
+- Prisma klient generatsiyasi, API TypeScript build, web typecheck va Next.js production webpack build bajarildi.
+- Umumiy Vitest ishga tushirilishi: **46 fayl, 1084 test o‘tdi** (568,44 s). Shu paytdagi moliya testlari ham shu hisobda.
+- Oxirgi moliya tekshiruvi: **42 test o‘tdi**. Umumiy yugurishdan keyingi qo‘shimcha ikki test va ro‘yxat/eksport optimallashtirishlari shu yugurishda tekshirildi. Sonlar qo‘shib ko‘rsatilmaydi.
+- `git diff --check` bajarildi.
 
-SQL compound foreign keylar maktab/o‘quvchi bog‘lanishlarini saqlaydi. Noyob indekslar dublikat hisob, boshlang‘ich qoldiq, qarshi yozuv va bank/terminal reference’ni ushlaydi. Runtime pul/taqsimlash/tarif/shartnoma-versiyasi yozuvlarini UPDATE/DELETE qila olmaydi. Deferred constraint triggerlar qarzning hisoblar qoldig‘iga, avansning taqsimlanmagan manbalarga tengligini va manfiy qoldiq yo‘qligini tekshiradi. Zarur moliyaviy audit yo‘q bo‘lsa tranzaksiya commit bo‘lmaydi.
+Sinovlar faqat himoyalangan, alohida **localhost maktabcrm_test** bazasida sun’iy shaxslar bilan ishladi. Mavjud ilova bazasiga reset, seed yoki migratsiya bajarilmadi. Test faylining o‘zi ham runtime va migrator manzili/roli/mahalliy test bazasi nomini tekshiradi.
 
-Qaytarish bajarilishida joriy asl manba yana tekshiriladi. Tasdiqlangan ikki so‘rov ham qaytariladigan summadan oshib keta olmaydi. Hisobga to‘langan pul qaytarilsa tegishli qarz qayta ochiladi; hisobni kamaytirish alohida tasdiqdir.
+Moliyaviy holatlar: 10% chegirma, to‘liq/qisman to‘lov, ortiqcha avans, yaxlitlash va nol hisob; shartnoma/chegirma dublikati va eskirgan tarif; ikki raqobatlashuvchi to‘lov/qaytarish/xarajat; bir xil kalitni takrorlash; audit yo‘q bo‘lsa rollback; davr yopish va orqa sanani cheklash; hisoblar o‘tkazmasining umumiy tushum/sarfga qo‘shilmasligi; tasdiqning o‘zi pul chiqimi emasligi.
 
-Moliya uchun 20:00 cheklovi ishlatilmaydi. Muddati o‘tish Asia/Tashkent sanasi bilan aniqlanadi. Yopilgan oyga yoki keyingi yopiq oyning yakunini o‘zgartiradigan oldingi sanaga yozish bloklanadi.
+Ruxsatlar: anonim, CSRF, ortiqcha maydon, boshqa maktab/shaxs/hujjat; ota-onaning begona farzandi; faol xodimning faqat o‘z xarajati; kassirning aniq hisobi, eski umumiy permission orqali aylanib o‘ta olmasligi va grant olib tashlangach eski kvitansiya ham yopilishi; ish haqining faqat direktor/buxgalterga ochiqligi.
 
-Buxgalter yaratish funksiyasi qat’iy ACCOUNTANT rolini ishlatadi; login kichik harflarga keltiriladi, parol Argon2id, TOTP/sessiya himoyalari mavjud oqimda qoladi. Buxgalter bloklanganda sessiya/challenge’lar bekor qilinadi. Parol auditga yoki idempotent natijaga yozilmaydi; so‘rov mazmuni HMAC bilan taqqoslanadi.
+Ish haqi: barcha stavkalar mavjudligi, o‘zgargan stavkada eskirgan hisob rad etilishi, direktor tasdig‘i, haqiqiy to‘lovning bir marta yozilishi, yopish/qayta ochish ikkinchi chiqim yaratmasligi; faqat qabul qilingan amaldagi KPI summasi, eski/qayta ochilgan KPI rad etilishi, bitta tavsiyaning ikki oyda ishlatilmasligi.
 
-## Haqiqatan bajarilgan tekshiruvlar
+Fayllar va hisobot: sanitizatsiyalangan xususiy hujjat, haqiqiy tur va egasi, eski bog‘langan hujjatni tahrirda saqlash, huquqsiz olish/biriktirish; o‘zbekcha XLSX matni formula bo‘lib ketmasligi; to‘liq filtrlangan eksport, ish haqi qidiruvining eksportga mosligi; to‘lovchi ruxsati qaytarilganda avvalgi qarzdorlik eslatmasi ham inboxdan yashirilishi; eslatmani tayyorlash yubormasligi, yuborishda holat va ruxsat qayta tekshirilishi.
 
-| Tekshiruv | Natija |
-|---|---|
-| `npm test` | **408 ta alohida test**, 11 ketma-ket bosqich; yakunda hech biri skipped qolmagan |
-| Moliya APIlari | 25 ta real HTTP/PostgreSQL testi umumiy to‘plamga kiradi |
-| Aniq pul/sana/PDF/idempotent UI buyruqlari | 8 ta alohida unit testi umumiy to‘plamga kiradi |
-| Audit ko‘rinishi | 3 ta test, jumladan moliya permissionlari va shartnoma versiyasi |
-| Mavjud hajm sinovlari | 5 000 o‘qituvchi profili, 5 000 o‘quvchi, 5 000 guruh taqsimoti, 720 dars nusxasi; mavjud vaqt va tranzaksiya chegaralari saqlangan |
-| TypeScript | API build va web production build/typecheck o‘tgan; root `npm run typecheck` ham bajarilgan |
-| Next.js production build | `npm run build -w @maktabcrm/web -- --webpack` o‘tgan |
-| Standart Turbopack build | Ushbu cloud muhitida workerning port ochishi `EPERM` bilan bloklangan; o‘tdi deb ko‘rsatilmaydi. Repozitoriy default build buyrug‘i almashtirilmagan |
-| `npm audit --audit-level=high` | Info/low/moderate/high/critical: **0**; paket o‘rnatilmagan yoki yangilanmagan |
-| `git diff --check` | Whitespace xatosi yo‘q |
-| Test baza to‘sig‘i | Ikkita noto‘g‘ri/mos kelmagan baza konfiguratsiyasi ilova importi va SQLdan oldin rad etilgan |
+## Brauzer tekshiruvi
 
-API sinovlari anonim/noto‘g‘ri rol, ota-ona yozuvi, begona farzand/maktab IDsi, CSRF, ortiqcha maydon, noto‘g‘ri summa, permission olib tashlanishi, MFAgacha sessiya yo‘qligi, PDF/eksport qamrovi, auditda sir yo‘qligi, bir xil va raqobatlashuvchi to‘lovlar, qaytarishlar, audit rollbacki, SQL mutatsiyasi rad etilishi, yopiq davr, shartnoma/chegirma dublikati va stale narxni qamraydi. Juda kichik summa va 100% bepul hisob real invoice chiqarish oqimida ham tekshirilgan.
+Chromiumda production buildning haqiqiy React sahifalari **sun’iy API javoblari** bilan tekshirildi. Bu UI tekshiruvi real bank yoki production bazasi sinovi deb ko‘rsatilmaydi. 01–18 ko‘rinishlar, ichki tablar, 1920 / 1366 / 1093 / 911 / 768 / 390 px kengliklar tekshirildi; hujjatning gorizontal kengayishi va JavaScript runtime xatosi kuzatilmadi. Telefonda keng ma’lumot jadvallari o‘z konteynerida aylantiriladi, pul ro‘yxati esa ixcham ko‘rinishga o‘tadi. Planshetda finance menyusi yig‘iladi, tugma matni harfma-harf siqilmaydi.
 
-## Haqiqiy brauzer tekshiruvi
+Brauzerda shakl buyruqlari ham tekshirildi: shartnoma tanlovlari, aniq to‘lov taqsimoti va javob uzilganda forma bloklanishi; qayta urinish bir xil kalit va bir xil mazmunni yubordi. Xarajat/ish haqi, shartnoma/hisob va kirim/chiqim/qaytarish tablari ketma-ket almashtirildi. Eski javob faqat o‘z sahifa/tab/filtr kalitida ko‘rsatiladi.
 
-Chromiumda 1440 px kompyuter va 390 px telefon ko‘rinishi sun’iy lokal test bazasi bilan tekshirildi. Xizmat/tarif yaratish, shartnomada to‘lovchi va oy tanlash, qoralama/chiqarilgan hisob, tasdiqlangan to‘lov va taqsimlash, direktor qarori, hujjatli qaytarish, himoyalangan PDF olish, buxgalter va ota-ona qamrovi o‘tgan. Sahifa/telefon dialogida gorizontal overflow va JavaScript runtime xatosi kuzatilmagan.
+## Migratsiya va ishga tushirish
 
-To‘lov commit bo‘lgach javob ataylab uzilgan: forma bloklangan, ayni so‘rov qayta yuborilgach faqat bitta to‘lov qolgan. Alohida, API javoblari brauzerda taqlid qilingan sinovda noaniq natija paytida tizimdan chiqish tugmasi faol qolishi va login sahifasiga chiqishi tekshirilgan. Ushbu oxirgi sinov real autentifikatsiya sinovi deb hisoblanmaydi; real auth/sessiya himoyalari umumiy API testlarida tekshirilgan.
+Yangi migratsiya: `202611070002_finance_desk`. Mavjud moliyaviy yozuvlar va o‘quvchilar tarixi saqlanadi. Eski to‘lovlarda yangi hisob maydoni bo‘sh qoladi; ular dashboardda “hisob biriktirilmagan” deb aniq ko‘rsatiladi. Yangi jadvallar haqiqiy ma’lumot kiritilmaguncha bo‘sh.
 
-Brauzerda ro‘yxat turini almashtirganda eski javob noto‘g‘ri jadvalda render bo‘lishi topilib tuzatildi: natija uning query kalitiga mos bo‘lsagina ko‘rsatiladi. Keyin oqimlar qayta tekshirilgan.
+Merge’dan keyin: `npm ci`, `npm run db:generate`, `npm run db:migrate`, so‘ng ishlab chiqishda `npm run dev`; productionda odatdagi build/restart. `db push` SQL trigger/FK/audit himoyalarining o‘rnini bosmaydi. PDF uchun API bilan birga `apps/api/resources/fonts` ham saqlanadi. Hujjat sanitizatsiyasi amaldagi PDF/rasm utilitalaridan foydalanadi.
 
-## Migratsiya va qamrov chegaralari
-
-`202610170001_finance` qo‘shimcha migratsiya. Mavjud o‘quvchi/sinf/jurnal ma’lumotini ommaviy qayta yozmaydi. Testlarning reset/migratsiyalari **faqat maktabcrm_test** bazasida bajarilgan; asosiy ilova bazasiga migratsiya/reset qilinmagan.
-
-Merge’dan keyin `npm run db:generate`, `npm run db:migrate`, so‘ng `npm run dev` bajariladi. SQL trigger/FKlar migratsiyaning muhim qismi; ularni chetlab o‘tuvchi `db push` yoki runtimega migrator huquqi berish qo‘llanmaydi. O‘rnatilgan ilovada API resurslari bilan birga litsenziyalangan `apps/api/resources/fonts` papkasi ham bo‘lishi kerak.
-
-Imzolangan shartnoma fayli yuklash, Click/Payme, avtomatik bank operatsiyasi, fiskal chek, tashqi buxgalteriya integratsiyasi va production backup/tiklash ushbu ishda tayyor yoki tekshirilgan deb ko‘rsatilmaydi. Raqamli shartnoma shartlari/versiyalari saqlanadi. Qo‘llanma: [MOLIYA-QOLLANMA.md](MOLIYA-QOLLANMA.md).
+Cheklovlar: bir maktab/UZS; yakuniy tasdiq direktor vakolatida, ustma-ust chegirma berilmaydi. Bank orqali pulni avtomatik yuborish, Click/Payme, fiskal chek, imzolangan shartnoma fayli yoki ko‘p valyutali konsolidatsiya qo‘shilgani da’vo qilinmaydi. Kabinetga qarzdorlik eslatmasi tashqi SMS/Telegram emas. Productionga joylash va zaxira nusxasi infratuzilmasi ushbu lokal tekshiruvga kirmaydi.
