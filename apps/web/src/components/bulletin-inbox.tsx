@@ -76,7 +76,16 @@ export function BulletinInbox() {
     setBusy(true);
     try {
       if (id) await send("/bulletin/inbox/" + id + "/ack", {});
-      else await send("/bulletin/inbox/read-all", {});
+      else {
+        let more = true;
+        while (more) {
+          const result = await send<{ hasNext: boolean }>(
+            "/bulletin/inbox/read-all",
+            {},
+          );
+          more = result.hasNext;
+        }
+      }
       changed();
     } catch (e) {
       setError(textError(e));

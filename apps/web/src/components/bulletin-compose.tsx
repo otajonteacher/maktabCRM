@@ -800,6 +800,7 @@ export function Compose({
                     <small>Kabinet · Xabarlar</small>
                     <div className={s.bubble}>
                       <Badge category={draft.category} />
+                      {draft.title && <strong>{draft.title}</strong>}
                       <p>
                         {first?.body ??
                           (draft.body || "Matnni yozing va oldindan ko‘ring.")}
@@ -809,7 +810,8 @@ export function Compose({
                   <div className={s.phone}>
                     <small>SMS · Maktab</small>
                     <div className={s.bubble}>
-                      {first?.body ?? (draft.body || "SMS ko‘rinishi")}
+                      {(draft.title ? draft.title + "\n" : "") +
+                        (first?.body ?? (draft.body || "SMS ko‘rinishi"))}
                     </div>
                   </div>
                 </div>

@@ -1778,3 +1778,59 @@ it("applies current preferences to legacy sources and scheduled cabinet delivery
     await fixtures.$queryRaw`SELECT bulletin_preference_allowed(${"school"},${f.users.PARENT.id}::uuid,'ATTENDANCE','SMS',false) AS value`;
   expect(allowed.value).toBe(false);
 });
+
+it("continues bulk reads beyond the first 500 entries without acknowledging announcements", async () => {
+  const f = fixture;
+  await fixtures.communication.createMany({
+    data: Array.from({ length: 501 }, () => ({
+      id: randomUUID(),
+      schoolId: "school",
+      requestKey: randomUUID(),
+      kind: "MESSAGE",
+      channel: "PLATFORM",
+      title: "Synthetic bulk-read fixture",
+      body: "Synthetic private bulletin history.",
+      audience: {
+        type: "SELECTED",
+        profileKind: "GUARDIAN",
+        ids: [f.guardian.id],
+      },
+      status: "PUBLISHED",
+      publishAt: new Date(),
+      createdById: f.users.DIRECTOR.id,
+    })),
+  });
+  const messages = await fixtures.communication.findMany({
+    where: { schoolId: "school", title: "Synthetic bulk-read fixture" },
+    select: { id: true },
+  });
+  await fixtures.communicationRecipient.createMany({
+    data: messages.map((m) => ({
+      schoolId: "school",
+      communicationId: m.id,
+      recipientKey: "GUARDIAN:" + f.guardian.id,
+      profileKind: "GUARDIAN",
+      profileId: f.guardian.id,
+      userId: f.users.PARENT.id,
+      studentIds: [f.students[0].id],
+    })),
+  });
+  const first = await f.parent.send("/bulletin/inbox/read-all", "POST", {});
+  expect(first.status, JSON.stringify(first.data)).toBe(201);
+  expect(first.data.marked).toBe(500);
+  expect(first.data.hasNext).toBe(true);
+  const second = await f.parent.send("/bulletin/inbox/read-all", "POST", {});
+  expect(second.status, JSON.stringify(second.data)).toBe(201);
+  expect(second.data.marked).toBe(1);
+  expect(second.data.hasNext).toBe(false);
+  expect(
+    await fixtures.communicationRecipient.count({
+      where: { userId: f.users.PARENT.id, readAt: null },
+    }),
+  ).toBe(0);
+  expect(
+    await fixtures.communicationRecipient.count({
+      where: { userId: f.users.PARENT.id, acknowledgedAt: { not: null } },
+    }),
+  ).toBe(0);
+}, 60000);

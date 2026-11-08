@@ -14,7 +14,7 @@ export class BulletinInbox {
     readonly core: BulletinCore,
     readonly legacy: CommunicationsService,
   ) {}
-  async data(r: AuthRequest, q: BulletinInboxQuery) {
+  async data(r: AuthRequest, q: BulletinInboxQuery, unreadOnly = false) {
     const inbox = await this.legacy.inbox(
       r,
       Object.assign(new CommunityQuery(), {
@@ -26,6 +26,7 @@ export class BulletinInbox {
               ? "ANNOUNCEMENT"
               : undefined,
       }),
+      unreadOnly,
     );
     return this.core.run(r, async (tx) => {
       const receipts = await tx.communicationRecipient.findMany({
@@ -132,7 +133,8 @@ export class BulletinInbox {
     for (let n = 0; n < 20; n++) {
       const d = await this.data(
         r,
-        Object.assign(new BulletinInboxQuery(), { page: n + 1 }),
+        Object.assign(new BulletinInboxQuery(), { page: 1 }),
+        true,
       );
       for (const p of d.items as any[])
         if (!p.readAt) {
