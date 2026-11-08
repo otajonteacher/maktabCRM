@@ -2290,6 +2290,65 @@ model FinanceDeskRequest {
  @@unique([schoolId,actorId,key])
 }
 
+// Reporting metadata and encrypted, private report artifacts. Compound FKs,
+// owner RLS, immutable archives and transaction audit guards live in SQL.
+model ReportArchive {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ queryHash String
+ scopeHash String
+ sourceHash String
+ query Json
+ encrypted String
+ revision Int
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@unique([schoolId,ownerId,queryHash,scopeHash,revision])
+}
+model ReportSaved {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ title String
+ query Json
+ masked Boolean @default(true)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@index([schoolId,ownerId,createdAt])
+}
+model ReportShare {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ savedId String @db.Uuid
+ recipientId String @db.Uuid
+ tokenHash String
+ expiresAt DateTime @db.Timestamptz(3)
+ revokedAt DateTime? @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@index([schoolId,recipientId,expiresAt])
+}
+model ReportExportJob {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ actorId String @db.Uuid
+ sessionId String @db.Uuid
+ securityVersion Int
+ scopeHash String
+ query Json
+ format String
+ masked Boolean
+ status String @default("PENDING")
+ encrypted String?
+ failure String?
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ expiresAt DateTime @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@index([schoolId,actorId,createdAt])
+}
+
 model FinanceSalaryRate {
  id String @id @default(uuid()) @db.Uuid
  schoolId String

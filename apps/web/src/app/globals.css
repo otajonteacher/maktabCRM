@@ -821,3 +821,6 @@ a.metric small{padding-right:18px}
  .finance-layout .menu-button{display:inline-flex}
  .finance-layout .content{padding:22px 16px}
 }
+
+/* Reports use the approved compact 27-view workspace. */
+.content.reports-content{max-width:none;background:#f4f6fb;min-height:calc(100vh - 70px)}

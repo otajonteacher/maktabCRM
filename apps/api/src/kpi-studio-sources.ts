@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { ReportsService } from "./reports";
+import { journalIsDue, journalIsTimely } from './journal-completion-rules';
 import { ReportQuery } from "./reports-dto";
 import { CommunityTx, fail } from "./community-core";
 import { dateOnly, schoolToday } from "./student-rules";
@@ -237,19 +238,8 @@ export class KpiStudioSources {
     const mean = (v: number[]) =>
       v.length ? kpiRound(v.reduce((s, n) => s + n, 0) / v.length) : null;
     if (criterion.source === "JOURNAL") {
-      const due = rows.filter(
-          (l) =>
-            l.completedAt ||
-            nextDate(nextDate(nextDate(l.date))) < schoolToday(),
-        ),
-        timely = due.filter(
-          (l) =>
-            l.topic?.trim() &&
-            l.completedAt &&
-            l.participants > 0 &&
-            schoolClock(l.completedAt).date <=
-              nextDate(nextDate(nextDate(l.date))),
-        );
+      const due = rows.filter(l => journalIsDue(l, schoolToday())),
+        timely = due.filter(journalIsTimely);
       return {
         value: due.length ? kpiRound((timely.length / due.length) * 100) : null,
         count: due.length,

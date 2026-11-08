@@ -50,7 +50,7 @@ beforeAll(async () => {
     app = await createApp();
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();
-    for (const [module, name] of [['level-groups','LevelGroupService'],['pupil-import','PupilImportService'],['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
+    for (const [module, name] of [['attendance-worker','AttendanceWorker'],['sms-dispatcher','SmsDispatcher'],['report-studio','ReportStudio'],['staff-notifications','StaffNotificationWorker'],['kpi-studio-worker','KpiStudioWorker'],['level-groups','LevelGroupService'],['pupil-import','PupilImportService'],['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']])
         app.get(require('../apps/api/dist/' + module)[name]).onModuleDestroy();
 });
 beforeEach(async () => {
@@ -759,4 +759,154 @@ describe('catalog imports: protected subject and room XLSX workflow',()=>{
  it('previews all 5000 rows in pages and commits their collision-safe codes within the transaction budget',async()=>{
   const f=fixture,j=await uploadCatalog('subjects',Array.from({length:5000},(_,i)=>['Fizika '+String(i+1).padStart(5,'0'),'faol']));expect(j.status,JSON.stringify(j.data)).toBe(201);expect(j.data).toMatchObject({fresh:5000,total:5000,errors:0});const p=await f.a.send(root()+'/'+j.data.id+'?page=200');expect(p.data.rows).toHaveLength(25);expect(p.data.rows.at(-1).row).toBe(5001);const saved=await f.a.send(root()+'/'+j.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.subject.count()).toBe(5001);expect(await db.auditEvent.count({where:{entityId:j.data.id,action:'CATALOG_IMPORT_COMMITTED'}})).toBe(1);
  },30000);
+});
+
+const studioQuery=(section:string,tab:string,extra:Record<string,unknown>={})=>({...rq(section),tab,...extra});
+async function studio(section:string,tab:string,extra:Record<string,unknown>={},who=fixture.a){const r=await who.send('/reports/studio/data?'+new URLSearchParams(studioQuery(section,tab,extra) as Record<string,string>));expect(r.status,JSON.stringify(r.data)).toBe(200);return r.data;}
+const studioMetric=(data:any,id:string)=>data.metrics.find((m:any)=>m.id===id)?.value;
+describe('report studio: 27 tabs, source consistency and private artifacts',()=>{
+ it('serves every requested tab from real scoped sources and keeps legacy reports intact',async()=>{
+  const f=fixture;await seedJournal();expect((await f.a.send('/journal/policies','POST',policy())).status).toBe(201);
+  const tabs={students:['overview','classes','movements','groups','parents'],attendance:['today','classes','students','problems'],grades:['matrix','ledger','exams','ranking','risk','card'],lessons:['completion','held','workload','quality','rooms'],finance:['income','debt','accrual','discounts','expenses','payroll','balance']};
+  for(const [section,names]of Object.entries(tabs))for(const tab of names){const d=await studio(section,tab);expect(d).toMatchObject({section,tab,canExport:true});expect(d.tabs.map((t:any)=>t.id)).toEqual(names);expect(d.panels.length).toBeGreaterThan(0);expect(JSON.stringify(d)).not.toContain('Synthetic private attendance note');}
+  expect(studioMetric(await studio('students','overview'),'pupils')).toBe(3);
+  const matrix=await studio('grades','matrix');expect(matrix.panels.find((p:any)=>p.id==='matrix').rows.find((p:any)=>p.classCode===f.classes[0].code).s0).toBe(80);
+  expect(metric(await report('students'),'Davrda qatnashgan o‘quvchilar')).toBe(3);
+  const priorStart=new Date(f.year.startDate),priorEnd=new Date(f.year.endDate);priorStart.setUTCFullYear(priorStart.getUTCFullYear()-1);priorEnd.setUTCFullYear(priorEnd.getUTCFullYear()-1);
+  const priorYear=await fixtures.academicYear.create({data:{schoolId:'school',name:'Synthetic previous report year',startDate:priorStart,endDate:priorEnd,status:'DRAFT'}}),priorClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:priorYear.id,code:f.classes[0].code,grade:8,label:'A',capacity:30,shift:'MORNING'}});await fixtures.classEnrollment.create({data:{schoolId:'school',studentId:f.students[0].id,classId:priorClass.id,startDate:priorStart,endDate:add(day(priorEnd),1)}});await fixtures.academicYear.update({where:{id:priorYear.id},data:{status:'CLOSED'}});
+  const comparison=await studio('students','overview',{compare:'year'});expect(comparison.comparison).toMatchObject({from:day(priorStart),to:day(priorEnd)});expect(comparison.metrics.find((m:any)=>m.id==='pupils').delta).toBe(200);
+ });
+ it('denies anonymous, overposted and cross-page requests and preserves scoped homeroom and personal views',async()=>{
+  const f=fixture;await seedJournal();
+  const anon=new Agent();expect((await anon.send('/reports/studio/data?section=students&tab=overview')).status).toBe(401);
+  expect((await f.a.send('/reports/studio/data?'+new URLSearchParams(studioQuery('students','income') as any))).status).toBe(400);
+  expect((await f.a.send('/reports/studio/data?section=students&tab=overview&schoolId=school')).status).toBe(400);
+  expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('students','overview')as any))).status).toBe(403);
+  await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:f.teacher.id}});
+  const own=await studio('students','overview',{},f.teacherAgent);expect(studioMetric(own,'pupils')).toBe(2);expect(JSON.stringify(own)).not.toContain(f.students[2].studentNo);
+  expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('students','overview',{classId:f.classes[1].id})as any))).status).toBe(404);
+  expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('lessons','rooms')as any))).status).toBe(403);
+  for(const who of[f.parent,f.student]){const card=await studio('grades','card',{},who);expect(card.tabs.map((t:any)=>t.id)).toEqual(['card']);expect(JSON.stringify(card)).not.toContain(f.students[1].studentNo);expect((await who.send('/reports/studio/data?'+new URLSearchParams(studioQuery('grades','matrix')as any))).status).toBe(403);expect((await who.send('/reports/studio/data?'+new URLSearchParams(studioQuery('grades','card',{studentId:f.students[1].id})as any))).status).toBe(404);}
+ });
+ it('freezes closed periods, detects corrections and creates audited immutable replacement versions',async()=>{
+  const f=fixture;await fixtures.term.update({where:{id:f.term.id},data:{status:'CLOSED'}});
+  const q=studioQuery('students','overview',{termId:f.term.id}),first=await studio('students','overview',{termId:f.term.id});expect(first.period).toMatchObject({closed:true,frozen:true,stale:false,revision:1});
+  const before=first.panels.find((p:any)=>p.id==='pupils').rows[0].name;
+  const id=first.panels.find((p:any)=>p.id==='pupils').rows[0].id;await fixtures.student.update({where:{id},data:{firstName:'Synthetic corrected report pupil'}});
+  const stale=await studio('students','overview',{termId:f.term.id});expect(stale.period.stale).toBe(true);expect(stale.panels.find((p:any)=>p.id==='pupils').rows[0].name).toBe(before);
+  const updated=await f.a.send('/reports/studio/recalculate','POST',{...q,reason:'Synthetic authorized correction'});expect(updated.status,JSON.stringify(updated.data)).toBe(201);expect(updated.data.period).toMatchObject({revision:2,stale:false});
+  const archives=await fixtures.reportArchive.findMany();expect(archives).toHaveLength(2);expect(archives.every((x:any)=>!x.encrypted.includes(before))).toBe(true);expect(await db.auditEvent.count({where:{action:'REPORT_RECALCULATED'}})).toBe(1);
+  await expect(db.reportArchive.update({where:{id:archives[0].id},data:{encrypted:'tampered'}})).rejects.toThrow();
+ });
+ it('exports every applied row with opt-in contact visibility, safe text cells and an atomic audit',async()=>{
+  const f=fixture;await fixtures.guardian.update({where:{id:f.guardian.id},data:{phone:'+998901234567'}});
+  const q={...studioQuery('students','parents'),format:'xlsx',background:false};
+  const masked=await f.a.send('/reports/studio/export','POST',{...q,masked:true});expect(masked.status,JSON.stringify(masked.data)).toBe(201);const hidden=Object.values(await readXlsx(masked.data)).join('\n');expect(hidden).not.toContain('+998901234567');
+  const plain=await f.a.send('/reports/studio/export','POST',{...q,masked:false});expect(plain.status,JSON.stringify(plain.data)).toBe(201);expect(Object.values(await readXlsx(plain.data)).join('\n')).toContain('+998901234567');
+  expect((await f.a.send('/reports/studio/export','POST',{...q,masked:true},{'x-csrf-token':'bad'})).status).toBe(403);
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT synthetic_report_studio_audit CHECK (action<>'REPORT_EXPORTED') NOT VALID`);
+  try{expect((await f.a.send('/reports/studio/export','POST',{...q,masked:true})).status).toBe(500);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT synthetic_report_studio_audit');}
+  const pdf=await f.a.send('/reports/studio/export','POST',{...q,format:'pdf',masked:true});expect(pdf.status).toBe(201);expect(pdf.data.subarray(0,5).toString()).toBe('%PDF-');
+  expect(await db.auditEvent.count({where:{action:'REPORT_EXPORTED',actorId:f.users.DIRECTOR.id}})).toBe(3);
+ });
+ it('saves and shares query definitions only with the selected authenticated recipient and honors revocation',async()=>{
+  const f=fixture;await fixtures.journalPermission.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,canRead:true,canExport:true}});
+  const saved=await f.a.send('/reports/studio/saved','POST',{...studioQuery('students','classes'),title:'Synthetic compact report',masked:true});expect(saved.status,JSON.stringify(saved.data)).toBe(201);
+  const share=await f.a.send('/reports/studio/saved/'+saved.data.id+'/share','POST',{recipientIds:[f.users.ASSISTANT.id],hours:1});expect(share.status,JSON.stringify(share.data)).toBe(201);const link=share.data.links[0],secret=link.path.split('#share=')[1].split('.');
+  expect((await f.assistant.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{})).status).toBe(404);
+  expect((await f.teacherAgent.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{shareId:secret[0],token:secret[1]})).status).toBe(404);
+  const opened=await f.assistant.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{shareId:secret[0],token:secret[1]});expect(opened.status,JSON.stringify(opened.data)).toBe(201);expect(opened.data.shared).toBe(true);
+  expect((await f.a.send('/reports/studio/shares/'+link.id+'/revoke','POST',{})).status).toBe(201);
+  expect((await f.assistant.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{shareId:secret[0],token:secret[1]})).status).toBe(404);
+  const stored=await fixtures.reportShare.findUnique({where:{id:link.id}});expect(stored.tokenHash).not.toBe(secret[1]);expect(JSON.stringify(await db.auditEvent.findMany({where:{action:'REPORT_SHARED'},select:{action:true,after:true}}))).not.toContain(secret[1]);
+ });
+ it('persists encrypted background exports, rechecks ownership and refuses revoked permissions',async()=>{
+  const f=fixture;const queued=await f.a.send('/reports/studio/export','POST',{...studioQuery('students','classes'),format:'xlsx',masked:true,background:true});expect(queued.status,JSON.stringify(queued.data)).toBe(202);
+  expect((await f.teacherAgent.send('/reports/studio/exports/'+queued.data.id)).status).toBe(404);
+  await app.get(require('../apps/api/dist/report-studio').ReportStudio).tick();
+  expect((await f.a.send('/reports/studio/exports/'+queued.data.id)).data.status).toBe('READY');
+  const file=await f.a.send('/reports/studio/exports/'+queued.data.id+'/file');expect(file.status,JSON.stringify(file.data)).toBe(200);expect((await readXlsx(file.data))['xl/workbook.xml']).toBeTruthy();
+  const stored=await fixtures.reportExportJob.findUnique({where:{id:queued.data.id}});expect(stored.encrypted).not.toContain('Synthetic');
+  const restored=await f.a.send('/reports/studio/exports');expect(restored.status).toBe(200);expect(restored.data.items.map((j:any)=>j.id)).toContain(queued.data.id);expect((await f.teacherAgent.send('/reports/studio/exports')).data.items).toEqual([]);
+  await fixtures.journalPermission.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,canRead:true,canExport:true}});
+  const other=await f.assistant.send('/reports/studio/export','POST',{...studioQuery('students','classes'),format:'pdf',masked:true,background:true});expect(other.status).toBe(202);
+  await fixtures.journalPermission.update({where:{userId:f.users.ASSISTANT.id},data:{canExport:false}});
+  await app.get(require('../apps/api/dist/report-studio').ReportStudio).tick();
+  expect((await f.assistant.send('/reports/studio/exports/'+other.data.id+'/file')).status).toBe(403);
+  expect((await fixtures.reportExportJob.findUnique({where:{id:other.data.id}})).status).toBe('FAILED');
+ });
+ it('limits cashiers to assigned-wallet income and keeps debt, expense and salary locked',async()=>{
+  const f=fixture;await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'REPORT-CASHIER',lastName:'Synthetic',firstName:'Cashier',kind:'STAFF',staffType:'CASHIER',position:'Cashier',startDate:f.start}});
+  const wallet=await fixtures.financeWallet.create({data:{schoolId:'school',name:'Synthetic assigned till',kind:'CASH',opening:'0',openingDate:f.start}}),hidden=await fixtures.financeWallet.create({data:{schoolId:'school',name:'Synthetic hidden till',kind:'CASH',opening:'0',openingDate:f.start}});
+  await fixtures.financeWalletGrant.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,walletId:wallet.id}});
+  const c=await f.assistant.send('/reports/studio/catalog?section=finance&academicYearId='+f.year.id);expect(c.status,JSON.stringify(c.data)).toBe(200);expect(c.data.tabs.finance).toEqual(['income']);expect(c.data.wallets.map((w:any)=>w.id)).toEqual([wallet.id]);expect(c.data.pupils).toEqual([]);
+  expect(studioMetric(await studio('finance','income',{},f.assistant),'income')).toBe('0.00');
+  for(const tab of['debt','expenses','payroll','balance'])expect((await f.assistant.send('/reports/studio/data?'+new URLSearchParams(studioQuery('finance',tab)as any))).status).toBe(403);
+  expect((await f.assistant.send('/reports/studio/data?'+new URLSearchParams(studioQuery('finance','income',{walletId:hidden.id})as any))).status).toBe(404);
+ });
+});
+
+describe('report studio: financial reconciliation against posted sources',()=>{
+ it('reconciles actual receipts, invoice allocations, discounts, paid expenses, payroll and transfers without double counting',async()=>{
+  const f=fixture,C=(data:any)=>({key:randomUUID(),reason:'Synthetic report financial reconciliation',...data});
+  const command=async(path:string,data:any)=>{const response=await f.a.send('/finance'+path,'POST',C(data));expect(response.status,JSON.stringify(response.data)).toBe(201);return response.data;};
+  const cash=await command('/desk/wallets',{name:'Synthetic report cash',kind:'CASH',opening:'5000.00',date:f.d}),bank=await command('/desk/wallets',{name:'Synthetic report bank',kind:'BANK',opening:'0',date:f.d});
+  const service=await command('/services',{code:'STUDIO',name:'Synthetic report tuition'});await command('/tariffs',{serviceId:service.id,amount:'100.01',startMonth:f.d.slice(0,7)});
+  const contract=await command('/contracts',{studentId:f.students[0].id,academicYearId:f.year.id,payerId:f.guardian.id,billMonths:[f.d.slice(0,7)],serviceIds:[service.id]});
+  await command('/discounts',{contractId:contract.contract.id,serviceId:service.id,kind:'PERCENT',value:'10',fromMonth:f.d.slice(0,7),toMonth:f.d.slice(0,7)});
+  const generated=await command('/invoices/generate',{contractIds:[contract.contract.id],month:f.d.slice(0,7)}),invoice=generated.items[0];await command('/invoices/issue',{invoices:[{id:invoice.id,version:invoice.version}]});
+  await command('/requests',{kind:'OPENING',approveNow:true,data:{studentId:f.students[1].id,debt:'100.01',advance:'0',date:f.d}});
+  await command('/desk/payments',{studentId:f.students[0].id,payerName:'Synthetic report payer',walletId:cash.id,amount:'1.23',date:f.d,method:'CASH',reference:'',note:'',confirmed:true,allocations:[{invoiceId:invoice.id,amount:'1.23'}]});
+  await command('/desk/payments',{studentId:f.students[1].id,payerName:'Synthetic report payer bank',walletId:bank.id,amount:'2.34',date:f.d,method:'BANK',reference:'SYNTHETIC-STUDIO-001',note:'',confirmed:true,allocations:[]});
+  const expense=await command('/desk/expenses',{category:'Synthetic utilities',recipient:'Synthetic provider',amount:'0.20',walletId:cash.id,date:f.d,status:'PENDING'});
+  const approval=await command('/desk/expenses/'+expense.id+'/decision',{action:'APPROVE',version:0});await command('/desk/expenses/'+expense.id+'/decision',{action:'PAY',version:approval.version??1,date:f.d,reference:'SYNTHETIC-EXPENSE-001'});
+  await command('/desk/salaries',{staffId:f.teacher.id,month:f.d.slice(0,7),base:'1000.03',extra:'0',deduction:'0',version:0});
+  const payroll=await command('/desk/payroll/calculate',{month:f.d.slice(0,7),version:0,adviceIds:[]});
+  const submit=await command('/desk/payroll/'+payroll.id+'/decision',{action:'SUBMIT',version:0}),approve=await command('/desk/payroll/'+payroll.id+'/decision',{action:'APPROVE',version:submit.version??1});await command('/desk/payroll/'+payroll.id+'/decision',{action:'PAY',version:approve.version??2,walletId:cash.id,date:f.d,reference:'SYNTHETIC-PAYROLL-001'});
+  await command('/desk/transfers',{fromId:cash.id,toId:bank.id,amount:'0.50',date:f.d});
+  const extra={to:f.d},income=await studio('finance','income',extra),debt=await studio('finance','debt',extra),accrual=await studio('finance','accrual',extra),discounts=await studio('finance','discounts',extra),expenses=await studio('finance','expenses',extra),salary=await studio('finance','payroll',extra),balance=await studio('finance','balance',extra);
+  expect(studioMetric(income,'income')).toBe('3.57');expect(studioMetric(income,'income')).toBe(metric(await report('finance',extra),'Davrdagi sof tushum'));
+  expect(studioMetric(debt,'debt')).toBe(metric(await report('finance',extra),'Qarz'));expect(studioMetric(accrual,'issued')).toBe('90.01');expect(studioMetric(accrual,'paid')).toBe('1.23');expect(studioMetric(discounts,'discount')).toBe('10.00');
+  expect(studioMetric(expenses,'expense')).toBe('1000.23');expect(studioMetric(salary,'fund')).toBe('1000.03');expect(studioMetric(balance,'result')).toBe('-996.66');expect(studioMetric(balance,'balance')).toBe('4003.34');
+  const wallets=balance.panels.find((p:any)=>p.id==='balances').rows;expect(wallets.find((w:any)=>w.id===cash.id).balance).toBe('4000.50');expect(wallets.find((w:any)=>w.id===bank.id).balance).toBe('2.84');
+  await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'STUDIO-CASH',lastName:'Synthetic',firstName:'Cashier',kind:'STAFF',staffType:'CASHIER',position:'Cashier',startDate:f.start}});await fixtures.financeWalletGrant.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,walletId:cash.id}});
+  expect(studioMetric(await studio('finance','income',extra,f.assistant),'income')).toBe('1.23');
+ });
+});
+
+describe('report studio: scoped notifications and personal aggregates',()=>{
+ it('sends finance reminders through the existing source with audit rollback and idempotent retries',async()=>{
+  const f=fixture,created=await f.a.send('/finance/requests','POST',{key:randomUUID(),reason:'Synthetic overdue report fixture',kind:'OPENING',approveNow:true,data:{studentId:f.students[0].id,debt:'50.01',advance:'0',date:day(f.start)}});expect(created.status,JSON.stringify(created.data)).toBe(201);
+  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
+  const q={...studioQuery('finance','debt',{studentId:f.students[0].id}),action:'FINANCE_DEBT',key:randomUUID()},preview=await f.a.send('/reports/studio/action-preview','POST',q);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.count).toBe(1);expect(preview.data.recipients[0].body).toContain('50.01');const request={...q,fingerprint:preview.data.fingerprint,confirmed:true},before=await fixtures.communication.count();
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT synthetic_report_action_audit CHECK (action<>'REPORT_ACTION_SENT') NOT VALID`);
+  try{expect((await f.a.send('/reports/studio/action-send','POST',request)).status).toBe(500);expect(await fixtures.communication.count()).toBe(before);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT synthetic_report_action_audit');}
+  const sent=await f.a.send('/reports/studio/action-send','POST',request);expect(sent.status,JSON.stringify(sent.data)).toBe(201);expect(sent.data).toMatchObject({count:1,replayed:false});expect((await f.a.send('/reports/studio/action-send','POST',request)).data).toMatchObject({count:1,replayed:true});expect(await fixtures.communication.count()).toBe(before+1);
+ });
+ it('keeps the personal card private while calculating a real anonymous class average',async()=>{
+  const f=fixture;await seedJournal();expect((await f.a.send('/journal/policies','POST',policy())).status).toBe(201);
+  const lesson=await fixtures.journalLesson.findFirst({where:{schoolId:'school'}}),detail=(await f.a.send('/journal/lessons/'+lesson.id)).data;
+  const saved=await f.a.send('/journal/lessons/'+lesson.id+'/save','POST',saveBody(detail,f.students[1].id,60));expect(saved.status,JSON.stringify(saved.data)).toBe(201);
+  const card=await studio('grades','card',{},f.parent);expect(studioMetric(card,'average')).toBe(80);expect(studioMetric(card,'class-average')).toBe(70);expect(JSON.stringify(card)).not.toContain(f.students[1].studentNo);expect(JSON.stringify(card)).not.toContain(f.students[2].studentNo);
+ });
+ it('previews attendance messages without sending, rechecks consent and delivers only one idempotent notification',async()=>{
+  const f=fixture;await open();
+  const marking=await f.a.send('/attendance/save','POST',{sourceId:f.source.id,date:f.d,version:0,rows:[{studentId:f.students[0].id,status:'ABSENT',note:''},{studentId:f.students[1].id,status:'PRESENT',note:''}],finalize:true,reason:'Synthetic verified attendance'});expect(marking.status,JSON.stringify(marking.data)).toBe(201);
+  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
+  const request={...studioQuery('attendance','problems',{studentId:f.students[0].id,classId:f.classes[0].id}),action:'ATTENDANCE_PARENT',key:randomUUID()};
+  const before=await fixtures.attendanceNotice.count(),preview=await f.a.send('/reports/studio/action-preview','POST',request);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.count).toBe(1);expect(await fixtures.attendanceNotice.count()).toBe(before);
+  await fixtures.guardian.update({where:{id:f.guardian.id},data:{notifyAttendance:false}});
+  expect((await f.a.send('/reports/studio/action-send','POST',{...request,fingerprint:preview.data.fingerprint,confirmed:true})).status).toBe(409);expect(await fixtures.attendanceNotice.count()).toBe(before);
+  await fixtures.guardian.update({where:{id:f.guardian.id},data:{notifyAttendance:true}});
+  const fresh=await f.a.send('/reports/studio/action-preview','POST',request),send={...request,fingerprint:fresh.data.fingerprint,confirmed:true};
+  const unprivilegedParent=await agent(f.users.PARENT.id);expect((await unprivilegedParent.send('/reports/studio/action-send','POST',send)).status).toBe(403);
+  const [one,two]=await Promise.all([f.a.send('/reports/studio/action-send','POST',send),f.a.send('/reports/studio/action-send','POST',send)]);expect(one.status,JSON.stringify(one.data)).toBe(201);expect(two.status,JSON.stringify(two.data)).toBe(201);expect([one.data.replayed,two.data.replayed].sort()).toEqual([false,true]);expect(await fixtures.attendanceNotice.count({where:{event:'REPORT_ATTENDANCE'}})).toBe(1);
+  const currentParent=await agent(f.users.PARENT.id),inbox=await currentParent.send('/community/inbox');expect(inbox.status).toBe(200);expect(JSON.stringify(inbox.data)).toContain('kelmadi');
+ });
+ it('notifies the current homeroom through the existing inbox and hides that notice after homeroom revocation',async()=>{
+  const f=fixture;await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:f.teacher.id}});await seedJournal();await fixtures.journalParticipant.updateMany({where:{schoolId:'school',studentId:f.students[0].id},data:{attendance:'ABSENT'}});
+  const request={...studioQuery('grades','risk',{studentId:f.students[0].id}),action:'RISK_HOMEROOM',key:randomUUID()},preview=await f.a.send('/reports/studio/action-preview','POST',request);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.count).toBe(1);
+  const sent=await f.a.send('/reports/studio/action-send','POST',{...request,fingerprint:preview.data.fingerprint,confirmed:true});expect(sent.status,JSON.stringify(sent.data)).toBe(201);expect(sent.data.count).toBe(1);expect(JSON.stringify((await f.teacherAgent.send('/community/inbox')).data)).toContain('xavf guruhi hisoboti');
+  await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:null}});expect(JSON.stringify((await f.teacherAgent.send('/community/inbox')).data)).not.toContain('xavf guruhi hisoboti');
+ });
 });

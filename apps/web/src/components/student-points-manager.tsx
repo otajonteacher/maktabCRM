@@ -104,6 +104,7 @@ export function StudentPointsManager({
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("studentId")) setStudentId(q.get("studentId")!);
+    if(q.get("tab")==="suggestions"&&!personal)setTab("suggestions");
     if (q.get("termId")) setTermId(q.get("termId")!);
   }, []);
   const refresh = () => {
