@@ -1075,6 +1075,7 @@ function PupilRow({
         <td>
           <strong>{name(p)}</strong>{" "}
           <small className={s.code}>{p.studentNo}</small>
+          <a className={s.code} href={"/dashboard/messages?"+new URLSearchParams({studentId:p.id,category:"ATTENDANCE"})}>Ota-onaga xabar</a>
           <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>
         </td>
         <td>

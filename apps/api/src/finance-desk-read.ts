@@ -1,3 +1,7 @@
+import { BulletinCore } from "./bulletin-core";
+import { BulletinPosts } from "./bulletin-posts";
+import { bulletinAccess, requireSender } from "./bulletin-access";
+import { BulletinWrite, BulletinSelector } from "./bulletin-dto";
 import {
   Injectable,
   ForbiddenException,
@@ -65,7 +69,11 @@ const statusNames: Record<string, string> = {
 };
 @Injectable()
 export class FinanceDeskRead {
-  constructor(readonly desk: FinanceDesk) {}
+  constructor(
+    readonly desk: FinanceDesk,
+    readonly bulletin: BulletinCore,
+    readonly posts: BulletinPosts,
+  ) {}
   async pupilScope(tx: Tx, r: AuthRequest, q: DeskQuery) {
     const rows = await tx.student.findMany({
       where: {
@@ -336,51 +344,103 @@ export class FinanceDeskRead {
           "Qarz yoki to‘lovchi o‘zgargan. Eslatmani qayta tayyorlang.",
           409,
         );
-      let sent = 0;
-      for (const x of preview.messages)
-        for (const recipient of x.recipients) {
+      await this.bulletin.context(tx, r);
+      const access = await bulletinAccess(tx, r);
+      requireSender(access, "FINANCE");
+      const groups = new Map<
+        string,
+        { userId: string; studentIds: string[]; bodies: string[] }
+      >();
+      for (const message of preview.messages)
+        for (const recipient of message.recipients) {
           if (!recipient.userId) continue;
-          const c = await tx.communication.create({
-            data: {
-              schoolId: r.actor.schoolId,
-              requestKey: randomUUID(),
-              kind: "MESSAGE",
-              channel: "PLATFORM",
-              title: "To‘lov bo‘yicha eslatma",
-              body: x.body,
-              audience: {
-                type: "SELECTED",
-                profileKind: "GUARDIAN",
-                ids: [recipient.guardianId],
-                purpose: "FINANCE",
-              },
-              status: "PUBLISHED",
-              publishAt: new Date(),
-              createdById: r.actor.id,
-            },
-          });
-          await tx.communicationRecipient.create({
-            data: {
-              schoolId: r.actor.schoolId,
-              communicationId: c.id,
-              recipientKey: "GUARDIAN:" + recipient.guardianId,
-              profileKind: "GUARDIAN",
-              profileId: recipient.guardianId,
-              userId: recipient.userId,
-              studentIds: [x.studentId],
-            },
-          });
-          await this.desk.finance.record(
-            tx,
-            r,
-            "COMMUNICATION_PUBLISHED",
-            c.id,
-            { channel: "PLATFORM", purpose: "FINANCE", recipients: 1 },
-            undefined,
-            b.reason,
-          );
-          sent++;
+          const group = groups.get(recipient.guardianId) ?? {
+            userId: recipient.userId,
+            studentIds: [],
+            bodies: [],
+          };
+          group.studentIds.push(message.studentId);
+          group.bodies.push(message.body);
+          groups.set(recipient.guardianId, group);
         }
+      const settings = await this.bulletin.settings(tx, r.actor.schoolId);
+      if (groups.size > settings.approvalThreshold && !access.approve)
+        throw new SettingsError(
+          "Ommaviy eslatmani Axborotnoma orqali tasdiqqa yuboring.",
+          409,
+        );
+      if (groups.size > 100)
+        throw new SettingsError(
+          "Katta auditoriya uchun Axborotnomadagi ommaviy xabarni tanlang.",
+          413,
+        );
+      let sent = 0;
+      for (const [guardianId, group] of groups) {
+        const key = randomUUID(),
+          selector = Object.assign(new BulletinSelector(), {
+            profileKind: "GUARDIAN",
+            ids: [guardianId],
+            sourceStudentIds: [...new Set(group.studentIds)],
+          }),
+          input = Object.assign(new BulletinWrite(), {
+            key,
+            kind: "MESSAGE",
+            category: "FINANCE",
+            title: "To‘lov bo‘yicha eslatma",
+            body: group.bodies.join("\n"),
+            selector,
+            publishAt: new Date().toISOString(),
+          });
+        const prepared = await this.posts.prepare(
+          tx,
+          r,
+          access,
+          input,
+          undefined,
+          undefined,
+          selector.sourceStudentIds,
+        );
+        if (!prepared.rows.some((p) => !p.suppressedReason && p.userId))
+          continue;
+        const c = await this.posts.createContent(tx, r, input, prepared),
+          id = randomUUID();
+        await tx.bulletinPost.create({
+          data: {
+            id,
+            schoolId: r.actor.schoolId,
+            ownerId: r.actor.id,
+            currentId: c.id,
+            kind: "MESSAGE",
+            category: "FINANCE",
+            state: "PUBLISHED",
+            selector: JSON.parse(JSON.stringify(selector)),
+            mandatory: true,
+            sourceKey: "FINANCE_MANUAL:" + b.key + ":" + guardianId,
+          },
+        });
+        await tx.bulletinRevision.create({
+          data: {
+            schoolId: r.actor.schoolId,
+            postId: id,
+            communicationId: c.id,
+            revision: 1,
+            reason: b.reason,
+          },
+        });
+        await this.posts.publishEnvelope(tx, r, c.id, b.reason);
+        await this.bulletin.record(
+          tx,
+          r,
+          "FINANCE_REMINDER",
+          id,
+          {
+            recipients: prepared.rows.length,
+            students: group.studentIds.length,
+          },
+          b.reason,
+        );
+        sent++;
+      }
       return {
         sent,
         skipped: preview.messages.filter((x) => !x.recipients.length).length,

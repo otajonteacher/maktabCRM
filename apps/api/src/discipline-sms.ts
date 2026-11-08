@@ -39,6 +39,8 @@ export class DisciplineSms implements OnModuleInit, OnModuleDestroy {
           },
         });
         if (!n) return null;
+        const [managed]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT bulletin_legacy_notice_allowed(${n.schoolId},'POINT',${n.createdAt}) AND bulletin_preference_allowed(${n.schoolId},${n.userId}::uuid,'DISCIPLINE','SMS',false) AS allowed`;if(!managed.allowed){await tx.disciplineNotice.update({where:{id:n.id},data:{state:'SKIPPED'}});await audit(tx,{actorId:null,actorName:'Axborotnoma',actorRole:'SYSTEM',action:'DISCIPLINE_NOTICE_SKIPPED',entityId:n.id,after:{reason:'BULLETIN_POLICY'}});return null;}
+
         const [point, actor, pref, user] = await Promise.all([
           tx.studentPoint.findFirst({
             where: { id: n.pointId, schoolId: n.schoolId },

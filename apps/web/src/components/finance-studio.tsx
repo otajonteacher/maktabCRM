@@ -3143,6 +3143,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 {reminderData.messages.map((x: DeskRow) => (
                   <div key={x.studentId}>
                     <p>{x.body}</p>
+                    <Link href={"/dashboard/messages?"+new URLSearchParams({studentId:x.studentId,category:"FINANCE"})}>Axborotnomada eslatma tayyorlash</Link>
                     <small>
                       {x.recipients.length
                         ? "Qabul qiluvchilar: " +
@@ -3172,26 +3173,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 >
                   Bekor qilish
                 </button>
-                <button
-                  className={s.primary}
-                  disabled={
-                    commands.blocked ||
-                    !reminderData.messages.some(
-                      (x: DeskRow) => x.recipients.length,
-                    )
-                  }
-                  onClick={() =>
-                    void commands.run("/finance/desk/reminders/send", {
-                      month,
-                      fingerprint: reminderData.fingerprint,
-                      studentIds: reminderData.studentIds,
-                      reason:
-                        "Qarzdorlik eslatmasi ko‘rib chiqilib tasdiqlandi.",
-                    })
-                  }
-                >
-                  Kabinetga yuborish
-                </button>
+                <Link className={s.primary} href="/dashboard/messages">Axborotnomani ochish</Link>
               </div>
             </>
           ) : (
