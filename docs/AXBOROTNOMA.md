@@ -66,6 +66,10 @@ Bir soat ichida hech bir yozuvga ulanmagan yuklamaning shifrlangan mazmuni fon v
 
 ## O‘rnatish va tekshiruv
 
+Pull yangilanishidan keyin ishlayotgan jarayonni to‘xtatib, loyiha ildizida `npm ci`, `npm run db:generate`, `npm run db:migrate` bajariladi va dastur qayta ishga tushiriladi. `npx prisma migrate status --config prisma.config.ts` migratsiya holatini tekshiradi; uning muvaffaqiyati barcha runtime so‘rovlar muvaffaqiyatli ekanini anglatmaydi.
+
+Dastlabki katalog so‘rovi xatosida sahifa cheksiz yuklanish o‘rniga xato va “Qayta urinish” tugmasini ko‘rsatadi. `BLT-<bosqich>-<tur>[-<SQLSTATE>]` kodi sessiya, shablon yaratish, tanlov, o‘qish yoki commit bosqichini ajratadi. Javobga faqat oldindan belgilangan kodlar chiqadi; SQL, xato matni, ulanish manzili, shaxsiy ma’lumot va metadata chiqarilmaydi. Migratsiya joyida bo‘lsa, tekshiruv uchun shu kod yetarli; `.env`, cookie yoki to‘liq baza logi yuborilmaydi.
+
 `202611080002_bulletin_studio` migratsiyasi yangi workflow, qoida, shablon, shaxsiy sozlama, fayl va hodisa jadvallarini, qo‘shma maktab FKlarini, sessiyaga bog‘langan RLS, o‘zgarmas nusxa va shu tranzaksiyadagi majburiy audit himoyalarini qo‘shadi. Release uchun mavjud migratsiya tartibida `npm run db:generate` va `npm run db:migrate` bajariladi. Migratsiya ushbu ish davomida faqat alohida localhost sinov bazasida tekshirildi.
 
 Sinovlar: `tests/bulletin.test.ts` — autentifikatsiya, rol/sinf/farzand doirasi, ortiqcha maydon, tasdiq, vaqt, sozlama, qayta yuborish, provayder holati, eski API, xususiy fayl/eksport, shablon chegarasi, audit rollback va haqiqiy hodisa. Haqiqiy SMS o‘rniga sinov provayderi ishlatiladi. Brauzer tekshiruvi sun’iy ma’lumotli alohida sinov bazasi bilan ishlaydi; haqiqiy maktab ma’lumoti yoki tashqi xabar ishlatilmaydi.

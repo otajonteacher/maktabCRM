@@ -44,7 +44,7 @@ if (
   throw Error("Separate LOCAL test database required");
 const require = createRequire(import.meta.url);
 require("reflect-metadata");
-const { PrismaClient } = require("@prisma/client"),
+const { PrismaClient, Prisma } = require("@prisma/client"),
   { PrismaPg } = require("@prisma/adapter-pg");
 const { createApp } = require("../apps/api/dist/app"),
   { digest, token } = require("../apps/api/dist/crypto");
@@ -572,6 +572,44 @@ async function bulletinSend(
   return sent.data;
 }
 describe("bulletin studio: scoped one-way workflow", () => {
+  it("rolls back a failed catalog initialization, exposes only a safe phase code and recovers on retry", async () => {
+    const config = app.get(
+        require("../apps/api/dist/bulletin-config").BulletinConfig,
+      ),
+      privateText = "synthetic-secret-cookie-student-postgresql-private-host",
+      error = new Prisma.PrismaClientKnownRequestError(privateText, {
+        code: "P2028",
+        clientVersion: "synthetic",
+      }),
+      choices = vi.spyOn(config.core, "choices").mockRejectedValueOnce(error);
+    try {
+      const failed = await fixture.a.send("/bulletin/catalog");
+      expect(failed.status).toBe(500);
+      expect(failed.data).toEqual({
+        message:
+          "Axborotnoma sozlamalari yuklanmadi. Texnik kod: BLT-CHOICES-P2028.",
+      });
+      expect(JSON.stringify(failed.data)).not.toContain(privateText);
+      expect(await fixtures.bulletinTemplate.count()).toBe(0);
+      expect(await fixtures.bulletinTemplateVersion.count()).toBe(0);
+      expect(
+        await fixtures.auditEvent.count({
+          where: { action: "BULLETIN_TEMPLATE_CREATED" },
+        }),
+      ).toBe(0);
+      const retry = await fixture.a.send("/bulletin/catalog");
+      expect(retry.status, JSON.stringify(retry.data)).toBe(200);
+      expect(retry.data.templates).toHaveLength(22);
+      expect(await fixtures.bulletinTemplateVersion.count()).toBe(22);
+      expect(
+        await fixtures.auditEvent.count({
+          where: { action: "BULLETIN_TEMPLATE_CREATED" },
+        }),
+      ).toBe(22);
+    } finally {
+      choices.mockRestore();
+    }
+  });
   it("requires authentication and sender scope and rejects extra reply and Telegram fields", async () => {
     const f = fixture,
       anon = new Agent();
