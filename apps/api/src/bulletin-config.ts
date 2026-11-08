@@ -3,6 +3,7 @@ import {
   Injectable,
   ForbiddenException,
   NotFoundException,
+  HttpException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -17,6 +18,10 @@ import {
 import * as D from "./bulletin-dto";
 import { requireSender } from "./bulletin-access";
 import { cap, templateValid } from "./bulletin-policy";
+import {
+  BulletinInitializationError,
+  BulletinInitializationStage,
+} from "./bulletin-initialization-error";
 const ru: Record<string, string> = {
   ATTENDANCE:
     "Уважаемые родители, {o‘quvchi}: отсутствие или опоздание на урок {sana}.",
@@ -97,22 +102,29 @@ export class BulletinConfig {
         : { OR: [{ ownerId: null }, { ownerId: r.actor.id }] }),
     };
   }
-  catalog(r: AuthRequest) {
-    return this.core.run(
-      r,
-      async (tx, a) => {
-        requireSender(a);
-        await this.ensureTemplates(tx, r);
-        const choices = await this.core.choices(tx, r, a),
-          templates = await tx.bulletinTemplate.findMany({
+  async catalog(r: AuthRequest) {
+    let stage: BulletinInitializationStage = "SESSION";
+    try {
+      return await this.core.run(
+        r,
+        async (tx, a) => {
+          requireSender(a);
+          stage = "INITIALIZE";
+          await this.ensureTemplates(tx, r);
+          stage = "CHOICES";
+          const choices = await this.core.choices(tx, r, a);
+          stage = "TEMPLATES";
+          const templates = await tx.bulletinTemplate.findMany({
             where: this.templateWhere(r, a),
             orderBy: [{ system: "desc" }, { name: "asc" }, { language: "asc" }],
             take: 501,
           });
-        if (templates.length > 500)
-          this.core.error("Shablonlar soni katta.", 413);
-        const settings = await this.core.settings(tx, r.actor.schoolId),
-          budget = await tx.smsBudget.findUnique({
+          if (templates.length > 500)
+            this.core.error("Shablonlar soni katta.", 413);
+          stage = "SETTINGS";
+          const settings = await this.core.settings(tx, r.actor.schoolId);
+          stage = "BUDGET";
+          const budget = await tx.smsBudget.findUnique({
             where: {
               schoolId_month: {
                 schoolId: r.actor.schoolId,
@@ -124,42 +136,49 @@ export class BulletinConfig {
               },
             },
           });
-        return {
-          access: a,
-          ...choices,
-          templates: templates.map((t) => ({
-            id: t.id,
-            key: t.key,
-            name: t.name,
-            category: t.category,
-            body: t.body,
-            language: t.language,
-            system: t.system,
-            version: t.version,
-            editable:
-              t.ownerId === r.actor.id ||
-              a.mode === "DIRECTOR" ||
-              (a.mode === "DEPUTY" && a.approve),
-          })),
-          settings: {
-            ...settings,
-            smsUnitPrice: settings.smsUnitPrice.toFixed(2),
-          },
-          smsReady: this.core.sms.ready(),
-          telegramReady: false,
-          budget:
-            a.settings && budget
-              ? {
-                  month: budget.month,
-                  limit: budget.limit,
-                  reserved: budget.reserved,
-                  version: budget.version,
-                }
-              : null,
-        };
-      },
-      true,
-    );
+          const result = {
+            access: a,
+            ...choices,
+            templates: templates.map((t) => ({
+              id: t.id,
+              key: t.key,
+              name: t.name,
+              category: t.category,
+              body: t.body,
+              language: t.language,
+              system: t.system,
+              version: t.version,
+              editable:
+                t.ownerId === r.actor.id ||
+                a.mode === "DIRECTOR" ||
+                (a.mode === "DEPUTY" && a.approve),
+            })),
+            settings: {
+              ...settings,
+              smsUnitPrice: settings.smsUnitPrice.toFixed(2),
+            },
+            smsReady: this.core.sms.ready(),
+            telegramReady: false,
+            budget:
+              a.settings && budget
+                ? {
+                    month: budget.month,
+                    limit: budget.limit,
+                    reserved: budget.reserved,
+                    version: budget.version,
+                  }
+                : null,
+          };
+          stage = "COMMIT";
+          return result;
+        },
+        true,
+      );
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() < 500)
+        throw error;
+      throw new BulletinInitializationError(stage, error);
+    }
   }
   budget(r: AuthRequest, month: string) {
     return this.core.run(r, async (tx, a) => {

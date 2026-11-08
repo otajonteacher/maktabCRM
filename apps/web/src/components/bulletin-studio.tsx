@@ -61,6 +61,7 @@ export function BulletinStudio({ kind }: { kind: Kind }) {
     [catalog, setCatalog] = useState<Catalog | null>(null),
     [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
+    [catalogError, setCatalogError] = useState(""),
     [notice, setNotice] = useState(""),
     [revision, setRevision] = useState(0),
     [month, setMonth] = useState(monthNow),
@@ -117,12 +118,13 @@ export function BulletinStudio({ kind }: { kind: Kind }) {
   useEffect(() => {
     const c = new AbortController();
     setError("");
+    setCatalogError("");
     api<Catalog>("/bulletin/catalog", { signal: c.signal })
       .then((d) => {
         if (!c.signal.aborted) setCatalog(d);
       })
       .catch((e) => {
-        if (!c.signal.aborted) setError(textError(e));
+        if (!c.signal.aborted) setCatalogError(textError(e));
       });
     return () => c.abort();
   }, [revision]);
@@ -319,9 +321,17 @@ export function BulletinStudio({ kind }: { kind: Kind }) {
             ta qoldi. Sozlamalarda limitni tekshiring.
           </p>
         )}
-      {error && (
+      {(catalogError || error) && (
         <p className={s.error} role="alert">
-          {error}
+          {catalogError || error}
+          {catalogError && (
+            <>
+              {" "}
+              <button type="button" onClick={() => setRevision((v) => v + 1)}>
+                Qayta urinish
+              </button>
+            </>
+          )}
         </p>
       )}
       {notice && (
@@ -337,7 +347,11 @@ export function BulletinStudio({ kind }: { kind: Kind }) {
         }
       >
         {!catalog ? (
-          <Empty>Vakolatlar va tanlovlar yuklanmoqda…</Empty>
+          <Empty>
+            {catalogError
+              ? "Sahifa sozlamalari yuklanmadi. Qayta urinib ko‘ring."
+              : "Vakolatlar va tanlovlar yuklanmoqda…"}
+          </Empty>
         ) : tab === "automatic" ? (
           <Automatic
             catalog={catalog}
