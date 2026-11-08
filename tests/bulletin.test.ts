@@ -572,6 +572,95 @@ async function bulletinSend(
   return sent.data;
 }
 describe("bulletin studio: scoped one-way workflow", () => {
+  it.each(["Asia/Tashkent", "Pacific/Honolulu", "UTC"])(
+    "initializes the catalog with a real current session in database timezone %s",
+    async (zone) => {
+      await tick(new Date(vi.getRealSystemTime()).toISOString());
+      const journal = app.get(JournalService),
+        original = journal.transaction.bind(journal),
+        transaction = vi
+          .spyOn(journal, "transaction")
+          .mockImplementation((r: any, work: any, readOnly: any, others: any) =>
+            original(
+              r,
+              async (tx: any) => {
+                await tx.$queryRaw`SELECT set_config('TimeZone',${zone},true)`;
+                return work(tx);
+              },
+              readOnly,
+              others,
+            ),
+          );
+      try {
+        const response = await fixture.a.send("/bulletin/catalog");
+        expect(response.status, JSON.stringify(response.data)).toBe(200);
+        expect(response.data.templates).toHaveLength(22);
+        expect(await fixtures.bulletinTemplateVersion.count()).toBe(22);
+        expect(
+          await fixtures.auditEvent.count({
+            where: {
+              action: "BULLETIN_TEMPLATE_CREATED",
+              entityId: { in: response.data.templates.map((t: any) => t.id) },
+            },
+          }),
+        ).toBe(22);
+      } finally {
+        transaction.mockRestore();
+      }
+    },
+  );
+  it.each(["Asia/Tashkent", "Pacific/Honolulu", "UTC"])(
+    "keeps expired, idle and changed sessions outside bulletin RLS in database timezone %s",
+    async (zone) => {
+      const now = vi.getRealSystemTime();
+      await tick(new Date(now).toISOString());
+      const user = fixture.users.DIRECTOR,
+        session = await fixtures.session.findUnique({
+          where: { tokenHash: digest(fixture.a.cookies.get("maktab_session")) },
+        });
+      const allowed = (actorId = user.id, schoolId = "school") =>
+        db.$transaction(async (tx: any) => {
+          await tx.$queryRaw`SELECT set_config('TimeZone',${zone},true),set_config('app.bulletin_actor',${actorId},true),set_config('app.bulletin_school',${schoolId},true),set_config('app.bulletin_session',${session.id},true)`;
+          const [row] =
+            await tx.$queryRaw`SELECT public.bulletin_context_valid('school') AS allowed`;
+          return row.allowed;
+        });
+      expect(await allowed()).toBe(true);
+      expect(await allowed(user.id, "other")).toBe(false);
+      expect(await allowed(fixture.users.TEACHER.id)).toBe(false);
+      await fixtures.session.update({
+        where: { id: session.id },
+        data: { expiresAt: new Date(now - 60000) },
+      });
+      expect(await allowed()).toBe(false);
+      await fixtures.session.update({
+        where: { id: session.id },
+        data: {
+          expiresAt: new Date(now + 43200000),
+          lastSeenAt: new Date(now - 31 * 60000),
+        },
+      });
+      expect(await allowed()).toBe(false);
+      await fixtures.session.update({
+        where: { id: session.id },
+        data: { lastSeenAt: new Date(now) },
+      });
+      await fixtures.user.update({
+        where: { id: user.id },
+        data: { securityVersion: { increment: 1 } },
+      });
+      expect(await allowed()).toBe(false);
+      await fixtures.session.update({
+        where: { id: session.id },
+        data: { securityVersion: user.securityVersion + 1 },
+      });
+      await fixtures.user.update({
+        where: { id: user.id },
+        data: { active: false },
+      });
+      expect(await allowed()).toBe(false);
+    },
+  );
   it("rolls back a failed catalog initialization, exposes only a safe phase code and recovers on retry", async () => {
     const config = app.get(
         require("../apps/api/dist/bulletin-config").BulletinConfig,
@@ -594,7 +683,10 @@ describe("bulletin studio: scoped one-way workflow", () => {
       expect(await fixtures.bulletinTemplateVersion.count()).toBe(0);
       expect(
         await fixtures.auditEvent.count({
-          where: { action: "BULLETIN_TEMPLATE_CREATED" },
+          where: {
+            action: "BULLETIN_TEMPLATE_CREATED",
+            actorId: fixture.users.DIRECTOR.id,
+          },
         }),
       ).toBe(0);
       const retry = await fixture.a.send("/bulletin/catalog");
@@ -603,7 +695,10 @@ describe("bulletin studio: scoped one-way workflow", () => {
       expect(await fixtures.bulletinTemplateVersion.count()).toBe(22);
       expect(
         await fixtures.auditEvent.count({
-          where: { action: "BULLETIN_TEMPLATE_CREATED" },
+          where: {
+            action: "BULLETIN_TEMPLATE_CREATED",
+            actorId: fixture.users.DIRECTOR.id,
+          },
         }),
       ).toBe(22);
     } finally {
