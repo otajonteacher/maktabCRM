@@ -403,6 +403,9 @@ export class AttendanceWorker implements OnModuleInit, OnModuleDestroy {
         where: { id: pending.id, smsState: "QUEUED" },
       });
       if (!n) return null;
+      const [managed]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT bulletin_legacy_notice_allowed(${n.schoolId},${n.event==='GRADE'?'LOW_GRADE':'ATTENDANCE'},${n.createdAt}) AND bulletin_preference_allowed(${n.schoolId},${n.userId}::uuid,${n.event==='GRADE'?'GRADES':'ATTENDANCE'},'SMS',false) AS allowed`;
+      if(!managed.allowed){await tx.attendanceNotice.update({where:{id:n.id},data:{smsState:'SKIPPED'}});await audit(tx,{actorId:null,actorName:'Axborotnoma',actorRole:'SYSTEM',action:'ATTENDANCE_NOTICE_SKIPPED',entityId:n.id,after:{reason:'BULLETIN_POLICY'}});return null;}
+
       const recipient = await attendanceRecipient(tx, n),
         phone = recipient?.phone.replace(/\D/g, "") ?? "",
         u = n.createdById

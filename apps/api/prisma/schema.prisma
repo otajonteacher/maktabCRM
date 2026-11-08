@@ -36,6 +36,14 @@ model Communication {
   @@index([schoolId, kind, status, publishAt])
 }
 model CommunicationRecipient {
+  platformHidden Boolean @default(false)
+  renderedBody String?
+  availableAt DateTime? @db.Timestamptz(3)
+  suppressedReason String?
+  seenAt DateTime? @db.Timestamptz(3)
+  acknowledgedAt DateTime? @db.Timestamptz(3)
+  segmentUnits Int @default(0)
+  contentHash String?
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   communicationId String @db.Uuid
@@ -2382,4 +2390,131 @@ model FinanceImport {
  @@unique([id,schoolId])
  @@index([schoolId,actorId,createdAt])
  @@index([schoolId,contentHash,state])
+}
+
+// Axborotnoma: immutable message content stays in Communication; these rows
+// describe the authorized workflow, revisions, private files and preferences.
+model BulletinPost {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ currentId String @unique @db.Uuid
+ kind String
+ category String
+ state String @default("DRAFT")
+ selector Json
+ templateId String? @db.Uuid
+ mandatory Boolean @default(false)
+ banner Boolean @default(false)
+ requireAck Boolean @default(false)
+ eventAt DateTime? @db.Timestamptz(3)
+ attachmentId String? @db.Uuid
+ sourceKey String?
+ version Int @default(0)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ updatedAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+ @@unique([schoolId,sourceKey])
+ @@index([schoolId,kind,state,createdAt])
+}
+model BulletinRevision {
+ smsUnitPrice Decimal? @db.Decimal(14,2)
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ postId String @db.Uuid
+ communicationId String @unique @db.Uuid
+ revision Int
+ reason String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([postId,revision])
+}
+model BulletinSettings {
+ schoolId String @id
+ quietStart Int @default(1260)
+ quietEnd Int @default(420)
+ dailyLimit Int @default(3)
+ approvalThreshold Int @default(50)
+ dedupeMinutes Int @default(60)
+ smsUnitPrice Decimal @default(0) @db.Decimal(14,2)
+ version Int @default(0)
+ activatedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+model BulletinTemplate {
+ ownerId String? @db.Uuid
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ key String
+ name String
+ category String
+ language String
+ body String
+ system Boolean @default(false)
+ active Boolean @default(true)
+ version Int @default(0)
+ @@unique([id,schoolId])
+ @@unique([schoolId,key,language])
+}
+model BulletinTemplateVersion {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ templateId String @db.Uuid
+ version Int
+ body String
+ name String
+ actorId String @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([templateId,version])
+}
+model BulletinRule {
+ schoolId String
+ key String
+ enabled Boolean @default(false)
+ sms Boolean @default(false)
+ templateId String? @db.Uuid
+ quiet Boolean @default(true)
+ dailyLimit Int @default(1)
+ cursorAt DateTime? @db.Timestamptz(3)
+ version Int @default(0)
+ @@id([schoolId,key])
+}
+model BulletinPreference {
+ schoolId String
+ userId String @db.Uuid
+ attendance Boolean @default(true)
+ grades Boolean @default(true)
+ discipline Boolean @default(true)
+ announcements Boolean @default(true)
+ cabinet Boolean @default(true)
+ sms Boolean @default(true)
+ version Int @default(0)
+ @@id([schoolId,userId])
+}
+model BulletinPermission {
+ schoolId String
+ userId String @db.Uuid
+ canSend Boolean @default(false)
+ canApprove Boolean @default(false)
+ canExport Boolean @default(false)
+ version Int @default(0)
+ @@id([schoolId,userId])
+}
+model BulletinAttachment {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ name String
+ mime String
+ size Int
+ encrypted String
+ expiresAt DateTime @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([id,schoolId])
+}
+model BulletinEvent {
+ schoolId String
+ key String
+ postId String? @db.Uuid
+ outcome String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@id([schoolId,key])
 }

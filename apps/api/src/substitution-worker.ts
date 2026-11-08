@@ -57,6 +57,8 @@ export class SubstitutionWorker implements OnModuleInit, OnModuleDestroy {
             const n = await tx.substitutionNotice.findFirst({ where: { id: pending.id, smsState: 'QUEUED' } });
             if (!n)
                 return null;
+            const [managed]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT bulletin_legacy_notice_allowed(${n.schoolId},'SCHEDULE',${n.createdAt}) AND bulletin_preference_allowed(${n.schoolId},${n.userId}::uuid,'GENERAL','SMS',false) AS allowed`;if(!managed.allowed){await tx.substitutionNotice.update({where:{id:n.id},data:{smsState:'SKIPPED'}});await audit(tx,{actorId:null,actorName:'Axborotnoma',actorRole:'SYSTEM',action:'SUBSTITUTION_NOTICE_SKIPPED',entityId:n.id,after:{reason:'BULLETIN_POLICY'}});return null;}
+
             const u = await tx.user.findUnique({ where: { id: n.createdById }, select: { id: true, schoolId: true, role: true, securityVersion: true, active: true, name: true, login: true } });
             const r = { actor: u } as unknown as AuthRequest;
             const recipient = await noticeRecipient(tx, n), s = await tx.lessonSubstitution.findFirst({ where: { id: n.substitutionId, schoolId: n.schoolId } }), authorized = u && u.schoolId === n.schoolId && u.active && u.securityVersion === n.securityVersion && await this.service.manager(tx, r), phone = recipient?.phone.replace(/\D/g, '') ?? '', expired = schoolClock(n.createdAt).date !== clock.date, stale = !s || n.event === 'CONFIRMED' && s.status === 'CANCELLED';
