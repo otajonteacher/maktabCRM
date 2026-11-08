@@ -44,6 +44,12 @@ export class BulletinRead {
       Prisma.sql`SELECT b.id,b."ownerId",b.kind,b.category,b.state,b.selector,b.version,b."sourceKey",b.banner,b."requireAck",b."eventAt",b."attachmentId",b."templateId",b."createdAt",b."updatedAt",c.id AS "communicationId",c.title,c.body,c.channel,c."publishAt",c."expiresAt",c.pinned,c."smsStartedAt",u.name AS author FROM "BulletinPost" b JOIN "Communication" c ON c.id=b."currentId" AND c."schoolId"=b."schoolId" JOIN "User" u ON u.id=b."ownerId" AND u."schoolId"=b."schoolId" WHERE b."schoolId"=${sid} AND b.kind=${q.kind} ${from && to ? Prisma.sql`AND ${q.tab === "calendar" ? Prisma.sql`COALESCE(b."eventAt",c."publishAt")` : q.tab === "archive" ? Prisma.sql`CASE WHEN b.state='CANCELLED' THEN b."updatedAt" ELSE COALESCE(c."expiresAt",b."updatedAt") END` : Prisma.sql`c."publishAt"`}>=${from} AND ${q.tab === "calendar" ? Prisma.sql`COALESCE(b."eventAt",c."publishAt")` : q.tab === "archive" ? Prisma.sql`CASE WHEN b.state='CANCELLED' THEN b."updatedAt" ELSE COALESCE(c."expiresAt",b."updatedAt") END` : Prisma.sql`c."publishAt"`}<${to}` : Prisma.empty} ${a.mode === "TEACHER" || (a.mode === "DEPUTY" && !a.approve) ? Prisma.sql`AND b."ownerId"=${r.actor.id}::uuid` : Prisma.empty} ${!a.finance ? Prisma.sql`AND b.category<>'FINANCE'` : Prisma.empty} ${a.mode === "ACCOUNTANT" ? Prisma.sql`AND b.category='FINANCE'` : Prisma.empty} ${q.category ? Prisma.sql`AND b.category=${q.category}` : Prisma.empty} ${q.channel === "SMS" ? Prisma.sql`AND c.channel='BOTH'` : Prisma.empty} ${q.search ? Prisma.sql`AND (c.title ILIKE ${"%" + q.search + "%"} OR c.body ILIKE ${"%" + q.search + "%"})` : Prisma.empty} ${a.mode === "TEACHER" ? Prisma.sql`AND NOT EXISTS(SELECT 1 FROM "CommunicationRecipient" p WHERE p."communicationId"=c.id AND p."schoolId"=${sid} AND NOT p."studentIds" <@ ARRAY[${scopedIds(a.studentIds)}]::uuid[])` : Prisma.empty} ORDER BY c.pinned DESC,c."publishAt" DESC,b.id LIMIT 10001`,
     );
     rows.push(...(await this.legacy.list(tx, r, a, q)));
+    rows.sort(
+      (x, y) =>
+        Number(y.pinned) - Number(x.pinned) ||
+        y.publishAt.getTime() - x.publishAt.getTime() ||
+        x.id.localeCompare(y.id),
+    );
     cap(rows);
     const versions = await tx.bulletinRevision.findMany({
       where: {

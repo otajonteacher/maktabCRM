@@ -1102,8 +1102,13 @@ describe("bulletin studio: approval, source and privacy boundaries", () => {
     ).toBe(1);
   });
   it("includes old real communications in history and exports with an audited, private data-only workbook", async () => {
-    const f = fixture,
-      b = await post(
+    const f = fixture;
+    const recent = await bulletinDraft(
+      message({ publishAt: new Date().toISOString() }),
+    );
+    await bulletinSend(recent.id, recent.version);
+    await tick(new Date(Date.now() + 60000).toISOString());
+    const b = await post(
         "/community/communications",
         draft({ kind: "MESSAGE", pinned: false }),
       ),
@@ -1116,6 +1121,7 @@ describe("bulletin studio: approval, source and privacy boundaries", () => {
     const d = await f.a.send("/bulletin/data?kind=MESSAGE&tab=sent");
     expect(d.status, JSON.stringify(d.data)).toBe(200);
     expect(d.data.items.some((x: any) => x.id === b.id && x.legacy)).toBe(true);
+    expect(d.data.items[0].id).toBe(b.id);
     const detail = await f.a.send("/bulletin/posts/" + b.id);
     expect(detail.status, JSON.stringify(detail.data)).toBe(200);
     expect(detail.data.post.legacy).toBe(true);
