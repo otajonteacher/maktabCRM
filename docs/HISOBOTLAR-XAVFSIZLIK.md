@@ -1,62 +1,63 @@
 # Hisobotlar: xavfsizlik va tekshiruv dalillari
 
-## Arxitektura va ma’lumot oqimi
+## Arxitektura
 
-- `ReportsController`: `GET /api/reports/catalog`, `GET /api/reports/data`, `POST /api/reports/export`.
-- Mavjud autentifikatsiya, CSRF, sessiya va `no-store` himoyalariga ulanadi. Yangi ochiq endpoint yo‘q.
-- `ReportsService` mavjud `JournalService.read` tranzaksiyasi orqali foydalanuvchi, sessiya, `securityVersion`, faol rol/maktab va amal muddatini yana tekshiradi. User → Session → School qulflash tartibi saqlangan. Mavjud ruxsat jadvallari qayta ishlatiladi; yangi rol yoki migratsiya yo‘q.
-- Moliyaviy, akademik yoki guruh manba yozuvlarini tahrirlamaydi. Eksportning zarur audit yozuvi tranzaksiya ichida saqlanadi. Fayl faqat tranzaksiya muvaffaqiyatli tugagach HTTP javobiga beriladi.
-- `reports` endi `FinanceManager`ga ulanmaydi. Moliya kundalik ish ekrani o‘z joyida qolgan. Direktor va boshqa rollar uchun hisobot navigatsiyasi alohida.
+Yangi kabinet `/api/reports/studio` ostida: katalog, ma’lumot, qayta hisoblash, eksport/vazifalar, saqlangan tanlov/ulashish va xabar preview/send. Avvalgi `/reports/*` manbalari va boshqa kabinet/KPI chaqiruvlari mosligi saqlanadi.
 
-## Qo‘shilgan himoyalar
+Har endpoint mavjud autentifikatsiya va sessiya nazorati bilan yopiq; yozuvchi amallar POST + CSRF. Hisob `JournalService.transaction` orqali User → Session → School tartibida qayta tekshiriladi. O‘qishlar School share lock, xabar yuborish write lock ishlatadi. Ulashish qabul qiluvchilarining User qulflari tartiblangan. Tranzaksiya byudjeti oshirilmagan.
 
-1. **Standart rad etish.** Ota-ona/o‘quvchi va ruxsatsiz yordamchi umumiy hisobot kabinetiga kirmaydi. Buxgalter faqat moliyaviy hisobot ko‘radi. O‘qituvchi o‘zining faol xodim profiliga ega bo‘lishi kerak.
-2. **Obyekt qamrovi.** Katalogdagi sinf, guruh, fan va o‘qituvchi variantlari ham ruxsat bilan cheklanadi. Begona IDni to‘g‘ridan-to‘g‘ri yuborish katalog tekshiruvini va SQL qamrovini chetlab o‘tmaydi. Guruh o‘qituvchisi shu sinfdagi guruhga kirmagan boshqa o‘quvchilarni olmaydi.
-3. **Maktab chegarasi.** Har bir manba so‘rovi actor aniqlagan `schoolId` bilan cheklanadi; JOINlar ham tegishli maktabni hisobga oladi. So‘rovdan `schoolId`/actor/rol qabul qilinmaydi. Kelajak filiallari uchun alohida baza qarori saqlangan, umumiy bazada tayyor multitenant xizmat deb da’vo qilinmaydi.
-4. **Validatsiya va SQL.** UUID, qat’iy kalendar sanasi, bo‘lim, format va sahifa validatsiyasi; noma’lum maydonlar rad etiladi. Yil/chorak/variantlar o‘zaro mosligi tekshiriladi. Qiymatlar `Prisma.sql` parametrlaridir; `Prisma.raw` faqat koddagi ichki alias nomlari uchun ishlatiladi, HTTP qiymati emas.
-5. **Maydonlar.** Hisobotlar shaxsiy izohlar, tug‘ilgan sana, telefon, login, parol/MFA, to‘lovchi hujjati yoki ichki moliyaviy so‘rov mazmunini bermaydi. O‘quvchi ismi va ichki raqam faqat ruxsatli batafsil jadvalga kiradi. Moliyaviy hisob Decimal/SQL numeric bilan, frontendda ham pul matni JS floatga o‘tkazilmasdan formatlanadi.
-6. **Eksport.** POST + CSRF, qayta ruxsat tekshiruvi, moliya `canExport`, sobit fayl nomi, attachment, private/no-store va nosniff. Fayl diskka/static katalogga yozilmaydi va tashqi xizmatga yuborilmaydi. XLSX explicit text kataklaridan iborat; formula yoki hyperlink chiqarilmaydi. PDF faqat paketlangan litsenziyali font va glyph matnidan tuziladi.
-7. **Chegaralar.** Sana 370 kungacha; katalog va hisoblash natijalari uchun qat’iy limitlar; jadvallarda 50 qator. Excel 5 000, PDF 1 000 qator, XML/PDF va umumiy fayl hajmi chegaralari. Limit oshganda yashirin kesib tashlash o‘rniga 413 va filtrni toraytirish xabari. Bitta API processida foydalanuvchiga bittadan, jami uchta parallel eksport. Bu taqsimlangan serverlararo limit deb ko‘rsatilmaydi. Mavjud tranzaksiya byudjeti saqlangan.
-8. **Audit va xatolar.** `REPORT_EXPORTED`: actor, bo‘lim, format, davr, filtr IDlari va qatorlar soni. O‘quvchi ismlari, barcha natijalar yoki fayl mazmuni auditga nusxalanmaydi. Audit xatosi fayl berilishini to‘xtatadi. Oddiy xatoda SQL yoki stack chiqarilmaydi.
-9. **Interfeys holati.** Natija query kaliti bilan bog‘langan; boshqa filtr natijasi yangi sarlavha ostida ishlatilmaydi. Katalog/natija so‘rovlari bekor qilinadi. Qo‘llanmagan filtrlar eksportni bloklaydi. Ko‘rsatkich, batafsil o‘tish va eksport ayni qo‘llangan filtrdan foydalanadi.
+## Qamrov va maxfiylik
 
-## Haqiqatan bajarilgan tekshiruvlar
+- Direktor — barcha sahifa, buxgalter — moliya. Akademik yordamchi jurnal huquqi bilan, ota-onalar tabi esa tegishli lavozim bilan. Xodimning faol holati va ish davri tekshiriladi.
+- Sinf rahbari — o‘z sinflari; o‘qituvchi — o‘z fan/biriktiruvlari va jurnalini to‘ldirish tabi. Kassir — faqat berilgan kassadagi tushum. Qarz, xarajat va ish haqi Moliya sahifasidagi direktor/buxgalter chegarasini ishlatadi.
+- Ota-ona/o‘quvchi faqat amaldagi bog‘langan/o‘zining kartasini oladi. Sinf o‘rtachasi anonim hisob; sinfdoshlarning ismi, IDsi, alohida bahosi chiqarilmaydi.
+- Katalog, tafsilot, diagramma, taqqoslash, nusxa va eksport bir xil server qamrovi bilan ishlaydi. Begona maktab/sinf/farzand/kassa/imtihon IDsi URL orqali berilganda ham cheklanadi. HTTPdan actor/school/rol qabul qilinmaydi.
+- Noma’lum DTO maydoni, xato UUID/sana/bo‘lim-tab birikmasi rad etiladi. SQL qiymatlari parametrli; dinamik raw aliaslar faqat ichki kod konstantasi.
+- Telefon ekranda niqoblangan. Eksportda telefon va ota-ona ismlarini niqoblash standart yoqilgan. Ochiq eksport ham vakolatli maydonlargagina. Login, parol/MFA, ichki qaror matnlari va baholash javoblari chiqarilmaydi.
+- Pul numeric/Decimal, interfeysda matn/BigInt. Diagrammaning sonli koordinatalari faqat vizual masshtab; aniq pul matni alohida saqlanadi.
 
-`tests/reports.test.ts` — **18 ta haqiqiy HTTP/PostgreSQL sinovi**, soxta API emas:
+## Nusxa, ulashish va fon eksporti
 
-- olti mustaqil direktor hisoboti;
-- anonim, ota-ona, o‘quvchi va huquqsiz yordamchini rad etish;
-- o‘qituvchining kataloglari, sinf/guruh a’zolari, hisoblagichlari va to‘g‘ridan-to‘g‘ri ID qamrovi;
-- UNKNOWN davomatning maxrajga kirmasligi, bekor darslarni chiqarish, maxfiy izohlarni bermaslik;
-- mavjud formula va minimal baho siyosati; bahosiz ro‘yxat, joriy/frozen/yillik farqi;
-- noto‘g‘ri sana, SQLga o‘xshash ID, ortiqcha actor/school maydonlari va boshqa yil choragini rad etish;
-- akademik/moliya yordamchi huquqlari mustaqilligi va eksport oldidan huquqni bekor qilish;
-- 55 qatorlik filtrlangan eksportning ko‘rinib turgan 50 qator bilan cheklanmasligi; Unicode PDF, formula ko‘rinishidagi ismning explicit text bo‘lishi;
-- CSRF, bekor qilingan sessiya, audit actor/count va ortiqcha ma’lumot yo‘qligi;
-- ko‘p sinfli daraja guruhini bir marta sanash, to‘liq guruh bandligi va begona sinfdoshni bermaslik;
-- aniq pul, boshlang‘ich qoldiqni tushum deb hisoblamaslik, to‘lov va keyingi bekor qilishdan oldingi kesim;
-- haqiqiy ikkinchi sun’iy maktab IDlari bilan katalog/data/eksport chegarasi;
-- audit inserti ataylab rad etilganda fayl qaytmasligi va xavfsiz 500 javobi;
-- 5 003 o‘quvchilik sinov to‘plamida aniq son, 101-sahifadagi uch qator, 10 sekundlik so‘rov chegarasi va katta eksportni 413 bilan rad etish.
+`202611080001_report_studio` migratsiyasi to‘rtta yordamchi jadval yaratadi. Ular amaldagi biznes ma’lumotlarini ko‘chirmaydi/o‘zgartirmaydi. Maktab/foydalanuvchi compound FKlari, owner RLS, sessiya konteksti, scope hash va zarur audit triggerlari bor. Runtime roli arxiv va saqlangan tanlovni yangilay/o‘chira olmaydi. Ulashish faqat bekor qilinishi, eksport esa belgilangan holat maydonlarida yangilanishi mumkin. Manba himoyalari yumshatilmagan.
 
-Barcha reset/migratsiya va sun’iy ikkinchi maktab tajribasi faqat **lokal `maktabcrm_test`**da. Yangi test fayli har ikkala URL protokoli, localhost hosti, test baza nomi, app/migrator roli va ikkala manzilning ayni baza/portini ilova importidan oldin tekshiradi. Asosiy maktab bazasiga ulanish yoki migratsiya bajarilmagan.
+Yopiq davr nusxasi va fon fayli mavjud kriptografiya yordamchilari bilan shifrlanadi. Shifrlangan mazmun maqsad va yozuv IDsiga bog‘lanadi; nusxa manba xeshi orqali eskirgani aniqlanadi. Birinchi olingan haqiqiy vaqt ko‘rsatiladi, davr yopilgan vaqtdagi tarixiy ko‘rinish deb da’vo qilinmaydi. Qayta hisoblash yangi tahrir + sabab + audit yaratadi.
 
-Umumiy `npm test`: **426 ta alohida test, 11 bosqich, yakunda skipped yo‘q**. Oldingi moliya, jurnal, import, 5 000 o‘qituvchi/o‘quvchi/guruh va 720 dars nusxalash tekshiruvlari ham o‘tgan. Vaqt byudjetlari oshirilmagan.
+Saqlangan tanlov biznes raqamlarining ochiq nusxasi emas, filtr ta’rifi. Ulashish alohida autentifikatsiyali xodimga, 1–168 soat; serverda token xeshi, havolada fragment. Qabul qiluvchi o‘z ruxsati bilan qayta hisoblaydi. Huquqsiz qabul qiluvchi, begona token va bekor qilingan havola ochilmaydi. Ulashish tashqi xabar yubormaydi: xodim havolani o‘zi nusxalaydi.
 
-`npm run typecheck` o‘tgan. API build umumiy test ichida o‘tgan. Web production build `npm run build -w @maktabcrm/web -- --webpack` orqali o‘tgan. Sandbox ichidagi dastlabki build TypeScript child-process konfiguratsiyasida bloklangan; muhitning qo‘llab-quvvatlangan ruxsatli bajarish yo‘lida shu buyruq muvaffaqiyatli bo‘lgan. Bu ishda standart Turbopack build alohida tekshirilmadi.
+Fon eksportida asl actor/session/securityVersion/qamrov qayta tekshiriladi. Worker faqat tor `SECURITY DEFINER report_pending_jobs()` orqali navbat IDlarini oladi; payload owner RLS ostida. Yuklab olishda huquqlar yana tekshiriladi. Sessiya o‘chsa vazifa cascade bilan yo‘qoladi. Fayl bir soat amal qiladi; foydalanuvchi vazifalar ro‘yxati so‘ralganda muddati tugagan shifrlangan fayllar tozalanadi. Eksport ochiq disk/static katalogga yozilmaydi.
 
-Haqiqiy Chromium production interfeysida **1440 px va 390 px**: olti direktor sahifasi, filtrni qo‘llash, qo‘llanmagan filtrda eksportni bloklash, kartadan filtrlangan batafsil hisobotga o‘tish, haqiqiy CSRF bilan Excel/PDF yuklash, o‘qituvchi katalog/ro‘yxat/ID qamrovi, buxgalter va akademik yordamchi menyulari tekshirildi. Telefon sahifalarida gorizontal toshish yo‘q; menyu yopiladi, navbar qotib turadi. JavaScript runtime xatosi aniqlanmadi. Sun’iy test sessiyalari ishlatilgan; brauzerda qayta parol/TOTP login sinovi deb da’vo qilinmaydi. Autentifikatsiya regressiyasi umumiy testlarda tekshirilgan.
+## Eksport va xabarlar
 
-PDF `pdftotext` bilan mustaqil ochilib, o‘zbekcha sarlavha, 8A filtri, jadval matni va “Maktab hisoboti” footer tekshirildi. `npm audit --audit-level=high`: info/low/moderate/high/critical — **0**. Paket va lockfile o‘zgarmagan.
+XLSX — explicit text, formulasiz/tashqi bog‘lanishsiz. PDF paketlangan font bilan tuziladi. Sobit xavfsiz nom, private/no-store/nosniff, 12 MiB, 5 000 XLSX yoki 1 000 PDF qator chegarasi. Limit oshganda yashirin kesish yo‘q. Fon vazifasi foydalanuvchiga bir vaqtda bitta, soatiga o‘nta; cheksiz eksport emas.
 
-Yangi/o‘zgargan 18 fayl yo‘llari va credential/private-key naqshlari tekshirildi: maxfiy yo‘l yoki credential naqshi topilmadi. `.env`, `.local`, loglar va brauzer sessiyalari commitga kiritilmagan. Baza sxemasi, migratsiyalar va dependency/lockfile o‘zgarmagan.
+Fayl faqat audit tranzaksiyasi muvaffaqiyatli tugagach beriladi. Audit hisobotning barcha shaxsiy satrlarini yoki havola tokenini nusxalamaydi: actor, amal, obyekt, bo‘lim/tab, davr/format/niqoblash, qator soni, zarur sabab va holat saqlanadi.
 
-## Chegaralar va chiqarish
+Xabar previewsi yubormaydi. Tasdiqlashda amaldagi vasiylik/rozilik, joriy mas’ul, manba va fingerprint yana tekshiriladi. Davomat existing `AttendanceNotice`/SMS rozilik oqimi, xavf xabari joriy sinf rahbarining mavjud inboxi, qarz xabari `FinanceDeskRead.sendReminder` orqali. So‘rov kaliti va audit fingerprint qayta yuborishni to‘xtatadi. Moliya xabari va audit bitta tranzaksiyada: audit rad etilsa xabar ham rollback bo‘ladi.
 
-- Jurnali umuman ochilmagan va jadvaldan olib tashlangan eski dars sanalari tiklanmaydi. Hozirgi guruh sig‘imidan oldingi sig‘im nusxasi hisoblanmaydi.
-- Yillik hisob mavjud jurnal qoidalaridan foydalanadi; hali yopilmagan choraklar uchun yakuniy baho taxmin qilinmaydi.
-- Moliyaviy hisobot buxgalteriya/fiskal hisobot, xarajatlar yoki foyda moduli emas. Oldingi sana bilan keyin kiritilgan ruxsatli yozuvlar ochiq davrning qayta hisoblangan natijasiga kiradi.
-- Katta o‘zlashtirish to‘plamida fan/sinf/chorak filtri talab qilinishi mumkin. Hozir cheklanmagan fon eksporti yoki faylga ommaviy havola yo‘q.
-- TLS, backup encryption, production monitoring va server administratoridan himoya bu lokal sinovlar bilan tasdiqlanmaydi. Mutlaq xavfsizlik kafolati berilmaydi; amaldagi production chiqarish talablari `XAVFSIZLIK.md`da qoladi.
+## Tekshiruv holati
 
-Hisobotlar o‘zgarishi uchun yangi migratsiya yoki paket yo‘q. Agar Moliya yangilanishi hali lokal bazaga qo‘llanmagan bo‘lsa, avval uning `202610170001_finance` migratsiyasi kerak. Foydalanuvchi yo‘riqnomasi: [HISOBOTLAR.md](HISOBOTLAR.md).
+2026-11-08 ishlari uchun haqiqiy lokal HTTP/PostgreSQL sinovlari `tests/reports.test.ts`ga qo‘shilgan. Ushbu kabinet uchun 12 yangi test o‘tgan:
+
+- 27 tab va eski manbalar mosligi;
+- anonim/noto‘g‘ri rol/ortiqcha maydon/noto‘g‘ri tab, boshqa sinf/farzand va kassaga kirishni rad etish;
+- yopiq nusxa, tuzatishdan keyingi stale, yangi tahrir va DB immutable himoyasi;
+- niqoblangan/ochiq XLSX, PDF, CSRF va audit xatosida faylni bermaslik;
+- saqlash, aniq qabul qiluvchiga ulashish, token xeshi va bekor qilish;
+- shifrlangan fon eksporti, ro‘yxatni tiklash, begona owner va bekor qilingan eksport huquqi;
+- haqiqiy tushum/taqsimlash/chegirma/xarajat/ish haqi/o‘tkazma/kassa qoldig‘ining aniq yarashuvi;
+- bolaning shaxsiy kartasi va anonim sinf o‘rtachasining alohida hisoblanishi;
+- davomat roziligini qayta tekshirish va parallel qayta so‘rovda bitta bildirishnoma;
+- joriy sinf rahbari xabari va biriktiruv bekor bo‘lganda inboxdan yashirish;
+- moliya xabarida audit rollback va idempotent qayta urinish.
+
+Reset va migratsiyalar faqat ikkala ulanish URLi oldindan tekshirilgan **localhost `maktabcrm_test`** bazasida bajariladi. Asosiy ilova bazasiga ushbu ishda migratsiya/demo ma’lumot kiritilmagan. API va web typecheck hamda webpack production build o‘tgan. To‘liq `npm test`: **1 146 ta alohida test, 13 ketma-ket bosqich; yakunda skipped yo‘q**. Bosqich ichidagi skipped yozuvlari qolgan izolyatsiyalangan bosqichlarda bajarilgan.
+
+Chromium production interfeysida 27 tab **1366, 1093, 911, 768 va 390 px** kengliklarda — **135 ta tab/ekran tekshiruvi** — o‘tgan: shriftlar, ixcham filtrlar, import tugmasi yo‘qligi, sahifa gorizontal toshmasligi va runtime xatolari yo‘qligi. Bu UI tekshiruvi haqiqiy sun’iy HTTP test javoblarini brauzerga uzatadi; server vakolatlari yuqoridagi haqiqiy HTTP/PostgreSQL testlarida alohida tekshirilgan.
+
+`npm audit --audit-level=high`: **0 zaiflik**. Dependency/lockfile o‘zgarmagan. Commitga kiruvchi 34 fayl credential/private-key va scratch yo‘l naqshlari bilan tekshirilgan; moslik topilmagan. `.env`, test sessiyalari, loglar va ekran rasmlari commitga kiritilmagan.
+
+## Amaliy chegaralar
+
+Mavjud manbada tarixiy sig‘im yoki umuman ochilmagan/o‘chirilgan jadval yozuvi bo‘lmasa tiklanmaydi. Yakuniy attestatsiya bahosi tasdiqlangan manbasiz yaratilmaydi. Yopiq hisobotning ilk nusxasi ilk ochilish vaqtidagi manbadan olinadi. Eski payroll nusxasida xodim turi bo‘lmasa amaldagi profilga tayanadi. Moliya natijasi pul oqimi; fiskal/buxgalteriya foydasi emas.
+
+Production TLS, backup, monitoring va server administratori himoyasi lokal test bilan tasdiqlanmaydi. Chiqarish tartibi va umumiy siyosat [XAVFSIZLIK.md](XAVFSIZLIK.md)da. Qo‘llanma: [HISOBOTLAR.md](HISOBOTLAR.md).

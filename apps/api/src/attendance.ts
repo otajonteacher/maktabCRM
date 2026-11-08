@@ -469,7 +469,7 @@ export class AttendanceService {
       updatedAt: d.seal?.updatedAt?.toISOString() ?? null,
     };
   }
-  dailySummary(
+  dailyPupils(
     data: Awaited<ReturnType<AttendanceService["dayData"]>>,
     date: string,
     classId?: string,
@@ -515,6 +515,14 @@ export class AttendanceService {
             );
       return { id, status, skip, schoolDuty: !!p?.excuse?.schoolDuty };
     });
+    return daily;
+  }
+  dailySummary(
+    data: Awaited<ReturnType<AttendanceService["dayData"]>>,
+    date: string,
+    classId?: string,
+  ) {
+    const daily = this.dailyPupils(data, date, classId);
     const known = daily.filter(
         (p) => p.status !== "UNKNOWN" && !p.schoolDuty,
       ).length,

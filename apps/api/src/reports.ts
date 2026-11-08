@@ -17,13 +17,17 @@ export class ReportError extends HttpException {
     constructor(message: string, status: number) { super({ message }, status); }
 }
 type Tx = Prisma.TransactionClient;
-type Access = {
+export type ReportAccess = {
     academic: boolean;
     academicExport:boolean;
     finance: boolean;
     financeExport: boolean;
     staffId: string | null;
+    classIds?: string[];
+    studentIds?: string[];
+    detailIds?: boolean;
 };
+type Access = ReportAccess;
 const limit = (rows: unknown[], max = 10000) => { if (rows.length > max)
     throw new ReportError('Hisobot hajmi katta. Sana oralig‘i yoki filtrlarni toraytiring.', 413); };
 const bad = () => new ReportError('Hisobot davri yoki filtrlarini tekshiring.', 400);
@@ -74,7 +78,7 @@ export class ReportsService {
             throw new NotFoundException();
         if (!year)
             return { years, year: null, terms: [], classes: [], groups: [], subjects: [], teachers: [] };
-        const terms = await tx.term.findMany({ where: { schoolId: sid, academicYearId: year.id }, select: { id: true, name: true, startDate: true, endDate: true, status: true }, orderBy: { order: 'asc' }, take: 101 });
+        const terms = await tx.term.findMany({ where: { schoolId: sid, academicYearId: year.id }, select: { id: true, name: true, startDate: true, endDate: true, status: true, order:true }, orderBy: { order: 'asc' }, take: 101 });
         limit(terms, 100);
         const teacher = a.staffId ? Prisma.sql `AND t."teacherId"=${a.staffId}::uuid` : Prisma.empty;
         // The catalog itself is scoped; hidden class, subject and teacher names
@@ -99,7 +103,7 @@ export class ReportsService {
        WHERE l."schoolId"=${sid} AND l."academicYearId"=${year.id}::uuid
       ) SELECT DISTINCT * FROM t WHERE TRUE ${teacher} LIMIT 10001`) : [];
         limit(courses);
-        const classes = await tx.schoolClass.findMany({ where: { schoolId: sid, academicYearId: year.id, ...(a.staffId ? { id: { in: courses.map(c => c.classId) } } : {}) }, select: { id: true, code: true }, orderBy: [{ grade: 'asc' }, { code: 'asc' }], take: 1001 });
+        const classes = await tx.schoolClass.findMany({ where: { schoolId: sid, academicYearId: year.id, ...(a.staffId ? { id: { in: courses.map(c => c.classId) } } : a.classIds ? {id:{in:a.classIds}} : {}) }, select: { id: true, code: true }, orderBy: [{ grade: 'asc' }, { code: 'asc' }], take: 1001 });
         limit(classes, 1000);
         const groups = a.academic ? await tx.teachingGroup.findMany({ where: { schoolId: sid, scheme: { academicYearId: year.id }, ...(a.staffId ? { id: { in: courses.flatMap(c => c.groupId ? [c.groupId] : []) } } : {}) }, select: { id: true, name: true, scheme: { select: { subjectId: true, plans: { select: { classId: true } } } } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 1001 }) : [];
         limit(groups, 1000);
@@ -148,7 +152,8 @@ export class ReportsService {
     courseFilter(q: ReportQuery, a: Access, alias = 'c') {
         // alias is an internal constant, never an HTTP value.
         const c = Prisma.raw(alias);
-        return Prisma.sql `${q.classId ? Prisma.sql `AND ${c}."classId"=${q.classId}::uuid` : Prisma.empty}
+        return Prisma.sql `${a.classIds ? Prisma.sql`AND ${c}."classId" IN (${ids(a.classIds)})` : Prisma.empty}
+      ${q.classId ? Prisma.sql `AND ${c}."classId"=${q.classId}::uuid` : Prisma.empty}
       ${q.subjectId ? Prisma.sql `AND ${c}."subjectId"=${q.subjectId}::uuid` : Prisma.empty}
       ${q.groupId ? Prisma.sql `AND ${c}."groupId"=${q.groupId}::uuid` : Prisma.empty}
       ${a.staffId || q.teacherId ? Prisma.sql `AND ${c}."teacherId"=${a.staffId || q.teacherId}::uuid` : Prisma.empty}`;
@@ -183,6 +188,8 @@ export class ReportsService {
        SELECT e.* FROM "ClassEnrollment" e JOIN "SchoolClass" sc ON sc."id"=e."classId" AND sc."schoolId"=e."schoolId"
        WHERE e."schoolId"=${sid} AND sc."academicYearId"=${c.year.id}::uuid AND e."startDate"<e."endDate"
        AND e."startDate"<=${c.to}::date AND e."endDate">${c.from}::date
+       ${a.classIds ? Prisma.sql`AND e."classId" IN (${ids(a.classIds)})` : Prisma.empty}
+       ${a.studentIds ? Prisma.sql`AND e."studentId" IN (${ids(a.studentIds)})` : Prisma.empty}
        ${q.classId ? Prisma.sql `AND e."classId"=${q.classId}::uuid` : Prisma.empty}
        ${unrestricted ? Prisma.empty : Prisma.sql `AND (EXISTS(SELECT 1 FROM permitted_courses p WHERE p."classId"=e."classId"
         AND GREATEST(e."startDate",p."startDate",${c.from}::date)<LEAST(e."endDate",p."endDate",${c.to}::date+1)
@@ -226,6 +233,7 @@ export class ReportsService {
       JOIN "Room" rm ON rm."id"=s."roomId" AND rm."schoolId"=s."schoolId"
       LEFT JOIN "Term" term ON term."id"=s."termId" AND term."schoolId"=s."schoolId"
       WHERE s."schoolId"=${sid} AND bs."academicYearId"=${c.year.id}::uuid AND s."startDate"<s."endDate"
+      ${a.classIds ? Prisma.sql`AND p."classId" IN (${ids(a.classIds)})` : Prisma.empty}
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
     ), base_planned AS (
       SELECT DISTINCT ON(s."seriesId",d.date) NULL::uuid AS id,s."seriesId",s."termId",s."teacherId",s."groupId",s."subjectId",d.date::date AS date,s."ordinal",s."startMinute",s."endMinute",s."roomName",s."mode",s."scopeName",s."subjectName",s."teacherName",false AS cancelled,NULL::text AS topic
@@ -246,6 +254,7 @@ export class ReportsService {
     ), planned AS(SELECT * FROM base_planned UNION ALL SELECT * FROM replacement), saved AS (
       SELECT l."id",l."seriesId",l."termId",l."teacherId",l."groupId",l."subjectId",l."date",l."ordinal",l."startMinute",l."endMinute",l."roomName",l."mode",l."scopeName",l."subjectName",l."teacherName",l."cancelled",l."topic"
       FROM "JournalLesson" l WHERE l."schoolId"=${sid} AND l."academicYearId"=${c.year.id}::uuid AND l."date" BETWEEN ${c.from}::date AND ${c.to}::date ${f('l')}
+      ${a.classIds ? Prisma.sql`AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l.id AND p."classId" IN (${ids(a.classIds)}))` : Prisma.empty}
       ${q.classId ? Prisma.sql `AND EXISTS(SELECT 1 FROM "JournalParticipant" p WHERE p."schoolId"=${sid} AND p."lessonId"=l."id" AND p."classId"=${q.classId}::uuid)` : Prisma.empty}
     ) , combined_lessons AS(SELECT * FROM planned UNION ALL SELECT * FROM saved), lessons AS(SELECT l.* FROM combined_lessons l WHERE NOT EXISTS(SELECT 1 FROM "SchoolClosure" sc WHERE sc."schoolId"=${sid} AND sc."startDate"<=l.date AND sc."endDate">=l.date AND sc."cancelledAt" IS NULL))`;
     }
@@ -263,6 +272,7 @@ export class ReportsService {
       LEFT JOIN "GroupMember" m ON m."groupId"=g."id" AND m."schoolId"=g."schoolId" AND m."startDate"<=${c.asOf}::date AND m."endDate">${c.asOf}::date
       ${q.classId ? Prisma.sql `AND EXISTS(SELECT 1 FROM "ClassEnrollment" e WHERE e."id"=m."enrollmentId" AND e."schoolId"=m."schoolId" AND e."classId"=${q.classId}::uuid)` : Prisma.empty}
       WHERE g."schoolId"=${r.actor.schoolId} AND s."academicYearId"=${c.year.id}::uuid AND g."startDate"<=${c.asOf}::date AND g."endDate">${c.asOf}::date AND (g."deletedAt" IS NULL OR (g."deletedAt" AT TIME ZONE 'Asia/Tashkent')::date>${c.asOf}::date)
+      ${a.classIds ? Prisma.sql`AND EXISTS(SELECT 1 FROM "ClassTeachingPlan" p WHERE p."schoolId"=${r.actor.schoolId} AND p."schemeId"=s.id AND p."classId" IN (${ids(a.classIds)}))` : Prisma.empty}
       ${q.groupId ? Prisma.sql `AND g."id"=${q.groupId}::uuid` : Prisma.empty}
       ${q.subjectId ? Prisma.sql `AND s."subjectId"=${q.subjectId}::uuid` : Prisma.empty}
       ${q.classId || q.teacherId || a.staffId ? Prisma.sql `AND EXISTS(SELECT 1 FROM permitted_courses p WHERE p."groupId"=g."id" AND p."startDate"<=${c.asOf}::date AND p."endDate">${c.asOf}::date)` : Prisma.empty}
@@ -298,6 +308,8 @@ export class ReportsService {
       FROM lessons l JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."schoolId"=${r.actor.schoolId}
       JOIN "Student" s ON s."id"=p."studentId" AND s."schoolId"=p."schoolId" WHERE NOT l.cancelled AND l.date<=${schoolToday()}::date AND NOT EXISTS(SELECT 1 FROM "AttendanceSeal" ats WHERE ats."lessonId"=l.id AND ats."schoolId"=p."schoolId" AND ats."finalizedAt" IS NULL)
       ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
+      ${a.classIds ? Prisma.sql`AND p."classId" IN (${ids(a.classIds)})` : Prisma.empty}
+      ${a.studentIds ? Prisma.sql`AND p."studentId" IN (${ids(a.studentIds)})` : Prisma.empty}
       GROUP BY p."studentId",s."id" ORDER BY s."lastName",s."firstName",s."id" LIMIT 10001`);
         limit(rows);
         const totals = { present: 0, late: 0, absent: 0, excused: 0, unknown: 0, duty:0 };
@@ -352,6 +364,8 @@ export class ReportsService {
       JOIN "JournalAssessment" a ON a."id"=m."assessmentId" AND a."lessonId"=l.id AND a."schoolId"=m."schoolId"
       JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."studentId"=m."studentId" AND p."schoolId"=m."schoolId"
       WHERE NOT l.cancelled AND l.date<=${schoolToday()}::date AND m."status"='SCORED' ${q.classId ? Prisma.sql `AND p."classId"=${q.classId}::uuid` : Prisma.empty}
+      ${a.classIds ? Prisma.sql`AND p."classId" IN (${ids(a.classIds)})` : Prisma.empty}
+      ${a.studentIds ? Prisma.sql`AND p."studentId" IN (${ids(a.studentIds)})` : Prisma.empty}
       ORDER BY l.date,a."createdAt",a."id",m."id" LIMIT 100001`);
         limit(raw, 100000);
         const byKey = new Map<string, typeof raw>();
@@ -389,6 +403,9 @@ export class ReportsService {
         FROM pairs p JOIN "Student" s ON s."id"=p."studentId" AND s."schoolId"=${sid} JOIN "Subject" su ON su."id"=p."subjectId" AND su."schoolId"=${sid}
         JOIN "SchoolClass" sc ON sc."id"=p."classId" AND sc."schoolId"=${sid}
         LEFT JOIN LATERAL(SELECT max(e."startDate") AS latest FROM "ClassEnrollment" e WHERE e."schoolId"=${sid} AND e."studentId"=p."studentId" AND e."classId"=p."classId" AND e."startDate"<=${stamp(term.endDate)}::date AND e."endDate">${stamp(term.startDate)}::date AND e."startDate"<e."endDate") ce ON TRUE
+        WHERE TRUE
+        ${a.classIds ? Prisma.sql`AND p."classId" IN (${ids(a.classIds)})` : Prisma.empty}
+        ${a.studentIds ? Prisma.sql`AND p."studentId" IN (${ids(a.studentIds)})` : Prisma.empty}
         ORDER BY p."studentId",p."subjectId",ce.latest DESC NULLS LAST,p."classId" LIMIT 10001`);
             limit(pairs);
             const state = states.find(s => s.termId === term.id), frozen = (Array.isArray(state?.results) ? state.results : []) as unknown as {
@@ -411,7 +428,7 @@ export class ReportsService {
                 const perYear = c.terms.map(t => { const s = states.find(s => s.termId === t.id); return s?.closedAt && Array.isArray(s.results) ? (s.results as unknown as typeof frozen).find(x => x.studentId === p.studentId && x.subjectId === p.subjectId) : undefined; });
                 const complete = perYear.length > 0 && perYear.every(x => x?.status === 'READY' && x.value !== null && Number.isFinite(x.value) && x.count > 0);
                 const last = perYear.filter((x): x is NonNullable<typeof x> => !!x).at(-1), annual = complete && last?.policy ? this.journal.annual(perYear as NonNullable<typeof last>[], last.policy.annualPrecision, last.policy.rounding) : null;
-                rows.push({ studentNo: p.studentNo, name: p.name, classCode: p.classCode, subject: p.subject, term: term.name, average: calc.average, count: calc.count, readiness: stamp(term.startDate) > schoolToday() ? 'Chorak boshlanmagan' : calc.status === 'READY' ? 'Yetarli' : calc.status === 'NO_POLICY' ? 'Siyosat belgilanmagan' : 'Baho yetarli emas', final: final?.status === 'READY' ? final.value : null, finalState: state?.closedAt ? 'Yakunlangan' : 'Joriy', annual, annualState: annual === null ? 'Yakunlanmagan' : 'Yakunlangan' });
+                rows.push({ ...(a.detailIds ? {studentId:p.studentId,subjectId:p.subjectId,classId:p.classId,termId:term.id} : {}), studentNo: p.studentNo, name: p.name, classCode: p.classCode, subject: p.subject, term: term.name, average: calc.average, count: calc.count, readiness: stamp(term.startDate) > schoolToday() ? 'Chorak boshlanmagan' : calc.status === 'READY' ? 'Yetarli' : calc.status === 'NO_POLICY' ? 'Siyosat belgilanmagan' : 'Baho yetarli emas', final: final?.status === 'READY' ? final.value : null, finalState: state?.closedAt ? 'Yakunlangan' : 'Joriy', annual, annualState: annual === null ? 'Yakunlanmagan' : 'Yakunlangan' });
             }
         }
         limit(rows);

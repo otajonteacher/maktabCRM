@@ -1,91 +1,80 @@
-# Hisobotlar: foydalanuvchi qo‘llanmasi
+# Hisobotlar
 
-Hisobotlar — maktab faoliyatini ko‘rish va tahlil qilish uchun alohida menyu. Moliya menyusidagi kundalik amallar shu joyda qoladi; hisobotdan pul qabul qilinmaydi, davr yopilmaydi yoki baho o‘zgartirilmaydi.
+Hisobotlar menyusidagi besh sahifa manba bo‘limlaridagi haqiqiy ma’lumotlarni davr bo‘yicha tahlil qiladi. Bu yerda import, to‘lov kiritish, baho tahrirlash yoki o‘quvchi yaratish yo‘q. Kundalik amallar o‘z bo‘limida qoladi.
 
-## Olti ichki bo‘lim
+## Sahifalar va tablar
 
-| Bo‘lim | Tarkib |
+| Sahifa | Tablar |
 | --- | --- |
-| Umumiy holat | Ruxsatli o‘quvchilar, belgilangan davomat, bahosi bor yozuvlar, ochilmagan jurnallar; moliya huquqi bo‘lsa sof tushum va qarz. Kartadan batafsil hisobotga o‘tiladi. |
-| O‘quvchilar va guruhlar | Davrda sinfga biriktirilgan noyob o‘quvchilar, kesim sanasidagi sinf, karta holati, yildagi ilk/oxirgi biriktiruv sanalari, guruhlar bandligi va bo‘sh o‘rinlari. |
-| Davomat | Keldi, kechikdi, sababsiz, sababli va belgilanmagan yozuvlar; o‘quvchi bo‘yicha qatnashish foizi. |
-| O‘zlashtirish | O‘quvchi/fan/chorak bo‘yicha joriy o‘rtacha, hisobga olingan baholar soni, yetarlilik, muzlatilgan chorak va yakunlangan yillik natija. |
-| Darslar va jurnal | Jadvaldagi sanalar, kelajakdagi darslar, ochilmagan jurnal, mavzusi yo‘q, o‘tilgani qayd etilgan yoki bekor qilingan darslar. |
-| Moliya hisoboti | Oylar bo‘yicha chiqarilgan hisob, sof tushum, bajarilgan qaytarish, qarz, avans, muddati o‘tgan qarz va hisobga qo‘llangan chegirma. |
+| O‘quvchilar va guruhlar | Umumiy, Sinflar bo‘yicha, Harakat, Guruhlar, Ota-onalar |
+| Davomat | Bugun, Sinflar bo‘yicha, O‘quvchilar bo‘yicha, Muammoli |
+| O‘zlashtirish | Sinf × fan, Qaydnoma, Imtihonlar, Reyting, Xavf guruhi, O‘quvchi kartasi |
+| Darslar va jurnal | Jurnal to‘ldirish, O‘tilgan darslar, Yuklama, Jadval sifati, Xonalar |
+| Moliya hisoboti | Tushum, Qarzdorlik, Hisoblangan va to‘langan, Chegirmalar, Xarajatlar, Ish haqi, Daromad va xarajat |
 
-## Filtrlash
+[Ko‘rinish va shrift mezonlari](HISOBOTLAR-DIZAYN.md) foydalanuvchi bergan 27 namunaga asoslanadi. Namunalardagi raqamlar bazaga ko‘chirilmaydi. Ma’lumot yetishmasa `—` yoki bo‘sh holat chiqadi.
 
-1. O‘quv yilini, kerak bo‘lsa chorakni tanlang.
-2. Sinf, fan, guruh yoki o‘qituvchini tanlang. Faqat ruxsatli variantlar chiqadi. Moliya hisobotida fan/guruh/o‘qituvchi filtrlari yo‘q.
-3. Sana oralig‘ini kiriting. U tanlangan yil va chorak ichida, ko‘pi bilan 370 kun bo‘lishi kerak.
-4. **Ko‘rsatish** tugmasini bosing. Filtrni o‘zgartirishning o‘zi eski natijani yangi filtr natijasi qilib ko‘rsatmaydi.
-5. Natija ustidagi belgilar qo‘llangan filtrlarni ko‘rsatadi. Yangilash tugmasi ayni tanlovni qayta hisoblaydi.
+## Filtr va tafsilotlar
 
-Dastlab faol o‘quv yili yoki eng so‘nggi yil olinadi. Batafsil kartaga o‘tishda qo‘llangan filtrlar havola orqali olib o‘tiladi. Ruxsat serverda qayta tekshiriladi.
+O‘quv yili, chorak yoki sana oralig‘i, sinf hamda tabga tegishli fan, o‘qituvchi, kassa yoki xodim turini tanlang. **Ko‘rsatish** filtrlarni qo‘llaydi. Qo‘llanmagan filtr bo‘lsa eksport va xabar yuborish bloklanadi. Yangilash ayni tanlovni qayta oladi. Sana oralig‘i yil/chorak ichida, ko‘pi bilan 370 kun.
 
-Har bir jadval sahifasida 50 tagacha qator. Bir hisobotdagi jadvallar ayni sahifa raqamidan foydalanadi; yozuvi kamroq jadval keyingi sahifada bo‘sh bo‘lishi mumkin. Kartalar va jami sonlar butun filtrlangan qamrov uchun hisoblanadi.
+Ko‘rsatkich, diagramma va matritsa katagi ruxsatli tafsilotlarni ochadi. Qo‘shimcha manba jadvallari **Batafsil ro‘yxatlar** ichida. Jadval sahifasi 50 qatordan iborat; kartalar butun qamrovni hisoblaydi. Telefon ekranida keng jadval o‘z konteynerida aylanadi. Diagramma qiymatlarini matnli jadvalda ham ochish mumkin.
 
-## Ko‘rsatkichlarni to‘g‘ri o‘qish
+Oldingi davr yoki oldingi yil bilan taqqoslash uchun manba davr mavjud bo‘lishi kerak. Sinf boshqa yilga kodi orqali moslanadi. Mos davr, sinf yoki ruxsat bo‘lmasa sun’iy farq chiqarilmaydi. Nol bazadan foizli o‘sish ham taxmin qilinmaydi.
 
-### O‘quvchilar va sig‘im
+## Hisoblash manbalari
 
-Bitta o‘quvchi bir nechta guruhga kirsa ham o‘quvchilar sonida bir marta sanaladi. Ro‘yxat davrda sinfda bo‘lganlarni qamraydi. **Kesim sanasi** — tugash sanasi va bugunning kichigi. Sinf biriktiruvi shu sanaga qaraladi; karta holati esa hozirgi holat.
-
-“Yilda ilk biriktirilganlar” ushbu o‘quv yilidagi birinchi sinfga qabul sanasi tanlangan davrga tushganlarni bildiradi; bu butun maktabga ilk kelgan sana degani emas. “Yildagi biriktiruvi tugaganlar” shu yildagi oxirgi sinf biriktiruvi tugagan sanaga qaraydi; bu maktabdan rasmiy chiqish buyrug‘i emas.
-
-Guruh bandligi kesim sanasidagi a’zolardan olinadi. Sig‘im — hozir saqlangan sig‘im; eski sig‘im o‘zgarishlari rekonstruksiya qilinmaydi. Masalan, guruh sig‘imi 20, biriktirilganlar 14 bo‘lsa, 6 o‘rin bo‘sh. Ko‘p sinfli guruhda sinf filtri tanlansa ham sig‘im butun guruhga tegishli.
-
-### Davomat
-
-Formula: **(keldi + kechikdi) / belgilangan dars-o‘quvchi yozuvlari × 100**.
-
-Masalan, 8 marta keldi, 1 kechikdi, 1 sababsiz va 2 belgilanmagan bo‘lsa: 9 / 10 = **90%**. Belgilanmagan ikki yozuv maxrajga kirmaydi. Sababli qoldirish maxrajda qoladi.
-
-Ochilgan jurnal ro‘yxati asos bo‘ladi. Jurnali ochilmagan darsdan avtomatik davomat yaratilmaydi. Kelajakdagi va bekor qilingan darslar hisobdan chiqariladi. Umuman belgilangan yozuv bo‘lmasa, **—** ko‘rsatiladi, 0% emas.
-
-### Baholar
-
-Joriy o‘rtacha tanlangan sanalardagi baholardan jurnalning mavjud `calculate` qoidasi bilan hisoblanadi: qayta topshirish, minimal baholar va umumiy/sinfga xos siyosat hisobga olinadi. Bahosi yo‘q o‘quvchi ham tegishli fan rejasida bo‘lsa ro‘yxatda qoladi. Boshlanmagan chorak alohida belgilanadi.
-
-Choraklik natija faqat yopilgan chorakning saqlangan nusxasidan olinadi. Yillik natija barcha belgilangan choraklar yopilib, har birida yetarli natija bo‘lgandagina jurnalning mavjud yillik formulasi bilan chiqadi. Joriy sana filtri yakuniy chorakni qisman qayta hisoblamaydi.
-
-Masalan, tanlangan kunlarda joriy o‘rtacha 80 bo‘lishi, yopilgan to‘liq chorakning yakuniy bahosi 91 bo‘lishi mumkin. Ular alohida ustunlarda ko‘rsatiladi. O‘qituvchining joriy hisobi faqat o‘z darslari bilan cheklanadi; yakuniy natija ruxsatli o‘quvchi va fan bo‘yicha beriladi.
-
-### Darslar
-
-Bir nechta sinf qatnashadigan daraja guruhi darsi `seriesId + sana` bo‘yicha bir marta sanaladi. Saqlangan jurnal nusxasi darsning tarixiy ma’lumotini beradi. Jurnali ochilmagan sanalar amaldagi jadval takrorlanishidan olinadi.
-
-“O‘tilgani qayd etilgan” — jurnal ochilib, mavzu kiritilganini bildiradi. Bu darsning amalda o‘tilganini mustaqil tekshirish emas. Jadvaldan olib tashlangan va jurnali umuman ochilmagan eski sanalar bu hisobotda qayta tiklanmaydi.
+- O‘quvchilar: davrga tegishli sinf biriktiruvlari, kesim sanasidagi sinf, guruh a’zoligi, amaldagi sig‘im va sinf rahbari. Harakatlar biriktiruv tarixi va rasmiy ketish yozuvlaridan olinadi. Oldingi sig‘imlar tarixi saqlanmagan bo‘lsa tiklanmaydi.
+- Ota-onalar: amaldagi vasiylik havolalari, kontaktlar va kabinetga kirish tarixi. Bir raqam bir ota-onaning ikki maydonida bo‘lsa takroriy ota-ona hisoblanmaydi. Ekrandagi telefonlar niqoblangan.
+- Bugungi davomat: Davomat sahifasidagi kunlik o‘quvchi hisobi bilan bir xil manba. Davriy foiz: `(keldi + kechikdi) / hisobga olinadigan belgilangan yozuvlar × 100`. Belgilanmagan, bekor dars va musobaqa navbatchiligiga tegishli istisnolar asosiy davomat qoidalariga mos. Ketma-ketlik o‘quvchining qayd etilgan o‘quv kunlarida hisoblanadi.
+- Baholar: jurnalning `calculate`, qayta topshirish, minimal baholar va baholash siyosati. Yopilgan chorak natijasi saqlangan nusxadan. Nashr qilinmagan imtihon berilmaydi. Qaydnomaning yakuniy attestatsiya ustuni alohida tasdiqlangan manba bo‘lmaguncha `—` qoladi.
+- Reyting: Bosh sahifadagi `studentRanking` va umumiy tartiblash qoidalari; kamida 5 baho, har paralleldan ko‘pi bilan 5, maktabda Top 20. Toraytirilgan qamrov alohida nomlanadi.
+- Shaxsiy karta: faqat tanlangan o‘quvchining natijalari. Sinf o‘rtachasi anonim agregat; boshqa bolalarning ismlari va baholari javobga kirmaydi.
+- Jurnal intizomi: KPI bilan bir xil darslar va uch kunlik to‘ldirish muddati. Tasdiqlangan to‘liq kunlik o‘qituvchi yo‘qligi chiqariladi. “O‘tilgani qayd etilgan” jurnal mavzusi mavjudligini bildiradi; mustaqil dars kuzatuvi deb talqin qilinmaydi.
+- Yuklama: haqiqiy fan biriktirish soatlari, amal davrlari kesishuvidagi eng yuqori haftalik yuklama. Me’yor xodim kartasidan, belgilanmasa 18 soat. Jadvaldagi kunlik me’yor mavjud jadval qoidalaridan olinadi.
+- Xonalar: tanlangan jadvaldagi noyob vaqt slotlariga nisbatan bandlik. Tarixiy ochilmagan va jadvaldan o‘chirilgan darslar tiklanmaydi.
+- Daraja guruhlari bir vaqtdaligi: sxemadagi faol guruhlarning ayni sana/boshlanish/tugash vaqtida rejalashtirilganligi. Reja bo‘lmasa foiz `—`.
 
 ### Moliya
 
-- Sof tushum aniq sana oralig‘idagi to‘lov, qaytarish va bekor qilishlarning `cashDelta` yig‘indisidir. Bu foyda emas; xarajatlar moduli hisobga olinmagan.
-- Hisob va chegirma tanlangan sanalar tegishli bo‘lgan to‘liq **hisob oylariga** qaraydi.
-- Qarz va avans kesim sanasigacha bo‘lgan barcha moliyaviy yozuvlardan olinadi. Yil/sinf filtri o‘quvchilar to‘plamini tanlaydi; ularning oldingi yildan kelgan qarzi ham kirishi mumkin.
-- Boshlang‘ich qoldiq yangi tushum hisoblanmaydi. Tasdiqlangan, ammo bajarilmagan qaytarish pul harakati emas.
-- Keyingi sana bilan tuzatish yoki hisobni bekor qilish oldingi kesim sanasiga ta’sir qilmaydi. Oldingi sana bilan ruxsatli operatsiya keyin kiritilsa, ochiq davr hisobi shu yozuvni ham hisobga oladi; bu eksport o‘sha paytda chiqarilgan tarixiy hujjat nusxasi emas.
+Pul PostgreSQL `numeric` va Prisma `Decimal` bilan ikki kasrda hisoblanadi. Interfeysdagi ixcham `mln`/`ming` ko‘rinishining to‘liq summasi jadval, eksport va qiymat izohida saqlanadi.
 
-Masalan, 2 000 000,01 so‘mga 10% chegirma qo‘llansa, hisob **1 800 000,01** so‘m bo‘ladi. 500 000 so‘m to‘lansa, qarz **1 300 000,01** so‘m. Hisob ertasi kuni bekor qilinsa, oldingi sanadagi hisobot hali o‘sha qarzni ko‘rsatadi; yangi sanada qarz 0, avans 500 000 bo‘ladi.
+**Tushum** haqiqiy pul kirimi, qaytarish va bekor qilishlarning `cashDelta` yig‘indisi. Boshlang‘ich qoldiq va kassalararo o‘tkazmalar tushum emas. **Hisoblangan va to‘langan** ayni hisoblar bo‘yicha chiqarilgan summa va ularga taqsimlangan to‘lovni solishtiradi; taqsimlanmagan avans tushumdan farq qiladi.
 
-## Excel va PDF
+**Qarzdorlik** kesim sanasigacha bo‘lgan hisoblar, taqsimlash, tuzatish va bekor qilishlardan olinadi. Muddati kelmagan, 1–30, 31–60 va 60+ kun alohida. Sinf tanlanmasa oldingi yildagi yoki hozir sinfga biriktirilmagan moliyaviy o‘quvchilar ham hisoblanadi. **Chegirmalar** hisob satrlaridagi haqiqiy nusxadan; kassa filtri shu kassadan to‘lov taqsimlangan hisoblarni tanlaydi.
 
-Eksport ekrandagi **qo‘llangan** filtrlar bilan barcha qatorlarni oladi, faqat ochiq sahifani emas. Filtr o‘zgargan bo‘lsa, avval Ko‘rsatish bosing.
+**Xarajatlar** haqiqiy xarajat/ish haqi kassa chiqimi; tasdiq kutilayotgan yozuvlar alohida. **Ish haqi fondi** tasdiqlangan/to‘langan/yopilgan hisob-kitob nusxasi. Yangi hisobda xodim turi nusxaga yoziladi; eski nusxada bo‘lmasa amaldagi profil turi ishlatiladi. **Daromad va xarajat** pul oqimi natijasi, fiskal foyda emas. Kassa qoldig‘i boshlang‘ich summa va barcha kirim/chiqim/o‘tkazmalarni hisobga oladi.
 
-- Excel: barcha jadvallar bo‘yicha jami **5 000 qatorgacha**.
-- PDF: jami **1 000 qatorgacha**, uzun matn/sahifa hajmi chegarasi ham bor.
-- Limit oshsa fayl qisqartirilmaydi: aniqroq filtr tanlash so‘raladi.
-- Faylda davr, filtrlar, kesim sanasi va Toshkent vaqtidagi tayyorlanish vaqti bor.
-- Excel kataklari matn sifatida yoziladi; formulaga o‘xshash ism bajariladigan formula bo‘lmaydi.
-- Fayllar ochiq statik papkada saqlanmaydi. Har yuklab olish autentifikatsiya, ruxsat va auditni talab qiladi.
+## Xabar va manba amallari
 
-## Kim ko‘radi?
+Muammoli davomatdan ota-onaga xabar, belgilanmagan davomatdan mas’ulga eslatma, xavf guruhidan joriy sinf rahbariga bildirishnoma va qarzdorlikdan moliya eslatmasi tayyorlanadi. Oldin qabul qiluvchi va matn ko‘rsatiladi; **Yuborish** bosilganda manba, amaldagi bog‘lanish va rozilik yana tekshiriladi. Moliyaviy eslatma Moliya bo‘limining joriy muddati o‘tgan qarzini ishlatadi; tarixiy qarzga avtomatik xabar yuborilmaydi. Takroriy so‘rov yangi xabar yaratmaydi.
 
-| Foydalanuvchi | Hisobot qamrovi |
+Jarima taklifi mavjud Jarima bo‘limining ayni o‘quvchi/chorak tanlovini ochadi. Ota-ona kontaktini tuzatish va guruhga biriktirish o‘z manba sahifasida bajariladi. Hisobotdan baho, pul yoki jarima summasi tahrirlanmaydi.
+
+## Yopiq davrlar
+
+Yopilgan chorak/yil yoki yopilgan moliyaviy oylar uchun birinchi ko‘rishda shifrlangan, o‘zgarmas hisobot nusxasi olinadi. Bu davr yopilgan vaqtga orqaga qarab yaratilgan nusxa emas: ekranda **haqiqiy olingan vaqt** ko‘rsatiladi. Manba keyin o‘zgarsa eski raqam saqlanib, **Qayta hisoblash kerak** belgisi chiqadi. Vakolatli xodim sabab kiritib yangi tahrir yaratadi; eski tahrir o‘zgarmaydi. Ruxsat qamrovi o‘zgarsa eski kengroq nusxa berilmaydi.
+
+## Eksport, saqlash va ulashish
+
+Eksport barcha qo‘llangan qatorlarni oladi, faqat jadvalning ochiq sahifasini emas. Excel — jami 5 000 qator, PDF/chop etish — 1 000 qator, fayl — 12 MiB gacha. Chegara oshganda filtr toraytiriladi; yashirin qisqartirish yo‘q. XLSX kataklari matn, formulaga o‘xshash ism bajarilmaydi. Qaydnomada imzo joylari bor. Chop etish auditlangan PDF ochadi.
+
+Telefon va ota-ona ismlarini niqoblash standart yoqilgan. Ochiq eksport ham foydalanuvchining joriy qamrovidan chiqmaydi. **Fon rejimi** faylni shifrlangan holda tayyorlaydi; vazifa holati sahifa qayta ochilganda tiklanadi. Bitta foydalanuvchiga bir vaqtda bitta, soatiga 10 ta fon eksporti; fayl bir soat amal qiladi. Sessiya yoki vakolat bekor qilinsa fayl berilmaydi.
+
+**Saqlash va ulashish** hisobot filtrlarini saqlaydi (30 tagacha). Havola 1–168 soat, faqat tanlangan autentifikatsiyalangan xodimga. Qabul qiluvchi o‘z vakolati bilan qayta hisoblangan hisobotni ko‘radi. Havola tokeni URL fragmentida, serverda faqat xeshi saqlanadi. Havolani bekor qilish mumkin; ommaviy fayl havolasi yo‘q. Har eksport, nusxa, saqlash, ulashish va xabar amali auditga yoziladi.
+
+## Ruxsatlar
+
+| Foydalanuvchi | Qamrov |
 | --- | --- |
-| Direktor | Maktabning barcha olti hisoboti |
-| Buxgalter | Moliyaviy umumiy holat va moliya hisoboti |
-| Yordamchi | Jurnal `canRead` bilan akademik hisobotlar, jurnal `canExport` bilan akademik eksport; moliya `canRead` bilan moliya va moliya `canExport` bilan uning eksporti |
-| O‘qituvchi | Faqat o‘ziga biriktirilgan fan/sinf/guruh va tarixiy o‘z darslari; moliya berilmaydi |
-| Ota-ona / o‘quvchi | Umumiy Hisobotlar kabinetiga kirish yo‘q; shaxsiy ma’lumot mavjud shaxsiy kabinetlarda qoladi |
+| Direktor | Beshta sahifa |
+| Buxgalter | Moliya hisoboti |
+| Zavuch / yordamchi | Jurnal o‘qish/eksport huquqiga mos akademik hisobotlar; ota-onalar tabi O‘IBDO‘/MMIBDO‘ga |
+| Sinf rahbari | O‘z sinflarining o‘quvchi/davomat/natijalari; o‘z jurnalini ko‘rish |
+| O‘qituvchi | O‘z fani va biriktiruvlari, o‘z jurnalini to‘ldirish tabi |
+| Kassir | Biriktirilgan kassalar bo‘yicha faqat Tushum; qarz/xarajat/ish haqi yopiq |
+| Ota-ona / o‘quvchi | Faqat bog‘langan farzand / o‘zining O‘quvchi kartasi |
 
-Katta davr yoki ko‘p fan ma’lumoti xavfsiz hisoblash chegarasidan oshsa, chorak, fan yoki sinf bilan toraytiring. Hozir fon rejimida cheklanmagan eksport yaratilmaydi.
+## Ishga tushirish
+
+Yangi `202611080001_report_studio` migratsiyasi hisobot nusxalari, saqlangan tanlovlar, ulashish va fon eksporti metama’lumotlarini yaratadi. Chiqarishda amaldagi backup tartibidan so‘ng `npm run db:migrate`, `npm run build` bajariladi; API fon eksporti ishchisini ishga tushiradi. Mavjud biznes manbalariga ko‘chirma/demo raqamlar yozilmaydi. [Xavfsizlik va tekshiruvlar](HISOBOTLAR-XAVFSIZLIK.md).
