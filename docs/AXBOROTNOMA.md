@@ -66,6 +66,8 @@ Bir soat ichida hech bir yozuvga ulanmagan yuklamaning shifrlangan mazmuni fon v
 
 ## O‘rnatish va tekshiruv
 
+`202611080003_bulletin_session_utc` tuzatishi `bulletin_context_valid` ichidagi sessiya muddatlarini aniq UTC bilan solishtiradi. Avval `Asia/Tashkent` kabi ulanish vaqt zonasida amaldagi sessiya rad etilib, dastlabki shablon yaratish `BLT-INITIALIZE-INTERNAL-42501` bilan to‘xtashi mumkin edi. UTCdan g‘arbdagi vaqt zonasida esa eski solishtirish eskirgan sessiyani uzaytirishi mumkin edi. Yangi migratsiya ikkala holatni tuzatadi; bazaning vaqt zonasi, jadvallar, ma’lumot, mavjud ruxsat va audit/RLS himoyalari o‘zgartirilmaydi. Yangilanishni `npm run db:migrate` bilan qo‘llash kerak.
+
 Pull yangilanishidan keyin ishlayotgan jarayonni to‘xtatib, loyiha ildizida `npm ci`, `npm run db:generate`, `npm run db:migrate` bajariladi va dastur qayta ishga tushiriladi. `npx prisma migrate status --config prisma.config.ts` migratsiya holatini tekshiradi; uning muvaffaqiyati barcha runtime so‘rovlar muvaffaqiyatli ekanini anglatmaydi.
 
 Dastlabki katalog so‘rovi xatosida sahifa cheksiz yuklanish o‘rniga xato va “Qayta urinish” tugmasini ko‘rsatadi. `BLT-<bosqich>-<tur>[-<SQLSTATE>]` kodi sessiya, shablon yaratish, tanlov, o‘qish yoki commit bosqichini ajratadi. Javobga faqat oldindan belgilangan kodlar chiqadi; SQL, xato matni, ulanish manzili, shaxsiy ma’lumot va metadata chiqarilmaydi. Migratsiya joyida bo‘lsa, tekshiruv uchun shu kod yetarli; `.env`, cookie yoki to‘liq baza logi yuborilmaydi.
