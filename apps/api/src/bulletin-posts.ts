@@ -63,6 +63,7 @@ export class BulletinPosts {
     scope?: { r: AuthRequest; a: BulletinAccess },
     onlyStudents?: string[],
     forceMandatory = false,
+    sourceDate?: string,
   ) {
     const author = scope?.r ?? r,
       actor = scope?.a ?? a;
@@ -194,7 +195,7 @@ export class BulletinPosts {
       p.renderedBody = variables(b.body, {
         "o‘quvchi": p.studentNames.join(", ") || p.name,
         sinf: p.classes.join(", "),
-        sana: schoolClock(at).date,
+        sana: sourceDate ?? schoolClock(at).date,
         qarz: p.debt,
         dars: "",
         fan: "",

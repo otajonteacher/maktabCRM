@@ -11,6 +11,7 @@ export type Source = {
   body?: string;
   mandatory?: boolean;
   at?: Date;
+  date?: string;
 };
 /** Current domain records only; bounded scans and immutable event keys. */
 export async function bulletinSources(
@@ -35,9 +36,10 @@ export async function bulletinSources(
         title: string;
         body: string;
         dedupe: string;
+        date: Date;
       }[]
     >(
-      Prisma.sql`SELECT n.id,n."studentId",n."profileId",n."profileKind",n.title,n.body,n.dedupe FROM "AttendanceNotice" n WHERE n."schoolId"=${sid} AND n."createdAt">=${since} AND ${key === "LOW_GRADE" ? Prisma.sql`n.event='GRADE' AND EXISTS(SELECT 1 FROM "JournalMark" m WHERE m.id::text=split_part(n.dedupe,':',2) AND m."schoolId"=n."schoolId" AND m.status='SCORED' AND m.score<55 AND m.version::text=split_part(n.dedupe,':',3))` : Prisma.sql`n.event IN('ABSENT','LATE')`} AND ${unseen(Prisma.sql`'SOURCE:'||${key}||':'||n.id::text`)} ORDER BY n."createdAt",n.id LIMIT 10`,
+      Prisma.sql`SELECT n.id,n."studentId",n."profileId",n."profileKind",n.title,n.body,n.dedupe,n.date FROM "AttendanceNotice" n WHERE n."schoolId"=${sid} AND n."createdAt">=${since} AND ${key === "LOW_GRADE" ? Prisma.sql`n.event='GRADE' AND EXISTS(SELECT 1 FROM "JournalMark" m WHERE m.id::text=split_part(n.dedupe,':',2) AND m."schoolId"=n."schoolId" AND m.status='SCORED' AND m.score<55 AND m.version::text=split_part(n.dedupe,':',3))` : Prisma.sql`n.event IN('ABSENT','LATE')`} AND ${unseen(Prisma.sql`'SOURCE:'||${key}||':'||n.id::text`)} ORDER BY n."createdAt",n.id LIMIT 10`,
     );
     return rows
       .filter((n) => n.profileKind === "GUARDIAN")
@@ -48,6 +50,7 @@ export async function bulletinSources(
         studentId: n.studentId ?? undefined,
         title: n.title,
         body: n.body,
+        date: n.date.toISOString().slice(0, 10),
       }));
   }
   if (key === "SCHEDULE") {
@@ -58,9 +61,10 @@ export async function bulletinSources(
         profileKind: string;
         title: string;
         body: string;
+        targetDate: Date;
       }[]
     >(
-      Prisma.sql`SELECT n.id,n."profileId",n."profileKind",n.title,n.body FROM "SubstitutionNotice" n JOIN "LessonSubstitution" z ON z.id=n."substitutionId" AND z."schoolId"=n."schoolId" WHERE n."schoolId"=${sid} AND n."createdAt">=${since} AND (n.event<>'CONFIRMED' OR z.status<>'CANCELLED') AND ${unseen(Prisma.sql`'SOURCE:SCHEDULE:'||n.id::text`)} ORDER BY n."createdAt",n.id LIMIT 10`,
+      Prisma.sql`SELECT n.id,n."profileId",n."profileKind",n.title,n.body,z."targetDate" FROM "SubstitutionNotice" n JOIN "LessonSubstitution" z ON z.id=n."substitutionId" AND z."schoolId"=n."schoolId" WHERE n."schoolId"=${sid} AND n."createdAt">=${since} AND (n.event<>'CONFIRMED' OR z.status<>'CANCELLED') AND ${unseen(Prisma.sql`'SOURCE:SCHEDULE:'||n.id::text`)} ORDER BY n."createdAt",n.id LIMIT 10`,
     );
     const out: Source[] = notices.map((n) => ({
       key: "SOURCE:SCHEDULE:" + n.id,
@@ -68,6 +72,7 @@ export async function bulletinSources(
       ids: [n.profileId],
       title: n.title,
       body: n.body,
+      date: n.targetDate.toISOString().slice(0, 10),
     }));
     const exams = await tx.exam.findMany({
       where: {
@@ -91,6 +96,7 @@ export async function bulletinSources(
         out.push({
           key: "SOURCE:EXAM:" + exam.id + ":" + p.studentId + ":" + day,
           profileKind: "GUARDIAN",
+          date: schoolClock(exam.startsAt).date,
           ids: [],
           studentId: p.studentId,
           title: "Imtihon eslatmasi",
@@ -121,8 +127,11 @@ export async function bulletinSources(
         profileKind: x.profileKind,
         ids: [x.profileId],
         studentId: x.studentIds[0],
-        title: x.title,
-        body: x.body,
+        title: key === "THRESHOLD" ? "Intizom bo‘yicha chora kerak" : x.title,
+        body:
+          key === "THRESHOLD"
+            ? "Tafsilotlarni vakolatingizdagi Jarima ball kabinetida ko‘ring."
+            : x.body,
         mandatory: key === "THRESHOLD",
       }));
   }
@@ -210,6 +219,7 @@ export async function bulletinSources(
           profileKind: "GUARDIAN",
           ids: [],
           studentId: invoice.studentId,
+          date: invoice.dueDate.toISOString().slice(0, 10),
           at:
             key === "PAYMENT_DUE"
               ? new Date(day + "T09:00:00+05:00")
@@ -220,11 +230,14 @@ export async function bulletinSources(
     return out.slice(0, 100);
   }
   if (key === "RECEIPT") {
-    const rows = await tx.$queryRaw<{ id: string; studentId: string }[]>(
-      Prisma.sql`SELECT f.id,f."studentId" FROM "FinanceOperation" f WHERE f."schoolId"=${sid} AND f.kind='PAYMENT' AND f."createdAt">=${since} AND NOT EXISTS(SELECT 1 FROM "FinanceOperation" r WHERE r."sourceId"=f.id AND r."schoolId"=f."schoolId" AND r.kind='REVERSE') AND ${unseen(Prisma.sql`'SOURCE:RECEIPT:'||f.id::text`)} ORDER BY f."createdAt",f.id LIMIT 10`,
+    const rows = await tx.$queryRaw<
+      { id: string; studentId: string; paidAt: Date }[]
+    >(
+      Prisma.sql`SELECT f.id,f."studentId",f."paidAt" FROM "FinanceOperation" f WHERE f."schoolId"=${sid} AND f.kind='PAYMENT' AND f."createdAt">=${since} AND NOT EXISTS(SELECT 1 FROM "FinanceOperation" r WHERE r."sourceId"=f.id AND r."schoolId"=f."schoolId" AND r.kind='REVERSE') AND ${unseen(Prisma.sql`'SOURCE:RECEIPT:'||f.id::text`)} ORDER BY f."createdAt",f.id LIMIT 10`,
     );
     return rows.map((x) => ({
       key: "SOURCE:RECEIPT:" + x.id,
+      date: x.paidAt.toISOString().slice(0, 10),
       profileKind: "GUARDIAN",
       ids: [],
       studentId: x.studentId,

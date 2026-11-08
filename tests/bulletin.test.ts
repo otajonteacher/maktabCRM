@@ -1066,7 +1066,7 @@ describe("bulletin studio: approval, source and privacy boundaries", () => {
       data: {
         schoolId: "school",
         sourceId: f.source.id,
-        date: new Date(f.d),
+        date: add(f.d, -1),
         studentId: f.students[0].id,
         event: "ABSENT",
         profileId: f.guardian.id,
@@ -1095,6 +1095,7 @@ describe("bulletin studio: approval, source and privacy boundaries", () => {
     expect(feed.status, JSON.stringify(feed.data)).toBe(200);
     expect(feed.data.items).toHaveLength(1);
     expect(feed.data.items[0].body).toContain("Pupil 0");
+    expect(feed.data.items[0].body).toContain(day(add(f.d, -1)));
     const ruleData = await f.a.send("/bulletin/rules");
     expect(
       ruleData.data.items.find((x: any) => x.key === "ATTENDANCE").today,

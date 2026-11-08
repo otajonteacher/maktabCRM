@@ -226,6 +226,7 @@ export class BulletinWorker implements OnModuleInit, OnModuleDestroy {
         undefined,
         source.studentId ? [source.studentId] : undefined,
         source.mandatory,
+        source.date,
       );
     } catch (e) {
       const status = (e as { getStatus?: () => number }).getStatus?.();
