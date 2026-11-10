@@ -351,6 +351,7 @@ export function requestAction(
   if (exporting) return "export";
   if (
     method === "GET" ||
+    /^\/attendance\/(?:day|lesson|school|month|excuses)$/.test(path) ||
     requestModule(path) === "reports" ||
     /(?:preview|data|query|catalog|search|contacts|workspace|bootstrap|filters|summary|statistics|list|mine|similar)(?:\/|$)/.test(
       path,

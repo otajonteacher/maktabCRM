@@ -281,6 +281,33 @@ describe("security studio authorization and workflow", () => {
       (await fixtures.guardian.findUnique({ where: { id: g.id } })).phone,
     ).toBe(g.phone);
   });
+  it("lets a read-only attendance grant read POST queries while rejecting attendance writes", async () => {
+    const roles = await f.director.send("/security-studio/roles"),
+      role = roles.data.items.find((r: any) => r.key === "TEACHER");
+    const grant = {
+      ...require("../apps/api/dist/security-catalog")
+        .baseline("TEACHER")
+        .find((g: any) => g.module === "attendance"),
+      read: true,
+      create: false,
+      update: false,
+      archive: false,
+      export: false,
+      approve: false,
+    };
+    await fixtures.securityGrant.upsert({
+      where: { roleId_module: { roleId: role.id, module: "attendance" } },
+      create: { ...grant, roleId: role.id, schoolId: "school" },
+      update: grant,
+    });
+    const date = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Tashkent",
+    }).format(new Date(clock));
+    const query = await f.teacher.send("/attendance/day", "POST", { date });
+    expect(query.status, JSON.stringify(query.data)).toBe(201);
+    const denied = await f.teacher.send("/attendance/save", "POST", {});
+    expect(denied.status).toBe(403);
+  });
   it("preserves an authorized current masked phone on edits and rejects another record's mask", async () => {
     const g = await fixtures.guardian.create({
         data: {

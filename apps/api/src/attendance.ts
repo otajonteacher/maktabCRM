@@ -1156,7 +1156,7 @@ export class AttendanceService {
         r,
         "ATTENDANCE_SCHOOL_EXPORTED",
         r.actor.schoolId,
-        { date: b.date, lessons: data.lessons.length },
+        { date: b.date, lessons: data.lessons.length, rows: data.lessons.length },
       );
       const rows = [
         [
