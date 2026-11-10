@@ -1,0 +1,106 @@
+import { Prisma } from "@prisma/client";
+import { securityContext } from "./security-context";
+import { SecurityError } from "./security-policy";
+export class SecurityApprovalNeeded extends Error {
+  constructor(
+    readonly requestHash: string,
+    readonly rows: number | null,
+    readonly label: string,
+  ) {
+    super("SECURITY_APPROVAL_REQUIRED");
+  }
+}
+export async function checkSecurityExport(
+  tx: Prisma.TransactionClient,
+  entry: { action: string; after?: unknown },
+) {
+  const c = securityContext.getStore();
+  if (
+    !c?.exporting ||
+    !c.actorId ||
+    !c.sessionId ||
+    !c.schoolId ||
+    entry.action.startsWith("SECURITY_") ||
+    !/(?:EXPORTED|DOWNLOADED|PRINTED|EXPORT_CREATED|EXPORT_COMPLETED|EXPORT_FILE|EXPORT_PREPARED)/.test(
+      entry.action,
+    )
+  )
+    return;
+  await tx.$queryRaw`SELECT set_config('app.security_actor',${c.actorId},true),set_config('app.security_school',${c.schoolId},true),set_config('app.security_session',${c.sessionId},true)`;
+  const after = entry.after as Record<string, unknown> | undefined,
+    counts = ["rowCount", "rows", "count", "students", "records"]
+      .map((k) => after?.[k])
+      .filter(
+        (x): x is number =>
+          typeof x === "number" && Number.isSafeInteger(x) && x >= 0,
+      ),
+    rows = counts.length
+      ? Math.max(...counts)
+      : entry.action.includes("RECEIPT")
+        ? 1
+        : (c.generatedRows ?? null);
+  const now = new Date(),
+    day = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Tashkent",
+    }).format(now),
+    from = new Date(day + "T00:00:00+05:00");
+  if (
+    (await tx.auditEvent.count({
+      where: {
+        actorId: c.actorId,
+        action: {
+          in: [
+            "SECURITY_EXPORT_CREATED",
+            "SECURITY_FILE_DELIVERED",
+            "SECURITY_INVITE_EXPORT_CREATED",
+          ],
+        },
+        createdAt: { gte: from },
+      },
+    })) >= 5
+  )
+    throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
+  if (rows === null || rows > 500) {
+    const approval = await tx.securityChange.findFirst({
+      where: {
+        schoolId: c.schoolId,
+        ownerId: c.actorId,
+        ownerVersion: c.securityVersion,
+        kind: "LEGACY_EXPORT",
+        state: "APPROVED",
+        expiresAt: { gt: now },
+        payload: { path: ["requestHash"], equals: c.requestHash! },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    const p = approval?.payload as any;
+    if (!approval || p.requestHash !== c.requestHash || p.rows !== rows)
+      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action);
+    const claimed = await tx.securityChange.updateMany({
+      where: { id: approval.id, state: "APPROVED", version: approval.version },
+      data: { state: "COMPLETED", version: { increment: 1 } },
+    });
+    if (!claimed.count)
+      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action);
+    const { audit } = await import("./audit");
+    await audit(tx, {
+      actorId: c.actorId,
+      actorName: c.actorName!,
+      actorRole: c.actorRole!,
+      action: "SECURITY_EXPORT_APPROVAL_CONSUMED",
+      entityId: approval.id,
+      after: { rows },
+      reason: c.exportReason,
+    });
+  }
+  const { audit } = await import("./audit");
+  await audit(tx, {
+    actorId: c.actorId,
+    actorName: c.actorName!,
+    actorRole: c.actorRole!,
+    action: "SECURITY_FILE_DELIVERED",
+    entityId: c.requestHash!.slice(0, 32),
+    after: { rows, source: entry.action },
+    reason: c.exportReason,
+  });
+}

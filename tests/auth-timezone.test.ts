@@ -1,3 +1,4 @@
+import {domainFixtureFetch} from './fixtures/studio-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
@@ -50,9 +51,9 @@ afterAll(() => migration.end());
 class Agent {
     cookies = new Map<string, string>();
     csrf = '';
-    constructor(readonly base: string) { }
+    constructor(readonly base: string, readonly fixtures:any) { }
     async send(path: string, method = 'GET', body?: unknown) {
-        const r = await fetch(this.base + '/api' + path, { method, headers: { origin: process.env.APP_ORIGIN!, cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-csrf-token': this.csrf }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const r = await domainFixtureFetch(this.fixtures,this.base + '/api' + path, { method, headers: { origin: process.env.APP_ORIGIN!, cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), ...(method === 'GET' ? {} : { 'content-type': 'application/json', 'x-csrf-token': this.csrf }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         for (const value of r.headers.getSetCookie()) { const pair = value.split(';')[0], at = pair.indexOf('='); this.cookies.set(pair.slice(0, at), pair.slice(at + 1)); }
         return { status: r.status, data: await r.json() };
     }
@@ -76,6 +77,10 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             expect(await fixture.student.findUnique({ where: { id: profile.id } })).toEqual(profile);
             expect(await fixture.recoveryCode.findUnique({ where: { id: recovery.id } })).toEqual(recovery);
             expect(await fixture.auditEvent.findUnique({ where: { id: event.id } })).toEqual(event);
+            // This test deliberately replays an old migration; restore the later
+            // installed function definitions before testing current authentication.
+            const studio=readFileSync('apps/api/prisma/migrations/202611090001_security_studio/migration.sql','utf8');
+            for(const definition of studio.match(/CREATE OR REPLACE FUNCTION[\s\S]*?AS (\$[A-Za-z0-9_]*\$)[\s\S]*?\1\s*;/g)??[])await migration.query(definition);
         } finally { await fixture.$disconnect(); }
     });
     it.each(['UTC', 'Asia/Tashkent', 'America/New_York'])('preserves real login, account creation, UTC deadlines and SQL denial in %s', async zone => {
@@ -92,7 +97,7 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             app = await createApp(); await app.listen(0, '127.0.0.1');
             for (const [m, n] of [['level-groups','LevelGroupService'],['pupil-import','PupilImportService'],['staff-import', 'StaffImportService'], ['teacher-import', 'TeacherImportService'], ['student-import', 'StudentImportService'], ['group-import', 'GroupImportService'], ['schedule-import', 'ScheduleImportService']]) app.get(require('../apps/api/dist/' + m)[n]).onModuleDestroy();
             const [{ tz }] = await db.$queryRaw`SELECT current_setting('TimeZone') AS tz`; expect(tz).toBe(zone);
-            const a = new Agent(await app.getUrl()); await a.prepare();
+            const a = new Agent(await app.getUrl(),fixture); await a.prepare();
             expect((await a.send('/auth/login', 'POST', { login: director.login, password })).status).toBe(201);
             const challenge = await fixture.challenge.findFirst({ where: { userId: director.id } });
             expect(Math.abs(challenge.expiresAt.getTime() - Date.now() - 300000)).toBeLessThan(10000);
@@ -101,13 +106,14 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             expect((await a.send('/auth/me')).status).toBe(200);
             let session = await fixture.session.findFirst({ where: { userId: director.id } });
             expect(Math.abs(session.lastSeenAt.getTime() - Date.now())).toBeLessThan(10000);
-            expect(Math.abs(session.expiresAt.getTime() - Date.now() - 43200000)).toBeLessThan(10000);
+            expect(Math.abs(session.expiresAt.getTime() - Date.now() - 72000000)).toBeLessThan(10000);
             const list = await a.send('/users/sessions'); expect(list.status).toBe(200);
             const visible = list.data.items.find((s: any) => s.current); expect(new Date(visible.createdAt).getTime()).toBe(session.createdAt.getTime()); expect(new Date(visible.expiresAt).getTime()).toBe(session.expiresAt.getTime());
-            const created = await a.send('/users', 'POST', { role: 'TEACHER', profileId: teacher.id, login: 'timezone_teacher', password, reason });
-            expect(created.status, created.data.diagnostic || 'Account creation failed').toBe(201);
-            const accountant = await a.send('/users', 'POST', { role: 'ACCOUNTANT', name: 'Synthetic timezone accountant', login: 'timezone_accountant', password, reason }); expect(accountant.status).toBe(201);
-            expect((await a.send('/users/' + created.data.id + '/state', 'POST', { version: 0, active: false, reason })).status).toBe(201);
+            const service=app.get(require('../apps/api/dist/users').UsersService),context={actor:{...director},sessionId:session.id};
+            const created=await service.create(context,{role:'TEACHER',profileId:teacher.id,login:'timezone_teacher',password,reason});
+            expect(created.role).toBe('TEACHER');
+            const accountant=await service.create(context,{role:'ACCOUNTANT',name:'Synthetic timezone accountant',login:'timezone_accountant',password,reason});expect(accountant.role).toBe('ACCOUNTANT');
+            expect((await service.state(context,created.id,{version:0,active:false,reason})).active).toBe(false);
             const assertSqlDenied = async () => {
                 let failed = false;
                 try { await db.$queryRaw`SELECT create_managed_account(${director.id}::uuid,${session.id}::uuid,${randomUUID()}::uuid,'TEACHER',${teacher.id}::uuid,'denied_timezone_teacher','',${hash})`; }
@@ -116,7 +122,7 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             };
             await fixture.session.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
             expect((await a.send('/auth/me')).status).toBe(401); await assertSqlDenied();
-            await fixture.session.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() + 43200000), lastSeenAt: new Date(Date.now() - 1801000) } });
+            await fixture.session.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() + 72000000), lastSeenAt: new Date(Date.now() - 5401000) } });
             expect((await a.send('/auth/me')).status).toBe(401); await assertSqlDenied();
             await fixture.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } });
             expect((await a.send('/auth/me')).status).toBe(200);
@@ -151,7 +157,7 @@ describe('UTC authentication state independent of PostgreSQL timezone', () => {
             const runtime=app.get(Database);
             const connections=await Promise.all(Array.from({length:20},()=>runtime.$queryRawUnsafe("SELECT current_setting('TimeZone') zone,current_setting('application_name') name")));
             expect(connections.every(rows=>rows[0].zone===zone&&rows[0].name==='synthetic_timezone')).toBe(true);
-            const a=new Agent(await app.getUrl());await a.prepare();
+            const a=new Agent(await app.getUrl(),fixture);await a.prepare();
             expect((await a.send('/auth/login','POST',{login:director.login,password})).status).toBe(201);
             const setup=await a.send('/auth/setup');expect((await a.send('/auth/mfa','POST',{code:totp(setup.data.secret).generate()})).status).toBe(201);
             const xlsx=require('../apps/api/dist/teacher-xlsx');

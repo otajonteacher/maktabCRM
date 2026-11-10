@@ -1,0 +1,164 @@
+import { securityExportPath } from "./security-enforcement";
+import { requestAction, requestModule } from "./security-catalog";
+import { Prisma } from "@prisma/client";
+import {
+  CallHandler,
+  ExecutionContext,
+  NestInterceptor,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { mergeMap } from "rxjs";
+import { Database } from "./database";
+import { securityAccess } from "./security-policy";
+import { maskedPhone } from "./security-catalog";
+import { audit } from "./audit";
+import type { AuthRequest } from "./security";
+export function privateProjection(
+  value: any,
+  fields: Record<string, string>,
+  key = "",
+  depth = 0,
+): any {
+  if (depth > 30) return null;
+  if (value === null || value === undefined) return value;
+  if (
+    /^(password|temporaryPassword|initialPassword)$|passwordHash|totpEncrypted|totpCounter|tokenHash|codeHash|encryptedPreview|payloadEncrypted|phoneHash|requestHash|providerToken/i.test(
+      key,
+    )
+  )
+    return undefined;
+  if (
+    /^(phone|secondaryPhone|emergencyPhone|parentPhone|guardianPhone|staffPhone|telephone|login)$/.test(
+      key,
+    ) &&
+    typeof value === "string" &&
+    /^\+?\d[\d\s()-]{7,}$/.test(value)
+  )
+    return (key === "guardianPhone" ||
+      key === "parentPhone" ||
+      fields.__phoneKind === "guardian") &&
+      fields.guardianPhone === "HIDDEN"
+      ? null
+      : maskedPhone(value);
+  if (
+    /^(salary|salaryAmount|wage|payroll|salaryRate)$/.test(key) &&
+    fields.salary !== "VISIBLE"
+  )
+    return null;
+  if (/^(debt|debtAmount|arrears)$/.test(key) && fields.debt !== "VISIBLE")
+    return null;
+  if (
+    /^(healthNote|medicalNote|medicalDiagnosis|diagnosis)$/.test(key) &&
+    fields.health !== "VISIBLE"
+  )
+    return null;
+  if (
+    /^(passport|documentNumber|documentNo)$/.test(key) &&
+    fields.document !== "VISIBLE"
+  )
+    return fields.document === "MASKED" ? "••••" : null;
+  if (key === "address" && fields.address !== "VISIBLE")
+    return fields.address === "MASKED" ? "Niqoblangan" : null;
+  if (key === "birthDate" && fields.birthDate !== "VISIBLE")
+    return fields.birthDate === "MASKED" && typeof value === "string"
+      ? value.slice(0, 4) + "-••-••"
+      : null;
+  if (Prisma.Decimal.isDecimal(value)) return value.toJSON();
+  if (
+    value instanceof Date ||
+    Buffer.isBuffer(value) ||
+    value instanceof Uint8Array
+  )
+    return value;
+  if (Array.isArray(value))
+    return value.map((v) => privateProjection(v, fields, key, depth + 1));
+  if (typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .map(([k, v]) => [
+          k,
+          privateProjection(
+            v,
+            /^(guardian|guardians|parent|parents)$/.test(k)
+              ? { ...fields, __phoneKind: "guardian" }
+              : fields,
+            k,
+            depth + 1,
+          ),
+        ])
+        .filter(([, v]) => v !== undefined),
+    );
+  return value;
+}
+export class SecurityPrivacy implements NestInterceptor {
+  constructor(readonly db: Database) {}
+  intercept(ctx: ExecutionContext, next: CallHandler) {
+    const r = ctx.switchToHttp().getRequest<AuthRequest>();
+    return next.handle().pipe(
+      mergeMap(async (data) => {
+        if (
+          data === undefined ||
+          !r.actor ||
+          /^\/api\/(?:auth|security-studio\/proof|security-studio\/invites\/accept)/.test(
+            r.path,
+          ) ||
+          Buffer.isBuffer(data)
+        )
+          return data;
+        if (/^\/api\/security-studio\/reveal\//.test(r.path)) return data;
+        return this.db.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT set_config('app.security_actor',${r.actor.id},true),set_config('app.security_school',${r.actor.schoolId},true),set_config('app.security_session',${r.sessionId},true)`;
+          if (
+            !(await tx.session.count({
+              where: {
+                id: r.sessionId,
+                userId: r.actor.id,
+                securityVersion: r.actor.securityVersion,
+                expiresAt: { gt: new Date() },
+                user: {
+                  active: true,
+                  securityVersion: r.actor.securityVersion,
+                },
+              },
+            }))
+          )
+            throw new UnauthorizedException();
+          const access = await securityAccess(tx, r.actor),
+            fields = access.grants[0]?.fields ?? {};
+          if (
+            r.method === "GET" &&
+            /^\/api\/(?:students|pupils|parents|guardians|staff)\/(?:directory\/)?[a-f0-9-]{36}(?:\?|$)/i.test(
+              r.path,
+            )
+          )
+            await audit(tx, {
+              actorId: r.actor.id,
+              actorName: r.actor.name,
+              actorRole: r.actor.role,
+              action: "SECURITY_PRIVATE_VIEW",
+              entityId: r.path.split("/").at(-1)!,
+              after: { module: r.path.split("/")[2] },
+            });
+          const module = requestModule(r.path.replace(/^\/api/, ""));
+          if (module && !r.path.includes("/security-studio")) {
+            const path = r.path.replace(/^\/api/, ""),
+              action = requestAction(
+                path,
+                r.method,
+                r.body,
+                securityExportPath(path, r.query),
+              ),
+              roleKey = access.roleId ?? access.key;
+            await tx.$executeRaw`INSERT INTO "SecurityUsage" ("schoolId","roleKey",module,action,"lastUsedAt") VALUES (${r.actor.schoolId},${roleKey},${module},${action},${new Date()}) ON CONFLICT ("schoolId","roleKey",module,action) DO UPDATE SET "lastUsedAt"=EXCLUDED."lastUsedAt",count="SecurityUsage".count+1`;
+          }
+          return privateProjection(
+            data,
+            requestModule(r.path.replace(/^\/api/, "")) === "parents"
+              ? { ...fields, __phoneKind: "guardian" }
+              : fields,
+          );
+        });
+      }),
+    );
+  }
+}

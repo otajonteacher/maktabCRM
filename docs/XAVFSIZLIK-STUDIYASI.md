@@ -1,0 +1,43 @@
+# Xavfsizlik va Huquqlar studiyasi
+
+Studiyaga direktor menyusidagi **Xavfsizlik va Huquqlar** orqali kiriladi. Ma’lumotlar ekran namunasidagi sonlardan olinmaydi: hisoblar, biriktirishlar, faol sessiyalar, HR holatlari va audit bazadan hisoblanadi.
+
+## Sahifalar
+
+- `/dashboard/users`: barcha hisoblar, xodimlar, ota-onalar, o‘quvchilar, bloklangan hisoblar va takliflar; profilning umumiy ma’lumoti, amaldagi huquqlari, kirish tarixi, qurilmalari va jurnali.
+- `/dashboard/users/staff`: kadrlar va kirish hisoblari, takliflar, faol hisoblar, ta’til, ishdan ketganlar va yetim hisoblar. Mas’uliyat topshirish ro‘yxati amaldagi sinf, guruh, dars yuklamasi va kassa biriktirishlaridan tekshiriladi. Hisob yopilganda bloklanadi, o‘chirilmaydi.
+- `/dashboard/users/permissions`: rollar, modul matritsasi, maxfiy maydonlar, vaqtinchalik tayinlashlar, tasdiq so‘rovlari va chorak tekshiruvi. Yangi rol avtomatik huquq olmaydi. Mavjud domen tekshiruvlari va sinf/guruh/farzand qamrovi saqlanadi.
+- `/dashboard/users/sessions`: sessiyalar, eslab qolingan qurilmalar, kirish tarixi, shubhali faollik va siyosat. Shaharni aniqlash servisi ulanmagan bo‘lsa, shahar “Aniqlanmagan” deb ko‘rsatiladi.
+- `/dashboard/audit`: barcha yozuvlar, kirish/xavfsizlik, ma’lumot o‘zgarishi, maxfiy ko‘rish, eksport, huquq o‘zgarishi va tizim hodisalari. Auditor va texnik administrator cheklangan xavfsizlik proyeksiyasini oladi.
+
+## Kirish va hisob hayot sikli
+
+Telefon yoki login va parol ishlatiladi. SMS orqali kirish yopiq; eski so‘rash va tekshirish endpointlari ham 410 qaytaradi. Direktor, zavuch, buxgalter, kassir va texnik administrator uchun autentifikator majburiy. O‘qituvchi uchun alohida siyosat mavjud. Majburiy rollar qurilmani eslab qolish orqali autentifikatorni chetlab o‘tmaydi.
+
+Standart sessiya: 90 daqiqa faoliyatsizlik, moliya uchun 15 daqiqa, 20 soat mutlaq muddat, ko‘pi bilan 2 sessiya. Siyosat faqat ushbu chegaralarni qisqartirishi mumkin. Fon yangilanishlari sessiyani faol tutmaydi. Ta’tilda faqat o‘z profiliga kirish yoki hisobni cheklash tanlanadi.
+
+Hisob yaratish/tiklashda 24 soatlik, bir martalik, hisob versiyasiga bog‘langan shaxsiy havola beriladi. Token faqat xesh ko‘rinishida saqlanadi; URL fragmenti taklif sahifasida xotiraga olinib, manzil satridan tozalanadi. Foydalanuvchi o‘z parolini o‘rnatadi. Parol, autentifikator siri va tiklash kodlari ma’murga ko‘rsatilmaydi. Eski vaqtinchalik parol kartalarini tarqatish yo‘llari yopiq.
+
+Ota-onaning qarindoshligi, asosiy aloqa yoki shartnoma egasi belgisi kabinet huquqi emas. Farzand bog‘lanishini tahrirlashda maktab farzand shu vasiy bilan yashashini va kabinetga kirishiga ruxsatni alohida tasdiqlaydi, sabab yozadi. Avvalgi bog‘lanish tarixda qoladi va mavjud sessiyalar bekor qilinadi. Migratsiya mavjud kontaktlardan vasiylik/kabinet vakolatini taxmin qilmaydi. Tasdiqlanmagan eski bog‘lanishlar qayta ko‘rib chiqiladi.
+
+## Tasdiq va maxfiylik
+
+Xavfli amallar qisqa muddatli qayta tasdiqni talab qiladi. Tasdiq foydalanuvchi, sessiya, hisob versiyasi va so‘rov mazmuniga bog‘langan. Urinishlar cheklangan; TOTP qayta ishlatilmaydi. Importdagi ketma-ket kichik paketlar aynan bitta tekshirilgan importga bog‘langan tasdiqdan foydalanadi. Moliya ma’lumotlarini o‘qish uchun qayta tasdiq 30 daqiqa amal qiladi.
+
+Moliya/eksport huquqi oshishi, katta eksport va audit eksportida direktor hamda ikkinchi tasdiqlovchi — zavuch ishtirok etadi. So‘rovchi o‘z so‘rovini tasdiqlamaydi. Tasdiqlangan eksport bir marta olinadi; audit eksporti so‘rov yaratilgan ketma-ketlik chegarasiga bog‘lanadi. Tasdiqlashning o‘zi jurnalga yangi yozuv qo‘shib, eksport tarkibini buzmaydi.
+
+Ota-ona telefoni odatda niqobli. Faqat amaldagi zavuch sabab va qayta tasdiq bilan 10 daqiqaga niqobsiz ko‘rishi mumkin. Xom telefon auditga yozilmaydi. Eksportlar sabab, kunlik limit va fayl suv belgisi bilan beriladi. Xabar SMSlarida baho va qarz summasi o‘rniga kabinetga kirish taklifi yuboriladi.
+
+## XLSX importi
+
+Hisob importi kadr yozuvini yaratmaydi. Direktor rasmiy shablondagi **Xodim kodi, F.I.O., Telefon, Lavozim** ustunlarini yuklaydi. Fayldan rol, parol, huquq yoki vasiylik kirishi berilmaydi. Telefon, ism va lavozim mavjud kadr yozuviga mos kelishi kerak. 2 MiB va 200 qator chegarasi, mavjud qat’iy ZIP/OOXML parseri, cheklangan worker, formula/makros/tashqi bog‘lanish taqiqi qo‘llanadi. Asl XLSX saqlanmaydi.
+
+Tekshirilgan reja shifrlanib, egasi va hisob versiyasiga bog‘lanadi; 30 daqiqada tugaydi. Tasdiqlashda kadr ma’lumoti qayta tekshiriladi. Kichik paketlar tranzaksiyada va versiya nazorati bilan saqlanadi; qayta so‘rov dublikat hisob bermaydi. Shaxsiy takliflar fayli faqat import egasiga beriladi.
+
+## Audit, monitoring va chiqarish
+
+Yangi metadata eski audit xesh mazmunini o‘zgartirmaydi. Audit yozuvlari, metadata va kunlik nazorat nuqtalari tahrirlanmaydi/o‘chirilmaydi. Metadata kamida 10 yillik saqlash chegarasini qayd etadi; ilovada auditni o‘chirish yo‘li yo‘q. Kunlik worker zanjir va HMAClarni tekshirib, imzolangan nazorat nuqtasini saqlaydi. Tekshiruv bajarilmaguncha UI muvaffaqiyat belgisi ko‘rsatmaydi. Zaxira nusxa holati haqidagi taxminiy ko‘rsatkich yo‘q.
+
+Muvaffaqiyatsiz kirishlar va ko‘p maxfiy karta ochilishi haqiqiy auditdan aniqlanadi. 90 kunlik huquq ishlatilishi kuzatuvi yetarli bo‘lmasa, huquq “ishlatilmagan” deb belgilanmaydi. Xavfsizlik rejimi boshqa sessiyalarni tugatadi, moliya va eksportni yopadi; yoqish/o‘chirish direktor tasdig‘i va audit talab qiladi.
+
+`202611090001_security_studio` migratsiyasi yangi jadvallar, maktab qamrovi, FK/RLS, atomar audit talablari, sessiya siyosati va ota-ona kabinet tasdig‘ini kiritadi. Production bazasiga avtomatik qo‘llanmaydi. Chiqarishdan oldin sinov natijalari, migratsiya va qayta tiklash rejasi, kalitlar va zaxira nusxalari alohida tekshiriladi. Cheklanmagan infratuzilma administratori oldida mutlaq o‘zgarmaslik va’da qilinmaydi.

@@ -169,6 +169,7 @@ export class ExamCore {
         links = await tx.studentGuardian.findMany({
           where: {
             schoolId: r.actor.schoolId,
+            cabinetAccess: true,
             guardian: {
               schoolId: r.actor.schoolId,
               userId: r.actor.id,

@@ -1,3 +1,4 @@
+import {sessionIdleMs} from './security-policy';
 import {
   Injectable,
   ForbiddenException,
@@ -102,7 +103,7 @@ export class StaffAccountsService {
           where: {
             userId: { in: ids },
             expiresAt: { gt: now },
-            lastSeenAt: { gt: new Date(now.getTime() - 1800000) },
+            lastSeenAt: { gt: new Date(now.getTime() - await sessionIdleMs(tx,r.actor)) },
           },
           _count: true,
         }),

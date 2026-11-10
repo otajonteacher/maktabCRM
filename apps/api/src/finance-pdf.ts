@@ -1,3 +1,5 @@
+import {maskedPhone} from './security-catalog';
+import {securityWatermark,securityContext} from './security-context';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -12,6 +14,8 @@ export function receiptPdf(lines:string[],options?:PdfOptions,brand?:PdfBrand){r
 // Exam exports have a separate bounded document budget; receipt limits stay intact.
 export function examPdf(lines:string[]){return textPdf(lines,{footer:'Maktab · Imtihonlar',maxLines:12000,maxWrapped:30000},12000,30000)}
 async function textPdf(lines: string[], options:PdfOptions|undefined,lineLimit:number,wrappedLimit:number,brand?:PdfBrand): Promise<Buffer> {
+    const context=securityContext.getStore();if(context?.exporting)context.generatedRows=(context.generatedRows??0)+Math.max(0,lines.length-2);
+    const watermark=securityWatermark();if(watermark)lines=lines.map(line=>line.replace(/\+?998[ ()-]*\d{2}[ ()-]*\d{3}[ ()-]*\d{2}[ ()-]*\d{2}/g,phone=>maskedPhone(phone)));if(watermark)options={footer:(options?.footer??'Ichki hujjat')+' · '+watermark,maxLines:options?.maxLines??100,maxWrapped:options?.maxWrapped??1000,...(options?.cardGroups?{cardGroups:options.cardGroups}:{})};
     const bytes = await font();
     if(brand?.logo&&brand.logo.length>1048576)throw new RangeError('Brand logo limit');
     const logo=brand?.logo?await sharp(brand.logo,{limitInputPixels:300000}).resize(500,70,{fit:'inside'}).flatten({background:'#ffffff'}).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true}):null;

@@ -556,7 +556,7 @@ export class AttendanceWorker implements OnModuleInit, OnModuleDestroy {
         id: n.id,
         schoolId: n.schoolId,
         phone,
-        text: n.title + "\n" + n.body,
+        text: 'MaktabCRM: yangi xabar bor. Tafsilotlar uchun kabinetga kiring.',
       };
     });
     if (!job) return;

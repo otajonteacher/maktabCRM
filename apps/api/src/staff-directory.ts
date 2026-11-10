@@ -1,3 +1,6 @@
+import {maskedPhone} from './security-catalog';
+import {securityWatermark} from './security-context';
+import {restoreMaskedPhone} from './masked-input';
 import {Body,Controller,Delete,Get,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {Transform,Type} from 'class-transformer';
@@ -30,7 +33,7 @@ export class StaffDirectoryBody{
  @IsIn(Object.keys(staffStates)) employmentStatus:keyof typeof staffStates='ACTIVE';
  @IsOptional() @Matches(/^20\d{2}-\d{2}-\d{2}$/) @IsDateString({strict:true}) endDate?:string|null;
 }
-class StaffDirectoryUpdate extends StaffDirectoryBody{@IsInt() @Min(0) version!:number}
+class StaffDirectoryUpdate extends StaffDirectoryBody{@Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;@IsInt() @Min(0) version!:number}
 export class StaffDirectoryFilter{
  @IsOptional() @Trim() @IsString() @MaxLength(100) q?:string;
  @IsOptional() @IsIn(Object.keys(staffTypes)) staffType?:keyof typeof staffTypes;
@@ -89,7 +92,7 @@ export class StaffDirectoryService{
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_CREATED',entityId:row.id,after:json(snapshot(row))});return row;
  })}
  update(r:AuthRequest,id:string,b:StaffDirectoryUpdate){return this.academic.write(r,async tx=>{
-  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);this.validate(b);
+  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
   // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
   if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
   const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};
@@ -117,9 +120,9 @@ export class StaffDirectoryService{
    const rows=await tx.staffProfile.findMany({where:this.where(r.actor.schoolId,b.scope==='ALL'?{}:b),take:10001,orderBy:[{employeeSequence:{sort:'asc',nulls:'last'}},{employeeNo:'asc'},{id:'asc'}],select:fields});
    if(rows.length>10000)throw new SettingsError('Eksportda ko‘pi bilan 10000 xodim bo‘lishi mumkin. Filtrni aniqlashtiring.',413);
    const headers=[...(b.includeContact?['Kod']:[]),'Ism','Familiya','Otasining ismi',...(b.includeContact?['Telefon']:[]),'Turi','Ish boshlash sanasi','Fan kodlari','Holati','Ketgan sanasi'];
-   const values=[headers,...rows.map(v=>[...(b.includeContact?[v.employeeNo]:[]),v.firstName,v.lastName,v.middleName||'Mavjud emas',...(b.includeContact?[v.phone]:[]),staffTypes[v.staffType as keyof typeof staffTypes],v.startDate.toISOString().slice(0,10),v.subjects.map(x=>x.subject.code).join('; '),staffStates[v.employmentStatus as keyof typeof staffStates],v.endDate?.toISOString().slice(0,10)||''])];
+   const values=[headers,...rows.map(v=>[...(b.includeContact?[v.employeeNo]:[]),v.firstName,v.lastName,v.middleName||'Mavjud emas',...(b.includeContact?[v.phone?maskedPhone(v.phone):'']:[]),staffTypes[v.staffType as keyof typeof staffTypes],v.startDate.toISOString().slice(0,10),v.subjects.map(x=>x.subject.code).join('; '),staffStates[v.employmentStatus as keyof typeof staffStates],v.endDate?.toISOString().slice(0,10)||''])];
    let bytes:Buffer;
-   if(b.format==='CSV')bytes=Buffer.from('\ufeff'+values.map(row=>row.map(cell=>'"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(cell)?"'"+cell:cell).replace(/"/g,'""')+'"').join(',')).join('\r\n'));
+   if(b.format==='CSV'){const mark=securityWatermark();if(mark)values.push(['Maxfiy ichki hujjat',mark]);bytes=Buffer.from('\ufeff'+values.map(row=>row.map(cell=>'"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(cell)?"'"+cell:cell).replace(/"/g,'""')+'"').join(',')).join('\r\n'));}
    else try{bytes=await zipParts(workbookParts([{name:'Xodimlar',xml:worksheet(values,headers.map(h=>h==='Fan kodlari'?40:24),16*1024*1024)}]))}catch(error){if(error instanceof RangeError)throw new SettingsError('Eksport hajmi katta. Filtrni aniqlashtiring.',413);throw error}
    if(bytes.length>16*1024*1024)throw new SettingsError('Eksport hajmi katta. Filtrni aniqlashtiring.',413);
    await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_EXPORTED',entityId:'staff',after:{count:rows.length,format:b.format,scope:b.scope,includeContact:b.includeContact}});return bytes;

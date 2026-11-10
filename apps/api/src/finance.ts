@@ -1,3 +1,4 @@
+import {sessionIdleMs} from './security-policy';
 import {financeBankReference} from './finance-bank-reference';
 import {financeTransaction} from './finance-scope';
 import {overdueBalances} from './finance-overdue';
@@ -56,7 +57,7 @@ export class FinanceService {
                     await tx.$queryRaw `SELECT "id" FROM "User" WHERE "id"=${r.actor.id}::uuid FOR UPDATE`;
                 await tx.$queryRaw `SELECT "id" FROM "Session" WHERE "id"=${r.sessionId}::uuid FOR UPDATE`;
                 const u = await tx.user.findUnique({ where: { id: r.actor.id }, select: { active: true, role: true, schoolId: true, securityVersion: true } }), s = await tx.session.findUnique({ where: { id: r.sessionId } }), now = new Date();
-                if (!u?.active || u.role !== r.actor.role || u.schoolId !== r.actor.schoolId || u.securityVersion !== r.actor.securityVersion || !s || s.userId !== r.actor.id || s.securityVersion !== u.securityVersion || s.expiresAt <= now || s.lastSeenAt.getTime() <= now.getTime() - 1800000)
+                if (!u?.active || u.role !== r.actor.role || u.schoolId !== r.actor.schoolId || u.securityVersion !== r.actor.securityVersion || !s || s.userId !== r.actor.id || s.securityVersion !== u.securityVersion || s.expiresAt <= now || s.lastSeenAt.getTime() <= now.getTime() - await sessionIdleMs(tx,r.actor,true))
                     throw new ForbiddenException();
                 if (write)
                     await tx.$queryRaw `SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR UPDATE`;
@@ -131,7 +132,7 @@ export class FinanceService {
             throw new NotFoundException();
         return p;
     }
-    async parentIds(tx: Tx, r: AuthRequest) { const now = new Date(); const links = await tx.studentGuardian.findMany({ where: { schoolId: r.actor.schoolId, financialAccess: true, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }], guardian: { active: true, userId: r.actor.id } }, select: { studentId: true }, take: 101 }); cap(links, 100); return [...new Set(links.map(x => x.studentId))]; }
+    async parentIds(tx: Tx, r: AuthRequest) { const now = new Date(); const links = await tx.studentGuardian.findMany({ where: { schoolId: r.actor.schoolId, financialAccess: true, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }], cabinetAccess: true, guardian: { active: true, userId: r.actor.id } }, select: { studentId: true }, take: 101 }); cap(links, 100); return [...new Set(links.map(x => x.studentId))]; }
     async payer(tx: Tx, r: AuthRequest, studentId: string, payerId: string) {
         const now = new Date();
         if (!await tx.studentGuardian.count({ where: { schoolId: r.actor.schoolId, studentId, guardianId: payerId, financialAccess: true, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }], guardian: { active: true } } }))

@@ -1,3 +1,4 @@
+import {securityAccess} from './security-policy';
 import {
   ForbiddenException,
   Injectable,
@@ -171,6 +172,7 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
                 status: { in: ["ACTIVE", "PROBATION", "PAUSED"] },
                 guardians: {
                   some: {
+                    cabinetAccess:true,
                     schoolId: sid,
                     validFrom: { lte: new Date() },
                     OR: [{ validTo: null }, { validTo: { gt: new Date() } }],
@@ -291,9 +293,13 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
     }
     throw new ForbiddenException();
   }
-  async prepare(tx: StudioTx, r: AuthRequest, input: StudioQuery) {
+  async prepare(tx: StudioTx, r: AuthRequest, input: StudioQuery, authorizationContext:AuthRequest=r) {
     const q = Object.assign(new StudioQuery(), input),
       a = await this.access(tx, r, q);
+    await tx.$queryRaw`SELECT set_config('app.security_actor',${authorizationContext.actor.id},true),set_config('app.security_school',${authorizationContext.actor.schoolId},true),set_config('app.security_session',${authorizationContext.sessionId??''},true)`;
+    const security=await securityAccess(tx,r.actor),reportGrant=security.grants.find(g=>g.module==='reports'),financeGrant=security.grants.find(g=>g.module==='finance');
+    a.academic=a.academic&&!!reportGrant?.read;a.academicExport=a.academicExport&&!!reportGrant?.export;a.finance=a.finance&&!!financeGrant?.read;a.financeExport=a.financeExport&&!!financeGrant?.export&&!!reportGrant?.export;
+    if(!a.finance)delete a.tabs.finance;if(!a.academic)for(const key of Object.keys(a.tabs))if(key!=='finance')delete (a.tabs as any)[key];
     const section =
       q.section === "overview"
         ? (Object.keys(a.tabs)[0] as StudioSection)

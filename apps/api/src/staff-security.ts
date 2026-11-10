@@ -12,8 +12,12 @@ export async function staffCredentialState(
 }
 export async function staffCredentialAllowed(
   db: Database | Prisma.TransactionClient,
-  user: { id: string; mustChangePassword: boolean },
+  user: { id: string; mustChangePassword: boolean; role?:string; schoolId?:string },
 ) {
+  if(user.role&&['TEACHER','ASSISTANT','ACCOUNTANT'].includes(user.role)){
+    const day=new Date(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date())+'T00:00:00Z');
+    if(!await db.staffProfile.count({where:{userId:user.id,...(user.schoolId?{schoolId:user.schoolId}:{}),active:true,employmentStatus:{not:'LEFT'},startDate:{lte:day},OR:[{endDate:null},{endDate:{gte:day}}]}}))return false;
+  }
   const s = await staffCredentialState(db, user.id),
     now = new Date();
   return (
@@ -30,7 +34,7 @@ export function expiredCredential() {
     {
       code: "TEMP_PASSWORD_EXPIRED",
       message:
-        "Vaqtinchalik parolning 7 kunlik muddati tugagan. Administratordan parolni tiklashni so‘rang.",
+        "Xodim hisobi yoki vaqtinchalik kirish muddati yaroqsiz. Maktab ma’muriyatiga murojaat qiling.",
     },
     403,
   );

@@ -24,13 +24,14 @@ export class ParentCreate extends GuardianBody {
  @IsBoolean() openCabinet=false;
 }
 export class ParentUpdate extends GuardianBody {
- @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^\+[1-9][0-9]{7,14}$/) declare phone:string;
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:|\+[1-9][0-9]{7,14}|\+?[0-9]{3}•{7}[0-9]{2})$/) declare secondaryPhone:string;
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:\+[1-9][0-9]{7,14}|\+?[0-9]{3}•{7}[0-9]{2})$/) declare phone:string;
  @IsIn(['UZ','RU']) language='UZ';
  @IsInt() @Min(0) version!:number;
 }
 export class ParentVersion {@IsInt() @Min(0) version!:number;}
 export class ParentAttach extends ParentLink {@IsInt() @Min(0) version!:number;}
-export class ParentLinkEdit extends ParentAttach {@IsBoolean() notifications!:boolean;}
+export class ParentLinkEdit extends ParentAttach {@IsBoolean() cabinetAccess=false; @IsBoolean() livesWithChild=false; @IsString() @MaxLength(300) accessReason="";@IsBoolean() notifications!:boolean;}
 export class ParentReason extends ParentVersion {@IsString() @MinLength(5) @MaxLength(300) reason!:string;}
 export class ParentCabinet extends ParentReason {@IsBoolean() blocked!:boolean;}
 export class ParentPreferences extends ParentVersion {

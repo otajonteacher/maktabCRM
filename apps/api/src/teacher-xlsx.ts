@@ -68,6 +68,7 @@ export const catalogVersion = (kind:"subjects"|"rooms"|"classes")=>"maktabcrm:"+
 export const ASSIGNMENT_HEADERS=["Sinf kodi","Fan kodi","O‘qituvchi kodi","Haftalik soat","Boshlanish sanasi","Tugash sanasi","Ikkinchi o‘qituvchi kodi","Ikkinchi o‘qituvchi soati"];
 export const EXAM_BANK_HEADERS=["Fan kodi","Sinf","Mavzu","Tur","Savol","A","B","C","D","E","F","To‘g‘ri javob","Qiyinlik","Ball","Tushuntirish"];
 type ImportKind =
+ | "security-accounts"
  | `finance-${Lowercase<FinanceImportKind>}`
  | "discipline-criteria"
  | "discipline-records"
@@ -85,6 +86,7 @@ type ImportKind =
   | "schedule5"
   | "schedule6";
 function schema(kind: ImportKind) {
+  if(kind==="security-accounts")return {headers:["Xodim kodi","F.I.O.","Telefon","Lavozim"],version:"maktabcrm:security-accounts:v1"};
   if(kind.startsWith("finance-")){const k=kind.slice(8).toUpperCase() as FinanceImportKind;if(!financeKinds.includes(k))throw Error("Unknown finance schema");return{headers:financeImports[k].headers,version:financeVersion(k)}}
   if(kind==='discipline-criteria')return {headers:["Nomi","Toifa","Ball","Ball turi","Og‘irlik","Kimga","Kim beradi","Izoh majburiy","Holat"],version:"maktabcrm:discipline-criteria:v1"};
   if(kind==='discipline-records')return {headers:["O‘quvchi kodi","Mezon kodi","Ball","Sana","Izoh"],version:"maktabcrm:discipline-records:v1"};

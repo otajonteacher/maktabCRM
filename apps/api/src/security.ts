@@ -7,6 +7,7 @@ import { config, cookieName } from './config';
 import { digest, equal } from './crypto';
 import { audit } from './audit';
 import {UserError} from './user-rules';
+import {enforceSecurity,sessionIdleMs} from './security-enforcement';
 export const Public = () => SetMetadata('access', 'public');
 export const Director = () => SetMetadata('access', 'director');
 export const PasswordSetup = () => SetMetadata('passwordSetup',true);
@@ -31,7 +32,9 @@ export class SecurityGuard implements CanActivate {
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw new UnauthorizedException();
     const session = await this.db.session.findUnique({where: {tokenHash: digest(raw)}, include: {user: {select: {id: true, name: true, login: true, role: true, schoolId: true, active: true, securityVersion: true, mustChangePassword:true}}}});
     const now = new Date();
-    if (!session || !session.user.active || session.securityVersion !== session.user.securityVersion || session.expiresAt <= now || now.getTime() - session.lastSeenAt.getTime() >= 30 * 60_000) throw new UnauthorizedException();
+    if (!session || !session.user.active || session.securityVersion !== session.user.securityVersion || session.expiresAt <= now) throw new UnauthorizedException();
+    const idleMs=await sessionIdleMs(this.db,session.user,/^\/api\/finance/.test(req.path));
+    if(now.getTime()-session.lastSeenAt.getTime()>=idleMs)throw new UnauthorizedException();
     if(!await staffCredentialAllowed(this.db,session.user))throw new UnauthorizedException();
     if (!['director', 'session'].includes(access || '') || (access === 'director' && session.user.role !== 'DIRECTOR')) {
       await this.db.$transaction(tx => audit(tx, {actorId: session.user.id, actorName: session.user.name, actorRole: session.user.role, action: 'ACCESS_DENIED', entityId: 'authorization'}));
@@ -44,11 +47,12 @@ export class SecurityGuard implements CanActivate {
     if(session.user.role!=='PARENT'&&session.user.mustChangePassword&&!this.reflector.getAllAndOverride<boolean>('passwordSetup',[context.getHandler(),context.getClass()]))throw new UserError('PASSWORD_CHANGE_REQUIRED',403);
     // Update only if the same session remains valid; revocation/deletion cannot be bypassed.
     if (req.get('x-background-refresh') !== '1') {
-      const touched = await this.db.session.updateMany({where: {id: session.id, expiresAt: {gt: now}, lastSeenAt: {gt: new Date(now.getTime() - 30 * 60_000)}}, data: {lastSeenAt: now}});
+      const touched = await this.db.session.updateMany({where: {id: session.id, expiresAt: {gt: now}, lastSeenAt: {gt: new Date(now.getTime() - idleMs)}}, data: {lastSeenAt: now}});
       if (touched.count !== 1) throw new UnauthorizedException();
     }
     req.actor = {id: session.user.id, name: session.user.name, login: session.user.login, role: session.user.role, schoolId: session.user.schoolId, securityVersion: session.user.securityVersion};
     req.sessionId = session.id;
+    await enforceSecurity(this.db,req);
     return true;
   }
 }

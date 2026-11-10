@@ -1,3 +1,4 @@
+import {sessionIdleMs} from './security-policy';
 import {normalizeLevelBudgets} from './level-budget';
 import {calendarStatus,SettingsError} from './settings-rules';
 import {Body, Controller, Delete, Get, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req} from '@nestjs/common';
@@ -118,7 +119,7 @@ export class AcademicService {
         await tx.$queryRaw`SELECT "id" FROM "Session" WHERE "id"=${req.sessionId}::uuid FOR UPDATE`;
         const actor=await tx.user.findUnique({where:{id:req.actor.id},select:{active:true,role:true,schoolId:true,securityVersion:true}});
         const session=await tx.session.findUnique({where:{id:req.sessionId}}); const now=new Date();
-        if (!actor?.active || actor.role!=='DIRECTOR' || actor.schoolId!==req.actor.schoolId || actor.securityVersion!==req.actor.securityVersion || !session || session.userId!==req.actor.id || session.securityVersion!==actor.securityVersion || session.expiresAt<=now || now.getTime()-session.lastSeenAt.getTime()>=30*60_000) throw new HttpException('Forbidden',403);
+        if (!actor?.active || actor.role!=='DIRECTOR' || actor.schoolId!==req.actor.schoolId || actor.securityVersion!==req.actor.securityVersion || !session || session.userId!==req.actor.id || session.securityVersion!==actor.securityVersion || session.expiresAt<=now || now.getTime()-session.lastSeenAt.getTime()>=await sessionIdleMs(tx,req.actor)) throw new HttpException('Forbidden',403);
         await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${req.actor.schoolId} FOR UPDATE`;
         await normalizeLevelBudgets(tx,req);
         const result=await work(tx);

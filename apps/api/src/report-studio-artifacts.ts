@@ -1,3 +1,5 @@
+import {sessionIdleMs} from './security-policy';
+import {securityContext} from "./security-context";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -146,7 +148,7 @@ async function renderBytes(report: StudioData, q: StudioExport) {
         timeZone: "Asia/Tashkent",
       }),
     ],
-    ["Telefon / ota-ona", q.masked ? "Niqoblangan" : "Vakolat bilan ochiq"],
+    ["Telefon / ota-ona", "Telefonlar niqoblangan"],
     [
       "Nusxa",
       data.period.frozen
@@ -344,7 +346,7 @@ export async function processJobs(s: ReportStudio) {
       !u?.active ||
       u.mustChangePassword ||
       session.expiresAt <= new Date() ||
-      session.lastSeenAt.getTime() < Date.now() - 1800000 ||
+      session.lastSeenAt.getTime() < Date.now() - await sessionIdleMs(s.db,u) ||
       session.securityVersion !== u.securityVersion ||
       u.id !== job.actorId ||
       u.schoolId !== job.schoolId
@@ -390,7 +392,7 @@ export async function processJobs(s: ReportStudio) {
           where: { id: stored.id },
           data: { status: "RUNNING" },
         });
-        const result = await renderBytes(report, q);
+        const result = await securityContext.run({actorId:u.id,actorName:u.name,actorRole:u.role,schoolId:u.schoolId,sessionId:session.id,securityVersion:u.securityVersion,device:"Background report",path:"/reports/studio/exports/"+stored.id+"/file",method:"GET"},()=>renderBytes(report,q));
         await tx.reportExportJob.update({
           where: { id: stored.id },
           data: {
@@ -399,7 +401,7 @@ export async function processJobs(s: ReportStudio) {
               JSON.stringify({
                 purpose: "report-export",
                 id: stored.id,
-                bytes: result.bytes.toString("base64"),
+                bytes: result.bytes.toString("base64"),rows:result.count,
               }),
             ),
             failure: null,
@@ -534,7 +536,7 @@ export async function exportJob(
       };
     if (job.status !== "READY" || !job.encrypted)
       throw new ReportError("Eksport hali tayyor emas.", 409);
-    let content: { purpose: string; id: string; bytes: string };
+    let content: { purpose: string; id: string; bytes: string; rows?:number };
     try {
       content = JSON.parse(decrypt(job.encrypted));
     } catch {
@@ -552,7 +554,7 @@ export async function exportJob(
         tab: q.tab!,
         format: job.format,
         masked: job.masked,
-        background: true,
+        background: true,rows:content.rows,
       },
     );
     return { bytes: Buffer.from(content.bytes, "base64"), format: job.format };
@@ -744,7 +746,7 @@ export async function shareReport(
           await s.prepare(
             tx,
             { actor: person, sessionId: r.sessionId } as AuthRequest,
-            query,
+            query,r,
           );
         } catch (e) {
           if (e instanceof ForbiddenException || e instanceof NotFoundException)

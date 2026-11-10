@@ -297,6 +297,8 @@ model User {
   @@unique([id, schoolId])
 }
 model Session {
+  ipHash String?
+  ipMasked String?
   device String @default("Qurilma qayd etilmagan")
   id String @id @default(uuid()) @db.Uuid
   tokenHash String @unique
@@ -348,6 +350,195 @@ model AuditEvent {
   hash String
   @@index([createdAt])
   @@index([actorId, action, entityId])
+}
+
+model SecurityPolicy {
+ schoolId String @id
+ idleMinutes Int @default(90)
+ financeIdleMinutes Int @default(15)
+ absoluteHours Int @default(20)
+ maxSessions Int @default(2)
+ leaveMode String @default("PROFILE")
+ teacherMfa Boolean @default(false)
+ watermark Boolean @default(true)
+ emergency Boolean @default(false)
+ emergencyBy String? @db.Uuid
+ emergencyReason String?
+ emergencyAt DateTime? @db.Timestamp(3)
+ version Int @default(0)
+}
+model SecurityRole {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ key String
+ name String
+ base String
+ system Boolean @default(false)
+ readOnly Boolean @default(false)
+ mfa Boolean @default(false)
+ version Int @default(0)
+ @@unique([schoolId,key])
+ @@unique([id,schoolId])
+}
+model SecurityGrant {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ roleId String @db.Uuid
+ module String
+ read Boolean @default(false)
+ create Boolean @default(false)
+ update Boolean @default(false)
+ archive Boolean @default(false)
+ approve Boolean @default(false)
+ export Boolean @default(false)
+ scope String @default("NONE")
+ fields Json @default("{}")
+ version Int @default(0)
+ @@unique([roleId,module])
+}
+model SecurityAssignment {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ roleId String @db.Uuid
+ createdById String @db.Uuid
+ from DateTime @db.Timestamp(3)
+ until DateTime? @db.Timestamp(3)
+ classIds String[] @db.Uuid
+ groupIds String[] @db.Uuid
+ revokedAt DateTime? @db.Timestamp(3)
+ version Int @default(0)
+ @@index([schoolId,userId,until])
+}
+model SecurityChange {
+ firstApproverId String? @db.Uuid
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ ownerVersion Int
+ kind String
+ targetId String
+ payload Json
+ reason String
+ state String @default("PENDING")
+ reviewerId String? @db.Uuid
+ reviewedAt DateTime? @db.Timestamp(3)
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ expiresAt DateTime @db.Timestamp(3)
+ version Int @default(0)
+ @@index([schoolId,state,createdAt])
+}
+model SecurityInvite {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ ownerId String @db.Uuid
+ userVersion Int
+ tokenHash String @unique
+ state String @default("PENDING")
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ expiresAt DateTime @db.Timestamp(3)
+ consumedAt DateTime? @db.Timestamp(3)
+ version Int @default(0)
+ @@index([schoolId,userId,state])
+}
+model SecurityProof {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ sessionId String @db.Uuid
+ securityVersion Int
+ purpose String
+ requestHash String
+ label String
+ attempts Int @default(0)
+ authorizedAt DateTime? @db.Timestamp(3)
+ consumedAt DateTime? @db.Timestamp(3)
+ expiresAt DateTime @db.Timestamp(3)
+ @@index([sessionId,expiresAt])
+}
+model SecurityDevice {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ tokenHash String @unique
+ label String
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ lastUsedAt DateTime @db.Timestamp(3)
+ expiresAt DateTime @db.Timestamp(3)
+ revokedAt DateTime? @db.Timestamp(3)
+ @@index([schoolId,userId])
+}
+model SecurityAlert {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String? @db.Uuid
+ key String @unique
+ kind String
+ severity String
+ state String @default("NEW")
+ summary String
+ evidence Json
+ reviewerId String? @db.Uuid
+ reason String?
+ version Int @default(0)
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ @@index([schoolId,state,createdAt])
+}
+model SecurityAuditMeta {
+ auditId String @id @db.Uuid
+ schoolId String
+ ipHash String?
+ ipMasked String?
+ device String?
+ category String
+ result String
+ retentionUntil DateTime @db.Timestamp(3)
+ @@index([schoolId,category])
+}
+model SecurityReveal {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ userId String @db.Uuid
+ sessionId String @db.Uuid
+ guardianId String @db.Uuid
+ reason String
+ expiresAt DateTime @db.Timestamp(3)
+ @@index([schoolId,userId,guardianId])
+}
+model SecurityReview {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ roleId String @db.Uuid
+ ownerId String @db.Uuid
+ roleVersion Int
+ quarter String
+ reason String
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ @@unique([roleId,quarter])
+}
+model SecurityCheckpoint {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ day String
+ sequence BigInt
+ hash String
+ signature String
+ createdAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ @@unique([schoolId,day])
+}
+model SecurityImport {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ ownerVersion Int
+ payloadEncrypted String
+ sourceHash String
+ state String @default("READY")
+ total Int
+ accepted Int @default(0)
+ expiresAt DateTime @db.Timestamp(3)
+ version Int @default(0)
 }
 
 enum AcademicYearStatus {
@@ -625,6 +816,7 @@ model StudentGuardian {
   importId String? @db.Uuid
   guardian Guardian @relation(fields: [guardianId, schoolId], references: [id, schoolId], onDelete: Restrict)
   relationship GuardianRelationship
+  cabinetAccess Boolean @default(false)
   primaryContact Boolean @default(false)
   financialAccess Boolean @default(false)
   notifications Boolean @default(false)
@@ -2517,4 +2709,15 @@ model BulletinEvent {
  outcome String
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@id([schoolId,key])
+}
+
+model SecurityUsage {
+ schoolId String
+ roleKey String
+ module String
+ action String
+ firstObservedAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")) @db.Timestamp(3)
+ lastUsedAt DateTime @db.Timestamp(3)
+ count Int @default(1)
+ @@id([schoolId,roleKey,module,action])
 }

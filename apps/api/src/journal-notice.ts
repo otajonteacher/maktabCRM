@@ -36,7 +36,7 @@ export async function notifyJournalGrade(
       where: {
         schoolId: r.actor.schoolId,
         studentId: m.studentId,
-        notifications: true,
+        notifications: true, cabinetAccess: true,
         validFrom: { lte: now },
         OR: [{ validTo: null }, { validTo: { gt: now } }],
         guardian: {

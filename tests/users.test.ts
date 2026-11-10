@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
@@ -29,16 +30,16 @@ class Agent {
     csrf = '';
     async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
     async send(path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
-        const response = await fetch(base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const response = await domainFixtureFetch(fixtures,base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         for (const cookie of response.headers.getSetCookie()) {
             const pair = cookie.split(';')[0], at = pair.indexOf('=');
             this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
         }
         const type = response.headers.get('content-type') || '';
-        return { status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };
+        const result={ status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };if(result.data.code==='SECURITY_STEP_UP_REQUIRED'&&!extra['x-security-proof']){vi.setSystemTime(new Date(Date.now()+31000));const verified=await this.send('/security-studio/proof','POST',{challengeId:result.data.detail.challengeId,password:syntheticPassword,code:totp(secret).generate()});expect(verified.status,JSON.stringify(verified.data)).toBe(201);return this.send(path,method,body,{...extra,'x-security-proof':verified.data.proofId})}return result;
     }
 }
-async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id); const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
 beforeAll(async () => {
     await migration.connect();
     await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app;');
@@ -69,7 +70,7 @@ beforeEach(async () => {
         students.push(s);
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Financial guardian' } });
-    const link = await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
+    const link = await fixtures.studentGuardian.create({ data: { cabinetAccess:true, schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
     fixture = { today, month, year, students, schoolClass, guardian, link, users, ...agents, a: agents.DIRECTOR, b: agents.ACCOUNTANT };
 });
 afterAll(async () => {
@@ -92,7 +93,7 @@ afterEach(()=>vi.useRealTimers());
 const reason='Synthetic reviewed account security action';
 async function call(a:any,path:string,body?:unknown){const r=await a.send(path,body===undefined?'GET':'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(body===undefined?200:201);return r.data}
 const permissions=(extra:any={})=>({version:0,journalVersion:0,financeVersion:0,journalRead:false,journalCorrect:false,journalExport:false,journalReopen:false,financeRead:false,financeWrite:false,financeExport:false,reason,...extra});
-async function freeProfile(role:string){const f=fixture;return role==='TEACHER'||role==='ASSISTANT'?fixtures.staffProfile.create({data:{schoolId:'school',employeeNo:'FREE'+randomUUID().slice(0,8).toUpperCase(),lastName:'Synthetic',firstName:'Free '+role,kind:role==='TEACHER'?'TEACHER':'STAFF',position:role,startDate:new Date('2026-01-01')}}):role==='PARENT'?fixtures.guardian.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Free guardian'}}):fixtures.student.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Free student',birthDate:new Date('2012-01-01')}})}
+async function freeProfile(role:string){const f=fixture;return role==='TEACHER'||role==='ASSISTANT'?fixtures.staffProfile.create({data:{schoolId:'school',employeeNo:'FREE'+randomUUID().slice(0,8).toUpperCase(),lastName:'Synthetic',firstName:'Free '+role,kind:role==='TEACHER'?'TEACHER':'STAFF',position:role,startDate:new Date('2026-01-01')}}):role==='PARENT'?fixtures.guardian.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Free guardian'}}):fixtures.student.create({data:{schoolId:'school',lastName:'Synthetic',firstName:'Free student',status:'ACTIVE',birthDate:new Date('2012-01-01')}})}
 async function newUser(role='PARENT',login='new_account'){const p=role==='ACCOUNTANT'?null:await freeProfile(role);const b={role,login,password:initialPassword,reason,...(p?{profileId:p.id}:{name:'Synthetic accountant'})};return {body:b,user:await call(fixture.a,'/users',b),profile:p}}
 async function freshCode(){vi.setSystemTime(new Date(Date.now()+30000));return totp(secret).generate()}
 describe('user administration: real HTTP, SQL privilege boundaries and sensitive flows',()=>{
@@ -100,28 +101,9 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
   const f=fixture,n=new Agent();await n.prepare();expect((await n.send('/users')).status).toBe(401);const d=await call(f.a,'/users');expect(d.total).toBe(6);expect(new Set(d.items.map((u:any)=>u.role)).size).toBe(6);expect(JSON.stringify(d)).not.toMatch(/passwordHash|totpEncrypted|totpCounter|tokenHash|recoveryCode/);
   for(const a of [f.ACCOUNTANT,f.ASSISTANT,f.TEACHER,f.PARENT,f.STUDENT]){for(const path of ['/users','/users/sessions','/users/profiles?role=TEACHER','/users/'+f.users.ASSISTANT.id+'/permissions'])expect((await a.send(path)).status).toBe(403);expect((await a.send('/users/'+f.users.TEACHER.id+'/state','POST',{active:false,version:0,reason})).status).toBe(403)}
  });
- it('creates all five supported roles, derives linked names, normalizes login and never returns or audits credentials',async()=>{
-  const f=fixture;for(const role of ['TEACHER','ASSISTANT','PARENT','STUDENT','ACCOUNTANT']){const {user,profile}=await newUser(role,'CREATE_'+role);expect(user).toMatchObject({role,login:'create_'+role.toLowerCase(),mustChangePassword:true,version:0});const saved=await db.user.findUnique({where:{id:user.id}});expect(await require('argon2').verify(saved.passwordHash,initialPassword)).toBe(true);if(profile)expect(user.name).not.toBe('');expect(JSON.stringify(user)).not.toMatch(/passwordHash|totpEncrypted|totpCounter/)}
-  const audits=await db.auditEvent.findMany({where:{action:'USER_CREATED'}});expect(audits).toHaveLength(5);expect(JSON.stringify(audits,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain(initialPassword);expect(JSON.stringify(audits,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain('$argon2');
- });
- it('requires first-login MFA and password replacement before private APIs, then rejects the old password and sessions',async()=>{
-  const {user}=await newUser('STUDENT');const n=new Agent();await n.prepare();expect((await n.send('/auth/login','POST',{login:user.login,password:initialPassword})).data.next).toBe('enroll');expect(await db.session.count({where:{userId:user.id}})).toBe(0);
-  const setup=await n.send('/auth/setup');expect(setup.status).toBe(200);const mfa=await n.send('/auth/mfa','POST',{code:totp(setup.data.secret).generate()});expect(mfa.status).toBe(201);expect((await n.send('/auth/me')).data.mustChangePassword).toBe(true);
-  const denied=await n.send('/journal/mine');expect(denied.status).toBe(403);expect(denied.data.code).toBe('PASSWORD_CHANGE_REQUIRED');
-  expect((await n.send('/auth/password','POST',{currentPassword:initialPassword,password:initialPassword})).status).toBe(400);
-  expect((await n.send('/auth/password','POST',{currentPassword:initialPassword,password:newPassword})).status).toBe(201);
-  expect((await n.send('/auth/me')).status).toBe(401);expect(await db.session.count({where:{userId:user.id}})).toBe(0);expect((await db.user.findUnique({where:{id:user.id}})).mustChangePassword).toBe(false);
-  expect((await n.send('/auth/login','POST',{login:user.login,password:initialPassword})).status).toBe(401);
-  vi.setSystemTime(new Date(Date.now()+30000));expect((await n.send('/auth/login','POST',{login:user.login,password:newPassword})).data.next).toBe('verify');expect((await n.send('/auth/mfa','POST',{code:totp(setup.data.secret).generate()})).status).toBe(201);expect((await n.send('/journal/mine')).status).toBe(200);
- });
- it('prevents self/last-director blocking, role injection, invalid profile linking and duplicate concurrent creation',async()=>{
-  const f=fixture;expect((await f.a.send('/users/'+f.users.DIRECTOR.id+'/state','POST',{version:0,active:false,reason})).status).toBe(403);
-  const p=await freeProfile('TEACHER'),b={role:'TEACHER',profileId:p.id,login:'same_profile',password:initialPassword,reason};
-  expect((await f.a.send('/users','POST',{...b,role:'DIRECTOR'})).status).toBe(400);expect((await f.a.send('/users','POST',{...b,schoolId:'other'})).status).toBe(400);expect((await f.a.send('/users','POST',{...b,permissions:{approve:true}})).status).toBe(400);
-  const results=await Promise.all([f.a.send('/users','POST',b),f.a.send('/users','POST',b)]);expect(results.filter(r=>r.status===201)).toHaveLength(1);expect(await db.user.count({where:{login:b.login}})).toBe(1);
-  expect((await f.a.send('/users','POST',{...b,login:'other_login'})).status).toBe(400);
-  const inactive=await freeProfile('ASSISTANT');await fixtures.staffProfile.update({where:{id:inactive.id},data:{active:false,endDate:fixture.today}});expect((await f.a.send('/users','POST',{...b,role:'ASSISTANT',profileId:inactive.id,login:'inactive_profile'})).status).toBe(400);
- });
+ it('retires administrator-chosen passwords for all roles without changing accounts',async()=>{const f=fixture,before=await db.user.count();for(const role of ['TEACHER','ASSISTANT','PARENT','STUDENT','ACCOUNTANT'])expect((await f.a.send('/users','POST',{role,login:'retired_'+role,password:initialPassword,reason})).status).toBe(410);expect(await db.user.count()).toBe(before);expect(await db.auditEvent.count({where:{action:'USER_CREATED'}})).toBe(0)});
+ it('sets a private invited student password once and rejects replay and the old password',async()=>{const p=await freeProfile('STUDENT'),made=await call(fixture.a,'/security-studio/invites',{type:'STUDENT',profileId:p.id,reason}),n=new Agent();await n.prepare();const body={token:made.url.split('#')[1],password:newPassword};const accepted=await n.send('/security-studio/invites/accept','POST',body);expect(accepted.status).toBe(201);expect((await n.send('/security-studio/invites/accept','POST',body)).status).toBe(400);expect((await n.send('/auth/login','POST',{login:accepted.data.login,password:initialPassword})).status).toBe(401);expect((await n.send('/auth/login','POST',{login:accepted.data.login,password:newPassword})).data.next).toBe('dashboard');expect((await n.send('/auth/me')).data.mustChangePassword).toBe(false)});
+ it('prevents self blocking and rejects role, school and password injection into invitations',async()=>{const f=fixture;expect((await f.a.send('/users/'+f.users.DIRECTOR.id+'/state','POST',{version:0,active:false,reason})).status).toBe(403);const p=await freeProfile('TEACHER'),b={type:'STAFF',profileId:p.id,reason};for(const extra of [{role:'DIRECTOR'},{schoolId:'other'},{password:initialPassword},{permissions:{approve:true}}])expect((await f.a.send('/security-studio/invites','POST',{...b,...extra})).status).toBe(400);expect((await fixtures.staffProfile.findUnique({where:{id:p.id}})).userId).toBeNull();});
  it('keeps journal/finance grants separate, denies approval overposting and invalidates sessions on any reduction',async()=>{
   const f=fixture,id=f.users.ASSISTANT.id;let d=await call(f.a,'/users/'+id+'/permissions',permissions({journalRead:true,journalCorrect:true,journalExport:true,financeRead:true,financeWrite:true,financeExport:true}));
   expect(d.journal.version).toBe(1);expect(d.finance.version).toBe(1);expect((await f.ASSISTANT.send('/reports/catalog')).status).toBe(200);expect(d.matrix.find((r:any)=>r.key==='finance').approve).toBe(false);
@@ -151,14 +133,7 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
   let list=await call(f.a,'/users/sessions?userId='+id);expect(list.total).toBe(2);expect(JSON.stringify(list)).not.toMatch(/tokenHash|securityVersion|totp|password/);await call(f.a,'/users/sessions/'+list.items[0].id+'/revoke',{version:0,reason});list=await call(f.a,'/users/sessions?userId='+id);expect(list.total).toBe(1);expect((await db.user.findUnique({where:{id}})).securityVersion).toBe(0);
   await call(f.a,'/users/'+id+'/sessions/revoke',{version:0,reason});expect((await call(f.a,'/users/sessions?userId='+id)).total).toBe(0);expect((await second.send('/journal/catalog')).status).toBe(401);
  });
- it('requires both director password and a fresh one-use TOTP for resets and never returns the new secret',async()=>{
-  const f=fixture,id=f.users.TEACHER.id;await fixtures.user.update({where:{id},data:{totpEncrypted:encrypt(secret)}});
-  expect((await f.a.send('/users/'+id+'/password','POST',{version:0,reason,currentPassword:'wrong',code:totp(secret).generate(),password:initialPassword})).status).toBe(403);
-  const first=await call(f.a,'/users/'+id+'/password',{version:0,reason,currentPassword:syntheticPassword,code:totp(secret).generate(),password:initialPassword});expect(first).toEqual({id,version:1});expect((await f.TEACHER.send('/auth/me')).status).toBe(401);let u=await db.user.findUnique({where:{id}});expect(u.mustChangePassword).toBe(true);expect(u.totpEncrypted).not.toBeNull();
-  expect((await f.a.send('/users/'+id+'/mfa','POST',{version:1,reason,currentPassword:syntheticPassword,code:totp(secret).generate()})).status).toBe(403);
-  await fixtures.recoveryCode.create({data:{userId:id,hash:digest('synthetic-recovery')}});await call(f.a,'/users/'+id+'/mfa',{version:1,reason,currentPassword:syntheticPassword,code:await freshCode()});u=await db.user.findUnique({where:{id}});expect(u.totpEncrypted).toBeNull();expect(await db.recoveryCode.count({where:{userId:id}})).toBe(0);
-  const logs=await db.auditEvent.findMany({where:{entityId:id}});expect(JSON.stringify(logs,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain(initialPassword);expect(JSON.stringify(logs,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain(syntheticPassword);expect(JSON.stringify(logs,(_k,v)=>typeof v==='bigint'?String(v):v)).not.toContain(secret);
- });
+ it('retires administrator password resets and leaves the existing password and authenticator intact',async()=>{const f=fixture,id=f.users.TEACHER.id;await fixtures.user.update({where:{id},data:{totpEncrypted:encrypt(secret)}});for(const currentPassword of ['wrong',syntheticPassword])expect((await f.a.send('/users/'+id+'/password','POST',{version:0,reason,currentPassword,code:totp(secret).generate(),password:initialPassword})).status).toBe(410);const u=await fixtures.user.findUnique({where:{id}});expect(u.securityVersion).toBe(0);expect(u.totpEncrypted).toBeTruthy();expect(await require('argon2').verify(u.passwordHash,syntheticPassword)).toBe(true)});
  it('requires a fresh MFA for an ordinary self password change and preserves the authenticator',async()=>{
   const f=fixture;expect((await f.a.send('/auth/password','POST',{currentPassword:syntheticPassword,password:newPassword})).status).toBe(403);const result=await call(f.a,'/auth/password',{currentPassword:syntheticPassword,password:newPassword,code:totp(secret).generate()});expect(result.ok).toBe(true);expect((await f.a.send('/auth/me')).status).toBe(401);const u=await db.user.findUnique({where:{id:f.users.DIRECTOR.id}});expect(u.totpEncrypted).not.toBeNull();expect(await require('argon2').verify(u.passwordHash,newPassword)).toBe(true);
  });
@@ -173,47 +148,10 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
   expect(rights).toEqual({password:false,role:false,version:false});
   await expect(db.$transaction(async(tx:any)=>{await tx.$queryRaw`SELECT users_change_account(${f.users.DIRECTOR.id}::uuid,${(await db.session.findFirst({where:{userId:f.users.DIRECTOR.id}})).id}::uuid,${f.users.TEACHER.id}::uuid,0,'BLOCK',NULL)`})).rejects.toBeDefined();expect((await db.user.findUnique({where:{id:f.users.TEACHER.id}})).active).toBe(true);
  });
- it('rolls account state, password reset and creation back when the application audit fails',async()=>{
-  const f=fixture,id=f.users.TEACHER.id,service=app.get(UsersService),spy=vi.spyOn(service,'record').mockRejectedValue(new Error('Synthetic user audit failure'));
-  try{
-   expect((await f.a.send('/users/'+id+'/state','POST',{active:false,version:0,reason})).status).toBe(500);
-   expect((await f.TEACHER.send('/auth/me')).status).toBe(200);
-   expect((await f.a.send('/users/'+id+'/password','POST',{version:0,reason,currentPassword:syntheticPassword,code:totp(secret).generate(),password:initialPassword})).status).toBe(500);
-   expect(await require('argon2').verify((await db.user.findUnique({where:{id}})).passwordHash,syntheticPassword)).toBe(true);
-   const p=await freeProfile('PARENT');expect((await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'audit_rollback',password:initialPassword,reason})).status).toBe(500);
-   expect(await db.user.count({where:{login:'audit_rollback'}})).toBe(0);expect((await db.guardian.findUnique({where:{id:p.id}})).userId).toBeNull();
-  }finally{spy.mockRestore()}
-  expect((await db.user.findUnique({where:{id}})).securityVersion).toBe(0);
- });
- it('reports only a safe SQL code when account functions exist and execute is allowed but an inner SQL write fails',async()=>{
-  const f=fixture,p=await freeProfile('PARENT'),log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  await migration.query("CREATE FUNCTION synthetic_user_creation_denied() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='Synthetic private database message must never leave the server'; END $$; CREATE TRIGGER synthetic_user_creation_denied BEFORE INSERT ON \"User\" FOR EACH ROW EXECUTE FUNCTION synthetic_user_creation_denied()");
-  try{
-   const [privilege]=await db.$queryRaw`SELECT has_function_privilege(current_user,'public.create_managed_account(uuid,uuid,uuid,text,uuid,text,text,text)','EXECUTE') AS allowed`;expect(privilege.allowed).toBe(true);
-   const r=await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'sql_failure',password:initialPassword,reason});
-   expect(r.status).toBe(500);expect(r.data).toEqual({code:'USER_CREATE_FAILED',message:'Akkaunt yaratilmadi. Texnik kod: UCR-SAVE-P2010-42501.',diagnostic:'UCR-SAVE-P2010-42501'});
-   expect(log.mock.calls).toEqual([['USER_CREATE_FAILED','UCR-SAVE-P2010-42501']]);expect(JSON.stringify(r.data)).not.toMatch(/Synthetic private|password|postgresql|stack|constraint|sql_failure/);
-   expect(await db.user.count({where:{login:'sql_failure'}})).toBe(0);expect((await db.guardian.findUnique({where:{id:p.id}})).userId).toBeNull();
-  }finally{await migration.query('DROP TRIGGER synthetic_user_creation_denied ON "User"; DROP FUNCTION synthetic_user_creation_denied()');log.mockRestore()}
- });
- it('identifies deferred audit failures at commit while rolling back the account and profile link',async()=>{
-  const f=fixture,p=await freeProfile('PARENT'),service=app.get(UsersService),record=vi.spyOn(service,'record').mockResolvedValue(undefined),log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  try{
-   const r=await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'deferred_audit_failure',password:initialPassword,reason});
-   expect(r.status).toBe(500);expect(r.data.diagnostic).toMatch(/^UCR-COMMIT-(P[0-9]{4}|INTERNAL|DRIVER)-P0001-USER_AUDIT$/);expect(log.mock.calls).toEqual([['USER_CREATE_FAILED',r.data.diagnostic]]);
-   expect(JSON.stringify(r.data)).not.toMatch(/Required user audit|deferred_audit_failure|password|postgresql|stack/);
-   expect(await db.user.count({where:{login:'deferred_audit_failure'}})).toBe(0);expect((await db.guardian.findUnique({where:{id:p.id}})).userId).toBeNull();
-  }finally{record.mockRestore();log.mockRestore()}
- });
- it('identifies hash failures without leaking the password and releases the hash slot for a successful retry',async()=>{
-  const f=fixture,p=await freeProfile('PARENT'),body={role:'PARENT',profileId:p.id,login:'hash_retry',password:initialPassword,reason},hash=vi.spyOn(require('argon2'),'hash').mockRejectedValueOnce(new Error('Synthetic private password '+initialPassword)),log=vi.spyOn(console,'error').mockImplementation(()=>{});
-  try{
-   const r=await f.a.send('/users','POST',body);expect(r.status).toBe(500);expect(r.data.diagnostic).toBe('UCR-HASH-INTERNAL');expect(JSON.stringify(r.data)).not.toContain(initialPassword);expect(log.mock.calls).toEqual([['USER_CREATE_FAILED','UCR-HASH-INTERNAL']]);expect(await db.user.count({where:{login:body.login}})).toBe(0);
-  }finally{hash.mockRestore();log.mockRestore()}
-  expect((await f.a.send('/users','POST',body)).status).toBe(201);
-  const denied=await f.PARENT.send('/users','POST',body);expect(denied.status).toBe(403);expect(denied.data.diagnostic).toBeUndefined();
-  const duplicate=await f.a.send('/users','POST',body);expect(duplicate.status).toBe(409);expect(duplicate.data.code).toBe('USER_DUPLICATE');expect(duplicate.data.diagnostic).toBeUndefined();
- });
+ it('rolls account state back when its required audit fails',async()=>{const f=fixture,id=f.users.TEACHER.id,spy=vi.spyOn(app.get(UsersService),'record').mockRejectedValue(new Error('Synthetic user audit failure'));try{expect((await f.a.send('/users/'+id+'/state','POST',{active:false,version:0,reason})).status).toBe(500);expect((await f.TEACHER.send('/auth/me')).status).toBe(200);expect((await fixtures.user.findUnique({where:{id}})).securityVersion).toBe(0)}finally{spy.mockRestore()}});
+ it('returns a safe error and rolls invitation account creation back on database failure',async()=>{const f=fixture,p=await freeProfile('STUDENT');await migration.query("CREATE FUNCTION synthetic_user_creation_denied() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='Synthetic private database message'; END $$; CREATE TRIGGER synthetic_user_creation_denied BEFORE INSERT ON \"User\" FOR EACH ROW EXECUTE FUNCTION synthetic_user_creation_denied()".replaceAll('\\"','"'));try{const r=await f.a.send('/security-studio/invites','POST',{type:'STUDENT',profileId:p.id,reason});expect(r.status).toBe(500);expect(JSON.stringify(r.data)).not.toMatch(/Synthetic private|postgresql|stack/);expect((await fixtures.student.findUnique({where:{id:p.id}})).userId).toBeNull()}finally{await migration.query('DROP TRIGGER synthetic_user_creation_denied ON "User"; DROP FUNCTION synthetic_user_creation_denied()')}});
+ it('requires same-transaction invite audit before committing an account and profile link',async()=>{const f=fixture,p=await freeProfile('STUDENT'),body={type:'STUDENT',profileId:p.id,reason},path='/security-studio/invites',challenge=await f.a.send(path,'POST',body,{'x-security-proof':'pending'});expect(challenge.data.code).toBe('SECURITY_STEP_UP_REQUIRED');vi.setSystemTime(new Date(Date.now()+31000));const proof=await call(f.a,'/security-studio/proof',{challengeId:challenge.data.detail.challengeId,password:syntheticPassword,code:totp(secret).generate()}),{SecurityCore}=require('../apps/api/dist/security-core'),spy=vi.spyOn(app.get(SecurityCore),'record').mockResolvedValue(undefined);try{const r=await f.a.send(path,'POST',body,{'x-security-proof':proof.proofId});expect(r.status).toBe(500);expect((await fixtures.student.findUnique({where:{id:p.id}})).userId).toBeNull();expect(await fixtures.securityInvite.count()).toBe(0)}finally{spy.mockRestore()}});
+ it('does not expose a hashing failure and permits a subsequent private invitation',async()=>{const f=fixture,p=await freeProfile('STUDENT'),b={type:'STUDENT',profileId:p.id,reason},spy=vi.spyOn(require('argon2'),'hash').mockRejectedValueOnce(new Error('Synthetic private '+initialPassword));try{const r=await f.a.send('/security-studio/invites','POST',b);expect(r.status).toBe(500);expect(JSON.stringify(r.data)).not.toContain(initialPassword);expect((await fixtures.student.findUnique({where:{id:p.id}})).userId).toBeNull()}finally{spy.mockRestore()}expect((await f.a.send('/security-studio/invites','POST',b)).status).toBe(201)});
  it('keeps another school out of lists, profile selection, permission details and session mutations',async()=>{
   const f=fixture;await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
   try{
@@ -224,7 +162,7 @@ describe('user administration: real HTTP, SQL privilege boundaries and sensitive
    expect((await call(f.a,'/users?q=Foreign')).total).toBe(0);expect((await call(f.a,'/users/profiles?role=PARENT&q=Foreign')).items).toEqual([]);expect((await call(f.a,'/users/sessions?q=Foreign')).total).toBe(0);
    for(const path of ['/users?userId='+u.id,'/users/sessions?userId='+u.id,'/users/'+u.id+'/permissions'])expect((await f.a.send(path)).status).toBe(404);
    for(const [path,body] of [['/users/'+u.id+'/state',{active:false,version:0,reason}],['/users/'+u.id+'/permissions',permissions()],['/users/sessions/'+s.id+'/revoke',{version:0,reason}],['/users/'+u.id+'/sessions/revoke',{version:0,reason}]])expect((await f.a.send(path as string,'POST',body)).status).toBe(404);
-   expect((await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'foreign_link_attempt',password:initialPassword,reason})).data.code).toBe('USER_PROFILE');
+   expect((await f.a.send('/users','POST',{role:'PARENT',profileId:p.id,login:'foreign_link_attempt',password:initialPassword,reason})).status).toBe(410);
    expect((await db.user.findUnique({where:{id:u.id}})).active).toBe(true);expect(await db.session.count({where:{id:s.id}})).toBe(1);
   }finally{
    await migration.query('DELETE FROM "Session" WHERE "userId" IN(SELECT "id" FROM "User" WHERE "schoolId"=$1)',['synthetic-user-other-school']);

@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +28,7 @@ class Agent {
     csrf = '';
     async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
     async send(path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
-        const response = await fetch(base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const response = await domainFixtureFetch(fixtures,base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         for (const cookie of response.headers.getSetCookie()) {
             const pair = cookie.split(';')[0], at = pair.indexOf('=');
             this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
@@ -36,7 +37,7 @@ class Agent {
         return { status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };
     }
 }
-async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id); const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
 beforeAll(async () => {
     await migration.connect();
     await migration.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; REVOKE ALL ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO maktabcrm_app;');
@@ -67,7 +68,7 @@ beforeEach(async () => {
         students.push(s);
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Financial guardian' } });
-    const link = await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
+    const link = await fixtures.studentGuardian.create({ data: { cabinetAccess:true, schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: users.DIRECTOR.id } });
     fixture = { today, month, year, students, schoolClass, guardian, link, users, ...agents, a: agents.DIRECTOR, b: agents.ACCOUNTANT };
 });
 afterAll(async () => {
@@ -325,6 +326,7 @@ describe('finance: real API, immutable money and authorization', () => {
         expect(login.data.next).toBe('enroll');
         expect((await a.send('/finance/catalog')).status).toBe(401);
         await ok(f.a, '/permissions/' + f.users.ASSISTANT.id, command({ version: 0, canRead: true, canWrite: false, canExport: false }));
+        await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'FINANCE_DEPUTY',firstName:'Synthetic',lastName:'Deputy',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:new Date('2020-01-01')}});
         const assistant = new Agent();
         await assistant.prepare();
         const r = await assistant.send('/auth/login', 'POST', { login: f.users.ASSISTANT.login, password: syntheticPassword });
@@ -375,7 +377,7 @@ describe('finance: real API, immutable money and authorization', () => {
     });
     it('corrects a tariff through a new same-month revision, preserving issued invoices and invalidating old drafts', async () => {
         const { f, service, invoice } = await issued(false);
-        await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: f.students[1].id, guardianId: f.guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: f.users.DIRECTOR.id } });
+        await fixtures.studentGuardian.create({ data: { cabinetAccess:true, schoolId: 'school', studentId: f.students[1].id, guardianId: f.guardian.id, relationship: 'FATHER', financialAccess: true, notifications:true, validFrom: new Date(Date.now() - 60000), confirmedById: f.users.DIRECTOR.id } });
         const c = await ok(f.b, '/contracts', command({ studentId: f.students[1].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] })), before = await ok(f.b, '/invoices/generate', command({ contractIds: [c.contract.id], month: f.month }));
         const tariff = await ok(f.a, '/tariffs', command({ serviceId: service.id, amount: '3000000', startMonth: f.month }));
         expect(tariff.revision).toBe(2);
@@ -482,7 +484,7 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
 
  it('sanitizes private documents and enforces attachment ownership, lifetime and file type',async()=>{
   const f=fixture;await employee();const w=await wallet();
-  async function upload(a:any,bytes:Buffer,filename:string){const form=new FormData();form.append('file',new Blob([new Uint8Array(bytes)]),filename);const r=await fetch(base+'/api/finance/desk/attachments',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v]:any)=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});return{status:r.status,data:await r.json()}}
+  async function upload(a:any,bytes:Buffer,filename:string){const form=new FormData();form.append('file',new Blob([new Uint8Array(bytes)]),filename);const r=await domainFixtureFetch(fixtures,base+'/api/finance/desk/attachments',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v]:any)=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf},body:form});return{status:r.status,data:await r.json()}}
   const sharp=require('sharp'),png=await sharp({create:{width:8,height:8,channels:3,background:'#ffffff'}}).png().toBuffer();const file=await upload(f.TEACHER,png,'synthetic.png');expect(file.status).toBe(201);
   const saved=await desk(f.TEACHER,'/expenses',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:w.id,date:date(),status:'DRAFT',attachmentId:file.data.id}));expect((await f.b.send('/finance/desk/attachments/'+file.data.id)).status).toBe(200);expect((await f.PARENT.send('/finance/desk/attachments/'+file.data.id)).status).toBe(403);
   expect((await f.b.send('/finance/desk/expenses','POST',command({category:'Supplies',recipient:'Synthetic',amount:'100',walletId:w.id,date:date(),status:'DRAFT',attachmentId:file.data.id}))).status).toBe(404);
@@ -496,7 +498,7 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
   const template=await fixtures.kpiTemplateVersion.create({data:{schoolId:'school',templateKey:'SYNTHETIC',revision:1,effectiveTermId:term.id,spec:{},status:'APPROVED',createdById:f.users.DIRECTOR.id}});
   const cycle=await fixtures.kpiCycle.create({data:{schoolId:'school',requestKey:randomUUID(),termId:term.id,templateVersionId:template.id,title:'Synthetic closed KPI',stage:'CLOSED',deadline:f.today,approverIds:[f.users.DIRECTOR.id],createdById:f.users.DIRECTOR.id}});
   const advice=await fixtures.kpiPayrollAdvice.create({data:{schoolId:'school',cycleId:cycle.id,revision:0,requestKey:randomUUID(),items:[{staffId:p.id,amount:'7.50'}],status:'ACCEPTED',reason:'Synthetic accepted advice',createdById:f.users.DIRECTOR.id,decidedById:f.users.ACCOUNTANT.id}});
-  const run=await desk(f.b,'/payroll/calculate',command({month:f.month,version:0,adviceIds:[advice.id]}));const stored=await db.financePayroll.findUnique({where:{id:run.id}});expect(stored.total.toFixed(2)).toBe('112.50');expect(stored.rows[0].bonus).toBe('7.50');
+  const run=await desk(f.b,'/payroll/calculate',command({month:f.month,version:0,adviceIds:[advice.id]}));const stored=await db.financePayroll.findUnique({where:{id:run.id}});expect(stored.total.toFixed(2)).toBe('112.50');expect(stored.rows.find((x:any)=>x.staffId===p.id).bonus).toBe('7.50');
   const previous=new Date(f.today);previous.setUTCMonth(previous.getUTCMonth()-1);const prev=stamp(previous).slice(0,7);await desk(f.b,'/salaries',command({staffId:p.id,month:prev,base:'100',version:0}));expect((await f.b.send('/finance/desk/payroll/calculate','POST',command({month:prev,version:0,adviceIds:[advice.id]}))).status).toBe(409);
   await fixtures.kpiCycle.update({where:{id:cycle.id},data:{revision:1,stage:'REVIEW'}});expect((await f.b.send('/finance/desk/payroll/'+run.id+'/decision','POST',command({version:0,action:'SUBMIT'}))).status).toBe(409);
  });
@@ -604,7 +606,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
       new Blob([new Uint8Array(bytes)]),
       "synthetic-finance.xlsx",
     );
-    const res = await fetch(
+    const res = await domainFixtureFetch(fixtures,
       base +
         "/api/finance/imports/preview?" +
         new URLSearchParams({ kind, update: String(options.update ?? false) }),
@@ -772,7 +774,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
     const duplicate = await preview(f.b, "RATES", rows);
     expect(duplicate.summary.duplicates).toBe(1);
     await confirm(f.b, duplicate);
-    expect(await db.financeSalaryRate.count()).toBe(1);
+    expect(await db.financeSalaryRate.count({where:{staffId:p.id}})).toBe(1);
     const updated = await preview(
       f.b,
       "RATES",
@@ -781,7 +783,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
     );
     expect(updated.summary.updated).toBe(1);
     await confirm(f.b, updated);
-    expect(await db.financeSalaryRate.count()).toBe(2);
+    expect(await db.financeSalaryRate.count({where:{staffId:p.id}})).toBe(2);
     const repeated = await preview(f.b, "RATES", [rows[0], rows[0]], {
       update: true,
     });
@@ -1024,6 +1026,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
         "Synthetic payroll paid",
       ],
     ];
+    const linkedAccountant=await fixtures.staffProfile.findUnique({where:{userId:f.users.ACCOUNTANT.id}});rows.push([linkedAccountant.employeeNo,f.month,'0',w.code,'','Synthetic payroll batch','Synthetic unpaid accountant fixture']);
     const missing = await preview(f.b, "PAYROLL_PAY", [rows[0]]);
     expect(missing.summary.errors).toBe(1);
     const full = await preview(f.b, "PAYROLL_PAY", rows);

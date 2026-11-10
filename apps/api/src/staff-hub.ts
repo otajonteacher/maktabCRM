@@ -1,3 +1,5 @@
+import {sessionIdleMs} from './security-policy';
+import {restoreMaskedPhone} from './masked-input';
 import {
   Injectable,
   NotFoundException,
@@ -1279,6 +1281,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         throw new SettingsError("Tug‘ilgan sanani tekshiring.");
       if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))
         throw new SettingsError("Email manzilini tekshiring.");
+      b.secondaryPhone=restoreMaskedPhone(b.secondaryPhone,old?.secondaryPhone??'');b.emergencyPhone=restoreMaskedPhone(b.emergencyPhone,old?.emergencyPhone??'');
       const { version, birthDate, attestationDate, ...rest } = b,
         data = {
           ...rest,
@@ -1314,7 +1317,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
               userId: p.user.id,
               securityVersion: p.user.securityVersion,
               expiresAt: { gt: now },
-              lastSeenAt: { gt: new Date(now.getTime() - 1800000) },
+              lastSeenAt: { gt: new Date(now.getTime() - await sessionIdleMs(tx,r.actor)) },
             },
             select: {
               id: true,

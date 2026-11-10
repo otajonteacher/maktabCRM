@@ -816,7 +816,7 @@ export function StaffProfileView({
           <section className={s.card + " " + s.stack}>
             <h2>Tizimga kirish hisobi yo‘q</h2>
             <p className={s.help}>
-              Faol xodim uchun login va vaqtinchalik parol yaratish mumkin.
+              Faol xodim uchun bir martalik shaxsiy taklif yaratiladi. Parolni xodimning o‘zi belgilaydi.
             </p>
             <div>
               <button
@@ -825,7 +825,7 @@ export function StaffProfileView({
                 onClick={onCreate}
               >
                 <KeyRound size={14} />
-                Login yaratish
+                Kirish taklifi
               </button>
             </div>
           </section>

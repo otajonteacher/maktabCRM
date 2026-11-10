@@ -1,3 +1,4 @@
+import {restoreMaskedPhone} from './masked-input';
 import {
   Body,
   Controller,
@@ -78,6 +79,7 @@ export class StaffBody {
   subjectIds!: string[];
 }
 class StaffUpdate extends StaffBody {
+  @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;
   @IsInt() @Min(0) version!: number;
 }
 class ChangeState {
@@ -211,7 +213,7 @@ export class StaffService {
   update(req: AuthRequest, id: string, body: StaffUpdate) {
     return this.academic.write(req, async (tx) => {
       const old = await this.get(tx, req.actor.schoolId, id);
-      this.academic.version(old, body.version);
+      this.academic.version(old, body.version);body.phone=restoreMaskedPhone(body.phone,old.phone);
       if (!old.active) throw new StaffError("STAFF_ARCHIVED", 409);
       const retained = old.subjects.map((s) => s.subject.id);
       await this.subjects(tx, req.actor.schoolId, body, retained);

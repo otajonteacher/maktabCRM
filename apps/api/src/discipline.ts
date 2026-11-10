@@ -99,6 +99,7 @@ export class DisciplineService {
             await tx.studentGuardian.findMany({
               where: {
                 schoolId: r.actor.schoolId,
+                cabinetAccess: true,
                 guardian: {
                   userId: r.actor.id,
                   active: true,

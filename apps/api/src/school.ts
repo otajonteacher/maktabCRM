@@ -74,11 +74,11 @@ export class AuditController {
     const rows=await this.rows(req,query,10),ids=rows.filter(r=>r.action.startsWith('JOURNAL_')&&/^[0-9a-f-]{36}$/i.test(r.entityId)).map(r=>r.entityId);
     const lessons=ids.length?await this.db.journalLesson.findMany({where:{schoolId:req.actor.schoolId,id:{in:ids}},select:{id:true,scopeName:true,subjectName:true}}):[];
     const contexts=new Map(lessons.map(l=>[l.id,l.scopeName+' · '+l.subjectName]));
-    return {items:rows.map(row=>auditPreview(row,contexts.get(row.entityId)))};
+    return {items:rows.map(row=>{const p=auditPreview(row,contexts.get(row.entityId));return row.action.startsWith('FINANCE_')?{...p,summary:'Moliyaviy amal qayd etildi'}:p})};
   }
   @Get()
   async list(@Req()req:AuthRequest,@Query()query:AuditQuery){
     const rows=await this.rows(req,query,query.limit+1,query.cursor),items=rows.slice(0,query.limit);
-    return {items,nextCursor:rows.length>query.limit?items.at(-1)!.id:null};
+    return {items:items.map(row=>{const p=auditPreview(row);return row.action.startsWith('FINANCE_')?{...p,summary:'Moliyaviy amal qayd etildi'}:p}),nextCursor:rows.length>query.limit?items.at(-1)!.id:null};
   }
 }

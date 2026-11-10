@@ -1,4 +1,5 @@
 import {approvedExcuses,excuseAt,excuseCovers} from './excuse-coverage';
+import {sessionIdleMs} from './security-policy';
 import {notifyJournalGrade} from './journal-notice';
 import {SmsProvider} from './sms-provider';
 import {globalJournalPolicy,journalSettings,correctionOpen,defaultJournalSettings} from './journal-policy';
@@ -60,7 +61,7 @@ export class JournalService {
                 await tx.$queryRaw `SELECT "id" FROM "Session" WHERE "id"=${r.sessionId}::uuid FOR UPDATE`;
                 const [u, s] = await Promise.all([tx.user.findUnique({ where: { id: r.actor.id },select:{id:true,active:true,role:true,schoolId:true,securityVersion:true} }), tx.session.findUnique({ where: { id: r.sessionId } })]);
                 const now = new Date();
-                if (!u?.active || u.role !== r.actor.role || u.schoolId !== r.actor.schoolId || u.securityVersion !== r.actor.securityVersion || !s || s.userId !== u.id || s.securityVersion !== u.securityVersion || s.expiresAt <= now || s.lastSeenAt.getTime() <= now.getTime() - 1800000)
+                if (!u?.active || u.role !== r.actor.role || u.schoolId !== r.actor.schoolId || u.securityVersion !== r.actor.securityVersion || !s || s.userId !== u.id || s.securityVersion !== u.securityVersion || s.expiresAt <= now || s.lastSeenAt.getTime() <= now.getTime() - await sessionIdleMs(tx,r.actor))
                     throw new ForbiddenException();
                 if(readOnly) await tx.$queryRaw`SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR SHARE`;
                 else await tx.$queryRaw `SELECT "id" FROM "School" WHERE "id"=${r.actor.schoolId} FOR UPDATE`;
@@ -739,7 +740,7 @@ export class JournalService {
             if (r.actor.role === 'STUDENT')
                 ids = (await tx.student.findMany({ where: { schoolId: sid, userId: r.actor.id }, select: { id: true } })).map(x => x.id);
             else if (r.actor.role === 'PARENT')
-                ids = (await tx.studentGuardian.findMany({ where: { schoolId: sid, guardian: { userId: r.actor.id, active: true }, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, select: { studentId: true } })).map(x => x.studentId);
+                ids = (await tx.studentGuardian.findMany({ where: { schoolId: sid, cabinetAccess: true, guardian: { userId: r.actor.id, active: true }, validFrom: { lte: now }, OR: [{ validTo: null }, { validTo: { gt: now } }] }, select: { studentId: true } })).map(x => x.studentId);
             else
                 throw new ForbiddenException();
             const students = await tx.student.findMany({ where: { schoolId: sid, id: { in: ids } }, select: studentSelect });

@@ -30,8 +30,9 @@ import { CatalogDeleteDialog } from "./catalog-delete-dialog";
 import { StaffImport } from "./staff-import";
 import { CreateAccounts, StaffSms } from "./staff-hub-dialogs";
 import { StaffProfileView } from "./staff-hub-profile";
-import { StaffPackageView, StaffIdCards } from "./staff-hub-print";
+import { StaffIdCards } from "./staff-hub-print";
 import s from "./staff-hub.module.css";
+import { SecurityStudio } from "./security-studio";
 import { StaffAccountsPanel } from "./staff-accounts-panel";
 import { StaffBirthdaysPanel } from "./staff-birthdays-panel";
 import { StaffTab } from "@/lib/staff-office";
@@ -135,41 +136,9 @@ export function StaffHubManager({
     setFilters((f) => ({ ...f, [k]: v }));
     setPage(1);
   }
-  async function latestPackage() {
-    setMenu(false);
-    setError("");
-    try {
-      const rows = await api<{ id: string }[]>(hub + "/packages");
-      if (!rows.length)
-        throw Error(
-          "24 soat ichida yaratilgan paket yo‘q. Avval hisob yarating yoki parolni tiklang.",
-        );
-      setPackageId(rows[0].id);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
-  async function accountReport() {
-    setError("");
-    try {
-      await staffDownload(hub + "/accounts-report", "xodim-hisoblari.xlsx");
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }
+
   const noAccounts = data?.summary.missing || 0;
-  if (packageId)
-    return (
-      <div className={s.root}>
-        <StaffPackageView
-          id={packageId}
-          onBack={() => {
-            setPackageId(null);
-            refresh();
-          }}
-        />
-      </div>
-    );
+  if (packageId) return <SecurityStudio section="staff" />;
   if (idsOpen)
     return (
       <div className={s.root}>
@@ -297,61 +266,12 @@ export function StaffHubManager({
         <div>
           <p className={s.muted}>Xodimlar</p>
           <h1>Xodimlar</h1>
-          <p className={s.help}>
-            Ro‘yxat, hisoblar (login va parol), xodim kartalari
-          </p>
+          <p className={s.help}>Ro‘yxat, kirish hisoblari va xodim kartalari</p>
         </div>
         <div className={s.actions}>
-          <div className={s.menuAnchor}>
-            <button aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-              Login va parollar <ChevronDown size={14} />
-              <span className={s.tag + " " + s.yellow}>{noAccounts}</span>
-            </button>
-            {menu && (
-              <div
-                className={s.menu}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setMenu(false);
-                }}
-              >
-                <button
-                  className={s.yellow}
-                  onClick={() => {
-                    setCreate({ scope: "MISSING", ids: [] });
-                    setMenu(false);
-                  }}
-                >
-                  Hisobsizlarga login yaratish <b>{noAccounts}</b>
-                </button>
-                <button
-                  disabled={!selected.length}
-                  onClick={() => {
-                    setCreate({ scope: "SELECTED", ids: selected });
-                    setMenu(false);
-                  }}
-                >
-                  Tanlanganlarga login yaratish <b>{selected.length}</b>
-                </button>
-                <button onClick={latestPackage}>
-                  Login varaqlarini yuklab olish <small>PDF · Excel</small>
-                </button>
-                <button
-                  onClick={() => {
-                    setTab("accounts");
-                    setNotice(
-                      "Parolni tiklash uchun xodimni oching va “Kirish” tabini tanlang.",
-                    );
-                    setMenu(false);
-                  }}
-                >
-                  Parolni tiklash…
-                </button>
-                <button onClick={accountReport}>
-                  Hisoblar holati hisoboti <Download size={14} />
-                </button>
-              </div>
-            )}
-          </div>
+          <a className={s.primary} href="/dashboard/users/staff">
+            Kirish hisoblari <span>{noAccounts}</span>
+          </a>
           <div className={s.menuAnchor}>
             <button
               disabled={exportBusy || importBusy}

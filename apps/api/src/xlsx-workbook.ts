@@ -1,3 +1,5 @@
+import {securityWatermark,securityContext} from './security-context';
+import {maskedPhone} from './security-catalog';
 // Shared, data-only OOXML styling. Cells are always explicit text, including
 // values beginning with =, +, -, @ and URLs; no formula or hyperlink is emitted.
 const SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -42,6 +44,7 @@ export function worksheet(
   widths: readonly number[],
   maxBytes = Infinity,
 ) {
+  const exportContext=securityContext.getStore();if(exportContext?.exporting)exportContext.generatedRows=(exportContext.generatedRows??0)+Math.max(0,rows.length-1);
   const chunks = [
     `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${SS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${widths.map((width, i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1" style="1"/>`).join("")}</cols><sheetData>`,
   ];
@@ -49,6 +52,7 @@ export function worksheet(
   rows.forEach((values, i) => {
     const style = i === 0 ? 2 : i % 2 === 0 ? 3 : 1;
     const cells = values.map((value, col) => {
+      const ctx=securityContext.getStore();if(ctx?.actorId&&!/template|shablon/.test(ctx.path)&&/^\+?998\d{9}$/.test(value.replace(/[ ()-]/g,'')))value=maskedPhone(value);
       const cell = `<c r="${columnName(col)}${i + 1}" s="${style}" t="inlineStr"`;
       return value === ""
         ? cell + "/>"
@@ -66,6 +70,7 @@ export function workbookParts(
   sheets: { name: string; xml: string }[],
   activeTab = 0,
 ): Record<string, string> {
+  const watermark=securityWatermark();if(watermark&&!sheets.some(s=>/maktabcrm:[a-z-]+:v\d+/.test(s.xml)))sheets=[...sheets,{name:'Suv belgisi',xml:worksheet([['Maxfiy ichki hujjat'],[watermark]],[110])}];
   const parts: Record<string, string> = {
     "[Content_Types].xml": `<Types xmlns="${TYPES}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${XLSX_MIME}.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_sheet, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
     "_rels/.rels": `<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${OFFICE}officeDocument" Target="xl/workbook.xml"/></Relationships>`,
