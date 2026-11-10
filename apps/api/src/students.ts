@@ -1,3 +1,4 @@
+import {restoreMaskedPhone} from './masked-input';
 import {SettingsError} from './settings-rules';
 import {guardianByPhone} from './guardian-identity';
 import {
@@ -172,6 +173,8 @@ class ContactBody extends ReasonBody {
   guardian!: GuardianContact;
 }
 class GuardianUpdate extends GuardianBody {
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare secondaryPhone:string;
   @IsInt() @Min(0) version!: number;
   @IsBoolean() active!: boolean;
 }
@@ -620,7 +623,7 @@ export class StudentService {
   updateGuardian(req: AuthRequest, id: string, body: GuardianUpdate) {
     return this.academic.write(req, async (tx) => {
       const old = await this.guardian(tx, req.actor.schoolId, id);
-      this.academic.version(old, body.version);
+      this.academic.version(old, body.version);body.phone=restoreMaskedPhone(body.phone,old.phone);body.secondaryPhone=restoreMaskedPhone(body.secondaryPhone,old.secondaryPhone);
       if(body.phone!==old.phone){const existing=await guardianByPhone(tx,req.actor.schoolId,body.phone);if(existing&&existing.id!==id)throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);}
       const linked = await tx.studentGuardian.count({
         where: { guardianId: id, schoolId: req.actor.schoolId, validTo: null },

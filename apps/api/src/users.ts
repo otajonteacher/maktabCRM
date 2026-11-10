@@ -1,3 +1,5 @@
+import {sessionIdleMs} from './security-policy';
+import {loginSecurityPolicy} from './security-policy';
 import {Body,Controller,ForbiddenException,Get,HttpException,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import * as argon2 from 'argon2';
@@ -25,7 +27,7 @@ export class UsersService {
  admin(r:AuthRequest){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException()}
  async transaction<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>,target?:string|string[],read=false){
   this.admin(r);
-  try{return await this.journal.transaction(r,async tx=>{const actor=await tx.user.findUnique({where:{id:r.actor.id},select:{mustChangePassword:true}});if(actor?.mustChangePassword)throw new UserError('PASSWORD_CHANGE_REQUIRED',403);return work(tx)},read,target)}
+  try{return await this.journal.transaction(r,async tx=>{await tx.$queryRaw`SELECT set_config('TimeZone','UTC',true)`;const actor=await tx.user.findUnique({where:{id:r.actor.id},select:{mustChangePassword:true}});if(actor?.mustChangePassword)throw new UserError('PASSWORD_CHANGE_REQUIRED',403);return work(tx)},read,target)}
   catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2025','P2034'].includes(e.code))throw new UserError(e.code==='P2002'?'USER_DUPLICATE':'USER_STALE',409);throw e}
  }
  async record(tx:Tx,r:AuthRequest,action:string,id:string,after:unknown,before?:unknown,reason?:string){return audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action,entityId:id,after:json(after),...(before===undefined?{}:{before:json(before)}),...(reason?{reason}:{})})}
@@ -35,7 +37,7 @@ export class UsersService {
   if(q.userId)await this.target(tx,r,q.userId);
   const where=this.where(r,q),[total,users,groups]=await Promise.all([tx.user.count({where}),tx.user.findMany({where,select:accountSelect,orderBy:[{name:'asc'},{id:'asc'}],skip:(q.page-1)*50,take:50}),tx.user.groupBy({by:['active'],where,_count:true})]);
   const ids=users.map(u=>u.id),mfa=await tx.$queryRaw<{id:string;enabled:boolean}[]>(Prisma.sql`SELECT "id",("totpEncrypted" IS NOT NULL) AS enabled FROM "User" WHERE "schoolId"=${r.actor.schoolId} AND "id" IN(${Prisma.join((ids.length?ids:['00000000-0000-4000-8000-000000000000']).map(id=>Prisma.sql`${id}::uuid`))})`);
-  const now=new Date(),sessions=await tx.session.groupBy({by:['userId','securityVersion'],where:{userId:{in:ids},expiresAt:{gt:now},lastSeenAt:{gt:new Date(now.getTime()-1800000)}},_count:true});
+  const now=new Date(),sessions=await tx.session.groupBy({by:['userId','securityVersion'],where:{userId:{in:ids},expiresAt:{gt:now},lastSeenAt:{gt:new Date(now.getTime()-await sessionIdleMs(tx,r.actor))}},_count:true});
   return {items:users.map(({securityVersion,...u})=>({...u,version:securityVersion,mfaEnabled:!!mfa.find(m=>m.id===u.id)?.enabled,sessions:u.active?sessions.filter(s=>s.userId===u.id&&s.securityVersion===securityVersion).reduce((n,s)=>n+s._count,0):0})),total,page:q.page,hasNext:q.page*50<total,summary:{active:groups.find(g=>g.active)?._count||0,blocked:groups.find(g=>!g.active)?._count||0},actorId:r.actor.id};
  },undefined,true)}
  async profiles(r:AuthRequest,q:D.ProfileQuery){return this.transaction(r,async tx=>{
@@ -111,7 +113,7 @@ export class UsersService {
   const [result]=await tx.$queryRaw<{total:number;items:{id:string;userId:string;createdAt:string;lastSeenAt:string;expiresAt:string;name:string;login:string;role:string;version:number;current:boolean}[]}[]>(Prisma.sql`
    WITH valid AS(SELECT s."id",s."userId",s."createdAt" AT TIME ZONE 'UTC' AS "createdAt",s."lastSeenAt" AT TIME ZONE 'UTC' AS "lastSeenAt",s."expiresAt" AT TIME ZONE 'UTC' AS "expiresAt",u."name",u."login",u."role",u."securityVersion" AS version,(s."id"=${r.sessionId}::uuid) AS current
     FROM "Session" s JOIN "User" u ON u."id"=s."userId" AND u."schoolId"=${r.actor.schoolId}
-    WHERE u."active" AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">${new Date(now.getTime()-1800000)}
+    WHERE u."active" AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">((${now} AT TIME ZONE 'UTC')-security_idle_interval(u.id,false))
     ${q.userId?Prisma.sql`AND u."id"=${q.userId}::uuid`:Prisma.empty}
     ${q.role?Prisma.sql`AND u."role"=${q.role}::"Role"`:Prisma.empty}
     ${q.state==='BLOCKED'?Prisma.sql`AND FALSE`:Prisma.empty}
@@ -155,7 +157,7 @@ export class UsersService {
   }
   if(await argon2.verify(proof.passwordHash,b.password))throw new UserError('USER_PASSWORD');
   const hash=await argon2.hash(b.password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
-  return this.journal.transaction(r,async tx=>{await this.otp(tx,r,proof,b.code,r.actor.role!=='TEACHER'&&!proof.mustChangePassword);const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_own_password(${r.actor.id}::uuid,${r.sessionId}::uuid,${r.actor.securityVersion},${proof.passwordHash},${hash}) AS version`;
+  return this.journal.transaction(r,async tx=>{await this.otp(tx,r,proof,b.code,!!proof.totpEncrypted||['DIRECTOR','DEPUTY','ACCOUNTANT','CASHIER','ADMIN','AUDITOR'].includes((await loginSecurityPolicy(tx,r.actor.id)).role));const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_own_password(${r.actor.id}::uuid,${r.sessionId}::uuid,${r.actor.securityVersion},${proof.passwordHash},${hash}) AS version`;
    await this.record(tx,r,'USER_PASSWORD_CHANGED',r.actor.id,{version:result.version,mustChangePassword:false},undefined,'Foydalanuvchi o‘z parolini almashtirdi');return {ok:true};
   });
  })}

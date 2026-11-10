@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import { readXlsx } from './fixtures/read-xlsx';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
@@ -30,7 +31,7 @@ class Agent {
     csrf = '';
     async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
     async send(path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
-        const response = await fetch(base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const response = await domainFixtureFetch(fixtures,base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         for (const cookie of response.headers.getSetCookie()) {
             const pair = cookie.split(';')[0], at = pair.indexOf('=');
             this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
@@ -39,7 +40,7 @@ class Agent {
         return { status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };
     }
 }
-async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id); const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
 async function tick(time: string) { vi.setSystemTime(new Date(time)); await fixtures.session.updateMany({ data: { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); }
 const day = (d: Date) => d.toISOString().slice(0, 10), add = (d: string, n: number) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000);
 beforeAll(async () => {
@@ -87,7 +88,7 @@ beforeEach(async () => {
         await fixtures.classEnrollment.create({ data: { schoolId: 'school', studentId: s.id, classId: classes[n === 2 ? 1 : 0].id, startDate: start, endDate: until } });
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Guardian' } });
-    await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, notifications: true, confirmedById: users.DIRECTOR.id, validFrom: new Date(Date.now() - 60000) } });
+    await fixtures.studentGuardian.create({ data: { cabinetAccess:true, schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, notifications: true, confirmedById: users.DIRECTOR.id, validFrom: new Date(Date.now() - 60000) } });
     const a = await agent(users.DIRECTOR.id), teacherAgent = await agent(users.TEACHER.id), parent = await agent(users.PARENT.id), student = await agent(users.STUDENT.id), assistant = await agent(users.ASSISTANT.id), accountant = await agent(users.ACCOUNTANT.id);
     fixture = { d, start, end, until, year, term, subject, room, classes, teacher, plan, bell, slots, source, students, guardian, users, a, teacherAgent, parent, student, assistant, accountant };
 });
@@ -102,6 +103,20 @@ afterAll(async () => {
 async function open(f = fixture) { const r = await f.a.send('/journal/lessons/open', 'POST', { sourceId: f.source.id, date: f.d }); expect(r.status, JSON.stringify(r.data)).toBe(201); const detail = await f.a.send('/journal/lessons/' + r.data.id); expect(detail.status, JSON.stringify(detail.data)).toBe(200); return detail.data; }
 const reason = 'Synthetic examination authorization';
 async function post(path: string, body: unknown, a = fixture.a) { const result = await a.send(path, 'POST', body); expect(result.status, JSON.stringify(result.data)).toBe(201); return result.data; }
+async function approvedLargeExport(path: string, body: unknown) {
+    const pending = await fixture.a.send(path, 'POST', body);
+    expect(pending.status, JSON.stringify(pending.data)).toBe(403);
+    expect(pending.data.code).toBe('SECURITY_APPROVAL_REQUIRED');
+    const secret='JBSWY3DPEHPK3PXP', u=await fixtures.user.create({data:{login:'synthetic_approver_'+randomUUID(),name:'Synthetic second approver',role:'ASSISTANT',passwordHash:fixture.users.ASSISTANT.passwordHash,totpEncrypted:require('../apps/api/dist/crypto').encrypt(secret)}});
+    await fixtures.staffProfile.create({data:{schoolId:'school',userId:u.id,employeeNo:'APP_'+randomUUID().slice(0,8),firstName:'Synthetic',lastName:'Export approver',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:fixture.start}});
+    const reviewer=await agent(u.id),decisionPath='/security-studio/changes/'+pending.data.requestId+'/decision',decisionBody={version:0,action:'APPROVE',reason:'Synthetic large cohort export review'};
+    const challenge=await reviewer.send(decisionPath,'POST',decisionBody);
+    expect(challenge.data.code).toBe('SECURITY_STEP_UP_REQUIRED');
+    const proof=await reviewer.send('/security-studio/proof','POST',{challengeId:challenge.data.detail.challengeId,code:require('../apps/api/dist/auth').totp(secret).generate()});
+    expect(proof.status,JSON.stringify(proof.data)).toBe(201);
+    expect((await reviewer.send(decisionPath,'POST',decisionBody,{'x-security-proof':proof.data.proofId})).status).toBe(201);
+    return post(path,body);
+}
 async function question(overrides: any = {}) { return post('/exams/questions', { subjectId: fixture.subject.id, grade: 8, topic: 'Synthetic algebra', difficulty: 'MEDIUM', kind: 'CHOICE', text: 'Synthetic private question', options: ['Alpha', 'Beta'], answer: 1, maxPoints: 10, active: true, reason, ...overrides }); }
 function examBody(overrides: any = {}) { const f = fixture; return { requestKey: randomUUID(), name: 'Synthetic examination', kind: 'QUARTER', mode: 'PAPER', academicYearId: f.year.id, termId: f.term.id, subjectId: f.subject.id, startsAt: f.d + 'T11:00:00Z', endsAt: f.d + 'T12:00:00Z', duration: 30, roomId: f.room.id, invigilatorId: f.teacher.id, passingPercent: 60, maximumAttempts: 3, retakeRule: 'BEST', countInJournal: false, assessmentKind: 'CONTROL', conflictReason: '', scopes: [{ sourceId: f.plan.id }], reason, ...overrides }; }
 async function exam(options: any = {}) { const questions = options.questions || [await question()], body = examBody(options.body), e = await post('/exams', body); await post('/exams/' + e.id + '/variants', { version: 0, name: 'Synthetic variant', questionIds: questions.map((q: any) => q.id) }); return { id: e.id, body, questions }; }
@@ -216,9 +231,9 @@ describe('examinations: large cohort and export budgets', () => {
         expect(last.data.results).toHaveLength(25);
         expect(last.data.hasNext).toBe(false);
         expect(last.data.stats.pending).toBe(5000);
-        const xlsx = await post('/exams/' + e.id + '/export', { kind: 'RESULTS_XLSX' }), parts = await readXlsx(xlsx);
+        const xlsx = await approvedLargeExport('/exams/' + e.id + '/export', { kind: 'RESULTS_XLSX' }), parts = await readXlsx(xlsx);
         expect((parts['xl/worksheets/sheet1.xml'].match(/<row /g) || []).length).toBe(5001);
-        const pdf = await post('/exams/' + e.id + '/export', { kind: 'RESULTS_PDF' });
+        const pdf = await approvedLargeExport('/exams/' + e.id + '/export', { kind: 'RESULTS_PDF' });
         expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
         const extraClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:f.year.id,code:'9EXL',grade:9,label:'EXL',shift:'MORNING',capacity:1}});
         const extraPlan=await fixtures.classTeachingPlan.create({data:{schoolId:'school',classId:extraClass.id,subjectId:f.subject.id,teacherId:f.teacher.id,mode:'WHOLE_CLASS',startDate:add(f.d,0),endDate:f.until}});
@@ -582,7 +597,7 @@ describe("reference examination workflow", () => {
       expect(x.data.subarray(0, 2).toString()).toBe("PK");
       const b = new FormData();
       b.append("file", new Blob([x.data]), "questions." + format);
-      const r = await fetch(base + "/api/exam-studio/bank/import", {
+      const r = await domainFixtureFetch(fixtures,base + "/api/exam-studio/bank/import", {
         method: "POST",
         headers: {
           cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
@@ -915,7 +930,7 @@ describe("exam studio publication, review and reporting invariants", () => {
     async function upload(bytes: Buffer, a = f.a) {
       const b = new FormData();
       b.append("file", new Blob([bytes]), "questions.docx");
-      const r = await fetch(base + "/api/exam-studio/bank/import", {
+      const r = await domainFixtureFetch(fixtures,base + "/api/exam-studio/bank/import", {
         method: "POST",
         headers: {
           cookie: [...a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
@@ -993,7 +1008,7 @@ describe("editable studio drafts and analytics boundaries", () => {
     expect(x.status).toBe(200);
     const file = new FormData();
     file.append("file", new Blob([x.data]), "bank.xlsx");
-    const r = await fetch(base + "/api/exam-studio/bank/import", {
+    const r = await domainFixtureFetch(fixtures,base + "/api/exam-studio/bank/import", {
       method: "POST",
       headers: {
         cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
@@ -1236,7 +1251,7 @@ describe("Office question bank interoperability", () => {
     const f = fixture,
       b = new FormData();
     b.append("file", new Blob([bytes]), "bank." + extension);
-    const r = await fetch(base + "/api/exam-studio/bank/import", {
+    const r = await domainFixtureFetch(fixtures,base + "/api/exam-studio/bank/import", {
       method: "POST",
       headers: {
         cookie: [...f.a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
@@ -1914,7 +1929,7 @@ describe("question batches and Excel topic destinations", () => {
       new Blob([await zipParts(templateParts(rows, "exam-questions"))]),
       "synthetic.xlsx",
     );
-    const response = await fetch(base + "/api/exam-studio/bank/import", {
+    const response = await domainFixtureFetch(fixtures,base + "/api/exam-studio/bank/import", {
       method: "POST",
       headers: {
         cookie: [...a.cookies].map(([k, v]: any) => k + "=" + v).join("; "),
@@ -2381,6 +2396,7 @@ describe("results reference metadata and permissions", () => {
     ).toHaveLength(3);
     await grading(e);
     expect((await f.teacherAgent.send("/exam-studio/list?tab=RESULTS")).data.resultSummary.total).toBe(2);
+    await f.assistant.send("/exam-studio/list");
     await fixtures.staffSubject.deleteMany();
     const revoked = (await f.teacherAgent.send("/exam-studio/" + e.id + "/detail")).data;
     expect(revoked.rows).toEqual([]);

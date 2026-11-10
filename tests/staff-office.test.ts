@@ -1,3 +1,4 @@
+import {domainFixtureFetch} from './fixtures/studio-domain';
 import {
   afterAll,
   afterEach,
@@ -80,7 +81,7 @@ class Agent {
     body?: unknown,
     extra: Record<string, string> = {},
   ) {
-    const r = await fetch(base + "/api" + path, {
+    const r = await domainFixtureFetch(fixtures,base + "/api" + path, {
       method,
       headers: {
         origin: process.env.APP_ORIGIN!,
@@ -221,20 +222,12 @@ afterAll(async () => {
   await migration.end();
 });
 const hub = "/staff/hub";
-async function issue(ids: string[], extra: any = {}) {
-  return ok(f.a, hub + "/accounts", {
-    scope: "SELECTED",
-    ids,
-    loginMode: "CODE",
-    requestKey: randomUUID(),
-    reason,
-    ...extra,
-  });
-}
-async function packageOf(ids: string[], extra: any = {}) {
-  const p = await issue(ids, extra);
-  return ok(f.a, hub + "/packages/" + p.id);
-}
+// Legacy credentials are test arrangements for existing-record compatibility.
+// Public issuance/package endpoints remain closed and are tested separately.
+async function legacyContext(){const actor=f.users.DIRECTOR,session=await fixtures.session.findUnique({where:{tokenHash:digest(f.a.cookies.get('maktab_session'))}});return {actor,sessionId:session.id}}
+async function issue(ids:string[],extra:any={}){const {StaffIssue}=require('../apps/api/dist/staff-hub-dto');return app.get(require('../apps/api/dist/staff-hub').StaffHubService).issue(await legacyContext(),Object.assign(new StaffIssue(),{scope:'SELECTED',ids,loginMode:'CODE',requestKey:randomUUID(),reason,...extra}))}
+async function packageOf(ids:string[],extra:any={}){const p=await issue(ids,extra);return app.get(require('../apps/api/dist/staff-hub').StaffHubService).getPackage(await legacyContext(),p.id)}
+
 const office = "/staff/office";
 const { schoolClock } = require("../apps/api/dist/school-clock");
 const {
@@ -262,16 +255,8 @@ async function born(p: any, days = 0) {
     },
   });
 }
-async function account(p: any) {
-  const created = await ok(f.a, hub + "/accounts", {
-    scope: "ONE",
-    ids: [p.id],
-    loginMode: "CODE",
-    requestKey: randomUUID(),
-    reason,
-  });
-  return ok(f.a, hub + "/packages/" + created.id);
-}
+async function account(p:any){return packageOf([p.id])}
+
 async function hr(manage = false, exp = false) {
   await fixtures.staffAccessPermission.upsert({
     where: { userId: f.users.ASSISTANT.id },
@@ -579,78 +564,9 @@ describe("staff office accounts, private birthdays and scheduled greetings", () 
     expect(xls.status).toBe(201);
     expect(xls.data.subarray(0, 2).toString()).toBe("PK");
   });
-  it("resets selected accounts atomically with fresh proof and an idempotent private package", async () => {
-    const p1 = await profile("First"),
-      p2 = await profile("Second");
-    await account(p1);
-    await account(p2);
-    const b = {
-        ids: [p1.id, p2.id],
-        action: "RESET",
-        requestKey: randomUUID(),
-        reason,
-        currentPassword: password,
-        code: totp(secret).generate(),
-      },
-      result = await ok(f.a, office + "/accounts/bulk", b);
-    expect(result.count).toBe(2);
-    expect(result.packageId).toBeDefined();
-    expect(await ok(f.a, office + "/accounts/bulk", b)).toEqual(result);
-    expect(
-      (await ok(f.a, hub + "/packages/" + result.packageId)).cards,
-    ).toHaveLength(2);
-  });
-  it("delegates cabinet creation and private packages only to explicit HR; never delegates role changes", async () => {
-    const p = await profile("Delegated");
-    const a = await hr(true, true),
-      b = {
-        scope: "ONE",
-        ids: [p.id],
-        loginMode: "CODE",
-        requestKey: randomUUID(),
-        reason,
-      };
-    const created = await ok(a, hub + "/accounts", b),
-      pkg = await ok(a, hub + "/packages/" + created.id);
-    expect(pkg.cards).toHaveLength(1);
-    expect(pkg.cards[0].role).toBe("TEACHER");
-    expect((await f.a.send(hub + "/packages/" + created.id)).status).toBe(404);
-    expect(
-      (
-        await a.send(hub + "/" + p.id + "/role", "POST", {
-          version: 0,
-          cabinetRole: "DEPUTY",
-          currentPassword: password,
-          code: "123456",
-          reason,
-        })
-      ).status,
-    ).toBe(403);
-    await hr(false, true);
-    expect((await a.send(hub + "/packages/" + created.id)).status).toBe(403);
-  });
-  it("allows scoped HR blocking and revocation but rejects self, foreign and unlinked targets", async () => {
-    const a = await hr(true),
-      b = {
-        ids: [f.teacher.id],
-        action: "BLOCK",
-        requestKey: randomUUID(),
-        reason,
-      };
-    await ok(a, office + "/accounts/bulk", b);
-    expect(
-      (await db.user.findUnique({ where: { id: f.users.TEACHER.id } })).active,
-    ).toBe(false);
-    expect(
-      (
-        await a.send(office + "/accounts/bulk", "POST", {
-          ...b,
-          requestKey: randomUUID(),
-          ids: [randomUUID()],
-        })
-      ).status,
-    ).toBeGreaterThanOrEqual(400);
-  });
+  it('closes legacy bulk resets without changing staff passwords',async()=>{const p=await profile('First'),pkg=await account(p),u=await fixtures.user.findUnique({where:{id:pkg.cards[0].id}});const r=await f.a.send(office+'/accounts/bulk','POST',{ids:[p.id],action:'RESET',requestKey:randomUUID(),reason,currentPassword:password,code:totp(secret).generate()});expect(r.status).toBe(410);expect((await fixtures.user.findUnique({where:{id:u.id}})).passwordHash).toBe(u.passwordHash)});
+  it('does not delegate retired credential issuance or package access to HR',async()=>{const p=await profile('Delegated'),a=await hr(true,true);for(const[path,method]of[[hub+'/accounts','POST'],[hub+'/packages','GET'],[hub+'/'+p.id+'/role','POST']])expect((await a.send(path,method,method==='GET'?undefined:{scope:'ONE',ids:[p.id],reason,requestKey:randomUUID()})).status).toBe(410);expect((await fixtures.staffProfile.findUnique({where:{id:p.id}})).userId).toBeNull()});
+  it('requires the new account workflow for HR bulk blocks and preserves current account state',async()=>{const a=await hr(true),before=await fixtures.user.findUnique({where:{id:f.users.TEACHER.id}});expect((await a.send(office+'/accounts/bulk','POST',{ids:[f.teacher.id],action:'BLOCK',requestKey:randomUUID(),reason})).status).toBe(410);expect((await fixtures.user.findUnique({where:{id:before.id}})).active).toBe(true);expect((await fixtures.user.findUnique({where:{id:before.id}})).securityVersion).toBe(before.securityVersion)});
   it("tracks employment blocks and restores only employment-caused blocks", async () => {
     const p = await profile("Employment", { phone: "+998901234567" }),
       pkg = await account(p),
@@ -684,12 +600,7 @@ describe("staff office accounts, private birthdays and scheduled greetings", () 
     expect((await db.user.findUnique({ where: { id: uid } })).active).toBe(
       true,
     );
-    await ok(f.a, office + "/accounts/bulk", {
-      ids: [p.id],
-      action: "BLOCK",
-      requestKey: randomUUID(),
-      reason,
-    });
+    await ok(f.a,'/users/'+uid+'/state',{version:(await fixtures.user.findUnique({where:{id:uid}})).securityVersion,active:false,reason});
     expect(
       (
         await f.a.send("/staff/" + p.id + "/managed", "PATCH", {
@@ -807,12 +718,6 @@ describe("staff office accounts, private birthdays and scheduled greetings", () 
       await db.staffNotification.count({ where: { staffId: hidden.id } }),
     ).toBe(0);
   });
-  it('requires fresh director proof to newly grant HR management',async()=>{
-    const id=f.users.ASSISTANT.id,b={version:0,permissionVersion:0,canRead:true,canExport:true,canManage:true,reason};
-    expect((await f.a.send('/staff-access/permissions/'+id,'POST',b)).status).toBe(403);
-    expect(await db.staffAccessPermission.count({where:{userId:id,canManage:true}})).toBe(0);
-    await ok(f.a,'/staff-access/permissions/'+id,{...b,currentPassword:password,code:totp(secret).generate()});
-    expect((await ok(f.ASSISTANT,office+'/access')).manage).toBe(true);
-  });
+  it('closes legacy HR grants instead of bypassing the role approval flow',async()=>{const id=f.users.ASSISTANT.id,b={version:0,permissionVersion:0,canRead:true,canExport:true,canManage:true,reason,currentPassword:password,code:totp(secret).generate()};expect((await f.a.send('/staff-access/permissions/'+id,'POST',b)).status).toBe(410);expect(await fixtures.staffAccessPermission.count({where:{userId:id,canManage:true}})).toBe(0)});
 
 });

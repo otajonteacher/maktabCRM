@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import {
   afterAll,
   afterEach,
@@ -79,7 +80,7 @@ class Agent {
     body?: unknown,
     extra: Record<string, string> = {},
   ) {
-    const response = await fetch(base + "/api" + path, {
+    const response = await domainFixtureFetch(fixtures,base + "/api" + path, {
       method,
       headers: {
         cookie: [...this.cookies].map(([k, v]) => k + "=" + v).join("; "),
@@ -106,7 +107,7 @@ class Agent {
     };
   }
 }
-async function agent(id: string) {
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id);
   const u = await fixtures.user.findUnique({ where: { id } }),
     raw = token();
   await fixtures.session.create({
@@ -354,7 +355,7 @@ beforeEach(async () => {
     },
   });
   await fixtures.studentGuardian.create({
-    data: {
+    data: { cabinetAccess:true,
       schoolId: "school",
       studentId: students[0].id,
       guardianId: guardian.id,
@@ -836,7 +837,7 @@ async function upload(
 ) {
   const body = new FormData();
   body.set("file", new Blob([new Uint8Array(buffer)]), filename);
-  const response = await fetch(base + "/api/discipline/" + path, {
+  const response = await domainFixtureFetch(fixtures,base + "/api/discipline/" + path, {
     method: "POST",
     headers: {
       cookie: [...who.cookies].map(([k, v]: any) => k + "=" + v).join("; "),

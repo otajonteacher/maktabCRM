@@ -169,7 +169,7 @@ export class BulletinWorker implements OnModuleInit, OnModuleDestroy {
           where: {
             schoolId: r.actor.schoolId,
             studentId: source.studentId,
-            notifications: true,
+            notifications: true, cabinetAccess: true,
             ...(spec[2] === "FINANCE" ? { financialAccess: true } : {}),
             validFrom: { lte: now },
             OR: [{ validTo: null }, { validTo: { gt: now } }],

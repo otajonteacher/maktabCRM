@@ -30,7 +30,7 @@ export async function notifyExam(
     where: {
       schoolId: sid,
       studentId: { in: ids },
-      notifications: true,
+      notifications: true, cabinetAccess: true,
       validFrom: { lte: now },
       OR: [{ validTo: null }, { validTo: { gt: now } }],
       guardian: {

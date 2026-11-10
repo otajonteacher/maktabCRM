@@ -79,7 +79,9 @@ export function StaffOfficeWorkspace({ name }: { name: string }) {
             />
           ) : (
             <Panel
-              onTab={(v) => setTab(v === "list" ? "accounts" : v)}
+              onTab={(v) =>
+                v === "list" ? window.location.assign("/dashboard") : setTab(v)
+              }
               onProfile={setProfile}
               onCreate={setCreate}
               onPackage={setPkg}

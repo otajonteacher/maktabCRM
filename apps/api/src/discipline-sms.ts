@@ -67,7 +67,7 @@ export class DisciplineSms implements OnModuleInit, OnModuleDestroy {
                 where: {
                   schoolId: n.schoolId,
                   studentId: point.studentId,
-                  notifications: true,
+                  notifications: true, cabinetAccess: true,
                   validFrom: { lte: new Date() },
                   OR: [{ validTo: null }, { validTo: { gt: new Date() } }],
                   guardian: {
@@ -108,7 +108,7 @@ export class DisciplineSms implements OnModuleInit, OnModuleDestroy {
           after: { state: valid ? "SENDING" : "SKIPPED", pointId: n.pointId },
         });
         return valid
-          ? { id: n.id, phone, text: disciplineSmsText(point!) }
+          ? { id: n.id, phone, text: 'MaktabCRM: yangi xabar bor. Tafsilotlar uchun kabinetga kiring.' }
           : null;
       });
       if (!job) return;

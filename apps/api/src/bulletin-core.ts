@@ -365,7 +365,7 @@ export class BulletinCore {
         where: {
           schoolId: sid,
           studentId: { in: selected.map((p) => p.id) },
-          notifications: true,
+          notifications: true, cabinetAccess: true,
           ...(category === "FINANCE" ? { financialAccess: true } : {}),
           validFrom: { lte: now },
           OR: [{ validTo: null }, { validTo: { gt: now } }],

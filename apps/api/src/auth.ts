@@ -1,6 +1,9 @@
+import {confirmInitialFinanceRead} from './security-login-proof';
+import {loginSecurityPolicy} from './security-policy';
+import {securityContext} from './security-context';
 import {staffCredentialAllowed,expiredCredential} from './staff-security';
 import { Body, Controller, Get, Injectable, Post, Req, Res, UnauthorizedException, HttpException } from '@nestjs/common';
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean,IsOptional,IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { Request, Response } from 'express';
 import { Role } from '@prisma/client';
 import * as argon2 from 'argon2';
@@ -14,7 +17,8 @@ import { audit } from './audit';
 import { AuthRequest, Authenticated, Public, PasswordSetup } from './security';
 import { loginAddress } from './login-address';
 export class LoginBody {
-  @IsString() @MinLength(3) @MaxLength(64) @Matches(/^[a-zA-Z0-9_.-]+$/) login!: string;
+ @IsOptional() @IsBoolean() remember=false;
+  @IsString() @MinLength(3) @MaxLength(64) @Matches(/^[a-zA-Z0-9_.+ ()-]+$/) login!: string;
   @IsString() @MinLength(1) @MaxLength(128) password!: string;
 }
 export class MfaBody { @IsString() @Matches(/^(\d{6}|[a-fA-F0-9]{32})$/) code!: string; }
@@ -36,37 +40,44 @@ export class AuthService {
     await this.db.$transaction(async tx=>{if(userId)await tx.$executeRaw`SELECT staff_login_result(${userId}::uuid,false)`;await audit(tx, {actorId: userId, actorName: name, actorRole: role, action: 'LOGIN_DENIED', entityId: userId || 'authentication'});});
   }
   async login(body: LoginBody, req: Request, res: Response) {
-    const login = body.login.toLowerCase();
+    const supplied=body.login.trim(),login=/^\+?998[\d ()-]+$/.test(supplied)?supplied.replace(/\D/g,''):supplied.toLowerCase();
     await this.limit('ip:' + loginAddress(req, config.loginProxyMode), 30);
     await this.limit('account:' + login, 5);
-    const user = await this.db.user.findUnique({where: {login}});
+    let user=await this.db.user.findUnique({where:{login}});
+    if(/^998\d{9}$/.test(login)){const ids=await this.db.$queryRaw<{id:string}[]>`SELECT DISTINCT u.id FROM "User" u LEFT JOIN "StaffProfile" p ON p."userId"=u.id LEFT JOIN "Guardian" g ON g."userId"=u.id WHERE u.login=${login} OR regexp_replace(COALESCE(p.phone,g.phone,''),'[^0-9]','','g')=${login} LIMIT 2`;user=ids.length===1?await this.db.user.findUnique({where:{id:ids[0].id}}):null;}
+    const loginPolicy=user?await loginSecurityPolicy(this.db,user.id):null;
     const valid = await argon2.verify(user?.passwordHash || await this.dummy, body.password);
     const linked = valid && user && (user.role === Role.TEACHER
       ? await this.db.staffProfile.count({where:{schoolId:user.schoolId,userId:user.id,active:true,kind:'TEACHER'}})
-      : user.role === Role.PARENT ? false // Parent cabinets use one-time SMS codes, never a reusable password.
+      : user.role === Role.PARENT ? (await this.db.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."userId"=${user.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0].allowed
       : user.role === Role.STUDENT ? await this.db.student.count({where:{schoolId:user.schoolId,userId:user.id,status:{notIn:['WITHDRAWN','GRADUATED']}}})
-      : user.role === Role.ASSISTANT ? (await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || (await this.db.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "StaffProfile" p JOIN "StaffProfileDetails" d ON d."staffId"=p.id AND d."schoolId"=p."schoolId" WHERE p."schoolId"=${user.schoolId} AND p."userId"=${user.id}::uuid AND p.active AND p."employmentStatus"<>'LEFT' AND d."cabinetRole" IN('LIMITED','CASHIER')) AS allowed`)[0].allowed)
+      : user.role === Role.ASSISTANT ? (['ADMIN','AUDITOR'].includes(loginPolicy?.role??'') || await this.db.journalPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.financePermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || await this.db.staffAccessPermission.count({where:{schoolId:user.schoolId,userId:user.id,canRead:true}}) || (await this.db.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "StaffProfile" p JOIN "StaffProfileDetails" d ON d."staffId"=p.id AND d."schoolId"=p."schoolId" WHERE p."schoolId"=${user.schoolId} AND p."userId"=${user.id}::uuid AND p.active AND p."employmentStatus"<>'LEFT' AND d."cabinetRole" IN('LIMITED','CASHIER')) AS allowed`)[0].allowed)
       : (new Set<Role>([Role.DIRECTOR, Role.ACCOUNTANT])).has(user.role));
-    if (!valid || !user?.active || !linked) {
+    if (!valid || !user?.active || !linked || loginPolicy?.emergency&&user.role!==Role.DIRECTOR) {
       await this.denied(user?.id || null, user?.name, user?.role); throw new UnauthorizedException();
     }
     if(!await staffCredentialAllowed(this.db,user))throw expiredCredential();
-    if(user.role===Role.TEACHER){
+    const mfaRequired=!!loginPolicy?.mfa||['DIRECTOR','DEPUTY','ACCOUNTANT','CASHIER','ADMIN','AUDITOR'].includes(loginPolicy?.role??'')||!!loginPolicy?.teacherMfa&&user.role===Role.TEACHER;
+    if(!mfaRequired&&!user.totpEncrypted){
       const raw=token();
       let next:'password-change'|'dashboard';
       try{next=await this.db.$transaction(async tx=>{
         await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${user.id}::uuid FOR UPDATE`;
         const current=await tx.user.findUnique({where:{id:user.id}});
-        if(!current?.active||current.role!==Role.TEACHER||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash||!await tx.staffProfile.count({where:{userId:user.id,schoolId:user.schoolId,active:true,kind:'TEACHER'}}))throw new UnauthorizedException();
+        if(!current?.active||current.role!==user.role||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash)throw new UnauthorizedException();
         if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
+        if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
+        if(current.role===Role.PARENT&&!(await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."schoolId"=${current.schoolId} AND g."userId"=${current.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0]?.allowed)throw new UnauthorizedException();
         await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
-        await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+12*60*60_000),device:sessionDevice(req)}});
+        const issued=await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+(loginPolicy?.hours??20)*60*60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
+        await confirmInitialFinanceRead(tx,current,issued.id);
+        if(body.remember){await tx.$queryRaw`SELECT set_config('app.security_actor',${user.id},true),set_config('app.security_school',${user.schoolId},true),set_config('app.security_session',${issued.id},true)`;const oldToken=req.cookies?.[cookieName('device')],old=typeof oldToken==='string'&&/^[a-f0-9]{64}$/.test(oldToken)?await tx.securityDevice.findFirst({where:{schoolId:user.schoolId,userId:user.id,tokenHash:digest('security-device:'+oldToken),revokedAt:null,expiresAt:{gt:new Date()}}}):null;const deviceRaw=old?oldToken:token(),device=old?await tx.securityDevice.update({where:{id:old.id},data:{lastUsedAt:new Date(),expiresAt:new Date(Date.now()+30*86400000),label:sessionDevice(req)}}):await tx.securityDevice.create({data:{schoolId:user.schoolId,userId:user.id,tokenHash:digest('security-device:'+deviceRaw),lastUsedAt:new Date(),label:sessionDevice(req),expiresAt:new Date(Date.now()+30*86400000)}});await audit(tx,{actorId:user.id,actorName:current.name,actorRole:current.role,action:'SECURITY_DEVICE_REMEMBERED',entityId:device.id,after:{expiresAt:device.expiresAt.toISOString()}});cookie(res,'device',deviceRaw,30*86400000);}
         await tx.challenge.deleteMany({where:{userId:user.id}});
         await tx.rateLimit.deleteMany({where:{key:digest('limit:account:'+user.login)}});
         await audit(tx,{actorId:user.id,actorName:current.name,actorRole:current.role,action:'LOGIN',entityId:user.id,after:{method:'PASSWORD',device:sessionDevice(req)}});
         return current.mustChangePassword?'password-change' as const:'dashboard' as const;
       });}catch(error){if(error instanceof UnauthorizedException)await this.denied(user.id,user.name,user.role);throw error}
-      cookie(res,'session',raw,12*60*60_000);cookie(res,'challenge','',0);
+      cookie(res,'session',raw,(loginPolicy?.hours??20)*60*60_000);cookie(res,'challenge','',0);
       return {next};
     }
     const raw = token();
@@ -94,7 +105,7 @@ export class AuthService {
     if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw new UnauthorizedException();
     const value = await this.db.challenge.findUnique({where: {tokenHash: digest(raw)}, include: {user: true}});
     if(value&&!await staffCredentialAllowed(this.db,value.user))throw expiredCredential();
-    if (!value || (value.user.role===Role.TEACHER||value.user.role===Role.PARENT) || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
+    if (!value || value.expiresAt <= new Date() || value.attempts >= 5 || !value.user.active || value.securityVersion !== value.user.securityVersion) throw new UnauthorizedException();
     return value;
   }
   async setup(req: Request) {
@@ -105,7 +116,8 @@ export class AuthService {
     return {secret, qr: await QRCode.toDataURL(otp.toString(), {width: 220, margin: 1})};
   }
   async mfa(body: MfaBody, req: Request, res: Response) {
-    const challenge = await this.challenge(req), user = challenge.user;
+    const challenge = await this.challenge(req), user = challenge.user,loginPolicy=await loginSecurityPolicy(this.db,user.id);
+    if(loginPolicy.emergency&&user.role!==Role.DIRECTOR)throw new UnauthorizedException();
     const attempts = await this.db.challenge.updateMany({where: {id: challenge.id, attempts: {lt: 5}, expiresAt: {gt: new Date()}}, data: {attempts: {increment: 1}}});
     if (!attempts.count) throw new UnauthorizedException();
     const encrypted = user.totpEncrypted || challenge.pendingEncrypted;
@@ -124,6 +136,7 @@ export class AuthService {
       if (!current?.active || current.securityVersion !== user.securityVersion || current.totpEncrypted !== user.totpEncrypted) throw new UnauthorizedException();
       if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
       if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
+      if(current.role===Role.PARENT&&!(await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."schoolId"=${current.schoolId} AND g."userId"=${current.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0]?.allowed)throw new UnauthorizedException();
       const consumed = await tx.challenge.deleteMany({where: {id: challenge.id, expiresAt: {gt: new Date()}, securityVersion: user.securityVersion}});
       if (consumed.count !== 1) throw new UnauthorizedException();
       if (isRecovery) {
@@ -135,14 +148,15 @@ export class AuthService {
       }
       if (enrolling) await tx.recoveryCode.createMany({data: codes.map(code => ({userId: user.id, hash: digest('recovery:' + code)}))});
       await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
-      await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + 12 * 60 * 60_000),device:sessionDevice(req)}});
+      const issued=await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + loginPolicy.hours * 60 * 60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
+      await confirmInitialFinanceRead(tx,current,issued.id);
       await tx.rateLimit.deleteMany({where: {key: digest('limit:account:' + user.login)}});
       await audit(tx, {actorId: user.id, actorName: user.name, actorRole: user.role, action: enrolling ? 'MFA_ENABLED' : isRecovery ? 'RECOVERY_LOGIN' : 'LOGIN', entityId: user.id,after:{device:sessionDevice(req)}});
     });} catch (error) {
       if (error instanceof UnauthorizedException) await this.denied(user.id, user.name, user.role);
       throw error;
     }
-    cookie(res, 'session', raw, 12 * 60 * 60_000); cookie(res, 'challenge', '', 0);
+    cookie(res, 'session', raw, loginPolicy.hours * 60 * 60_000); cookie(res, 'challenge', '', 0);
     return {ok: true, recoveryCodes: codes};
   }
 }
@@ -162,7 +176,7 @@ export class AuthController {
   @Post('mfa') @Public()
   mfa(@Body() body: MfaBody, @Req() req: Request, @Res({passthrough: true}) res: Response) {return this.auth.mfa(body, req, res);}
   @Get('me') @Authenticated() @PasswordSetup()
-  async me(@Req() req: AuthRequest) {const u=await this.db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{mustChangePassword:true}});return {id: req.actor.id, name: req.actor.name, login: req.actor.login, role: req.actor.role,mustChangePassword:req.actor.role==='PARENT'?false:u.mustChangePassword};}
+  async me(@Req() req: AuthRequest) {const u=await this.db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{mustChangePassword:true}});return {securityRole:(await loginSecurityPolicy(this.db,req.actor.id)).role,id: req.actor.id, name: req.actor.name, login: req.actor.login, role: req.actor.role,mustChangePassword:req.actor.role==='PARENT'?false:u.mustChangePassword};}
   @Post('logout') @Authenticated() @PasswordSetup()
   async logout(@Req() req: AuthRequest, @Res({passthrough: true}) res: Response) {
     await this.db.$transaction(async tx => {await tx.session.deleteMany({where: {id: req.sessionId, userId: req.actor.id}}); await audit(tx, {actorId: req.actor.id, actorName: req.actor.name, actorRole: req.actor.role, action: 'LOGOUT', entityId: req.actor.id});});

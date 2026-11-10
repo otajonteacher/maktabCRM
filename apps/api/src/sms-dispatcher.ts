@@ -42,7 +42,7 @@ export class SmsDispatcher implements OnModuleInit,OnModuleDestroy {
    if(!phone||digest('sms-phone:'+phone)!==p.phoneHash){await tx.communicationRecipient.update({where:{id:p.id},data:{smsState:'SKIPPED'}});await this.core.record(tx,r,'COMMUNICATION_SMS_RESULT',c.id,{recipientId:p.id,state:'SKIPPED'});return null}
    await tx.communicationRecipient.update({where:{id:p.id},data:{smsState:'SENDING',attemptedAt:now}});
    await this.core.record(tx,r,'COMMUNICATION_SMS_ATTEMPT',c.id,{recipientId:p.id});
-   return {r,recipient:p,text:c.title+'\n'+(p.renderedBody??c.body)};
+   return {r,recipient:p,text:'MaktabCRM: yangi xabar bor. Tafsilotlar uchun kabinetga kiring.'};
   },{maxWait:5000,timeout:10000});
   if(!job)return {state:'SKIPPED'};
   const result=await this.sms.send(decrypt(job.recipient.phoneEncrypted!),job.text);

@@ -126,6 +126,7 @@ export class StudentExcuseService {
                     schoolId: r.actor.schoolId,
                     validFrom: { lte: now },
                     OR: [{ validTo: null }, { validTo: { gt: now } }],
+                    cabinetAccess: true,
                     guardian: {
                       userId: r.actor.id,
                       active: true,

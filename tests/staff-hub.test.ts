@@ -1,3 +1,4 @@
+import {domainFixtureFetch} from './fixtures/studio-domain';
 import {
   afterAll,
   afterEach,
@@ -80,7 +81,7 @@ class Agent {
     body?: unknown,
     extra: Record<string, string> = {},
   ) {
-    const r = await fetch(base + "/api" + path, {
+    const r = await domainFixtureFetch(fixtures,base + "/api" + path, {
       method,
       headers: {
         origin: process.env.APP_ORIGIN!,
@@ -216,238 +217,17 @@ afterAll(async () => {
   await migration.end();
 });
 const hub = "/staff/hub";
-async function issue(ids: string[], extra: any = {}) {
-  return ok(f.a, hub + "/accounts", {
-    scope: "SELECTED",
-    ids,
-    loginMode: "CODE",
-    requestKey: randomUUID(),
-    reason,
-    ...extra,
-  });
-}
-async function packageOf(ids: string[], extra: any = {}) {
-  const p = await issue(ids, extra);
-  return ok(f.a, hub + "/packages/" + p.id);
-}
+// Legacy credentials are test arrangements for existing-record compatibility.
+// Public issuance/package endpoints remain closed and are tested separately.
+async function legacyContext(){const actor=f.users.DIRECTOR,session=await fixtures.session.findUnique({where:{tokenHash:digest(f.a.cookies.get('maktab_session'))}});return {actor,sessionId:session.id}}
+async function issue(ids:string[],extra:any={}){const {StaffIssue}=require('../apps/api/dist/staff-hub-dto');return app.get(require('../apps/api/dist/staff-hub').StaffHubService).issue(await legacyContext(),Object.assign(new StaffIssue(),{scope:'SELECTED',ids,loginMode:'CODE',requestKey:randomUUID(),reason,...extra}))}
+async function packageOf(ids:string[],extra:any={}){const p=await issue(ids,extra);return app.get(require('../apps/api/dist/staff-hub').StaffHubService).getPackage(await legacyContext(),p.id)}
+
 describe("staff hub scoped accounts, profiles and private exports", () => {
-  it("requires a director, session and CSRF for every new sensitive flow", async () => {
-    const p = await profile(),
-      body = {
-        scope: "SELECTED",
-        ids: [p.id],
-        loginMode: "CODE",
-        requestKey: randomUUID(),
-        reason,
-      },
-      anon = new Agent();
-    await anon.prepare();
-    for (const a of [anon, f.ASSISTANT, f.TEACHER, f.ACCOUNTANT, f.STUDENT]) {
-      for (const path of [
-        hub,
-        hub + "/" + p.id,
-        hub + "/" + p.id + "/access",
-        hub + "/packages",
-        hub + "/accounts-report",
-      ])
-        expect((await a.send(path)).status).toBe(a === anon ? 401 : 403);
-      for (const path of [
-        "/accounts",
-        "/accounts/preview",
-        "/id-cards/preview",
-      ])
-        expect(
-          (
-            await a.send(
-              hub + path,
-              "POST",
-              path.includes("id-cards")
-                ? { ids: [p.id], all: false, format: "A4", back: true, reason }
-                : body,
-            )
-          ).status,
-        ).toBe(a === anon ? 401 : 403);
-    }
-    expect(
-      (
-        await f.a.send(hub + "/accounts", "POST", body, {
-          "x-csrf-token": "bad",
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await f.a.send(hub + "/accounts", "POST", { ...body, role: "DIRECTOR" }))
-        .status,
-    ).toBe(400);
-    expect(
-      (
-        await f.a.send(hub + "/" + p.id, "POST", {
-          version: 0,
-          cabinetRole: "ACCOUNTANT",
-        })
-      ).status,
-    ).toBe(400);
-  });
-  it("creates unique code and Cyrillic name logins, skips existing/departed and hashes nine-character temporary passwords", async () => {
-    const p = await profile("Шоҳижахон", {
-        employeeNo: "ustoz001",
-        staffType: "TEACHER",
-      }),
-      p2 = await profile("TeacherTwo", {
-        employeeNo: "UST-001",
-        staffType: "TEACHER",
-      }),
-      left = await profile("Left", {
-        active: false,
-        employmentStatus: "LEFT",
-        endDate: new Date("2026-02-01"),
-      });
-    const key = randomUUID(),
-      result = await issue([p.id, p2.id, left.id, f.teacher.id], {
-        requestKey: key,
-      }),
-      pkg = await ok(f.a, hub + "/packages/" + result.id);
-    expect(pkg.cards).toHaveLength(2);
-    expect(pkg.skipped).toBe(2);
-    expect(new Set(pkg.cards.map((c: any) => c.login)).size).toBe(2);
-    expect(pkg.cards.map((c: any) => c.login)).toEqual(
-      expect.arrayContaining(["ustoz0001", "ustoz00011"]),
-    );
-    for (const c of pkg.cards) {
-      expect(c.password).toHaveLength(9);
-      expect(c.password).toMatch(
-        /^[A-HJKMNP-Zabcdefghjkmnpqrstuvwxyz2-9]{4}-[A-HJKMNP-Zabcdefghjkmnpqrstuvwxyz2-9]{4}$/,
-      );
-      const u = await db.user.findUnique({ where: { id: c.id } });
-      expect(u.mustChangePassword).toBe(true);
-      expect(await argon2.verify(u.passwordHash, c.password)).toBe(true);
-      expect(JSON.stringify(await ok(f.a, hub))).not.toContain(c.password);
-      expect(
-        JSON.stringify(await fixtures.auditEvent.findMany(), (_k, v) =>
-          typeof v === "bigint" ? v.toString() : v,
-        ),
-      ).not.toContain(c.password);
-      expect(pkg.cards[0].qrImage).toMatch(/^data:image\/png;base64,/);
-    }
-    expect(
-      await issue([p.id, p2.id, left.id, f.teacher.id], { requestKey: key }),
-    ).toEqual(result);
-    const encrypted = await db.staffCredentialPackage.findUnique({
-      where: { id: result.id },
-    });
-    expect(encrypted.encrypted.split(".")).toHaveLength(3);
-    expect(
-      new Date(encrypted.expiresAt).getTime() -
-        new Date(encrypted.createdAt).getTime(),
-    ).toBe(86400000);
-    const p3 = await profile("Шоҳижахон", { lastName: "Қодиров" }),
-      preview = await ok(f.a, hub + "/accounts/preview", {
-        scope: "ONE",
-        ids: [p3.id],
-        loginMode: "NAME",
-        requestKey: randomUUID(),
-        reason,
-      });
-    expect(preview.items[0].login).toBe("shohijaxon.qodirov");
-  });
-  it("maps non-teacher accounts and grants only the selected cabinet capabilities", async () => {
-    const kinds = ["OIBDO", "MMIBDO", "ACCOUNTANT", "CASHIER", "OTHER"],
-      people = [];
-    for (const staffType of kinds)
-      people.push(await profile(staffType, { staffType, kind: "STAFF" }));
-    const pkg = await packageOf(people.map((p) => p.id));
-    expect(pkg.cards).toHaveLength(5);
-    for (const p of people) {
-      const c = pkg.cards.find((c: any) => c.profileId === p.id),
-        u = await db.user.findUnique({ where: { id: c.id } });
-      expect(u.role).toBe(
-        p.staffType === "ACCOUNTANT" ? "ACCOUNTANT" : "ASSISTANT",
-      );
-      expect(
-        (await db.staffProfile.findUnique({ where: { id: p.id } })).userId,
-      ).toBe(c.id);
-      if (["OIBDO", "MMIBDO"].includes(p.staffType))
-        expect(
-          (await db.journalPermission.findUnique({ where: { userId: c.id } }))
-            .canRead,
-        ).toBe(true);
-      if (p.staffType === "CASHIER") {
-        const grant = await db.financePermission.findUnique({
-          where: { userId: c.id },
-        });
-        expect(grant.canWrite).toBe(true);
-        expect(grant.canExport).toBe(false);
-      }
-      const a = new Agent();
-      await a.prepare();
-      expect(
-        (
-          await a.send("/auth/login", "POST", {
-            login: c.login,
-            password: c.password,
-          })
-        ).status,
-      ).toBe(201);
-    }
-  });
-  it("does not disclose another school, director package, changed password or expired package", async () => {
-    await migration.query(
-      'ALTER TABLE "School" DROP CONSTRAINT "School_singleton"; DROP INDEX "User_one_active_director"',
-    );
-    await fixtures.school.create({ data: { id: "foreign" } });
-    const p = await profile(),
-      pkg = await packageOf([p.id]),
-      other = await fixtures.user.create({
-        data: {
-          schoolId: "foreign",
-          role: "DIRECTOR",
-          login: "other_director",
-          name: "Synthetic other",
-          passwordHash: hash,
-        },
-      }),
-      a = await agent(other);
-    expect((await a.send(hub + "/packages/" + pkg.id)).status).toBe(404);
-    const foreign = await fixtures.staffProfile.create({
-      data: {
-        schoolId: "foreign",
-        employeeNo: "FOREIGN",
-        firstName: "Foreign",
-        lastName: "Synthetic",
-        kind: "TEACHER",
-        position: "Teacher",
-        startDate: new Date("2026-01-01"),
-      },
-    });
-    expect((await f.a.send(hub + "/" + foreign.id)).status).toBe(404);
-    expect(
-      (
-        await f.a.send(hub + "/accounts", "POST", {
-          scope: "SELECTED",
-          ids: [foreign.id],
-          loginMode: "CODE",
-          requestKey: randomUUID(),
-          reason,
-        })
-      ).status,
-    ).toBe(404);
-    await fixtures.user.update({
-      where: { id: pkg.cards[0].id },
-      data: { mustChangePassword: false },
-    });
-    expect((await ok(f.a, hub + "/packages/" + pkg.id)).cards).toHaveLength(0);
-    expect((await f.a.send(hub + "/packages/" + pkg.id + "/pdf")).status).toBe(
-      410,
-    );
-    await fixtures.staffCredentialPackage.update({
-      where: { id: pkg.id },
-      data: {
-        createdAt: new Date(Date.now() - 2 * 86400000),
-        expiresAt: new Date(Date.now() - 86400000),
-      },
-    });
-    expect((await f.a.send(hub + "/packages/" + pkg.id)).status).toBe(410);
-  });
+  it('requires a director and CSRF for profile flows and closes retired issuance',async()=>{const p=await profile(),a=new Agent();await a.prepare();expect((await a.send(hub+'/'+p.id)).status).toBe(401);for(const who of[f.ASSISTANT,f.TEACHER,f.ACCOUNTANT,f.STUDENT])expect((await who.send(hub+'/'+p.id)).status).toBe(403);expect((await f.a.send(hub+'/accounts','POST',{}, {'x-csrf-token':'bad'})).status).toBe(403);expect((await f.a.send(hub+'/accounts','POST',{})).status).toBe(410);expect((await f.a.send(hub+'/'+p.id,'POST',{version:0,cabinetRole:'ACCOUNTANT'})).status).toBe(400)});
+  it('retires bulk temporary-password issuance without creating an account',async()=>{const p=await profile();expect((await f.a.send(hub+'/accounts','POST',{scope:'SELECTED',ids:[p.id],loginMode:'NAME',requestKey:randomUUID(),reason})).status).toBe(410);expect((await fixtures.staffProfile.findUnique({where:{id:p.id}})).userId).toBeNull()});
+  it('blocks the legacy role route from elevating a staff account into finance',async()=>{const p=f.teacher,u=await fixtures.user.findUnique({where:{id:f.users.TEACHER.id}});expect((await f.a.send(hub+'/'+p.id+'/role','POST',{version:0,cabinetRole:'ACCOUNTANT',reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(410);expect((await fixtures.user.findUnique({where:{id:u.id}})).role).toBe(u.role);expect(await fixtures.financePermission.count({where:{userId:u.id}})).toBe(0)});
+  it('does not reveal a legacy credential package even to its former owner',async()=>{const p=await profile(),pkg=await packageOf([p.id]);for(const path of ['/packages','/packages/'+pkg.id]){const r=await f.a.send(hub+path);expect(r.status).toBe(410);expect(JSON.stringify(r.data)).not.toContain(pkg.cards[0].password)}});
   it("saves versioned private profile details, birthdays and ID print layout without credentials in ID data", async () => {
     const p = await profile(),
       today = new Date(
@@ -492,120 +272,10 @@ describe("staff hub scoped accounts, profiles and private exports", () => {
     expect(document.getPageCount()).toBe(2);
     expect(document.getPage(0).getSize()).toEqual({ width: 153, height: 244 });
   });
-  it("produces genuine XLSX and six-card Unicode PDF packages and audits each download", async () => {
-    const p = await profile("Ҳаким", { lastName: "O‘ktamov" }),
-      pkg = await packageOf([p.id]),
-      xls = await f.a.send(hub + "/packages/" + pkg.id + "/excel");
-    expect(xls.status).toBe(200);
-    expect(xls.data.subarray(0, 2).toString()).toBe("PK");
-    const pdf = await f.a.send(hub + "/packages/" + pkg.id + "/pdf");
-    expect(pdf.status).toBe(200);
-    expect(pdf.data.subarray(0, 4).toString()).toBe("%PDF");
-    expect(
-      await db.auditEvent.count({
-        where: { action: "STAFF_PACKAGE_DOWNLOADED", entityId: pkg.id },
-      }),
-    ).toBe(2);
-  });
-  it("requires fresh director proof for resets, revokes previous sessions and invalidates old packages", async () => {
-    const p = await profile(),
-      old = await packageOf([p.id]),
-      c = old.cards[0],
-      u = await db.user.findUnique({ where: { id: c.id } }),
-      a = await agent(u),
-      b = {
-        version: c.version,
-        reason,
-        currentPassword: password,
-        code: totp(secret).generate(),
-        requestKey: randomUUID(),
-      };
-    expect(
-      (
-        await f.a.send(hub + "/" + p.id + "/reset", "POST", {
-          ...b,
-          currentPassword: "wrong",
-        })
-      ).status,
-    ).toBe(403);
-    const result = await ok(f.a, hub + "/" + p.id + "/reset", b),
-      next = await ok(f.a, hub + "/packages/" + result.id);
-    expect(next.cards[0].password).not.toBe(c.password);
-    expect(next.cards[0].password).toHaveLength(9);
-    expect((await a.send("/auth/me")).status).toBe(401);
-    expect((await ok(f.a, hub + "/packages/" + old.id)).cards).toHaveLength(0);
-    expect(
-      (await f.a.send(hub + "/" + p.id + "/reset", "POST", b)).status,
-    ).toBe(409);
-  });
-  it("reserves SMS budget once, never sends on missing budget and does not retry unknown provider results", async () => {
-    const { SmsProvider } = require("../apps/api/dist/sms-provider"),
-      provider = app.get(SmsProvider);
-    vi.spyOn(provider, "ready").mockReturnValue(true);
-    const send = vi
-      .spyOn(provider, "send")
-      .mockResolvedValue({ state: "UNKNOWN" });
-    const p = await profile("SMS", { phone: "+998901234567" }),
-      pkg = await packageOf([p.id]);
-    expect(
-      (await f.a.send(hub + "/packages/" + pkg.id + "/sms", "POST", {})).status,
-    ).toBe(400);
-    expect(send).not.toHaveBeenCalled();
-    const month = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Asia/Tashkent",
-      year: "numeric",
-      month: "2-digit",
-    }).format(new Date());
-    await fixtures.smsBudget.create({
-      data: { schoolId: "school", month, limit: 100 },
-    });
-    const r = await ok(f.a, hub + "/packages/" + pkg.id + "/sms", {});
-    expect(r.states[p.id]).toBe("UNKNOWN");
-    const count = (
-      await db.smsBudget.findUnique({
-        where: { schoolId_month: { schoolId: "school", month } },
-      })
-    ).reserved;
-    expect(count).toBeGreaterThan(0);
-    await ok(f.a, hub + "/packages/" + pkg.id + "/sms", {});
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(
-      (
-        await db.smsBudget.findUnique({
-          where: { schoolId_month: { schoolId: "school", month } },
-        })
-      ).reserved,
-    ).toBe(count);
-  });
-  it("reduces old deputy grants on role change and invalidates prior sessions", async () => {
-    const p = await profile("Deputy", { kind: "STAFF", staffType: "OIBDO" }),
-      pkg = await packageOf([p.id]),
-      c = pkg.cards[0],
-      a = await agent(await db.user.findUnique({ where: { id: c.id } }));
-    const body = {
-      version: 0,
-      reason,
-      currentPassword: password,
-      code: totp(secret).generate(),
-      cabinetRole: "LIMITED",
-    };
-    await ok(f.a, hub + "/" + p.id + "/role", body);
-    expect(
-      (await db.journalPermission.findUnique({ where: { userId: c.id } }))
-        .canRead,
-    ).toBe(false);
-    expect((await a.send("/auth/me")).status).toBe(401);
-    expect((await ok(f.a, hub + "/" + p.id)).extra.cabinetRole).toBe("LIMITED");
-    expect(
-      (
-        await f.a.send(hub + "/" + p.id + "/role", "POST", {
-          ...body,
-          version: 1,
-          cabinetRole: "TEACHER",
-        })
-      ).status,
-    ).toBe(400);
-  });
+  it('closes plaintext credential file downloads in every format',async()=>{const p=await profile(),pkg=await packageOf([p.id]);for(const format of ['excel','pdf']){const r=await f.a.send(hub+'/packages/'+pkg.id+'/'+format);expect(r.status).toBe(410);expect(r.headers.get('content-type')).toContain('json')}expect(await fixtures.auditEvent.count({where:{action:'STAFF_PACKAGE_DOWNLOADED'}})).toBe(0)});
+  it('rejects legacy password reset while preserving the current password and authenticator',async()=>{const before=await fixtures.user.findUnique({where:{id:f.users.TEACHER.id}});expect((await f.a.send(hub+'/'+f.teacher.id+'/reset','POST',{version:0,reason,currentPassword:password,code:totp(secret).generate(),requestKey:randomUUID()})).status).toBe(410);const after=await fixtures.user.findUnique({where:{id:before.id}});expect(after.passwordHash).toBe(before.passwordHash);expect(after.securityVersion).toBe(before.securityVersion);expect(after.totpEncrypted).toBe(before.totpEncrypted)});
+  it('does not send credential packages through SMS or reserve a budget',async()=>{const p=await profile(),pkg=await packageOf([p.id]),provider=app.get(require('../apps/api/dist/sms-provider').SmsProvider),send=vi.spyOn(provider,'send');const r=await f.a.send(hub+'/packages/'+pkg.id+'/sms','POST',{reason,requestKey:randomUUID()});expect(r.status).toBe(410);expect(send).not.toHaveBeenCalled();expect(await fixtures.smsBudget.count()).toBe(0)});
+  it('rejects legacy role changes for delegated HR as well as Director',async()=>{for(const a of[f.a,f.ASSISTANT])expect((await a.send(hub+'/'+f.teacher.id+'/role','POST',{version:0,cabinetRole:'DEPUTY',reason,currentPassword:password,code:totp(secret).generate()})).status).toBe(410);expect((await fixtures.user.findUnique({where:{id:f.users.TEACHER.id}})).role).toBe('TEACHER')});
   it("rejects private document and photo cross-profile IDs, oversized and disguised files", async () => {
     const p = await profile(),
       other = await profile("Other");
@@ -736,7 +406,7 @@ describe("staff hub scoped accounts, profiles and private exports", () => {
   it("honors selected delivery formats and stores valid private uploads behind director-only routes", async () => {
     const p = await profile(),
       created = await issue([p.id], { pdf: false, excel: true }),
-      pkg = await ok(f.a, hub + "/packages/" + created.id);
+      pkg = await app.get(require('../apps/api/dist/staff-hub').StaffHubService).getPackage(await legacyContext(),created.id);
     expect(pkg.formats).toEqual({ pdf: false, excel: true });
     const sharp = require("sharp"),
       bytes = await sharp({
@@ -752,7 +422,7 @@ describe("staff hub scoped accounts, profiles and private exports", () => {
     ) {
       const form = new FormData();
       form.set("file", new Blob([buffer]), name);
-      const r = await fetch(base + "/api" + path, {
+      const r = await domainFixtureFetch(fixtures,base + "/api" + path, {
         method: "POST",
         headers: {
           origin: process.env.APP_ORIGIN!,

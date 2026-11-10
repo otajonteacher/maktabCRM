@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import {
   afterAll,
   afterEach,
@@ -80,7 +81,7 @@ class Agent {
     body?: unknown,
     extra: Record<string, string> = {},
   ) {
-    const r = await fetch(base + "/api" + path, {
+    const r = await domainFixtureFetch(fixtures,base + "/api" + path, {
       method,
       headers: {
         origin: process.env.APP_ORIGIN!,
@@ -106,7 +107,7 @@ class Agent {
     };
   }
 }
-async function agent(user: any) {
+async function agent(user: any) {await prepareAccountantFixture(fixtures,user.id);
   const a = new Agent();
   await a.prepare();
   const raw = token();
@@ -1151,7 +1152,7 @@ describe("KPI results design projections, filters and bonus estimates", () => {
     expect((await ok(f.a, root + "/results")).payroll.amount).toBe("350000.01");
     await permittedAssistant();
     const read = await ok(f.ASSISTANT, root + "/results");
-    expect(read.payroll.amount).toBeNull();
+    expect(read.payroll).toBeNull();
     expect(JSON.stringify(read)).not.toContain("5000000.08");
     expect(JSON.stringify(read)).not.toContain("350000.01");
     expect(

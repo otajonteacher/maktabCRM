@@ -47,11 +47,11 @@ export class StaffProfileUpdate {
   birthDate?: string | null;
   @IsIn(["UNKNOWN", "MALE", "FEMALE"]) gender = "UNKNOWN";
   @Trim() @IsString() @MaxLength(400) address = "";
-  @Trim() @Matches(/^(?:|\+[1-9]\d{7,14})$/) secondaryPhone = "";
+  @Trim() @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}(?:[ •]){7,12}\d{2})$/) secondaryPhone = "";
   @Trim() @IsString() @MaxLength(150) email = "";
   @Trim() @Matches(/^(?:|@?[a-zA-Z0-9_]{3,64})$/) telegram = "";
   @Trim() @IsString() @MaxLength(150) emergencyName = "";
-  @Trim() @Matches(/^(?:|\+[1-9]\d{7,14})$/) emergencyPhone = "";
+  @Trim() @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}(?:[ •]){7,12}\d{2})$/) emergencyPhone = "";
   @Trim() @IsString() @MaxLength(300) education = "";
   @Trim() @IsString() @MaxLength(120) qualification = "";
   @IsOptional()

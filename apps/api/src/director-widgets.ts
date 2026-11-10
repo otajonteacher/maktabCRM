@@ -97,7 +97,7 @@ export async function systemWidgets(tx:Tx,r:AuthRequest,setup:Setup){
   WHERE c."schoolId"=${sid} AND c.status='PUBLISHED' AND c."publishAt"<=${now} AND (c."expiresAt" IS NULL OR c."expiresAt">${now})
   GROUP BY c.id ORDER BY c."publishAt" DESC,c.id LIMIT 3`;
  const [unread]=await tx.$queryRaw<{total:number}[]>`SELECT count(*)::int AS total FROM "CommunicationRecipient" p JOIN "Communication" c ON c.id=p."communicationId" AND c."schoolId"=p."schoolId" WHERE p."schoolId"=${sid} AND p."userId"=${r.actor.id}::uuid AND p."readAt" IS NULL AND c.status='PUBLISHED' AND c."publishAt"<=${now} AND (c."expiresAt" IS NULL OR c."expiresAt">${now})`;
- const sessionFilter=Prisma.sql`u."schoolId"=${sid} AND u.active AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">${new Date(now.getTime()-1800000)}`;
+ const sessionFilter=Prisma.sql`u."schoolId"=${sid} AND u.active AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">((${now}::timestamptz AT TIME ZONE 'UTC')-security_idle_interval(u.id,false))`;
  const sessions=await tx.$queryRaw<{name:string;role:string;lastSeenAt:Date;current:boolean}[]>(Prisma.sql`SELECT u.name,u.role,s."lastSeenAt" AT TIME ZONE 'UTC' AS "lastSeenAt",(s.id=${r.sessionId}::uuid) AS current FROM "Session" s JOIN "User" u ON u.id=s."userId" WHERE ${sessionFilter} ORDER BY s."lastSeenAt" DESC,s.id LIMIT 4`);
  const [count]=await tx.$queryRaw<{total:number}[]>(Prisma.sql`SELECT count(*)::int AS total FROM "Session" s JOIN "User" u ON u.id=s."userId" WHERE ${sessionFilter}`);
  const terms=setup.year?await tx.term.findMany({where:{schoolId:sid,academicYearId:setup.year.id},select:{id:true,name:true,startDate:true,endDate:true,status:true},orderBy:{order:'asc'},take:100}):[];

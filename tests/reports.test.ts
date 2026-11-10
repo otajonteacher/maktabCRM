@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import { readXlsx, sheetCells } from './fixtures/read-xlsx';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
@@ -30,7 +31,7 @@ class Agent {
     csrf = '';
     async prepare() { this.csrf = (await this.send('/auth/csrf')).data.token; }
     async send(path: string, method = 'GET', body?: unknown, extra: Record<string, string> = {}) {
-        const response = await fetch(base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const response = await domainFixtureFetch(fixtures,base + '/api' + path, { method, headers: { cookie: [...this.cookies].map(([k, v]) => k + '=' + v).join('; '), origin: process.env.APP_ORIGIN!, ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': this.csrf } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         for (const cookie of response.headers.getSetCookie()) {
             const pair = cookie.split(';')[0], at = pair.indexOf('=');
             this.cookies.set(pair.slice(0, at), pair.slice(at + 1));
@@ -39,7 +40,7 @@ class Agent {
         return { status: response.status, headers: response.headers, data: type.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer()) };
     }
 }
-async function agent(id: string) { const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id); const u = await fixtures.user.findUnique({ where: { id } }), raw = token(); await fixtures.session.create({ data: { userId: id, tokenHash: digest(raw), securityVersion: u.securityVersion, lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); const a = new Agent(); await a.prepare(); a.cookies.set('maktab_session', raw); return a; }
 async function tick(time: string) { vi.setSystemTime(new Date(time)); await fixtures.session.updateMany({ data: { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 43200000) } }); }
 const day = (d: Date) => d.toISOString().slice(0, 10), add = (d: string, n: number) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000);
 beforeAll(async () => {
@@ -87,7 +88,7 @@ beforeEach(async () => {
         await fixtures.classEnrollment.create({ data: { schoolId: 'school', studentId: s.id, classId: classes[n === 2 ? 1 : 0].id, startDate: start, endDate: until } });
     }
     const guardian = await fixtures.guardian.create({ data: { schoolId: 'school', userId: users.PARENT.id, lastName: 'Synthetic', firstName: 'Guardian' } });
-    await fixtures.studentGuardian.create({ data: { schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, confirmedById: users.DIRECTOR.id, validFrom: new Date(Date.now() - 60000) } });
+    await fixtures.studentGuardian.create({ data: { cabinetAccess:true, schoolId: 'school', studentId: students[0].id, guardianId: guardian.id, relationship: 'FATHER', financialAccess: true, confirmedById: users.DIRECTOR.id, validFrom: new Date(Date.now() - 60000) } });
     const a = await agent(users.DIRECTOR.id), teacherAgent = await agent(users.TEACHER.id), parent = await agent(users.PARENT.id), student = await agent(users.STUDENT.id), assistant = await agent(users.ASSISTANT.id), accountant = await agent(users.ACCOUNTANT.id);
     fixture = { d, start, end, until, year, term, subject, room, classes, teacher, plan, bell, slots, source, students, guardian, users, a, teacherAgent, parent, student, assistant, accountant };
 });
@@ -655,7 +656,7 @@ describe('school settings: protected catalog, calendar and brand',()=>{
  });
  async function multipart(who:Agent,path:string,method:string,fields:Record<string,string>,file?:{name:string;bytes:Buffer;type:string}){
   const data=new FormData();for(const [k,v]of Object.entries(fields))data.set(k,v);if(file)data.set(file.name,new Blob([new Uint8Array(file.bytes)],{type:file.type}),'synthetic-logo');
-  const response=await fetch(base+'/api'+path,{method,headers:{cookie:[...who.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':who.csrf},body:data});return {status:response.status,data:await response.json()};
+  const response=await domainFixtureFetch(fixtures,base+'/api'+path,{method,headers:{cookie:[...who.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':who.csrf},body:data});return {status:response.status,data:await response.json()};
  }
  it('normalizes PNG logos, derives favicon and exposes only intentional public brand fields',async()=>{
   const f=fixture,sharp=require('sharp'),bytes=await sharp({create:{width:64,height:64,channels:4,background:'#0f766e'}}).png().toBuffer(),fields={name:'Synthetic brand',shortName:'Synthetic',slogan:'Synthetic slogan',color:'#0f766e',menuTheme:'DARK',version:'0'};
@@ -677,7 +678,7 @@ describe('school settings: protected catalog, calendar and brand',()=>{
   const f=fixture,subject=await f.a.send('/settings/subjects','POST',{name:'Ona tili',state:'ACTIVE'});expect(subject.status).toBe(201);
   const xlsx=require('../apps/api/dist/teacher-xlsx'),bytes=await xlsx.zipParts(xlsx.templateParts([['AUTO001','Synthetic','Imported','','+998901234567',day(f.start),subject.data.code]]));
   const data=new FormData();data.set('file',new Blob([new Uint8Array(bytes)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'teachers.xlsx');
-  const response=await fetch(base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...f.a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':f.a.csrf},body:data}),uploaded=await response.json();expect(response.status,JSON.stringify(uploaded)).toBe(201);expect(uploaded.status).toBe('READY');
+  const response=await domainFixtureFetch(fixtures,base+'/api/imports/teachers',{method:'POST',headers:{cookie:[...f.a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':f.a.csrf},body:data}),uploaded=await response.json();expect(response.status,JSON.stringify(uploaded)).toBe(201);expect(uploaded.status).toBe('READY');
   const confirmed=await f.a.send('/imports/teachers/'+uploaded.id+'/confirm','POST',{version:1});expect(confirmed.status,JSON.stringify(confirmed.data)).toBe(201);expect(await db.staffSubject.count({where:{subjectId:subject.data.id,staff:{employeeNo:'AUTO001'}}})).toBe(1);
  });
  it('uses only normalized brand images in bounded receipt PDF headers',async()=>{
@@ -695,7 +696,7 @@ describe('catalog imports: protected subject and room XLSX workflow',()=>{
  const xlsx=()=>require('../apps/api/dist/teacher-xlsx');
  async function uploadCatalog(kind:string,rows:string[][],who=fixture.a,fileName='synthetic.xlsx',bytes?:Buffer){
   const data=new FormData();data.set('file',new Blob([new Uint8Array(bytes??await xlsx().zipParts(xlsx().templateParts(rows,kind)))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),fileName);
-  const response=await fetch(base+'/api'+root(kind),{method:'POST',headers:{cookie:[...who.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':who.csrf},body:data});const type=response.headers.get('content-type')||'';return {status:response.status,data:type.includes('json')?await response.json():Buffer.from(await response.arrayBuffer())};
+  const response=await domainFixtureFetch(fixtures,base+'/api'+root(kind),{method:'POST',headers:{cookie:[...who.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':who.csrf},body:data});const type=response.headers.get('content-type')||'';return {status:response.status,data:type.includes('json')?await response.json():Buffer.from(await response.arrayBuffer())};
  }
  it('provides the agreed columns and default 24 instructions, with server-only generated codes',async()=>{
   for(const kind of ['subjects','rooms']){const response=await fixture.a.send(root(kind)+'/template');expect(response.status).toBe(200);const parts=await readXlsx(response.data),headers=sheetCells(parts['xl/worksheets/sheet2.xml'])[0].map(c=>c.value);expect(headers).toEqual(kind==='subjects'?['Fan nomi','Holati']:['Xona nomi','Xona sig‘imi','Xona turi','Biriktirilgan sinf','Holati']);expect(headers.join(' ')).not.toContain('Kod');expect(await xlsx().parseInWorker(response.data,kind)).toEqual([]);if(kind==='rooms')expect(parts['xl/worksheets/sheet1.xml']).toContain('bo‘sh qoldirilsa 24')}
@@ -802,7 +803,7 @@ describe('report studio: 27 tabs, source consistency and private artifacts',()=>
   const f=fixture;await fixtures.guardian.update({where:{id:f.guardian.id},data:{phone:'+998901234567'}});
   const q={...studioQuery('students','parents'),format:'xlsx',background:false};
   const masked=await f.a.send('/reports/studio/export','POST',{...q,masked:true});expect(masked.status,JSON.stringify(masked.data)).toBe(201);const hidden=Object.values(await readXlsx(masked.data)).join('\n');expect(hidden).not.toContain('+998901234567');
-  const plain=await f.a.send('/reports/studio/export','POST',{...q,masked:false});expect(plain.status,JSON.stringify(plain.data)).toBe(201);expect(Object.values(await readXlsx(plain.data)).join('\n')).toContain('+998901234567');
+  const plain=await f.a.send('/reports/studio/export','POST',{...q,masked:false});expect(plain.status,JSON.stringify(plain.data)).toBe(201);expect(Object.values(await readXlsx(plain.data)).join('\n')).not.toContain('+998901234567');expect(Object.values(await readXlsx(plain.data)).join('\n')).toContain('••');
   expect((await f.a.send('/reports/studio/export','POST',{...q,masked:true},{'x-csrf-token':'bad'})).status).toBe(403);
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT synthetic_report_studio_audit CHECK (action<>'REPORT_EXPORTED') NOT VALID`);
   try{expect((await f.a.send('/reports/studio/export','POST',{...q,masked:true})).status).toBe(500);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT synthetic_report_studio_audit');}
@@ -812,7 +813,7 @@ describe('report studio: 27 tabs, source consistency and private artifacts',()=>
  it('saves and shares query definitions only with the selected authenticated recipient and honors revocation',async()=>{
   const f=fixture;await fixtures.journalPermission.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,canRead:true,canExport:true}});
   const saved=await f.a.send('/reports/studio/saved','POST',{...studioQuery('students','classes'),title:'Synthetic compact report',masked:true});expect(saved.status,JSON.stringify(saved.data)).toBe(201);
-  const share=await f.a.send('/reports/studio/saved/'+saved.data.id+'/share','POST',{recipientIds:[f.users.ASSISTANT.id],hours:1});expect(share.status,JSON.stringify(share.data)).toBe(201);const link=share.data.links[0],secret=link.path.split('#share=')[1].split('.');
+  await f.assistant.send('/reports/studio/catalog?section=students');const share=await f.a.send('/reports/studio/saved/'+saved.data.id+'/share','POST',{recipientIds:[f.users.ASSISTANT.id],hours:1});expect(share.status,JSON.stringify(share.data)).toBe(201);const link=share.data.links[0],secret=link.path.split('#share=')[1].split('.');
   expect((await f.assistant.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{})).status).toBe(404);
   expect((await f.teacherAgent.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{shareId:secret[0],token:secret[1]})).status).toBe(404);
   const opened=await f.assistant.send('/reports/studio/saved/'+saved.data.id+'/open','POST',{shareId:secret[0],token:secret[1]});expect(opened.status,JSON.stringify(opened.data)).toBe(201);expect(opened.data.shared).toBe(true);
@@ -877,7 +878,7 @@ describe('report studio: financial reconciliation against posted sources',()=>{
 describe('report studio: scoped notifications and personal aggregates',()=>{
  it('sends finance reminders through the existing source with audit rollback and idempotent retries',async()=>{
   const f=fixture,created=await f.a.send('/finance/requests','POST',{key:randomUUID(),reason:'Synthetic overdue report fixture',kind:'OPENING',approveNow:true,data:{studentId:f.students[0].id,debt:'50.01',advance:'0',date:day(f.start)}});expect(created.status,JSON.stringify(created.data)).toBe(201);
-  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
+  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{ cabinetAccess:true,schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
   const q={...studioQuery('finance','debt',{studentId:f.students[0].id}),action:'FINANCE_DEBT',key:randomUUID()},preview=await f.a.send('/reports/studio/action-preview','POST',q);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.count).toBe(1);expect(preview.data.recipients[0].body).toContain('50.01');const request={...q,fingerprint:preview.data.fingerprint,confirmed:true},before=await fixtures.communication.count();
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT synthetic_report_action_audit CHECK (action<>'REPORT_ACTION_SENT') NOT VALID`);
   try{expect((await f.a.send('/reports/studio/action-send','POST',request)).status).toBe(500);expect(await fixtures.communication.count()).toBe(before);}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT synthetic_report_action_audit');}
@@ -892,7 +893,7 @@ describe('report studio: scoped notifications and personal aggregates',()=>{
  it('previews attendance messages without sending, rechecks consent and delivers only one idempotent notification',async()=>{
   const f=fixture;await open();
   const marking=await f.a.send('/attendance/save','POST',{sourceId:f.source.id,date:f.d,version:0,rows:[{studentId:f.students[0].id,status:'ABSENT',note:''},{studentId:f.students[1].id,status:'PRESENT',note:''}],finalize:true,reason:'Synthetic verified attendance'});expect(marking.status,JSON.stringify(marking.data)).toBe(201);
-  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
+  await fixtures.studentGuardian.updateMany({where:{schoolId:'school',studentId:f.students[0].id,validTo:null},data:{validTo:new Date()}});await fixtures.studentGuardian.create({data:{ cabinetAccess:true,schoolId:'school',studentId:f.students[0].id,guardianId:f.guardian.id,relationship:'FATHER',financialAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date()}});
   const request={...studioQuery('attendance','problems',{studentId:f.students[0].id,classId:f.classes[0].id}),action:'ATTENDANCE_PARENT',key:randomUUID()};
   const before=await fixtures.attendanceNotice.count(),preview=await f.a.send('/reports/studio/action-preview','POST',request);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.count).toBe(1);expect(await fixtures.attendanceNotice.count()).toBe(before);
   await fixtures.guardian.update({where:{id:f.guardian.id},data:{notifyAttendance:false}});

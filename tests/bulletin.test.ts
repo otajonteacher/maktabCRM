@@ -1,3 +1,4 @@
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import {
   afterAll,
   afterEach,
@@ -78,7 +79,7 @@ class Agent {
     body?: unknown,
     extra: Record<string, string> = {},
   ) {
-    const response = await fetch(base + "/api" + path, {
+    const response = await domainFixtureFetch(fixtures,base + "/api" + path, {
       method,
       headers: {
         cookie: [...this.cookies].map(([k, v]) => k + "=" + v).join("; "),
@@ -105,7 +106,7 @@ class Agent {
     };
   }
 }
-async function agent(id: string) {
+async function agent(id: string) {await prepareAccountantFixture(fixtures,id);
   const u = await fixtures.user.findUnique({ where: { id } }),
     raw = token();
   await fixtures.session.create({
@@ -358,7 +359,7 @@ beforeEach(async () => {
     },
   });
   await fixtures.studentGuardian.create({
-    data: {
+    data: { cabinetAccess:true,
       schoolId: "school",
       studentId: students[0].id,
       guardianId: guardian.id,
@@ -637,7 +638,7 @@ describe("bulletin studio: scoped one-way workflow", () => {
         where: { id: session.id },
         data: {
           expiresAt: new Date(now + 43200000),
-          lastSeenAt: new Date(now - 31 * 60000),
+          lastSeenAt: new Date(now - 91 * 60000),
         },
       });
       expect(await allowed()).toBe(false);
@@ -1060,7 +1061,7 @@ describe("bulletin studio: approval, source and privacy boundaries", () => {
   it("rechecks every family child on read, search, counts and attachment authorization", async () => {
     const f = fixture;
     await fixtures.studentGuardian.create({
-      data: {
+      data: { cabinetAccess:true,
         schoolId: "school",
         studentId: f.students[1].id,
         guardianId: f.guardian.id,
@@ -1324,7 +1325,8 @@ describe("bulletin studio: actual SMS outbox and safe retries", () => {
       result = await dispatcher.once();
     expect(result.state).toBe("FAILED");
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][1]).toContain("Pupil 0");
+    expect(spy.mock.calls[0][1]).toContain("kabinet");
+    expect(spy.mock.calls[0][1]).not.toContain("Pupil 0");
     expect(spy.mock.calls[0][1]).not.toContain("{o‘quvchi}");
     const plan = await f.teacherAgent.send(
       "/bulletin/posts/" + d.id + "/retry/preview",
@@ -1472,7 +1474,7 @@ async function uploadBulletin(
 ) {
   const data = new FormData();
   data.append("file", new Blob([new Uint8Array(bytes)]), name);
-  const response = await fetch(base + "/api/bulletin/attachments", {
+  const response = await domainFixtureFetch(fixtures,base + "/api/bulletin/attachments", {
     method: "POST",
     headers: {
       cookie: [...who.cookies].map(([k, v]) => k + "=" + v).join("; "),

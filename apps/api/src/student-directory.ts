@@ -1,3 +1,4 @@
+import {restoreMaskedPhone} from './masked-input';
 import {guardianByPhone} from './guardian-identity';
 import {Body,Controller,Delete,Get,HttpCode,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
 import {Response} from 'express';
@@ -15,6 +16,8 @@ import {dateOnly,schoolToday} from './student-rules';
 import {zipParts} from './teacher-xlsx';
 import {workbookParts,worksheet,XLSX_MIME} from './xlsx-workbook';
 export class PupilContact extends GuardianContact {
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;
+ @Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:|\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare secondaryPhone:string;
  @IsOptional() @IsUUID() guardianId?:string;
  @IsOptional() @IsInt() @Min(0) version?:number;
 }
@@ -63,7 +66,7 @@ export class StudentDirectoryService {
   this.students.data(b);
   if(!b.birthDate||!['MALE','FEMALE'].includes(b.gender)||b.birthDate>b.admissionDate||b.admissionDate>schoolToday())throw new StudentError('STUDENT_DATE');
   if(!b.contacts?.length||b.contacts.length>2)throw new SettingsError('Kamida bitta, ko‘pi bilan ikkita ota-ona yoki vasiy kiriting.');
-  if(new Set(b.contacts.map(c=>c.phone)).size!==b.contacts.length)throw new SettingsError('Ikki aloqa uchun turli telefon raqamlarini kiriting.');
+  if(new Set(b.contacts.map(c=>c.phone.includes('•')?'guardian:'+c.guardianId:c.phone)).size!==b.contacts.length)throw new SettingsError('Ikki aloqa uchun turli telefon raqamlarini kiriting.');
   if(b.status==='WITHDRAWN') {if(!b.departureDate||b.departureDate<b.admissionDate||b.departureDate>schoolToday())throw new StudentError('STUDENT_DATE')}
   else if(b.departureDate||b.departureNote)throw new SettingsError('Ketgan sana va izoh faqat ketgan o‘quvchiga kiritiladi.');
  }
@@ -71,6 +74,7 @@ export class StudentDirectoryService {
   if(b.guardianId){
    const old=await tx.guardian.findFirst({where:{id:b.guardianId,schoolId:r.actor.schoolId,active:true},select:{...contactFields,secondaryPhone:true}});
    if(!old)throw new NotFoundException();if(b.version===undefined||old.version!==b.version)throw new AcademicError('STALE',409);
+   b.phone=restoreMaskedPhone(b.phone,old.phone);b.secondaryPhone=restoreMaskedPhone(b.secondaryPhone,old.secondaryPhone);
    // Reuse is explicit and never grants account, financial or notification access.
    if(b.phone!==old.phone){const existing=await guardianByPhone(tx,r.actor.schoolId,b.phone);if(existing&&existing.id!==old.id)throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);}
    const data=this.students.contactData(b);
@@ -80,6 +84,7 @@ export class StudentDirectoryService {
    }
    return old.id;
   }
+  if(b.phone.includes('•')||b.secondaryPhone.includes('•'))throw new SettingsError('Yangi aloqa uchun to‘liq telefon kiriting.');
   const existing=await guardianByPhone(tx,r.actor.schoolId,b.phone);if(existing)return existing.id;
   return (await tx.guardian.create({data:{schoolId:r.actor.schoolId,...this.students.contactData(b)},select:{id:true}})).id;
  }
