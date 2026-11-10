@@ -161,6 +161,24 @@ describe('director authentication, privacy and audit',()=>{
     expect((await a.send('/auth/mfa','POST',{code:codes[0]})).status).toBe(401);
     const row=await db.recoveryCode.findFirst({where:{userId:directorId,usedAt:{not:null}}});expect(row.hash).not.toBe(codes[0]);
   });
+  it('accepts a correct Director TOTP when the two-session limit revokes a session with a level preview',async()=>{
+    const first=await enrolled(),session=await fixtures.session.findUniqueOrThrow({where:{tokenHash:digest(first.a.cookies.get('maktab_session'))}});
+    await migration.query('ALTER TABLE "LevelGroupPreview" DROP CONSTRAINT "LevelGroupPreview_sessionId_fkey", ADD CONSTRAINT "LevelGroupPreview_sessionId_fkey" FOREIGN KEY("sessionId") REFERENCES "Session"(id)');
+    const preview=await fixtures.levelGroupPreview.create({data:{schoolId:'school',actorId:directorId,sessionId:session.id,encryptedPayload:require('../apps/api/dist/crypto').encrypt(JSON.stringify({synthetic:true})),expiresAt:new Date(Date.now()+1800000)}});
+    await migration.query(readFileSync('apps/api/prisma/migrations/202611100001_session_preview_cleanup/migration.sql','utf8'));
+    expect(await fixtures.levelGroupPreview.findUnique({where:{id:preview.id}})).not.toBeNull();
+    const auditId=(await fixtures.auditEvent.findFirstOrThrow({where:{actorId:directorId,action:'MFA_ENABLED'}})).id;
+    const initial=Date.now();vi.useFakeTimers({toFake:['Date']});
+    try{for(let n=1;n<=2;n++){vi.setSystemTime(new Date(initial+n*31000));const a=new Agent();await a.prepare();expect((await a.send('/auth/login','POST',{login:'director_test',password})).status).toBe(201);const signedIn=await a.send('/auth/mfa','POST',{code:totp(first.secret).generate()});expect(signedIn.status,JSON.stringify(signedIn.data)).toBe(201);expect((await a.send('/auth/me')).status).toBe(200);}
+      expect(await fixtures.session.count({where:{userId:directorId}})).toBe(2);expect(await fixtures.session.findUnique({where:{id:session.id}})).toBeNull();expect(await fixtures.levelGroupPreview.findUnique({where:{id:preview.id}})).toBeNull();expect(await fixtures.auditEvent.findUnique({where:{id:auditId}})).not.toBeNull();
+    }finally{vi.useRealTimers()}
+  });
+  it('logs a Director out with a pending level preview and retains the immutable audit',async()=>{
+    const {a}=await enrolled(),session=await fixtures.session.findUniqueOrThrow({where:{tokenHash:digest(a.cookies.get('maktab_session'))}});
+    const preview=await fixtures.levelGroupPreview.create({data:{schoolId:'school',actorId:directorId,sessionId:session.id,encryptedPayload:require('../apps/api/dist/crypto').encrypt(JSON.stringify({synthetic:true})),expiresAt:new Date(Date.now()+1800000)}});
+    await expect(db.levelGroupPreview.delete({where:{id:preview.id}})).rejects.toBeDefined();
+    expect((await a.send('/auth/logout','POST')).status).toBe(201);expect(await fixtures.session.findUnique({where:{id:session.id}})).toBeNull();expect(await fixtures.levelGroupPreview.findUnique({where:{id:preview.id}})).toBeNull();expect(await fixtures.auditEvent.count({where:{actorId:directorId,action:'LOGOUT'}})).toBe(1);expect((await a.send('/auth/me')).status).toBe(401);
+  });
   it('checks current role, session expiry, revocation and security version',async()=>{
     const {a}=await enrolled();const raw=token();
     const teacher=await db.user.findUnique({where:{id:teacherId}});
