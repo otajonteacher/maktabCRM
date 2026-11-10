@@ -24,7 +24,6 @@ import {
   Profile,
   Extra,
   Access,
-  Package,
   fullName,
   roleNames,
   shortDate,
@@ -123,7 +122,6 @@ export function StaffProfileView({
     [editing, setEditing] = useState(false),
     [action, setAction] = useState<ProofAction | null>(null),
     [access, setAccess] = useState<Access | null>(null),
-    [reset, setReset] = useState<Package | null>(null),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [pointOpen, setPointOpen] = useState(false),
@@ -153,17 +151,9 @@ export function StaffProfileView({
       });
     return () => c.abort();
   }, [tab, id, revision]);
-  useEffect(() => () => setReset(null), [id]);
-  async function afterAction(packageId?: string) {
+  function afterAction() {
     setAction(null);
     refresh();
-    if (packageId) {
-      try {
-        setReset(await api<Package>(hub + "/packages/" + packageId));
-      } catch (e) {
-        setError(errorMessage(e));
-      }
-    }
   }
   async function uploadDoc(e: FormEvent) {
     e.preventDefault();
@@ -734,8 +724,14 @@ export function StaffProfileView({
             </a>
           </Section>
           <Section title="Sinf intizomi">
-            <p className={s.help}>KPI uchun sinf rahbarining sinfidagi bir o‘quvchiga o‘rtacha rag‘bat va jarima balansi hisoblanadi. Xodimning shaxsiy ballari bu mezonga kirmaydi.</p>
-            <a href="/dashboard/points/penalties">O‘quvchilar intizom ballari →</a>
+            <p className={s.help}>
+              KPI uchun sinf rahbarining sinfidagi bir o‘quvchiga o‘rtacha
+              rag‘bat va jarima balansi hisoblanadi. Xodimning shaxsiy ballari
+              bu mezonga kirmaydi.
+            </p>
+            <a href="/dashboard/points/penalties">
+              O‘quvchilar intizom ballari →
+            </a>
           </Section>
         </div>
       )}
@@ -816,7 +812,8 @@ export function StaffProfileView({
           <section className={s.card + " " + s.stack}>
             <h2>Tizimga kirish hisobi yo‘q</h2>
             <p className={s.help}>
-              Faol xodim uchun bir martalik shaxsiy taklif yaratiladi. Parolni xodimning o‘zi belgilaydi.
+              Faol xodim uchun bir martalik shaxsiy taklif yaratiladi. Parolni
+              xodimning o‘zi belgilaydi.
             </p>
             <div>
               <button
@@ -972,69 +969,16 @@ export function StaffProfileView({
               </Section>
             </div>
             <aside className={s.stack}>
-              {reset && (
-                <section className={s.card + " " + s.stack}>
-                  <h2>Parol tiklandi</h2>
-                  <div className={s.password}>
-                    <p>Vaqtinchalik parol · maxfiy</p>
-                    <code>
-                      {reset.cards[0]?.password || "Parol almashtirilgan"}
-                    </code>
-                    <small>Login: {reset.cards[0]?.login}</small>
-                  </div>
-                  <div className={s.row}>
-                    <button
-                      onClick={() => {
-                        void navigator.clipboard
-                          .writeText(reset.cards[0]?.password || "")
-                          .then(() =>
-                            setNotice("Vaqtinchalik parol nusxalandi."),
-                          )
-                          .catch(() => setError("Nusxalab bo‘lmadi."));
-                      }}
-                    >
-                      Nusxa
-                    </button>
-                    <button onClick={() => onPackage(reset.id)}>Karta</button>
-                    <button
-                      className={s.primary}
-                      disabled={!reset.smsReady || busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          const r = await api<{
-                            states: Record<string, string>;
-                          }>(hub + "/packages/" + reset.id + "/sms", post({}));
-                          setNotice(
-                            "SMS holati: " + Object.values(r.states).join(", "),
-                          );
-                        } catch (e) {
-                          setError(errorMessage(e));
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      SMS
-                    </button>
-                  </div>
-                  <p className={s.help}>
-                    Eski parol ishlamaydi, faol sessiyalar yopildi. Xodim
-                    birinchi kirishda yangi parolni almashtiradi. Amal
-                    o‘zgarishlar jurnaliga yozildi.
-                  </p>
-                </section>
-              )}
               <section className={s.warning}>
                 <h2>Xavfsizlik</h2>
                 <p>
-                  Login urinishlari cheklanadi. Parolni tiklash va rolni
-                  o‘zgartirish uchun direktorning paroli hamda autentifikator
-                  kodi talab qilinadi.
+                  Login urinishlari cheklanadi. Xavfli amallar autentifikator
+                  bilan qayta tasdiqlanadi. Rol va ruxsatlar Xavfsizlik va
+                  Huquqlar bo‘limida boshqariladi.
                 </p>
                 <p>
-                  Parollar ro‘yxatda ko‘rsatilmaydi. Yangi parol faqat
-                  yaratilgan paketda, 24 soat ichida olinadi.
+                  Parolni xodimning o‘zi 24 soatlik, bir martalik shaxsiy taklif
+                  havolasi orqali belgilaydi.
                 </p>
               </section>
             </aside>
@@ -1065,7 +1009,7 @@ export function StaffProfileView({
         <SecurityAction
           action={action}
           onClose={() => setAction(null)}
-          onDone={(packageId) => void afterAction(packageId)}
+          onDone={afterAction}
         />
       )}
     </div>

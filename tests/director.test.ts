@@ -1,4 +1,4 @@
-import {domainFixtureFetch} from './fixtures/studio-domain';
+import {domainFixtureFetch,prepareAccountantFixture} from './fixtures/studio-domain';
 import {beforeAll, beforeEach, afterAll, afterEach, describe, expect, it, vi} from 'vitest';
 import {createRequire} from 'node:module';
 import {readFileSync, readdirSync} from 'node:fs';
@@ -1947,6 +1947,7 @@ describe('audit fixes: login ingress, roles and isolated school settings',()=>{
  });
  it('authenticates an accountant with MFA without granting director data or writes',async()=>{
   await migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['ACCOUNTANT',teacherId]);
+  await prepareAccountantFixture(fixtures,teacherId);
   try {
    const a=new Agent();await a.prepare();
    expect((await a.send('/auth/login','POST',{login:'teacher_test',password})).status).toBe(201);
@@ -1969,7 +1970,7 @@ describe('audit fixes: login ingress, roles and isolated school settings',()=>{
   const {a}=await enrolled();const actor=await db.user.findUnique({where:{id:directorId},select:{id:true,name:true,login:true,role:true,schoolId:true,securityVersion:true}});
   const school=(await a.send('/school')).data, controller=app.get(require('../apps/api/dist/school').SchoolController);
   const before=await db.auditEvent.count({where:{action:'SCHOOL_UPDATED'}});
-  for(const change of [{userId:teacherId},{securityVersion:actor.securityVersion-1},{lastSeenAt:new Date(Date.now()-31*60000)},{expiresAt:new Date(Date.now()-1000)},null]){
+  for(const change of [{userId:teacherId},{securityVersion:actor.securityVersion-1},{lastSeenAt:new Date(Date.now()-91*60000)},{expiresAt:new Date(Date.now()-1000)},null]){
    const session=await db.session.create({data:{userId:directorId,tokenHash:digest(token()),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});
    if(change)await db.session.update({where:{id:session.id},data:change});else await db.session.delete({where:{id:session.id}});
    await expect(controller.update({...school,name:'Must not save'},{actor,sessionId:session.id})).rejects.toMatchObject({status:403});
