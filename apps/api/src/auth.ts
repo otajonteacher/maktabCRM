@@ -66,6 +66,8 @@ export class AuthService {
         const current=await tx.user.findUnique({where:{id:user.id}});
         if(!current?.active||current.role!==user.role||current.securityVersion!==user.securityVersion||current.passwordHash!==user.passwordHash)throw new UnauthorizedException();
         if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
+        if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
+        if(current.role===Role.PARENT&&!(await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."schoolId"=${current.schoolId} AND g."userId"=${current.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0]?.allowed)throw new UnauthorizedException();
         await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
         const issued=await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+(loginPolicy?.hours??20)*60*60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
         await confirmInitialFinanceRead(tx,current,issued.id);
@@ -134,6 +136,7 @@ export class AuthService {
       if (!current?.active || current.securityVersion !== user.securityVersion || current.totpEncrypted !== user.totpEncrypted) throw new UnauthorizedException();
       if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
       if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
+      if(current.role===Role.PARENT&&!(await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."schoolId"=${current.schoolId} AND g."userId"=${current.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0]?.allowed)throw new UnauthorizedException();
       const consumed = await tx.challenge.deleteMany({where: {id: challenge.id, expiresAt: {gt: new Date()}, securityVersion: user.securityVersion}});
       if (consumed.count !== 1) throw new UnauthorizedException();
       if (isRecovery) {

@@ -12,7 +12,7 @@ Studiyaga direktor menyusidagi **Xavfsizlik va Huquqlar** orqali kiriladi. Ma’
 
 ## Kirish va hisob hayot sikli
 
-Telefon yoki login va parol ishlatiladi. SMS orqali kirish yopiq; eski so‘rash va tekshirish endpointlari ham 410 qaytaradi. Direktor, zavuch, buxgalter, kassir va texnik administrator uchun autentifikator majburiy. O‘qituvchi uchun alohida siyosat mavjud. Majburiy rollar qurilmani eslab qolish orqali autentifikatorni chetlab o‘tmaydi.
+Telefon yoki login va parol ishlatiladi. SMS orqali kirish yopiq; eski so‘rash va tekshirish endpointlari ham 410 qaytaradi. Direktor, zavuch, buxgalter, kassir, texnik administrator va auditor uchun autentifikator majburiy. O‘qituvchi uchun alohida siyosat mavjud. Majburiy rollar qurilmani eslab qolish orqali autentifikatorni chetlab o‘tmaydi.
 
 Standart sessiya: 90 daqiqa faoliyatsizlik, moliya uchun 15 daqiqa, 20 soat mutlaq muddat, ko‘pi bilan 2 sessiya. Siyosat faqat ushbu chegaralarni qisqartirishi mumkin. Fon yangilanishlari sessiyani faol tutmaydi. Ta’tilda faqat o‘z profiliga kirish yoki hisobni cheklash tanlanadi.
 
@@ -24,7 +24,7 @@ Ota-onaning qarindoshligi, asosiy aloqa yoki shartnoma egasi belgisi kabinet huq
 
 Xavfli amallar qisqa muddatli qayta tasdiqni talab qiladi. Tasdiq foydalanuvchi, sessiya, hisob versiyasi va so‘rov mazmuniga bog‘langan. Urinishlar cheklangan; TOTP qayta ishlatilmaydi. Importdagi ketma-ket kichik paketlar aynan bitta tekshirilgan importga bog‘langan tasdiqdan foydalanadi. Moliya ma’lumotlarini o‘qish uchun qayta tasdiq 30 daqiqa amal qiladi.
 
-Moliya/eksport huquqi oshishi, katta eksport va audit eksportida direktor hamda ikkinchi tasdiqlovchi — zavuch ishtirok etadi. So‘rovchi o‘z so‘rovini tasdiqlamaydi. Tasdiqlangan eksport bir marta olinadi; audit eksporti so‘rov yaratilgan ketma-ketlik chegarasiga bog‘lanadi. Tasdiqlashning o‘zi jurnalga yangi yozuv qo‘shib, eksport tarkibini buzmaydi.
+Moliya/eksport huquqi oshishi, 500 qatordan ortiq yoki hajmi oldindan aniqlanmagan eksport va audit eksportida direktor hamda ikkinchi tasdiqlovchi — zavuch ishtirok etadi. So‘rovchi o‘z so‘rovini tasdiqlamaydi. Tasdiqlangan eksport bir marta olinadi; audit eksporti so‘rov yaratilgan ketma-ketlik chegarasiga bog‘lanadi. Tasdiqlashning o‘zi jurnalga yangi yozuv qo‘shib, eksport tarkibini buzmaydi.
 
 Ota-ona telefoni odatda niqobli. Faqat amaldagi zavuch sabab va qayta tasdiq bilan 10 daqiqaga niqobsiz ko‘rishi mumkin. Xom telefon auditga yozilmaydi. Eksportlar sabab, kunlik limit va fayl suv belgisi bilan beriladi. Xabar SMSlarida baho va qarz summasi o‘rniga kabinetga kirish taklifi yuboriladi.
 
@@ -41,3 +41,9 @@ Yangi metadata eski audit xesh mazmunini o‘zgartirmaydi. Audit yozuvlari, meta
 Muvaffaqiyatsiz kirishlar va ko‘p maxfiy karta ochilishi haqiqiy auditdan aniqlanadi. 90 kunlik huquq ishlatilishi kuzatuvi yetarli bo‘lmasa, huquq “ishlatilmagan” deb belgilanmaydi. Xavfsizlik rejimi boshqa sessiyalarni tugatadi, moliya va eksportni yopadi; yoqish/o‘chirish direktor tasdig‘i va audit talab qiladi.
 
 `202611090001_security_studio` migratsiyasi yangi jadvallar, maktab qamrovi, FK/RLS, atomar audit talablari, sessiya siyosati va ota-ona kabinet tasdig‘ini kiritadi. Production bazasiga avtomatik qo‘llanmaydi. Chiqarishdan oldin sinov natijalari, migratsiya va qayta tiklash rejasi, kalitlar va zaxira nusxalari alohida tekshiriladi. Cheklanmagan infratuzilma administratori oldida mutlaq o‘zgarmaslik va’da qilinmaydi.
+
+## Tekshiruvlarni ishga tushirish
+
+`npm run build` va `npm run typecheck` API hamda web qismini tekshiradi. `npm test` barcha funksional/xavfsizlik sinovlari va to‘rtta alohida hajm sinovini ketma-ket bajaradi; yakunda har bir topilgan test aynan bir marta muvaffaqiyatli o‘tganini tekshiradi. `TEST_DATABASE_URL` va `TEST_MIGRATION_DATABASE_URL` bir xil ajratilgan mahalliy `maktabcrm_test` bazasiga, mos ravishda cheklangan ilova va migratsiya rollariga tegishli bo‘lishi kerak. Sinovlar sxemani qayta yaratadi; maktab bazasi manzili bilan ishga tushirilmaydi.
+
+`tests/security-studio.test.ts` haqiqiy HTTP, parol/TOTP, sessiya, CSRF va cheklangan DB rollari bilan yangi xavfsizlik oqimlarini tekshiradi. Eski domen sinovlaridagi yaqinda tasdiqlangan sessiya yordamchisi production himoyalarini o‘zgartirmaydi. Brauzer tekshiruvlari faqat alohida sun’iy namuna bazasida bajariladi.
