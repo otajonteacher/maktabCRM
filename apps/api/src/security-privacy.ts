@@ -31,15 +31,21 @@ export function privateProjection(
     /^(phone|secondaryPhone|emergencyPhone|parentPhone|guardianPhone|staffPhone|telephone|login)$/.test(
       key,
     ) &&
-    typeof value === "string" &&
-    /^\+?\d[\d\s()-]{7,}$/.test(value)
-  )
-    return (key === "guardianPhone" ||
+    typeof value === "string"
+  ) {
+    const guardian =
+      key === "guardianPhone" ||
       key === "parentPhone" ||
-      fields.__phoneKind === "guardian") &&
-      fields.guardianPhone === "HIDDEN"
-      ? null
-      : maskedPhone(value);
+      fields.__phoneKind === "guardian";
+    const staff = key === "staffPhone" || fields.__phoneKind === "staff";
+    if (
+      key !== "login" &&
+      ((guardian && fields.guardianPhone === "HIDDEN") ||
+        (staff && fields.staffPhone === "HIDDEN"))
+    )
+      return null;
+    if (/^\+?\d[\d\s()-]{7,}$/.test(value)) return maskedPhone(value);
+  }
   if (
     /^(salary|salaryAmount|wage|payroll|salaryRate)$/.test(key) &&
     fields.salary !== "VISIBLE"
@@ -72,7 +78,15 @@ export function privateProjection(
     return value;
   if (Array.isArray(value))
     return value.map((v) => privateProjection(v, fields, key, depth + 1));
-  if (typeof value === "object")
+  if (typeof value === "object") {
+    const phoneKind = ["PARENT", "GUARDIAN"].includes(
+      value.type ?? value.profileType,
+    )
+      ? "guardian"
+      : value.type === "STAFF" || value.profileType === "STAFF"
+        ? "staff"
+        : fields.__phoneKind;
+    fields = { ...fields, __phoneKind: phoneKind };
     return Object.fromEntries(
       Object.entries(value)
         .map(([k, v]) => [
@@ -81,13 +95,16 @@ export function privateProjection(
             v,
             /^(guardian|guardians|parent|parents)$/.test(k)
               ? { ...fields, __phoneKind: "guardian" }
-              : fields,
+              : /^(staff|teacher|teachers)$/.test(k)
+                ? { ...fields, __phoneKind: "staff" }
+                : fields,
             k,
             depth + 1,
           ),
         ])
         .filter(([, v]) => v !== undefined),
     );
+  }
   return value;
 }
 export class SecurityPrivacy implements NestInterceptor {
@@ -155,7 +172,9 @@ export class SecurityPrivacy implements NestInterceptor {
             data,
             requestModule(r.path.replace(/^\/api/, "")) === "parents"
               ? { ...fields, __phoneKind: "guardian" }
-              : fields,
+              : requestModule(r.path.replace(/^\/api/, "")) === "staff"
+                ? { ...fields, __phoneKind: "staff" }
+                : fields,
           );
         });
       }),

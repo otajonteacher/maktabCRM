@@ -247,6 +247,40 @@ describe("security studio authorization and workflow", () => {
       "DEPUTY",
     );
   });
+  it("honors hidden phone fields for both raw domain data and pre-masked studio rows", async () => {
+    for (const field of ["staffPhone", "guardianPhone"]) {
+      const roles = await f.director.send("/security-studio/roles"),
+        role = roles.data.items.find((r: any) => r.key === "DIRECTOR");
+      const changed = await f.director.send(
+        "/security-studio/roles/" + role.id + "/field",
+        "POST",
+        { version: role.version, field, state: "HIDDEN", reason },
+      );
+      expect(changed.status, JSON.stringify(changed.data)).toBe(201);
+    }
+    const staff = await f.director.send("/staff/directory");
+    expect(staff.status, JSON.stringify(staff.data)).toBe(200);
+    expect(staff.data.items.every((p: any) => p.phone === null)).toBe(true);
+    const users = await f.director.send("/security-studio/users");
+    expect(
+      users.data.items
+        .filter((p: any) => p.type === "STAFF")
+        .every((p: any) => p.phone === null),
+    ).toBe(true);
+    const g = await fixtures.guardian.create({
+      data: {
+        firstName: "Synthetic",
+        lastName: "Hidden contact",
+        phone: "+998901234596",
+      },
+    });
+    const guardian = await f.director.send("/parents/" + g.id);
+    expect(guardian.status, JSON.stringify(guardian.data)).toBe(200);
+    expect(guardian.data.phone).toBeNull();
+    expect(
+      (await fixtures.guardian.findUnique({ where: { id: g.id } })).phone,
+    ).toBe(g.phone);
+  });
   it("preserves an authorized current masked phone on edits and rejects another record's mask", async () => {
     const g = await fixtures.guardian.create({
         data: {
