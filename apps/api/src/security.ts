@@ -7,7 +7,7 @@ import { config, cookieName } from './config';
 import { digest, equal } from './crypto';
 import { audit } from './audit';
 import {UserError} from './user-rules';
-import {enforceSecurity,sessionIdleMs} from './security-enforcement';
+import {enforceSecurity,sessionIdleMs,claimSecurityExport,securityFinancialRequest} from './security-enforcement';
 export const Public = () => SetMetadata('access', 'public');
 export const Director = () => SetMetadata('access', 'director');
 export const PasswordSetup = () => SetMetadata('passwordSetup',true);
@@ -33,13 +33,14 @@ export class SecurityGuard implements CanActivate {
     const session = await this.db.session.findUnique({where: {tokenHash: digest(raw)}, include: {user: {select: {id: true, name: true, login: true, role: true, schoolId: true, active: true, securityVersion: true, mustChangePassword:true}}}});
     const now = new Date();
     if (!session || !session.user.active || session.securityVersion !== session.user.securityVersion || session.expiresAt <= now) throw new UnauthorizedException();
-    const idleMs=await sessionIdleMs(this.db,session.user,/^\/api\/finance/.test(req.path));
+    const idleMs=await sessionIdleMs(this.db,session.user,securityFinancialRequest(req,session.user.role));
     if(now.getTime()-session.lastSeenAt.getTime()>=idleMs)throw new UnauthorizedException();
     if(!await staffCredentialAllowed(this.db,session.user))throw new UnauthorizedException();
     if (!['director', 'session'].includes(access || '') || (access === 'director' && session.user.role !== 'DIRECTOR')) {
       await this.db.$transaction(tx => audit(tx, {actorId: session.user.id, actorName: session.user.name, actorRole: session.user.role, action: 'ACCESS_DENIED', entityId: 'authorization'}));
       throw new ForbiddenException();
     }
+    claimSecurityExport(session.user.id,req);
     // Role authorization still runs first. A withdrawn pupil cannot use any
     // authenticated endpoint even if a stale or newly issued cookie exists.
     if(session.user.role==='PARENT'){const [parent]=await this.db.$queryRaw<{id:string}[]>`SELECT g.id FROM "Guardian" g WHERE g."schoolId"=${session.user.schoolId} AND g."userId"=${session.user.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND g."mergedIntoId" IS NULL AND parent_has_current_child(g.id,g."schoolId",${now}::timestamp)`;if(!parent)throw new UnauthorizedException();}

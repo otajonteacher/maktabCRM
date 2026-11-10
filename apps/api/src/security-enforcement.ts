@@ -11,6 +11,41 @@ import { requestModule, requestAction } from "./security-catalog";
 import { audit } from "./audit";
 import type { AuthRequest } from "./security";
 
+const exportSlots = new Map<string, symbol>();
+export const securityExportBusy = (actorId: string) => exportSlots.has(actorId);
+export function claimSecurityExport(actorId: string, r: AuthRequest) {
+  if (!securityExportPath(r.path.replace(/^\/api/, ""), r.query)) return;
+  if (exportSlots.has(actorId))
+    throw new SecurityError("Bir vaqtda bitta eksport tayyorlanadi.", 429);
+  const token = Symbol();
+  exportSlots.set(actorId, token);
+  const clear = () => {
+    if (exportSlots.get(actorId) === token) exportSlots.delete(actorId);
+  };
+  r.res?.once("finish", clear);
+  r.res?.once("close", clear);
+}
+export function securityFinancialRequest(
+  r: {
+    path: string;
+    method: string;
+    query?: Record<string, unknown>;
+    body?: Record<string, unknown>;
+  },
+  role: string,
+) {
+  const path = r.path.replace(/^\/api/, "");
+  return (
+    /^\/finance(?:\/|$)/.test(path) ||
+    (/^\/reports(?:\/|$)/.test(path) &&
+      (r.query?.section === "finance" || r.body?.section === "finance")) ||
+    path === "/dashboard/summary" ||
+    (path === "/dashboard/widgets" && r.query?.section === "finance") ||
+    (/^\/parents(?:\/|$)/.test(path) &&
+      ["DIRECTOR", "ACCOUNTANT"].includes(role) &&
+      (r.method === "GET" || path === "/parents/search"))
+  );
+}
 export function securityExportReason(r: AuthRequest) {
   const direct = r.body?.reason ?? r.query?.reason;
   if (direct !== undefined) return direct;
@@ -116,15 +151,7 @@ export async function enforceSecurity(
       (["PARENT", "STUDENT"].includes(a.key) &&
         (/^\/discipline\/records\/[a-f0-9-]+\/appeal$/.test(path) ||
           path === "/discipline/preference")),
-    financialContext =
-      (!ownExpense && module === "finance") ||
-      (module === "reports" &&
-        (r.query?.section === "finance" || r.body?.section === "finance")) ||
-      (module === "parents" &&
-        ["DIRECTOR", "ACCOUNTANT"].includes(a.key) &&
-        r.method === "GET") ||
-      path === "/dashboard/summary" ||
-      (path === "/dashboard/widgets" && r.query?.section === "finance");
+    financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
   const context = securityContext.getStore();
   if (context)
     Object.assign(context, {

@@ -80,6 +80,8 @@ export async function domainFixtureFetch(
     {
       securityExportPath,
       securityRiskPath,
+      securityExportBusy,
+      securityFinancialRequest,
     } = require("../../apps/api/dist/security-enforcement"),
     {
       ceiling,
@@ -100,6 +102,11 @@ export async function domainFixtureFetch(
   });
   if (!session) return fetch(input, init);
   const u = session.user;
+  if (
+    securityExportPath(path, Object.fromEntries(url.searchParams)) &&
+    securityExportBusy(u.id)
+  )
+    return fetch(input, init);
   await prepareAccountantFixture(fixtures, u.id);
   if (
     ["ASSISTANT", "TEACHER"].includes(u.role) &&
@@ -207,12 +214,10 @@ export async function domainFixtureFetch(
     reason = "Synthetic scoped domain export";
     headers.set("x-security-reason", encodeURIComponent(reason));
   }
-  const finance =
-    module === "finance" ||
-    (module === "reports" &&
-      (query.section === "finance" || body?.section === "finance")) ||
-    path === "/dashboard/summary" ||
-    (path === "/dashboard/widgets" && query.section === "finance");
+  const finance = securityFinancialRequest(
+    { path: url.pathname, method, query, body },
+    u.role,
+  );
   if (finance) {
     const requestHash = digest(
       "finance-read:" + session.id + ":" + u.securityVersion,

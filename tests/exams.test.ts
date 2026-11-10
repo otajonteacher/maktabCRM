@@ -103,6 +103,20 @@ afterAll(async () => {
 async function open(f = fixture) { const r = await f.a.send('/journal/lessons/open', 'POST', { sourceId: f.source.id, date: f.d }); expect(r.status, JSON.stringify(r.data)).toBe(201); const detail = await f.a.send('/journal/lessons/' + r.data.id); expect(detail.status, JSON.stringify(detail.data)).toBe(200); return detail.data; }
 const reason = 'Synthetic examination authorization';
 async function post(path: string, body: unknown, a = fixture.a) { const result = await a.send(path, 'POST', body); expect(result.status, JSON.stringify(result.data)).toBe(201); return result.data; }
+async function approvedLargeExport(path: string, body: unknown) {
+    const pending = await fixture.a.send(path, 'POST', body);
+    expect(pending.status, JSON.stringify(pending.data)).toBe(403);
+    expect(pending.data.code).toBe('SECURITY_APPROVAL_REQUIRED');
+    const secret='JBSWY3DPEHPK3PXP', u=await fixtures.user.create({data:{login:'synthetic_approver_'+randomUUID(),name:'Synthetic second approver',role:'ASSISTANT',passwordHash:fixture.users.ASSISTANT.passwordHash,totpEncrypted:require('../apps/api/dist/crypto').encrypt(secret)}});
+    await fixtures.staffProfile.create({data:{schoolId:'school',userId:u.id,employeeNo:'APP_'+randomUUID().slice(0,8),firstName:'Synthetic',lastName:'Export approver',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:fixture.start}});
+    const reviewer=await agent(u.id),decisionPath='/security-studio/changes/'+pending.data.requestId+'/decision',decisionBody={version:0,action:'APPROVE',reason:'Synthetic large cohort export review'};
+    const challenge=await reviewer.send(decisionPath,'POST',decisionBody);
+    expect(challenge.data.code).toBe('SECURITY_STEP_UP_REQUIRED');
+    const proof=await reviewer.send('/security-studio/proof','POST',{challengeId:challenge.data.detail.challengeId,code:require('../apps/api/dist/auth').totp(secret).generate()});
+    expect(proof.status,JSON.stringify(proof.data)).toBe(201);
+    expect((await reviewer.send(decisionPath,'POST',decisionBody,{'x-security-proof':proof.data.proofId})).status).toBe(201);
+    return post(path,body);
+}
 async function question(overrides: any = {}) { return post('/exams/questions', { subjectId: fixture.subject.id, grade: 8, topic: 'Synthetic algebra', difficulty: 'MEDIUM', kind: 'CHOICE', text: 'Synthetic private question', options: ['Alpha', 'Beta'], answer: 1, maxPoints: 10, active: true, reason, ...overrides }); }
 function examBody(overrides: any = {}) { const f = fixture; return { requestKey: randomUUID(), name: 'Synthetic examination', kind: 'QUARTER', mode: 'PAPER', academicYearId: f.year.id, termId: f.term.id, subjectId: f.subject.id, startsAt: f.d + 'T11:00:00Z', endsAt: f.d + 'T12:00:00Z', duration: 30, roomId: f.room.id, invigilatorId: f.teacher.id, passingPercent: 60, maximumAttempts: 3, retakeRule: 'BEST', countInJournal: false, assessmentKind: 'CONTROL', conflictReason: '', scopes: [{ sourceId: f.plan.id }], reason, ...overrides }; }
 async function exam(options: any = {}) { const questions = options.questions || [await question()], body = examBody(options.body), e = await post('/exams', body); await post('/exams/' + e.id + '/variants', { version: 0, name: 'Synthetic variant', questionIds: questions.map((q: any) => q.id) }); return { id: e.id, body, questions }; }
@@ -217,9 +231,9 @@ describe('examinations: large cohort and export budgets', () => {
         expect(last.data.results).toHaveLength(25);
         expect(last.data.hasNext).toBe(false);
         expect(last.data.stats.pending).toBe(5000);
-        const xlsx = await post('/exams/' + e.id + '/export', { kind: 'RESULTS_XLSX' }), parts = await readXlsx(xlsx);
+        const xlsx = await approvedLargeExport('/exams/' + e.id + '/export', { kind: 'RESULTS_XLSX' }), parts = await readXlsx(xlsx);
         expect((parts['xl/worksheets/sheet1.xml'].match(/<row /g) || []).length).toBe(5001);
-        const pdf = await post('/exams/' + e.id + '/export', { kind: 'RESULTS_PDF' });
+        const pdf = await approvedLargeExport('/exams/' + e.id + '/export', { kind: 'RESULTS_PDF' });
         expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
         const extraClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:f.year.id,code:'9EXL',grade:9,label:'EXL',shift:'MORNING',capacity:1}});
         const extraPlan=await fixtures.classTeachingPlan.create({data:{schoolId:'school',classId:extraClass.id,subjectId:f.subject.id,teacherId:f.teacher.id,mode:'WHOLE_CLASS',startDate:add(f.d,0),endDate:f.until}});

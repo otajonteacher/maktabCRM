@@ -103,6 +103,12 @@ beforeEach(async()=>{
   const anyRows=fixtureTables.map(table=>'SELECT 1 FROM "'+table+'"').join(' UNION ALL ');
   await migration.query('DO $reset$ BEGIN IF EXISTS ('+anyRows+') THEN TRUNCATE '+fixtureTables.map(table=>'"'+table+'"').join(',')+'; END IF; END $reset$');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit"; UPDATE "User" SET "totpEncrypted"=NULL,"totpCounter"=NULL,"active"=true,"securityVersion"="securityVersion"+1;');
+  // Each case has a distinct authenticated actor while immutable audit history
+  // stays intact. A previous case's daily export quota belongs to its old actor.
+  const nextDirector=randomUUID(),nextTeacher=randomUUID();
+  await migration.query('UPDATE "User" SET id=$1 WHERE id=$2',[nextDirector,directorId]);
+  await migration.query('UPDATE "User" SET id=$1 WHERE id=$2',[nextTeacher,teacherId]);
+  directorId=nextDirector;teacherId=nextTeacher;
   await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
 });
 afterAll(async()=>{if(app)await app.close();await db.$disconnect();await fixtures.$disconnect();await migration.end();});
@@ -1154,6 +1160,7 @@ async function exportStudents(a: Agent, body: unknown = {scope:'ALL'}, headers: 
   const binary=response.headers.get('content-type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return {status:response.status,headers:response.headers,bytes:binary?Buffer.from(await response.arrayBuffer()):undefined,data:binary?undefined:await response.json()};
 }
+async function approveLargeExport(id:string){const a=await otherRole('ASSISTANT'),session=await fixtures.session.findUnique({where:{tokenHash:digest(a.cookies.get('maktab_session'))}}),secret='JBSWY3DPEHPK3PXP';await fixtures.staffProfile.create({data:{userId:session.userId,employeeNo:'APPROVER_'+randomUUID().slice(0,8).toUpperCase(),firstName:'Synthetic',lastName:'Deputy approver',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:new Date('2020-01-01')}});await fixtures.user.update({where:{id:session.userId},data:{totpEncrypted:require('../apps/api/dist/crypto').encrypt(secret)}});const path='/security-studio/changes/'+id+'/decision',body={version:0,action:'APPROVE',reason:'Synthetic approved large scoped export'},challenge=await a.send(path,'POST',body);expect(challenge.data.code).toBe('SECURITY_STEP_UP_REQUIRED');const proof=await a.send('/security-studio/proof','POST',{challengeId:challenge.data.detail.challengeId,code:totp(secret).generate()});expect(proof.status,JSON.stringify(proof.data)).toBe(201);expect((await a.send(path,'POST',body,{'x-security-proof':proof.data.proofId})).status).toBe(201)}
 describe('private complete student Excel export',()=>{
   it('downloads all pages and statuses with selected safe fields, current class/contact and count-only audit',async()=>{
     const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,35);
@@ -1166,7 +1173,7 @@ describe('private complete student Excel export',()=>{
     const result=await exportStudents(a);expect(result.status).toBe(201);expect(result.headers.get('cache-control')).toBe('no-store');expect(result.headers.get('x-content-type-options')).toBe('nosniff');expect(result.headers.get('content-disposition')).toMatch(/^attachment; filename="oquvchilar-\d{4}-\d{2}-\d{2}\.xlsx"$/);
     const parts=await readXlsx(result.bytes!),cells=sheetCells(parts['xl/worksheets/sheet1.xml']),rows=cells.slice(1).map(row=>row.map(cell=>cell.value));
     expect(rows).toHaveLength(28);expect(rows.map(row=>row[0])).toEqual(Array.from({length:28},(_,i)=>'stud'+String(i+1).padStart(4,'0')));
-    expect(cells.flat().every(cell=>cell.type==='inlineStr')).toBe(true);expect(rows[0]).toEqual(['stud0001','Sinov','Export_0','',studentBody.birthDate,'O‘g‘il','7-A',year.name,'2026-09-01','Faol','Sinov','Vasiy','','Otasi',contact.phone,contact.secondaryPhone,contact.email,contact.telegram,'Ha','Yo‘q','Yo‘q']);
+    expect(cells.flat().every(cell=>cell.type==='inlineStr')).toBe(true);expect(rows[0]).toEqual(['stud0001','Sinov','Export_0','',studentBody.birthDate,'O‘g‘il','7-A',year.name,'2026-09-01','Faol','Sinov','Vasiy','','Otasi',expect.stringContaining('••'),expect.stringContaining('••'),contact.email,contact.telegram,'Ha','Yo‘q','Yo‘q']);
     expect(rows[26][9]).toBe('Qabulga tayyor');expect(rows[27][9]).toBe('Chiqarilgan');expect(rows[27][6]).toBe('');
     // Departure closes the contact link; private contact values are no longer exported.
     expect(rows[27].slice(10)).toEqual(Array(11).fill(''));
@@ -1226,7 +1233,7 @@ describe('private complete student Excel export',()=>{
     finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT export_audit_reject');}
     expect((await exportStudents(a)).status).toBe(201);
   });
-  it('limits concurrent and repeated requests and reopens expired rate windows',async()=>{
+  it('limits concurrent exports and preserves the daily quota after short windows expire',async()=>{
     const {a}=await enrolled();let release!:()=>void,started!:()=>void;const entered=new Promise<void>(resolve=>started=resolve),held=new Promise<void>(resolve=>release=resolve),real=xlsx.zipParts;
     // Two sessions for the same actor exercise the export slot without waiting
     // on the first session's authenticated lastSeenAt update/transaction lock.
@@ -1235,7 +1242,7 @@ describe('private complete student Excel export',()=>{
     vi.spyOn(xlsx,'zipParts').mockImplementationOnce(async(parts:Record<string,string>)=>{started();await held;return real(parts);});
     const first=exportStudents(a);await entered;try{expect((await exportStudents(second)).status).toBe(429);}finally{release();}expect((await first).status).toBe(201);
     for(let i=0;i<4;i++)expect((await exportStudents(a)).status).toBe(201);expect((await exportStudents(a)).status).toBe(429);
-    await migration.query('UPDATE "RateLimit" SET "expiresAt"=NOW()-INTERVAL \'1 second\'');expect((await exportStudents(a)).status).toBe(201);
+    await migration.query('UPDATE "RateLimit" SET "expiresAt"=NOW()-INTERVAL \'1 second\'');expect((await exportStudents(a)).status).toBe(429);
   });
   it('rejects an oversized roster explicitly instead of returning only the first rows',async()=>{
     const {a}=await enrolled(),academic=app.get(require('../apps/api/dist/academic').AcademicService);
@@ -1245,7 +1252,8 @@ describe('private complete student Excel export',()=>{
   it('generates a complete 5000-pupil workbook within the transaction budget',async()=>{
     const {a}=await enrolled();
     await migration.query(`INSERT INTO "Student" ("id","schoolId","studentNo","lastName","firstName") SELECT gen_random_uuid(),'school','MAKTAB'||n,'Suniy','Export_'||n FROM generate_series(1,5000) n`);
-    const result=await exportStudents(a);expect(result.status).toBe(201);const parts=await readXlsx(result.bytes!),rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(5001);expect(rows[1][0].value).toBe('MAKTAB1');expect(rows[5000][0].value).toBe('MAKTAB5000');expect(rows[5000].slice(10).every(cell=>cell.value==='')).toBe(true);
+    const pending=await exportStudents(a);expect(pending.status,JSON.stringify(pending.data)).toBe(403);expect(pending.data.code).toBe('SECURITY_APPROVAL_REQUIRED');await approveLargeExport(pending.data.requestId);
+    const result=await exportStudents(a);expect(result.status,JSON.stringify(result.data)).toBe(201);const parts=await readXlsx(result.bytes!),rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(5001);expect(rows[1][0].value).toBe('MAKTAB1');expect(rows[5000][0].value).toBe('MAKTAB5000');expect(rows[5000].slice(10).every(cell=>cell.value==='')).toBe(true);
   });
 });
 
