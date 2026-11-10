@@ -625,7 +625,7 @@ describe('students: authorization, minimum personal data, admission history and 
  it('creates a READY profile without an account and keeps birth dates and contacts out of lists/audit',async()=>{
   const {a}=await enrolled(),users=await db.user.count();const row=await createStudent(a);expect(row.status).toBe('READY');expect(row.studentNo).toBe('stud0001');expect(await db.user.count()).toBe(users);
   const list=(await a.send('/students')).data;expect(list.items[0].birthDate).toBeUndefined();expect(list.items[0].userId).toBeUndefined();expect((await a.send('/students/'+row.id)).data.birthDate.slice(0,10)).toBe(studentBody.birthDate);
-  const guardian=(await a.send('/students/'+row.id+'/guardians')).data.items[0].guardian;expect((await a.send('/guardians')).data.items[0].phone).toBeUndefined();expect((await a.send('/guardians/'+guardian.id)).data.phone).toBe(guardianBody.phone);
+  const guardian=(await a.send('/students/'+row.id+'/guardians')).data.items[0].guardian;expect((await a.send('/guardians')).data.items[0].phone).toBeUndefined();expect((await a.send('/guardians/'+guardian.id)).data.phone).toContain('••');
   const audits=await db.auditEvent.findMany({where:{entityId:{in:[row.id,guardian.id]}},select:{before:true,after:true,reason:true}});expect(JSON.stringify(audits)).not.toContain(studentBody.birthDate);expect(JSON.stringify(audits)).not.toContain(guardianBody.phone);
   expect((await a.send('/students','POST',studentCreate)).data.studentNo).toBe('stud0002');expect(await db.student.count()).toBe(2);
  });
@@ -697,7 +697,7 @@ describe('students: authorization, minimum personal data, admission history and 
   const {a}=await enrolled(),first=await legacyStudent('00001'),second=await legacyStudent('00002');const guardian=(await a.send('/guardians','POST',guardianBody)).data,parentAccounts=await db.user.count({where:{role:'PARENT'}});
   const linkBody={guardianId:guardian.id,relationship:'MOTHER',primaryContact:true,financialAccess:false,notifications:false,reason:'Vasiylik hujjati tasdiqlandi'};
   const linked=await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,version:0});expect(linked.status).toBe(201);expect((await a.send('/students/'+second.id+'/guardians','POST',{...linkBody,version:0})).status).toBe(201);expect(await db.user.count({where:{role:'PARENT'}})).toBe(parentAccounts);
-  expect((await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,version:1})).status).toBe(409);const links=(await a.send('/students/'+first.id+'/guardians')).data.items;expect(links[0].financialAccess).toBe(false);expect(links[0].guardian.phone).toBe(guardianBody.phone);expect(links[0].confirmedById).toBeUndefined();
+  expect((await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,version:1})).status).toBe(409);const links=(await a.send('/students/'+first.id+'/guardians')).data.items;expect(links[0].financialAccess).toBe(false);expect(links[0].guardian.phone).toContain('••');expect(links[0].confirmedById).toBeUndefined();
   const other=(await a.send('/guardians','POST',{...guardianBody,firstName:'Ikkinchi vasiy',phone:'+998900000001'})).data;expect((await a.send('/students/'+first.id+'/guardians','POST',{...linkBody,guardianId:other.id,version:1})).status).toBe(409);expect(await db.studentGuardian.count()).toBe(2);
   expect((await a.send('/guardians/'+guardian.id,'PATCH',{...guardianBody,active:false,version:0})).status).toBe(409);
   expect((await a.send('/students/'+second.id+'/guardians/'+linked.data.id+'/revoke','POST',{version:1,reason:'Wrong student link must fail'})).status).toBe(404);
@@ -771,8 +771,8 @@ describe('single guardian contacts and safe student backfill',()=>{
   const guardian={...guardianContact,secondaryPhone:'+998900000001',email:'synthetic.guardian@example.com',telegram:'@synthetic_guardian'};
   const result=await a.send('/students','POST',{...studentCreate,guardian});expect(result.status).toBe(201);
   const links=(await a.send('/students/'+result.data.id+'/guardians')).data;
-  expect(links.activeCount).toBe(1);expect(links.items[0].guardian).toMatchObject(guardianBody);
-  expect(links.items[0].guardian).toMatchObject({email:guardian.email,secondaryPhone:guardian.secondaryPhone,telegram:guardian.telegram});
+  expect(links.activeCount).toBe(1);expect(links.items[0].guardian).toMatchObject({...guardianBody,phone:expect.stringContaining('••')});
+  expect(links.items[0].guardian).toMatchObject({email:guardian.email,secondaryPhone:expect.stringContaining('••'),telegram:guardian.telegram});
   expect(links.items[0]).toMatchObject({relationship:'FATHER',primaryContact:true,financialAccess:false,notifications:false});
   expect(await db.user.count()).toBe(users);
   for(const path of ['/students','/students/'+result.data.id,'/students/summary','/guardians']){
@@ -1035,7 +1035,7 @@ describe('manual student creation with initial class admission', () => {
     expect(history).toHaveLength(1); expect(history[0].schoolClass.id).toBe(schoolClass.id);
     expect(history[0].startDate.slice(0,10)).toBe('2026-09-01'); expect(history[0].endDate.slice(0,10)).toBe('2027-06-01');
     const links = (await a.send('/students/'+row.id+'/guardians')).data;
-    expect(links.activeCount).toBe(1); expect(links.items[0].guardian.phone).toBe(guardianContact.phone);
+    expect(links.activeCount).toBe(1); expect(links.items[0].guardian.phone).toContain('••');
     expect(links.items[0].financialAccess).toBe(false); expect(links.items[0].notifications).toBe(false);
     const roster = (await a.send('/students?classId='+schoolClass.id)).data;
     expect(roster.total).toBe(1); expect(roster.items[0].id).toBe(row.id);

@@ -289,6 +289,16 @@ describe("security studio authorization and workflow", () => {
     expect(
       (await fixtures.guardian.findUnique({ where: { id: g.id } })).firstName,
     ).toBe("Synthetic updated");
+    const legacy = await f.director.send("/guardians/" + g.id, "PATCH", {
+      ...body,
+      language: undefined,
+      version: g.version + 1,
+      active: true,
+    });
+    expect(legacy.status, JSON.stringify(legacy.data)).toBe(200);
+    expect(
+      (await fixtures.guardian.findUnique({ where: { id: g.id } })).phone,
+    ).toBe(g.phone);
   });
   it("returns a bound challenge and prevents using another session or changed body as its proof", async () => {
     const roles = await f.director.send("/security-studio/roles"),

@@ -229,7 +229,7 @@ export async function domainFixtureFetch(
         },
       }))
     )
-      await fixtures.securityProof.create({
+      await confirmedProof(fixtures, {
         data: {
           schoolId: u.schoolId,
           userId: u.id,
@@ -254,7 +254,7 @@ export async function domainFixtureFetch(
             reason: reason ?? "",
           }),
       ),
-      proof = await fixtures.securityProof.create({
+      proof = await confirmedProof(fixtures, {
         data: {
           schoolId: u.schoolId,
           userId: u.id,
@@ -270,4 +270,11 @@ export async function domainFixtureFetch(
     headers.set("x-security-proof", proof.id);
   }
   return fetch(input, { ...init, headers });
+}
+
+async function confirmedProof(fixtures: any, args: any) {
+  return fixtures.$transaction(async (tx: any) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id=${args.data.userId}::uuid FOR KEY SHARE`;
+    return tx.securityProof.create(args);
+  });
 }
