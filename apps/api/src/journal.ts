@@ -349,7 +349,7 @@ export class JournalService {
             await this.window(tx, r, l, a, b.reason);
             if (previous && !b.reason && !correctionOpen(stamp(l.date),settings.correctionDays))
                 throw new JournalError('JOURNAL_REASON', 400);
-            return { lessonId: l.id, assessment, mark, average: result ? { studentId: b.studentId, average: result.average, count: result.count, status: result.status } : null };
+            return { lessonId: l.id, assessment, mark, average: result ? { studentId: b.studentId, average: result.average, value: result.value, components: result.components ?? null, count: result.count, status: result.status } : null };
         });
     }
     async assessment(r: AuthRequest, id: string, b: AssessmentBody) {

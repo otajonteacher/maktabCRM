@@ -8,6 +8,12 @@ Ustunlar nashr qilingan jadvaldagi sana, dars va guruhdan olinadi. “Dars qo‘
 
 A/S holati davomatdan ko‘rinadi. Standart siyosatda kelmagan o‘quvchiga ball yozilmaydi. Nazorat yaratilganda A/S o‘quvchilariga NOT_SUBMITTED qo‘yiladi. Qayta topshirish eski asosiy ishga bog‘lanadi, oxirgi urinish ishlatiladi. Davomat keyin tuzatilgan bo‘lsa, eski ball tarixi saqlanadi; standart siyosat bu darsdagi ballni natijadan chiqaradi. Imtihonning tasdiqlangan natijasi alohida manba hisoblanadi.
 
+### Kunlik bahoni katakda kiritish — 2026-11-14
+
+Asosiy fan jurnalida kunlik ball katakning o‘zida yoziladi. Bir bosish kiritish maydonini tanlaydi; Enter shu ustundagi keyingi ko‘rinadigan o‘quvchiga, Tab keyingi ochiq katakka o‘tkazadi. Ball Enter, Tab, katakdan chiqish yoki yozishdagi qisqa tanaffusdan keyin avtomatik saqlanadi. Odatdagi ochiq muddatdagi kunlik baho va raqamli tuzatish uchun modal yoki izoh so‘ralmaydi. Haqiqiy 0 va 100 qabul qilinadi; bo‘sh katak bilan mavjud baho o‘chirib yuborilmaydi.
+
+Server tasdig‘igacha saqlanmagan holat ko‘rsatiladi. Xato yoki versiya to‘qnashuvida kiritilgan qiymat katakda qoladi; qayta saqlash yoki o‘zgarishni qaytarish aniq tanlanadi. Qamrov, dars egasi, muddat, davomat, yopiq chorak va imtihon cheklovlari serverda tekshiriladi. Istisno tuzatishda server sabab talab qilsa, sabab jadval ustidagi oddiy shaklda kiritiladi. Joriy baholar, komponentlar va hisoblangan natija faqat server qaytargan qiymatlardan yangilanadi.
+
 ## Hisoblash va siyosat
 
 Yangi maktab siyosati standartlari: Joriy 40%, Nazorat 35%, Yakuniy 25%, minimal 5 joriy baho. Yig‘indi serverda 100% bo‘lishi tekshiriladi. Har guruhning o‘rtachasi alohida hisoblanadi, so‘ng vaznlar qo‘llanib, eng yaqin butun songa yaxlitlanadi. Bir guruhda baho yo‘q bo‘lsa uning o‘rniga nol kiritilmaydi. Barcha guruhlar mavjud, lekin joriy baholar kam bo‘lsa ball taxminiy (*). Nazoratga kelmagan, bo‘sh va bekor qilingan baholar hisoblanmaydi; haqiqiy 0 hisoblanadi. Yillik natija uchun to‘rtta yakunlangan chorak kerak.

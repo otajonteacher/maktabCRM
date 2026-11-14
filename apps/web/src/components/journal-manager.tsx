@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { loadJournalGrid } from "@/lib/journal-grid";
+import { QuickGrades } from "@/lib/quick-grades";
+import { QuickGradeCell } from "./quick-grade-cell";
 import { journalCalendar, journalMonthRange, journalMonths } from "@/lib/journal-calendar";
 import {
   JournalCatalog,
@@ -10,6 +12,7 @@ import {
   JournalPerson,
   JournalDetail,
   JournalMark,
+  QuickMarkResult,
   journalName,
 } from "@/lib/journal";
 import { Dialog } from "./student-controls";
@@ -102,6 +105,7 @@ function ElectronicJournal() {
     [sheet, setSheet] = useState<ClassSheet | null>(null),
     [readonlySubject, setReadonlySubject] = useState(""),
     [revision, setRevision] = useState(0),
+    [sheetRevision, setSheetRevision] = useState(0),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -123,6 +127,67 @@ function ElectronicJournal() {
     [legacy, setLegacy] = useState(false),
     [visibleRows, setVisibleRows] = useState(10),
     [visibleClassRows, setVisibleClassRows] = useState(12);
+  const [, renderQuick] = useState(0), [quickReason, setQuickReason] = useState("");
+  const [quick] = useState(() => new QuickGrades(
+    async body => {
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 15000);
+      try {
+        return await api<QuickMarkResult>("/journal/marks/quick", {
+          method: "POST", body: JSON.stringify(body), signal: controller.signal,
+        });
+      } finally { clearTimeout(deadline); }
+    },
+    () => renderQuick(n => n + 1),
+    (key, result) => {
+      const columnKey = key.split("|")[1];
+      setSelected(previous => previous?.column.key === columnKey
+        ? { ...previous, column: { ...previous.column, id: result.lessonId }, assessmentId: result.assessment.id }
+        : previous);
+      setSheetRevision(n => n + 1);
+      setGrid(previous => {
+      if (!previous || !previous.columns.some(c => c.key === columnKey)) return previous;
+      return {
+        ...previous,
+        columns: previous.columns.map(c => c.key === columnKey ? { ...c, id: result.lessonId } : c),
+        assessments: previous.assessments.some(a => a.id === result.assessment.id)
+          ? previous.assessments : [...previous.assessments, result.assessment],
+        marks: [...previous.marks.filter(m => m.id !== result.mark.id), result.mark],
+        averages: result.average ? [...previous.averages.filter(a => a.studentId !== result.average!.studentId), result.average] : previous.averages,
+      };
+      });
+    },
+  ));
+  const reasonDraft = [...quick.drafts].find(([, d]) => d.phase === "reason");
+  useEffect(() => { quick.activate(); return () => quick.dispose(); }, [quick]);
+  useEffect(() => setQuickReason(""), [reasonDraft?.[0]]);
+  useEffect(() => {
+    const leave = (event: BeforeUnloadEvent) => {
+      if (quick.pending) { event.preventDefault(); event.returnValue = ""; }
+    };
+    const navigate = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (quick.pending && target && !target.closest(".journal-board")) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        setError("Avval katakdagi baholarni saqlang yoki o‘zgarishni qaytaring.");
+      }
+    };
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    const traverse = (event: Event) => {
+      if (quick.pending && event.cancelable) {
+        event.preventDefault();
+        setError("Avval katakdagi baholarni saqlang yoki o‘zgarishni qaytaring.");
+      }
+    };
+    window.addEventListener("beforeunload", leave);
+    document.addEventListener("click", navigate, true);
+    navigation?.addEventListener("navigate", traverse);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      document.removeEventListener("click", navigate, true);
+      navigation?.removeEventListener("navigate", traverse);
+    };
+  }, [quick]);
   const activeTerm = catalog?.terms.find(t => t.id === term),
     months = activeTerm ? journalMonths(activeTerm) : [],
     selectedMonth = months.includes(month) ? month : months.includes(today().slice(0, 7)) ? today().slice(0, 7) : months.at(-1) || "",
@@ -180,6 +245,7 @@ function ElectronicJournal() {
   useEffect(() => {
     if (!catalog || !term || !range || (!scope && !(readonlySubject && classId))) return;
     const c = new AbortController();
+    quick.clear();
     setGrid(null);
     setSelected(null);
     setLoading(true);
@@ -223,7 +289,7 @@ function ElectronicJournal() {
     return () => c.abort();
   }, [catalog, term, scope, revision, readonlySubject, classId, selectedMonth]);
   useEffect(() => {
-    if (!term || !classId) return;
+    if (!term || !classId || tab !== "CLASS") return;
     const c = new AbortController();
     setSheet(null);
     api<ClassSheet>("/journal-workspace/class", {
@@ -234,7 +300,7 @@ function ElectronicJournal() {
       .then((d) => !c.signal.aborted && setSheet(d))
       .catch((e) => !c.signal.aborted && setError(errorText(e)));
     return () => c.abort();
-  }, [term, classId, revision]);
+  }, [term, classId, revision, sheetRevision, tab]);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     if (p.get("year")) setYear(p.get("year")!);
@@ -249,12 +315,12 @@ function ElectronicJournal() {
         body: JSON.stringify({ sourceId: source, date }),
       })
         .then((l) => setEditor(l.id))
-        .catch((e) => setError(errorText(e)));
+        .catch((e) => setError(`${short(date)} kungi dars: ${errorText(e)}`));
   }, []);
   const selectedScope = catalog?.scopes.find((x) => x.id === scope),
     columns = grid?.columns.filter(c => c.date.slice(0, 7) === selectedMonth) || [],
     calendar = journalCalendar(selectedMonth, columns),
-    locked = busy || loading;
+    locked = busy || loading || quick.pending;
   function assessment(c: JournalColumn) {
     const list = grid?.assessments.filter((a) => a.lessonId === c.id) || [];
     return (
@@ -297,7 +363,7 @@ function ElectronicJournal() {
   async function edit(c: JournalColumn, p: JournalPerson) {
     const a = assessment(c);
     setSelected({ column: c, student: p, assessmentId: a?.id });
-    if (readonlySubject || !c.quickEditable || busy) return;
+    if (readonlySubject || !c.quickEditable || busy || quick.pending) return;
     setBusy(true);
     setError("");
     try {
@@ -325,7 +391,7 @@ function ElectronicJournal() {
       setReason("");
       setGrade({ detail: d, student: p, assessmentId: chosen.id });
     } catch (e) {
-      setError(errorText(e));
+      setError(`${short(c.date)} · ${c.ordinal}-dars: ${errorText(e)}`);
     } finally {
       setBusy(false);
     }
@@ -449,7 +515,7 @@ function ElectronicJournal() {
         ),
     ) || [];
   return (
-    <div className={s.workspace} data-journal-workspace>
+    <div className={`${s.workspace} journal-board`} data-journal-workspace>
       <header className={s.header}>
         <div>
           <div className={s.breadcrumbRow}>
@@ -492,6 +558,27 @@ function ElectronicJournal() {
         <p className={s.error} role="alert">
           {error}
         </p>
+      )}
+      {quick.pending && <p className={s.muted} role="status">Kiritilgan baholar saqlanmoqda. Saqlanmagan kataklarni tekshiring.</p>}
+      {[...quick.drafts].filter(([, d]) => d.phase === "error").map(([key, draft]) => (
+        <div className={s.error} role="alert" key={key}>
+          <p>{short(draft.seed.date)} · {draft.error}</p>
+          <button type="button" onClick={() => void quick.flush(key, true)}>Qayta saqlash</button>{" "}
+          <button type="button" onClick={() => quick.reset(key)}>O‘zgarishni qaytarish</button>
+        </div>
+      ))}
+      {reasonDraft && (
+        <form className={s.card} onSubmit={event => {
+          event.preventDefault();
+          void quick.confirmReason(reasonDraft[0], quickReason);
+        }}>
+          <label>
+            Bu tuzatish uchun sabab talab qilinadi
+            <textarea required minLength={5} maxLength={300} value={quickReason} onChange={event => setQuickReason(event.target.value)} />
+          </label>
+          <button type="submit">Sabab bilan saqlash</button>{" "}
+          <button type="button" onClick={() => quick.reset(reasonDraft[0])}>O‘zgarishni qaytarish</button>
+        </form>
       )}
       <section className={s.toolbar}>
         {tab === "CLASS" ? (
@@ -709,6 +796,11 @@ function ElectronicJournal() {
                 <span>· A kelmadi · S sababli (davomatdan)</span>
               </div>
             </div>
+            {!readonlySubject && (
+              <p className={s.muted}>
+                Bahoni katakka yozing. Enter yoki boshqa katakka o‘tganda avtomatik saqlanadi.
+              </p>
+            )}
             <div
               className={s.scroll}
               tabIndex={0}
@@ -826,13 +918,24 @@ function ElectronicJournal() {
                                 <span className={s.grade + " " + s.empty}>
                                   —
                                 </span>
+                              ) : !absent && !readonlySubject && (!a || a.kind === "CURRENT") && !a?.examId ? (
+                                <div className={`${s.inlineCell} ${scoreClass(m?.score)}`} onFocusCapture={() => {
+                                  setSelected({ column: c, student: p, assessmentId: a?.id });
+                                  setError("");
+                                }}>
+                                  <QuickGradeCell
+                                    grid={grid} pupil={p} column={c} controller={quick} compact
+                                    details={() => void open(c)} detailsDisabled={locked}
+                                    onNavigate={() => {}}
+                                  />
+                                </div>
                               ) : (
                                 <button
                                   title={
                                     absent
                                       ? "Davomatdan: bu o‘quvchiga ball qo‘yilmaydi"
                                       : c.quickEditable && !readonlySubject
-                                        ? "Tanlash. Tahrirlash uchun ikki marta bosing yoki Enter."
+                                        ? "Baho kiritish uchun bosing yoki Enter."
                                         : "Faqat ko‘rish"
                                   }
                                   className={`${s.grade} ${absent ? (at === "ABSENT" ? s.absent : s.excused) : scoreClass(m?.score)} ${sel?.student?.id === p.id && sel.column.key === c.key ? s.selected : ""}`}
@@ -957,7 +1060,7 @@ function ElectronicJournal() {
                   )}
                 </p>
               </div>
-              {sel?.student && !selectedAbsent && !readonlySubject && sel.column.quickEditable && !selAssessment?.examId && (
+              {sel?.student && !selectedAbsent && !readonlySubject && sel.column.quickEditable && selAssessment && selAssessment.kind !== "CURRENT" && !selAssessment.examId && (
                 <button className={s.textButton} disabled={busy} onClick={() => void edit(sel.column, sel.student!)}>Bahoni tahrirlash →</button>
               )}
               <p className={s.muted}>

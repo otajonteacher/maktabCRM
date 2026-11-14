@@ -4,9 +4,9 @@ import type { JournalColumn, JournalGrid, JournalPerson } from '@/lib/journal';
 import { journalName } from '@/lib/journal';
 import { QuickGrades, QuickSeed } from '@/lib/quick-grades';
 
-export function QuickGradeCell({ grid, pupil, column, controller, details, detailsDisabled, onNavigate, mobile = false }: {
+export function QuickGradeCell({ grid, pupil, column, controller, details, detailsDisabled, onNavigate, mobile = false, compact = false }: {
     grid: JournalGrid; pupil: JournalPerson; column: JournalColumn; controller: QuickGrades;
-    details: () => void; detailsDisabled: boolean; onNavigate: (input: HTMLInputElement) => void; mobile?: boolean;
+    details: () => void; detailsDisabled: boolean; onNavigate: (input: HTMLInputElement) => void; mobile?: boolean; compact?: boolean;
 }) {
     const assessment = grid.assessments.find(a => a.lessonId === column.id && a.kind === 'CURRENT' && !a.rootId);
     const mark = grid.marks.find(m => m.studentId === pupil.id && m.assessmentId === assessment?.id);
@@ -26,11 +26,11 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
                 void controller.flush(key);
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')];
+                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')].filter(input => input.getClientRects().length > 0);
                     const candidates = inputs.filter(x => x.dataset.quickColumn === column.key), at = candidates.indexOf(e.currentTarget), next = candidates[at + (e.shiftKey ? -1 : 1)];
                     if (next) { if (controller.get(key, seed).phase === 'reason') onNavigate(next); next.focus(); next.select(); }
                 } else {
-                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')];
+                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')].filter(input => input.getClientRects().length > 0);
                     const at = inputs.indexOf(e.currentTarget), next = inputs[at + (e.shiftKey ? -1 : 1)];
                     if (next) { e.preventDefault(); if (controller.get(key, seed).phase === 'reason') onNavigate(next); next.focus(); next.select(); }
                 }
@@ -39,7 +39,7 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
                 {draft.phase === 'saving' ? <LoaderCircle size={10}/> : draft.phase === 'saved' ? <Check size={10}/> : draft.phase === 'error' ? <TriangleAlert size={10}/> : null}
             </span>
         </div>
-        {extras.length > 0 && <button type="button" disabled={detailsDisabled} className="journal-extra-marks" onClick={details} title={'Nazorat va boshqa baholar: ' + extras.map(m => m.status === 'SCORED' ? m.score : m.status === 'NOT_SUBMITTED' ? 'T' : '·').join(' / ')} aria-label={label + ', yana ' + extras.length + ' ta baho: tafsilotlar'}>+{extras.length}</button>}
-        <button type="button" className="journal-cell-details" disabled={detailsDisabled} onClick={details} aria-label={label + ', tafsilotlar'} title="Mavzu, nazorat ishi, izoh va tarix"><Ellipsis size={12}/></button>
+        {!compact && extras.length > 0 && <button type="button" disabled={detailsDisabled} className="journal-extra-marks" onClick={details} title={'Nazorat va boshqa baholar: ' + extras.map(m => m.status === 'SCORED' ? m.score : m.status === 'NOT_SUBMITTED' ? 'T' : '·').join(' / ')} aria-label={label + ', yana ' + extras.length + ' ta baho: tafsilotlar'}>+{extras.length}</button>}
+        {!compact && <button type="button" className="journal-cell-details" disabled={detailsDisabled} onClick={details} aria-label={label + ', tafsilotlar'} title="Mavzu, nazorat ishi, izoh va tarix"><Ellipsis size={12}/></button>}
     </div>;
 }
