@@ -237,6 +237,8 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         const f = fixture, body = { sourceId: f.source.id, date: f.d, studentId: f.students[0].id, score: 0, version: -1 };
         const created = await f.teacherAgent.send('/journal/marks/quick', 'POST', body);
         expect(created.status, JSON.stringify(created.data)).toBe(201); expect(created.data.mark.score).toBe(0); expect(created.data.average).toMatchObject({ average: 0, count: 1 });
+        const createdGrid = await f.teacherAgent.send('/journal/grid?' + query());
+        expect(created.data.average).toEqual(createdGrid.data.averages.find((row: any) => row.studentId === f.students[0].id));
         let d = (await f.teacherAgent.send('/journal/lessons/' + created.data.lessonId)).data;
         expect(d.lesson.topic).toBe(''); expect(d.lesson.privateNote).toBe(''); expect(d.students[0].attendance).toBe('UNKNOWN');
         const full = { ...saveBody(d, f.students[0].id, 80), reason: 'Synthetic corrected grade and comment', attendance: [{ studentId: f.students[0].id, attendance: 'PRESENT', attendanceNote: 'Synthetic attendance' }] };
@@ -244,6 +246,8 @@ describe('electronic journal: real APIs, security and immutable history', () => 
         d = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
         const updated = await f.teacherAgent.send('/journal/marks/quick', 'POST', { ...body, score: 90, version: d.marks[0].version, assessmentId: d.assessments[0].id });
         expect(updated.status, JSON.stringify(updated.data)).toBe(201); expect(updated.data.average).toMatchObject({ average: 90, count: 1 });
+        const updatedGrid = await f.teacherAgent.send('/journal/grid?' + query());
+        expect(updated.data.average).toEqual(updatedGrid.data.averages.find((row: any) => row.studentId === f.students[0].id));
         const after = (await f.teacherAgent.send('/journal/lessons/' + d.lesson.id)).data;
         expect(after.lesson.topic).toBe(d.lesson.topic); expect(after.lesson.privateNote).toBe(d.lesson.privateNote); expect(after.marks[0].comment).toBe(d.marks[0].comment); expect(after.students[0].attendance).toBe('PRESENT');
         expect(await db.auditEvent.count({ where: { action: 'JOURNAL_SAVED', entityId: d.lesson.id } })).toBe(3);
