@@ -489,7 +489,8 @@
   gap: 7px;
   margin-bottom: 10px;
 }
-.studio .modal {
+/* Modal is shared with Security Studio, outside the bulletin .studio wrapper. */
+.modal {
   border: 0;
   border-radius: 22px;
   background: #fff;
@@ -928,7 +929,7 @@
   .modalHeader h2 {
     font-size: 20px;
   }
-  .studio .modal {
+  .modal {
     width: calc(100vw - 20px);
     padding: 22px 16px;
     border-radius: 16px;
