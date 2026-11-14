@@ -187,12 +187,33 @@ export class StaffHubController {
   ) {
     return this.service.access(r, id);
   }
+  @Director()
   @Post(":id/reset") reset(
     @Req() r: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
     @Body() b: D.StaffProof,
   ) {
     return this.service.reset(r, id, b);
+  }
+  @Director()
+  @Get("password-resets/:id/pdf") async resetCard(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ) {
+    file(
+      res,
+      await this.service.packageFile(r, id, "PDF", true),
+      "application/pdf",
+      "xodim-kirish-kartasi.pdf",
+    );
+  }
+  @Director()
+  @Post("password-resets/:id/sms") resetSms(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.service.sendSms(r, id, true);
   }
   @Post(":id/role") role(
     @Req() r: AuthRequest,

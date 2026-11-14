@@ -48,6 +48,7 @@ type Card = {
   password: string;
 };
 type Payload = {
+  purpose?: "PASSWORD_RESET";
   fingerprint: string;
   cards: Card[];
   skipped: number;
@@ -640,7 +641,9 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           encrypted: encrypt(JSON.stringify(payload)),
           count: payload.cards.length,
           createdAt,
-          expiresAt: new Date(createdAt.getTime() + 86400000),
+          expiresAt: new Date(
+            createdAt.getTime() + (payload.purpose === "PASSWORD_RESET" ? 600000 : 86400000),
+          ),
         },
       });
     await this.record(tx, r, "STAFF_PACKAGE_CREATED", row.id, {
@@ -650,7 +653,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
     return row;
   }
-  async readPackage(tx: Tx, r: AuthRequest, id: string) {
+  async readPackage(tx: Tx, r: AuthRequest, id: string, resetOnly = false) {
     const row = await tx.staffCredentialPackage.findFirst({
       where: { id, schoolId: r.actor.schoolId, ownerId: r.actor.id },
     });
@@ -664,6 +667,11 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         410,
       );
     const data = JSON.parse(decrypt(row.encrypted)) as Payload;
+    if (
+      resetOnly &&
+      (row.kind !== "CREDENTIALS" || data.purpose !== "PASSWORD_RESET")
+    )
+      throw new NotFoundException();
     if (row.kind === "CREDENTIALS") {
       const users = await tx.user.findMany({
         where: {
@@ -819,9 +827,9 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       website: config.origin,
     };
   }
-  async packageFile(r: AuthRequest, id: string, format: string) {
+  async packageFile(r: AuthRequest, id: string, format: string, resetOnly = false) {
     const result = await this.transaction(r, async (tx) => {
-      const { data } = await this.readPackage(tx, r, id);
+      const { data } = await this.readPackage(tx, r, id, resetOnly);
       if (!data.cards.length)
         throw new SettingsError(
           "Bu paketdagi parollar almashtirilgan yoki hisoblar bloklangan.",
@@ -884,6 +892,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     );
   }
   async reset(r: AuthRequest, profileId: string, b: D.StaffProof) {
+    if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
     return this.users.hashWork(r, async () => {
       const current = await this.transaction(
         r,
@@ -941,6 +950,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
               where: { staffId: profileId },
             }),
             row = await this.package(tx, r, b.requestKey, {
+              purpose: "PASSWORD_RESET",
               fingerprint: canonical({ profileId, version: b.version }),
               skipped: 0,
               cards: [
@@ -958,7 +968,13 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
                 },
               ],
             });
-          return { id: row.id, count: 1 };
+          return {
+            id: row.id,
+            login: p.user.login,
+            password: secret,
+            expiresAt: row.expiresAt,
+            smsReady: this.sms.ready() && !!p.phone,
+          };
         },
         current.userId!,
       );
@@ -1955,11 +1971,11 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     });
     return this.sendSms(r, row.id);
   }
-  async sendSms(r: AuthRequest, id: string) {
+  async sendSms(r: AuthRequest, id: string, resetOnly = false) {
     if (!this.sms.ready())
       throw new SettingsError("SMS provayderi sozlanmagan.", 409);
     const claimed = await this.transaction(r, async (tx) => {
-      const { row, data } = await this.readPackage(tx, r, id),
+      const { row, data } = await this.readPackage(tx, r, id, resetOnly),
         previous = row.smsState as Record<string, string>;
       if (Object.keys(previous).length) return { done: true, row, data };
       const states = Object.fromEntries(
@@ -2023,7 +2039,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
         .transaction(
           r,
           async (tx) => {
-            const { data } = await this.readPackage(tx, r, id);
+            const { data } = await this.readPackage(tx, r, id, resetOnly);
             const p = await tx.staffProfile.findFirst({
               where: {
                 schoolId: r.actor.schoolId,
@@ -2061,7 +2077,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       ).state;
     }
     await this.transaction(r, async (tx) => {
-      const { row } = await this.readPackage(tx, r, id);
+      const { row } = await this.readPackage(tx, r, id, resetOnly);
       await tx.staffCredentialPackage.update({
         where: { id: row.id },
         data: { smsState: states },

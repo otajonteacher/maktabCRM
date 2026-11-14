@@ -529,6 +529,9 @@
   letter-spacing: 2px;
   word-break: break-all;
 }
+.root .password small {
+  color: #d4dff2;
+}
 .downloadCard {
   display: flex;
   align-items: center;

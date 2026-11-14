@@ -163,7 +163,7 @@ export async function enforceSecurity(
       sessionId: r.sessionId,
     });
   if (
-    /^\/(?:staff-access(?:\/|$)|users\/[a-f0-9-]+\/password$|staff\/hub\/(?:accounts(?:\/|$)|packages(?:\/|$)|[a-f0-9-]+\/(?:reset|role)$)|staff\/office\/accounts\/bulk$)/.test(
+    /^\/(?:staff-access(?:\/|$)|users\/[a-f0-9-]+\/password$|staff\/hub\/(?:accounts(?:\/|$)|packages(?:\/|$)|[a-f0-9-]+\/role$)|staff\/office\/accounts\/bulk$)/.test(
       path,
     )
   )
