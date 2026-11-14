@@ -47,3 +47,7 @@ Muvaffaqiyatsiz kirishlar va ko‘p maxfiy karta ochilishi haqiqiy auditdan aniq
 `npm run build` va `npm run typecheck` API hamda web qismini tekshiradi. `npm test` barcha funksional/xavfsizlik sinovlari va to‘rtta alohida hajm sinovini ketma-ket bajaradi; yakunda har bir topilgan test aynan bir marta muvaffaqiyatli o‘tganini tekshiradi. `TEST_DATABASE_URL` va `TEST_MIGRATION_DATABASE_URL` bir xil ajratilgan mahalliy `maktabcrm_test` bazasiga, mos ravishda cheklangan ilova va migratsiya rollariga tegishli bo‘lishi kerak. Sinovlar sxemani qayta yaratadi; maktab bazasi manzili bilan ishga tushirilmaydi.
 
 `tests/security-studio.test.ts` haqiqiy HTTP, parol/TOTP, sessiya, CSRF va cheklangan DB rollari bilan yangi xavfsizlik oqimlarini tekshiradi. Eski domen sinovlaridagi yaqinda tasdiqlangan sessiya yordamchisi production himoyalarini o‘zgartirmaydi. Brauzer tekshiruvlari faqat alohida sun’iy namuna bazasida bajariladi.
+
+### Sessiyani yopishdagi vaqtinchalik rejalar — 2026-11-10
+
+`202611100001_session_preview_cleanup` migratsiyasi eski sessiyaga bog‘langan `LevelGroupPreview` uchun `ON DELETE CASCADE` o‘rnatadi. Sessiyalar limiti, chiqish yoki hisobni bloklash vaqtinchalik reja tufayli xatoga tushmaydi. Faqat sessiyaga tegishli vaqtinchalik reja olib tashlanadi; yaratilgan guruhlar va o‘zgarmas audit yozuvlari saqlanadi. Autentifikator tekshiruvi, kodni qayta ishlatish taqiqi va ikki sessiya chegarasi o‘zgarmaydi.

@@ -560,6 +560,52 @@
 .loginCard .primary {
   width: 100%;
 }
+.root .loginCard .remember {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0 4px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.root .loginCard .remember input[type="checkbox"] {
+  display: inline-block;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: var(--button-color, #172540);
+}
+.root .loginCard .remember span {
+  display: grid;
+  gap: 3px;
+}
+.root .loginCard .loginSubmit {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 8px;
+  background: var(--button-color, #172540);
+  border-color: var(--button-color, #172540);
+  color: var(--button-ink, #ffffff);
+  font-weight: 600;
+}
+.root .loginCard .loginSubmit:hover:not(:disabled) {
+  background: var(--button-color, #172540);
+  filter: brightness(0.95);
+}
+.root .loginCard .loginSubmit:disabled {
+  background: #e9edf4;
+  border-color: #dce4f0;
+  color: #62718a;
+  opacity: 1;
+}
+.root .loginCard .loginError {
+  color: #b52c27;
+  text-align: left;
+  line-height: 1.5;
+}
 .fileDrop {
   border: 1px dashed #bdcee8;
   border-radius: 8px;
@@ -750,20 +796,7 @@
   width: 100%;
   font: inherit;
 }
-.root .loginCard .remember-device {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.root .loginCard .remember-device input {
-  width: auto;
-}
-.root .loginCard button[type="submit"] {
-  background: #ffa500;
-  color: #142742;
-}
-
-.split > div,
+.root .split > div,
 .split > aside {
   min-width: 0;
 }
