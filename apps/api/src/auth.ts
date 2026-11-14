@@ -176,7 +176,22 @@ export class AuthController {
   @Post('mfa') @Public()
   mfa(@Body() body: MfaBody, @Req() req: Request, @Res({passthrough: true}) res: Response) {return this.auth.mfa(body, req, res);}
   @Get('me') @Authenticated() @PasswordSetup()
-  async me(@Req() req: AuthRequest) {const u=await this.db.user.findUniqueOrThrow({where:{id:req.actor.id},select:{mustChangePassword:true}});return {securityRole:(await loginSecurityPolicy(this.db,req.actor.id)).role,id: req.actor.id, name: req.actor.name, login: req.actor.login, role: req.actor.role,mustChangePassword:req.actor.role==='PARENT'?false:u.mustChangePassword};}
+  async me(@Req() req: AuthRequest) {
+    const u = await this.db.user.findUniqueOrThrow({
+      where: { id: req.actor.id },
+      select: { mustChangePassword: true, totpEncrypted: true },
+    });
+    const policy = await loginSecurityPolicy(this.db, req.actor.id);
+    return {
+      securityRole: policy.role,
+      id: req.actor.id,
+      name: req.actor.name,
+      login: req.actor.login,
+      role: req.actor.role,
+      mustChangePassword: req.actor.role === 'PARENT' ? false : u.mustChangePassword,
+      passwordMfaRequired: policy.mfa || !!u.totpEncrypted,
+    };
+  }
   @Post('logout') @Authenticated() @PasswordSetup()
   async logout(@Req() req: AuthRequest, @Res({passthrough: true}) res: Response) {
     await this.db.$transaction(async tx => {await tx.session.deleteMany({where: {id: req.sessionId, userId: req.actor.id}}); await audit(tx, {actorId: req.actor.id, actorName: req.actor.name, actorRole: req.actor.role, action: 'LOGOUT', entityId: req.actor.id});});

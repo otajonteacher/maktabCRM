@@ -24,6 +24,7 @@ import {
   Profile,
   Extra,
   Access,
+  PasswordReset,
   fullName,
   roleNames,
   shortDate,
@@ -32,6 +33,7 @@ import {
   post,
 } from "@/lib/staff-hub";
 import { HubDialog, ProofAction, SecurityAction } from "./staff-hub-dialogs";
+import { StaffPasswordReset } from "./staff-password-reset";
 import s from "./staff-hub.module.css";
 const tabs = [
   "Umumiy",
@@ -121,6 +123,7 @@ export function StaffProfileView({
     [error, setError] = useState(""),
     [editing, setEditing] = useState(false),
     [action, setAction] = useState<ProofAction | null>(null),
+    [reset, setReset] = useState<PasswordReset | null>(null),
     [access, setAccess] = useState<Access | null>(null),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
@@ -130,6 +133,17 @@ export function StaffProfileView({
   const input = useRef<HTMLInputElement>(null),
     held = useRef(false);
   const refresh = () => setRevision((v) => v + 1);
+  useEffect(() => {
+    if (tab !== 5) setReset(null);
+  }, [tab]);
+  useEffect(() => {
+    if (!reset) return;
+    const timer = setTimeout(
+      () => setReset(null),
+      Math.max(0, new Date(reset.expiresAt).getTime() - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [reset]);
   useEffect(() => {
     const c = new AbortController();
     setError("");
@@ -151,8 +165,9 @@ export function StaffProfileView({
       });
     return () => c.abort();
   }, [tab, id, revision]);
-  function afterAction() {
+  function afterAction(result?: PasswordReset) {
     setAction(null);
+    setReset(result ?? null);
     refresh();
   }
   async function uploadDoc(e: FormEvent) {
@@ -969,6 +984,13 @@ export function StaffProfileView({
               </Section>
             </div>
             <aside className={s.stack}>
+              {reset && (
+                <StaffPasswordReset
+                  key={reset.id}
+                  result={reset}
+                  onClose={() => setReset(null)}
+                />
+              )}
               <section className={s.warning}>
                 <h2>Xavfsizlik</h2>
                 <p>
@@ -977,8 +999,9 @@ export function StaffProfileView({
                   Huquqlar bo‘limida boshqariladi.
                 </p>
                 <p>
-                  Parolni xodimning o‘zi 24 soatlik, bir martalik shaxsiy taklif
-                  havolasi orqali belgilaydi.
+                  Parolni tiklash vaqtinchalik parol yaratadi. Eski parol va
+                  sessiyalar bekor qilinadi. Xodim birinchi kirishda yangi
+                  parol o‘rnatadi; autentifikator himoyasi saqlanadi.
                 </p>
               </section>
             </aside>

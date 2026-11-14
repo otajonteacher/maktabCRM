@@ -1,5 +1,12 @@
 import { StaffDirectoryRow } from "./staff-directory";
 export const hub = "/staff/hub";
+export type PasswordReset = {
+  id: string;
+  login: string;
+  password: string;
+  expiresAt: string;
+  smsReady: boolean;
+};
 export const accountNames: Record<string, string> = {
   ACTIVE: "Faol",
   NONE: "Yo‘q",

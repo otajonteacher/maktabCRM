@@ -49,6 +49,9 @@ export class SmsDispatcher implements OnModuleInit,OnModuleDestroy {
   // No retry from SENDING/UNKNOWN: a crash after provider acceptance must never
   // send twice. Recording an already attempted result does not authorize a send.
   await this.db.$transaction(async tx=>{
+   // Match claim/domain lock order. Audit also needs this actor FK lock;
+   // taking School first can deadlock a claim that already holds User.
+   await tx.$queryRaw`SELECT id FROM "User" WHERE id=${job.r.actor.id}::uuid FOR KEY SHARE`;
    await tx.$queryRaw`SELECT id FROM "School" WHERE id=${job.r.actor.schoolId} FOR UPDATE`;
    const changed=await tx.communicationRecipient.updateMany({where:{id:job.recipient.id,schoolId:job.r.actor.schoolId,smsState:'SENDING'},data:{smsState:result.state,providerId:result.id||null,...(result.state==='ACCEPTED'?{acceptedAt:new Date()}:{})}});
    if(changed.count)await this.core.record(tx,job.r,'COMMUNICATION_SMS_RESULT',job.recipient.communicationId,{recipientId:job.recipient.id,state:result.state});

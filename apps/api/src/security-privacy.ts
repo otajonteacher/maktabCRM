@@ -168,7 +168,7 @@ export class SecurityPrivacy implements NestInterceptor {
               roleKey = access.roleId ?? access.key;
             await tx.$executeRaw`INSERT INTO "SecurityUsage" ("schoolId","roleKey",module,action,"lastUsedAt") VALUES (${r.actor.schoolId},${roleKey},${module},${action},${new Date()}) ON CONFLICT ("schoolId","roleKey",module,action) DO UPDATE SET "lastUsedAt"=EXCLUDED."lastUsedAt",count="SecurityUsage".count+1`;
           }
-          return privateProjection(
+          const projected = privateProjection(
             data,
             requestModule(r.path.replace(/^\/api/, "")) === "parents"
               ? { ...fields, __phoneKind: "guardian" }
@@ -176,6 +176,16 @@ export class SecurityPrivacy implements NestInterceptor {
                 ? { ...fields, __phoneKind: "staff" }
                 : fields,
           );
+          // Only this freshly issued reset response may reveal its temporary
+          // password. Profile reads, lists, audit and every other secret stay filtered.
+          if (
+            r.method === "POST" &&
+            r.actor.role === "DIRECTOR" &&
+            /^\/api\/staff\/hub\/[a-f0-9-]{36}\/reset$/.test(r.path) &&
+            typeof data?.password === "string"
+          )
+            return { ...projected, password: data.password };
+          return projected;
         });
       }),
     );

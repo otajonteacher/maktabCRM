@@ -10,7 +10,7 @@ import {
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
 import { InviteDialog } from "./security-users";
-import { hub, errorMessage, post, roleNames } from "@/lib/staff-hub";
+import { hub, errorMessage, post, roleNames, PasswordReset } from "@/lib/staff-hub";
 import s from "./staff-hub.module.css";
 export function HubDialog({
   title,
@@ -98,7 +98,7 @@ function LegacySecurityAction({
 }: {
   action: ProofAction;
   onClose: () => void;
-  onDone: (packageId?: string) => void;
+  onDone: (result?: PasswordReset) => void;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -132,7 +132,7 @@ function LegacySecurityAction({
               (action.sessionId ? action.sessionId + "/" : "") +
               "revoke"
             : "/" + action.kind,
-        result = await api<{ id?: string }>(
+        result = await api<PasswordReset>(
           hub + "/" + action.id + path,
           post({
             version: action.version,
@@ -145,7 +145,7 @@ function LegacySecurityAction({
         );
       setPassword("");
       setCode("");
-      onDone(action.kind === "reset" ? result.id : undefined);
+      onDone(action.kind === "reset" ? result : undefined);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -340,15 +340,7 @@ export function StaffSms({
 export function SecurityAction(
   props: Parameters<typeof LegacySecurityAction>[0],
 ) {
-  const { action, onClose, onDone } = props;
-  if (action.kind === "reset")
-    return (
-      <InviteDialog
-        profileId={action.id}
-        onClose={onClose}
-        onChanged={() => onDone()}
-      />
-    );
+  const { action, onClose } = props;
   if (action.kind === "role")
     return (
       <HubDialog title="Rol va huquqlar" onClose={onClose}>
