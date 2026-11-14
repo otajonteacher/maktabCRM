@@ -122,6 +122,52 @@ describe('community: messaging, audience isolation and immutable evidence',()=>{
 describe('community: SMS outbox and budgets without real messages',()=>{
  const pump=()=>app.get(require('../apps/api/dist/sms-dispatcher').SmsDispatcher).once();
  function provider(){const {SmsProvider}=require('../apps/api/dist/sms-provider');const sms=app.get(SmsProvider);vi.spyOn(sms,'ready').mockReturnValue(true);return sms}
+  it('records a completed SMS while another claim holds the sender lock', async () => {
+    const f = fixture, sms = provider();
+    await fixtures.staffProfile.update({ where: { id: f.teacher.id }, data: { phone: '+998900000009' } });
+    await post('/community/sms-budget', { month: month(), limit: 100, version: 0, reason });
+    const c = await published(draft({ kind: 'MESSAGE', pinned: false, channel: 'SMS' }));
+    await post('/community/communications/' + c.id + '/send-sms', {});
+    const blocker = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+    await blocker.connect();
+    let work: Promise<any> | undefined;
+    try {
+      const { rows: [owner] } = await blocker.query('SELECT pg_backend_pid() AS pid');
+      const send = vi.spyOn(sms, 'send').mockImplementation(async () => {
+        await blocker.query('BEGIN');
+        await blocker.query("SET LOCAL lock_timeout = '4s'");
+        await blocker.query('SELECT id FROM "User" WHERE id=$1::uuid FOR UPDATE', [f.users.DIRECTOR.id]);
+        return { state: 'ACCEPTED', id: 'synthetic-lock-order-result' };
+      });
+      // A second claim takes User first. Wait until result recording is blocked
+      // on that same actor, then request School in the normal claim order.
+      work = pump().then((value: any) => ({ value }), (error: unknown) => ({ error }));
+      let blocked = false;
+      for (let n = 0; n < 200; n++) {
+        const { rows } = await migration.query('SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))', [owner.pid]);
+        if (rows.length) { blocked = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      await blocker.query('SELECT id FROM "School" WHERE id=$1 FOR UPDATE', ['school']);
+      await blocker.query('COMMIT');
+      const completed = await work;
+      expect(completed.error).toBeUndefined();
+      expect(completed.value.state).toBe('ACCEPTED');
+      expect(send).toHaveBeenCalledTimes(1);
+      const recipient = await fixtures.communicationRecipient.findFirst({ where: { communicationId: c.id, phoneHash: { not: null } } });
+      expect(recipient.smsState).toBe('ACCEPTED');
+      expect(await fixtures.auditEvent.count({ where: { action: 'COMMUNICATION_SMS_RESULT', entityId: c.id } })).toBe(1);
+      const reserved = (await fixtures.smsBudget.findFirst()).reserved;
+      await pump();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect((await fixtures.smsBudget.findFirst()).reserved).toBe(reserved);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => {});
+      if (work) await work;
+      await blocker.end();
+    }
+  });
  it('blocks missing provider, then reserves unique phones and prevents duplicate concurrent sends',async()=>{const f=fixture;await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{phone:'+998900000001'}});const b=draft({kind:'MESSAGE',pinned:false,channel:'BOTH'}),c=await post('/community/communications',b);expect((await f.a.send('/community/communications/'+c.id+'/publish','POST',{version:0,reason})).status).toBe(503);const sms=provider(),send=vi.spyOn(sms,'send').mockResolvedValue({state:'ACCEPTED',id:'synthetic-request-id'});await post('/community/sms-budget',{month:month(),limit:100,version:0,reason});await post('/community/communications/'+c.id+'/publish',{version:0,reason});const rs=await Promise.all([f.a.send('/community/communications/'+c.id+'/send-sms','POST',{}),f.a.send('/community/communications/'+c.id+'/send-sms','POST',{})]);expect(rs.map(x=>x.status)).toEqual([201,201]);await Promise.all([pump(),pump()]);expect(send).toHaveBeenCalledTimes(1);expect(await fixtures.auditEvent.count({where:{action:'COMMUNICATION_SMS_STARTED',entityId:c.id}})).toBe(1);const row=await fixtures.communicationRecipient.findFirst({where:{communicationId:c.id,phoneHash:{not:null}}});expect(row.smsState).toBe('ACCEPTED');expect(row.phoneEncrypted).not.toContain('998900000001');expect((await f.a.send('/community/communications')).data.items[0]).not.toHaveProperty('phoneEncrypted');const budget=await fixtures.smsBudget.findFirst();expect(budget.reserved).toBeGreaterThan(0);vi.spyOn(sms,'statuses').mockResolvedValue([{id:'synthetic-request-id',state:'DELIVERED',phone:'998900000001'}]);await post('/community/communications/'+c.id+'/sms-status',{});expect((await fixtures.communicationRecipient.findUnique({where:{id:row.id}})).smsState).toBe('DELIVERED')});
  it('never retries ambiguous sends and does not release already reserved quota',async()=>{const f=fixture,sms=provider(),send=vi.spyOn(sms,'send').mockResolvedValue({state:'UNKNOWN'});await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{phone:'+998900000002'}});await post('/community/sms-budget',{month:month(),limit:10,version:0,reason});const c=await published(draft({kind:'MESSAGE',pinned:false,channel:'SMS'}));await post('/community/communications/'+c.id+'/send-sms',{});await pump();await post('/community/communications/'+c.id+'/send-sms',{});await pump();expect(send).toHaveBeenCalledTimes(1);expect((await fixtures.communicationRecipient.findFirst({where:{communicationId:c.id,phoneHash:{not:null}}})).smsState).toBe('UNKNOWN');const budget=await fixtures.smsBudget.findFirst();expect((await f.a.send('/community/sms-budget','POST',{month:month(),limit:0,version:budget.version,reason})).status).toBe(400)});
  it('skips revoked/changed contacts after publication and fails insufficient quota atomically',async()=>{const f=fixture,sms=provider(),send=vi.spyOn(sms,'send').mockResolvedValue({state:'ACCEPTED',id:'not-used'});await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{phone:'+998900000003'}});const c=await post('/community/communications',draft({kind:'MESSAGE',pinned:false,channel:'SMS'}));expect((await f.a.send('/community/communications/'+c.id+'/publish','POST',{version:0,reason})).status).toBe(400);expect((await fixtures.communication.findUnique({where:{id:c.id}})).status).toBe('DRAFT');expect((await fixtures.communicationRecipient.findFirst({where:{communicationId:c.id,phoneHash:{not:null}}})).smsState).toBe('NONE');await post('/community/sms-budget',{month:month(),limit:10,version:0,reason});await post('/community/communications/'+c.id+'/publish',{version:0,reason});await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{phone:'+998900000004'}});await post('/community/communications/'+c.id+'/send-sms',{});expect((await pump()).state).toBe('SKIPPED');expect(send).not.toHaveBeenCalled()});
