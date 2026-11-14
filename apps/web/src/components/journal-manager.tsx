@@ -124,9 +124,7 @@ function ElectronicJournal() {
     } | null>(null),
     [score, setScore] = useState(""),
     [reason, setReason] = useState(""),
-    [legacy, setLegacy] = useState(false),
-    [visibleRows, setVisibleRows] = useState(10),
-    [visibleClassRows, setVisibleClassRows] = useState(12);
+    [legacy, setLegacy] = useState(false);
   const [, renderQuick] = useState(0), [quickReason, setQuickReason] = useState("");
   const [quick] = useState(() => new QuickGrades(
     async body => {
@@ -192,10 +190,6 @@ function ElectronicJournal() {
     months = activeTerm ? journalMonths(activeTerm) : [],
     selectedMonth = months.includes(month) ? month : months.includes(today().slice(0, 7)) ? today().slice(0, 7) : months.at(-1) || "",
     range = activeTerm ? journalMonthRange(activeTerm, selectedMonth) : null;
-  useEffect(() => {
-    setVisibleRows(10);
-    setVisibleClassRows(12);
-  }, [year, term, scope, classId, readonlySubject, selectedMonth]);
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
@@ -798,7 +792,7 @@ function ElectronicJournal() {
             </div>
             {!readonlySubject && (
               <p className={s.muted}>
-                Bahoni katakka yozing. Enter yoki boshqa katakka o‘tganda avtomatik saqlanadi.
+                Bahoni katakka yozing. Enter, Tab yoki strelkalar bilan kataklar orasida yuring. Baho avtomatik saqlanadi.
               </p>
             )}
             <div
@@ -882,12 +876,12 @@ function ElectronicJournal() {
                   </tr>
                 </thead>
                 <tbody>
-                  {grid.students.map((p, index) => {
+                  {grid.students.map((p) => {
                     const result = grid.averages.find(
                       (x) => x.studentId === p.id,
                     );
                     return (
-                      <tr key={p.id} className={index >= visibleRows ? s.screenHidden : undefined}>
+                      <tr key={p.id}>
                         <td>
                           <strong>{journalName(p)}</strong>
                         </td>
@@ -993,7 +987,7 @@ function ElectronicJournal() {
               </table>
             </div>
             <p className={s.more}>
-              {visibleRows < grid.students.length ? <button className={s.moreButton} onClick={() => setVisibleRows(grid.students.length)}>⋮ yana {grid.students.length - visibleRows} o‘quvchi</button> : `${grid.students.length} o‘quvchi`}
+              {grid.students.length} o‘quvchi
               {" · "}{monthNames[Number(selectedMonth.slice(5, 7)) - 1]}ning barcha sanalari · {columns.length} ta dars{readonlySubject ? " · Faqat ko‘rish" : ""}
             </p>
             {!columns.length && (
@@ -1174,7 +1168,7 @@ function ElectronicJournal() {
                 </thead>
                 <tbody>
                   {sheet.students.map((p, i) => (
-                    <tr key={p.id} className={i >= visibleClassRows ? s.screenHidden : undefined}>
+                    <tr key={p.id}>
                       <td>{i + 1}</td>
                       <td>
                         <strong>{journalName(p)}</strong>
@@ -1229,7 +1223,7 @@ function ElectronicJournal() {
               </table>
             </div>
             <p className={s.more}>
-              {visibleClassRows < sheet.students.length ? <button className={s.moreButton} onClick={() => setVisibleClassRows(sheet.students.length)}>⋮ yana {sheet.students.length - visibleClassRows} o‘quvchi</button> : `${sheet.students.length} o‘quvchi`}
+              {sheet.students.length} o‘quvchi
               {" · "}{sheet.term.name}
             </p>
           </section>
