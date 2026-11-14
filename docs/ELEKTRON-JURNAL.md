@@ -10,7 +10,9 @@ A/S holati davomatdan ko‘rinadi. Standart siyosatda kelmagan o‘quvchiga ball
 
 ### Kunlik bahoni katakda kiritish — 2026-11-14
 
-Asosiy fan jurnalida kunlik ball katakning o‘zida yoziladi. Bir bosish kiritish maydonini tanlaydi; Enter shu ustundagi keyingi ko‘rinadigan o‘quvchiga, Tab keyingi ochiq katakka o‘tkazadi. Ball Enter, Tab, katakdan chiqish yoki yozishdagi qisqa tanaffusdan keyin avtomatik saqlanadi. Odatdagi ochiq muddatdagi kunlik baho va raqamli tuzatish uchun modal yoki izoh so‘ralmaydi. Haqiqiy 0 va 100 qabul qilinadi; bo‘sh katak bilan mavjud baho o‘chirib yuborilmaydi.
+Asosiy fan jurnalida kunlik ball katakning o‘zida yoziladi. Bir bosish kiritish maydonini tanlaydi; Enter shu ustundagi keyingi o‘quvchiga, Tab keyingi ochiq katakka o‘tkazadi. ↑/↓ shu dars ustunida, ←/→ shu o‘quvchi qatorida eng yaqin ochiq baho katagiga o‘tkazadi; yopiq, kelgusi va A/S kataklari o‘tkazib yuboriladi. Qator yoki ustun chetida strelka boshqa qatorga o‘ramaydi. Ball Enter, Tab, strelka, katakdan chiqish yoki yozishdagi qisqa tanaffusdan keyin avtomatik saqlanadi. Odatdagi ochiq muddatdagi kunlik baho va raqamli tuzatish uchun modal yoki izoh so‘ralmaydi. Haqiqiy 0 va 100 qabul qilinadi; bo‘sh katak bilan mavjud baho o‘chirib yuborilmaydi.
+
+Fan va sinf jurnallarida server ruxsat bergan barcha o‘quvchilar darhol ko‘rinadi. Ro‘yxatni ochish uchun qo‘shimcha tugma bosilmaydi; uzun jadvalda sahifani pastga aylantirish mumkin.
 
 Server tasdig‘igacha saqlanmagan holat ko‘rsatiladi. Xato yoki versiya to‘qnashuvida kiritilgan qiymat katakda qoladi; qayta saqlash yoki o‘zgarishni qaytarish aniq tanlanadi. Qamrov, dars egasi, muddat, davomat, yopiq chorak va imtihon cheklovlari serverda tekshiriladi. Istisno tuzatishda server sabab talab qilsa, sabab jadval ustidagi oddiy shaklda kiritiladi. Joriy baholar, komponentlar va hisoblangan natija faqat server qaytargan qiymatlardan yangilanadi.
 
@@ -64,7 +66,7 @@ Xato bergan CI bloki 80 ta, keyingi blok 93 ta va to‘rtta hajm sinovi — jami
 
 Fan jurnali, sinf jurnali va baholash siyosatining shriftlari, kataklari, kartalari, oralig‘i va boshqaruvlari namunalarga yaqinlashtirildi. Uslublar faqat elektron jurnal modulida saqlanadi; direktor bosh sahifasi, umumiy dashboard va global CSS o‘zgartirilmadi.
 
-Bitta bosish bahoni va pastdagi ma’lumotlarni tanlaydi; ikki marta bosish, Enter/F2 yoki “Bahoni tahrirlash” tanlangan bahoni tahrirlaydi. A/S katagi tanlanganda ball ko‘rsatilmaydi va baho kiritish yopiq. Fan jurnalida dastlab 10, sinf jurnalida 12 o‘quvchi ko‘rinadi; “yana … o‘quvchi” qolganlarini ochadi. Chop etishda yashirilgan qatorlar ham chiqadi, Excel eksportining to‘liq ruxsatli ro‘yxati o‘zgarmaydi. Sinf kartasida hali baholanmagan fanlar nomi ham ko‘rsatiladi.
+Kunlik baholar yuqoridagi katakda kiritish tartibi bilan ishlaydi. Boshqa baholash turlarida ikki marta bosish, Enter/F2 yoki “Bahoni tahrirlash” tanlangan bahoni tahrirlaydi. A/S katagi tanlanganda ball ko‘rsatilmaydi va baho kiritish yopiq. Fan va sinf jurnallarida barcha ruxsatli o‘quvchilar ko‘rinadi; chop etish va Excel eksportining to‘liq ruxsatli ro‘yxati saqlanadi. Sinf kartasida hali baholanmagan fanlar nomi ham ko‘rsatiladi.
 
 Baholash siyosatida davr tanlovi ixcham ochiluvchi blokka joylandi; tanlangan yil va chorak doim ko‘rinadi. Rangli 40/35/25 chizig‘i vaznlarni sozlashni ochadi. Formula o‘zbekcha o‘nlik vergul bilan ko‘rsatiladi. Mavjud davr, sabab, 100% yig‘indi va serverdagi vakolat qoidalari saqlangan. Yangi migratsiya yoki paket qo‘shilmadi.
 

@@ -22,17 +22,23 @@ export function QuickGradeCell({ grid, pupil, column, controller, details, detai
             title={!column.quickEditable ? 'Bu darsni tez tahrirlash yopiq. Tafsilotlardan holatini ko‘ring.' : label + ' · 0–100'}
             onFocus={e => e.currentTarget.select()} onChange={e => controller.change(key, seed, e.target.value)} onBlur={() => void controller.flush(key)}
             onKeyDown={e => {
-                if (e.key !== 'Enter' && e.key !== 'Tab') return;
+                if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+                const vertical = e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+                const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+                if (!vertical && !horizontal && e.key !== 'Tab') return;
                 void controller.flush(key);
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')].filter(input => input.getClientRects().length > 0);
-                    const candidates = inputs.filter(x => x.dataset.quickColumn === column.key), at = candidates.indexOf(e.currentTarget), next = candidates[at + (e.shiftKey ? -1 : 1)];
-                    if (next) { if (controller.get(key, seed).phase === 'reason') onNavigate(next); next.focus(); next.select(); }
-                } else {
-                    const inputs = [...e.currentTarget.closest('.journal-board')!.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')].filter(input => input.getClientRects().length > 0);
-                    const at = inputs.indexOf(e.currentTarget), next = inputs[at + (e.shiftKey ? -1 : 1)];
-                    if (next) { e.preventDefault(); if (controller.get(key, seed).phase === 'reason') onNavigate(next); next.focus(); next.select(); }
+                const board = e.currentTarget.closest('.journal-board');
+                if (!board) return;
+                const inputs = [...board.querySelectorAll<HTMLInputElement>('input[data-quick-view="' + (mobile ? 'mobile' : 'desktop') + '"]:not(:disabled)')].filter(input => input.getClientRects().length > 0);
+                const candidates = vertical ? inputs.filter(input => input.dataset.quickColumn === column.key)
+                    : horizontal ? inputs.filter(input => input.dataset.quickRow === pupil.id) : inputs;
+                const backwards = e.key === 'ArrowUp' || e.key === 'ArrowLeft' || ((e.key === 'Enter' || e.key === 'Tab') && e.shiftKey);
+                const next = candidates[candidates.indexOf(e.currentTarget) + (backwards ? -1 : 1)];
+                if (e.key !== 'Tab' || next) e.preventDefault();
+                if (next) {
+                    if (controller.get(key, seed).phase === 'reason') onNavigate(next);
+                    next.focus(); next.select();
+                    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                 }
             }}/>
             <span className="journal-quick-status" role="status" aria-label={draft.phase === 'saving' ? 'Saqlanmoqda' : draft.phase === 'saved' ? 'Saqlandi' : draft.phase === 'error' ? 'Saqlanmadi' : undefined}>
