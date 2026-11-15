@@ -1174,6 +1174,7 @@ function PupilRow({
                 <button
                   key={status}
                   aria-label={`${name(p)}: ${labels[status]}`}
+                  title={status === "EXCUSED" ? p.excuse ? "Shu sana va dars uchun sababli yo‘qlik arizasi tasdiqlangan." : "Sababli belgilash uchun shu sana va darsga tegishli ariza tasdiqlanishi kerak." : labels[status]}
                   aria-pressed={row.status === status}
                   disabled={
                     !editable ||

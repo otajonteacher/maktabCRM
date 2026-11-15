@@ -14,6 +14,7 @@ import {
   MessageCircle,
   TrendingUp,
   Shield,
+  ShieldCheck,
   ChevronDown,
   Menu,
   X,
@@ -36,7 +37,7 @@ import { TeacherSubstitutions } from "./teacher-substitutions";
 import { Attendance } from "./attendance-workspace";
 import { TeacherExams } from "./teacher-exams";
 import { TeacherGroups } from "./teacher-groups";
-import { CommunityManager } from "./community-workspace";
+import { CommunityManager, InboxLink } from "./community-workspace";
 import { ReportsManager } from "./reports-manager";
 import { KpiResultsStudio } from "./kpi-studio-results";
 import { TeacherProfilePage } from "./teacher-profile";
@@ -147,9 +148,7 @@ function NavGroup({
   const selected = entry.children
       ? entry.children.some((c) => active(c.href, path))
       : active(entry.href, path),
-    [open, setOpen] = useState(
-      selected || entry.href === "/dashboard/schedule",
-    ),
+    [open, setOpen] = useState(selected || !!entry.children),
     Icon = entry.icon;
   useEffect(() => {
     if (selected) setOpen(true);
@@ -194,7 +193,7 @@ function NavGroup({
                 aria-current={chosen ? "page" : undefined}
                 className={chosen ? s.subActive : ""}
               >
-                · {c.label}
+                {c.label}
               </Link>
             );
           })}
@@ -442,8 +441,19 @@ export function TeacherWorkspace({
         />
       )}
       <div className={s.main}>
-        <header className={s.top}>
+        <header
+          className={s.top + " topbar director-topbar"}
+          style={
+            {
+              "--sidebar-bg": "var(--nav)",
+              "--sidebar-text": "var(--nav-ink)",
+              "--sidebar-active": "var(--teacher-brand)",
+              "--sidebar-line": "var(--nav-line)",
+            } as CSSProperties
+          }
+        >
           <button
+            className="menu-button"
             data-teacher-menu
             aria-label="Menyuni ochish"
             aria-controls="teacher-sidebar"
@@ -452,9 +462,28 @@ export function TeacherWorkspace({
           >
             <Menu size={18} />
           </button>
-          <span>{title}</span>
+          <span className={"muted " + s.schoolName}>
+            {brand?.name || brand?.shortName || "O‘qituvchi kabineti"}
+          </span>
+          <div className={s.topActions}>
+            <InboxLink />
+            <span className="secure-label">
+              <ShieldCheck size={16} />
+              Himoyalangan sessiya
+            </span>
+            <Link
+              href="/dashboard/profile"
+              className="avatar"
+              aria-label="Mening profilim"
+              title={name}
+            >
+              {Array.from(profile?.firstName || name)[0]?.toLocaleUpperCase(
+                "uz",
+              ) || "O‘"}
+            </Link>
+          </div>
         </header>
-        <main id="teacher-content" className={s.content}>
+        <main id="teacher-content" className={s.content} aria-label={title}>
           {error && (
             <p className={s.error} role="alert">
               {error}
