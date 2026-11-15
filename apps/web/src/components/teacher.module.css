@@ -76,10 +76,15 @@
   overflow-x: hidden;
   min-height: 0;
   overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--nav-line) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   flex: 1;
   padding: 4px 0;
+}
+.sidebar nav::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .sidebar nav section {
   margin: 14px 0;
@@ -101,7 +106,7 @@
   color: #edf2ff;
   text-align: left;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   border: 0;
   background: transparent;
   text-decoration: none;
@@ -1019,4 +1024,31 @@
 
 .top :global(.secure-label) {
   color: var(--nav-ink);
+}
+
+/* Match director menu typography; active links keep the school accent. */
+.navItem[aria-expanded] {
+  font-weight: 550;
+}
+.navItem[aria-current="page"] {
+  font-weight: 650;
+}
+.submenu a {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.sidebar nav h2 {
+  font-size: 9px;
+  letter-spacing: 1.15px;
+  line-height: 1.6;
+}
+.groupSelected {
+  background: transparent;
+}
+.submenu a[aria-current="page"],
+.submenu a[aria-current="page"]:hover {
+  background: var(--teacher-brand);
+  color: var(--teacher-active-ink);
+  font-weight: 650;
 }

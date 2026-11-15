@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { TeacherProfile, teacherDate, teacherPost } from "@/lib/teacher";
 import { actionNames, scopes } from "@/lib/security-studio";
@@ -34,7 +34,6 @@ export function TeacherProfilePage({
   profile: TeacherProfile | null;
 }) {
   const search = useSearchParams(),
-    router = useRouter(),
     tab = ["sessions", "activity"].includes(search.get("tab") || "")
       ? search.get("tab")!
       : "profile";
@@ -178,25 +177,6 @@ export function TeacherProfilePage({
           )
         }
       />
-      <nav className={p.tabs} aria-label="Profil bo‘limlari">
-        {[
-          ["profile", "Shaxsiy ma’lumotlar"],
-          ["sessions", "Sessiyalarim"],
-          ["activity", "Mening faoliyatim"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            aria-current={tab === id ? "page" : undefined}
-            onClick={() =>
-              router.push(
-                "/dashboard/profile" + (id === "profile" ? "" : "?tab=" + id),
-              )
-            }
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
       {error && (
         <p role="alert" className={p.error}>
           {error}
