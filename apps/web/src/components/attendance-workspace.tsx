@@ -1,4 +1,5 @@
 "use client";
+import {ReportsManager} from './reports-manager';
 import {DisciplineQuick} from "./discipline-quick";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -29,6 +30,7 @@ import s from "./attendance.module.css";
 import { StudentExcuses } from "./student-excuses";
 const tabs = [
   ["mark", "Belgilash"],
+  ["history", "Tarix"],
   ["school", "Maktab bo‘yicha"],
   ["month", "Oylik jurnal"],
   ["excuses", "Sababli yo‘qliklar"],
@@ -64,7 +66,7 @@ export function AttendanceWorkspace({ name: displayName }: { name: string }) {
     </div>
   );
 }
-export function Attendance() {
+export function Attendance({teacher=false}:{teacher?:boolean}={}) {
   const [meta, setMeta] = useState<AttendanceMeta | null>(null),
     [tab, setTab] = useState<Tab>("mark"),
     [date, setDate] = useState(""),
@@ -79,7 +81,8 @@ export function Attendance() {
     api<AttendanceMeta>("/attendance/meta", { ...post({}), signal: c.signal })
       .then((m) => {
         setMeta(m);
-        setDate(m.date);
+        const requestedDate = new URLSearchParams(window.location.search).get("date");
+        setDate(requestedDate && /^20\d{2}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : m.date);
         setMonth(m.date.slice(0, 7));
         setClass(m.classes[0]?.id ?? "");
       })
@@ -131,9 +134,9 @@ export function Attendance() {
   }
   const [addExcuse, setAddExcuse] = useState(0),
     [exportExcuse, setExportExcuse] = useState(0);
-  const active = tabs.find((t) => t[0] === tab)![1];
+  const active = teacher && tab === "mark" ? "Bugun" : tabs.find((t) => t[0] === tab)![1];
   return (
-    <section className={s.workspace}>
+    <section className={`${s.workspace} ${teacher ? s.teacher : ""}`}>
       <p className={s.breadcrumb}>Davomat › {active}</p>
       <div className={s.heading}>
         <h1>Davomat</h1>
@@ -198,8 +201,9 @@ export function Attendance() {
           .filter(
             ([id]) =>
               id === "mark" ||
+              (id === "history" && teacher) ||
               (id === "school" && meta?.access.manage) ||
-              (["month", "excuses"].includes(id) &&
+              (!teacher && ["month", "excuses"].includes(id) &&
                 (meta?.access.manage || !!meta?.access.homerooms.length)),
           )
           .map(([id, label]) => (
@@ -213,7 +217,7 @@ export function Attendance() {
                 setTab(id);
               }}
             >
-              {label}
+              {teacher && id === "mark" ? "Bugun" : label}
             </button>
           ))}
       </nav>
@@ -227,7 +231,7 @@ export function Attendance() {
           {notice}
         </p>
       )}
-      {!meta || !date ? (
+      {tab === "history" && teacher ? <>{!!meta?.access.homerooms.length && <div className={s.actions}><button className={s.secondary} onClick={()=>{if(mayNavigate())setTab('excuses')}}>Sababli yo‘qlik arizalari</button></div>}<ReportsManager teacher section="attendance"/></> : !meta || !date ? (
         <p role="status">Davomat yuklanmoqda…</p>
       ) : (
         <>
@@ -293,6 +297,7 @@ export function Attendance() {
               key={date}
               meta={meta}
               date={date}
+              teacher={teacher}
               revision={revision}
               notify={notify}
             />
@@ -343,11 +348,13 @@ export function Attendance() {
 function Marking({
   meta,
   date,
+  teacher = false,
   revision,
   notify,
 }: {
   meta: AttendanceMeta;
   date: string;
+  teacher?: boolean;
   revision: number;
   notify: (s: string) => void;
 }) {
@@ -358,7 +365,7 @@ function Marking({
     [source, setSource] = useState(""),
     [error, setError] = useState(""),
     [classFilter, setFilter] = useState(""),
-    [teacher, setTeacher] = useState(""),
+    [teacherFilter, setTeacher] = useState(""),
     [loading, setLoading] = useState(true),
     [localRev, setLocalRev] = useState(0);
   useEffect(() => {
@@ -421,7 +428,7 @@ function Marking({
   const teachers = [
       ...new Map(lessons.map((l) => [l.teacherId, l.teacher])).entries(),
     ],
-    filtered = lessons.filter((l) => !teacher || l.teacherId === teacher);
+    filtered = lessons.filter((l) => !teacherFilter || l.teacherId === teacherFilter);
   return (
     <>
       {error && (
@@ -442,7 +449,7 @@ function Marking({
             {meta.access.manage && (
               <select
                 aria-label="Dars o‘qituvchisi"
-                value={teacher}
+                value={teacherFilter}
                 onChange={(e) => {
                   if (!mayNavigate()) return;
                   setTeacher(e.target.value);
@@ -526,6 +533,7 @@ function Marking({
         <LessonEditor
           key={source + date}
           sourceId={source}
+          teacher={teacher}
           date={date}
           onSaved={() => setLocalRev((v) => v + 1)}
           notify={notify}
@@ -536,11 +544,13 @@ function Marking({
 }
 function LessonEditor({
   sourceId,
+  teacher = false,
   date,
   onSaved,
   notify,
 }: {
   sourceId: string;
+  teacher?: boolean;
   date: string;
   onSaved: () => void;
   notify: (s: string) => void;
@@ -796,8 +806,8 @@ function LessonEditor({
                     <th>№</th>
                     <th>O‘quvchi</th>
                     <th>Holat</th>
-                    <th>Izoh</th>
-                    <th>Kun holati</th>
+                    {!teacher && <th>Izoh</th>}
+                    <th>{teacher ? "Tez amal" : "Kun holati"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -808,6 +818,7 @@ function LessonEditor({
                       ["PRESENT", "LATE"].includes(p.firstStatus ?? "");
                     return (
                       <PupilRow
+                        teacher={teacher}
                         earlyReturn={() => setReturning(p)}
                         key={p.id}
                         pupil={p}
@@ -871,6 +882,7 @@ function LessonEditor({
                   {rows.length} / {detail.count} tanlangan
                 </Badge>
               </div>
+              {teacher && rows.length>0 && <div className={s.teacherDonut} role="img" aria-label={'Davomat '+Math.round((counts.PRESENT+counts.LATE)/rows.length*100)+' foiz'} style={{background:`conic-gradient(#70c8a0 0 ${counts.PRESENT/rows.length*100}%, #f3c15b ${counts.PRESENT/rows.length*100}% ${(counts.PRESENT+counts.LATE)/rows.length*100}%, #e57565 ${(counts.PRESENT+counts.LATE)/rows.length*100}% ${(counts.PRESENT+counts.LATE+counts.ABSENT)/rows.length*100}%, #9ab1e6 ${(counts.PRESENT+counts.LATE+counts.ABSENT)/rows.length*100}% 100%)`}}><span><strong>{Math.round((counts.PRESENT+counts.LATE)/rows.length*100)}%</strong><small>davomat</small></span></div>}
               <dl className={s.summary}>
                 {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
                   (status) => (
@@ -1042,6 +1054,7 @@ function LessonEditor({
   );
 }
 function PupilRow({
+  teacher = false,
   earlyReturn,
   lessonId,
   sourceId,
@@ -1055,6 +1068,7 @@ function PupilRow({
   expand,
   change,
 }: {
+  teacher?: boolean;
   earlyReturn: () => void;
   lessonId:string;
   sourceId:string;
@@ -1068,47 +1082,7 @@ function PupilRow({
   expand: () => void;
   change: (p: Partial<Edit>) => void;
 }) {
-  return (
-    <>
-      <tr className={skip ? s.skipRow : ""}>
-        <td>{number}</td>
-        <td>
-          <strong>{name(p)}</strong>{" "}
-          <small className={s.code}>{p.studentNo}</small>
-          <a className={s.code} href={"/dashboard/messages?"+new URLSearchParams({studentId:p.id,category:"ATTENDANCE"})}>Ota-onaga xabar</a>
-          <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>
-        </td>
-        <td>
-          <div className={s.statusButtons}>
-            {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
-              (status) => (
-                <button
-                  key={status}
-                  aria-label={`${name(p)}: ${labels[status]}`}
-                  aria-pressed={row.status === status}
-                  disabled={
-                    !editable ||
-                    (status === "EXCUSED" && !p.excuse) ||
-                    (!!p.excuse && !["EXCUSED", "PRESENT"].includes(status))
-                  }
-                  className={row.status === status ? s[status] : ""}
-                  onClick={() => {
-                    if (p.excuse && status === "PRESENT") {
-                      earlyReturn();
-                      return;
-                    }
-                    change({ status });
-                    if (status === "EXCUSED" && !expanded) expand();
-                  }}
-                >
-                  {letters[status]}
-                </button>
-              ),
-            )}
-          </div>
-        </td>
-        <td>
-          <div className={s.inlineNote}>
+  const inlineNote = (          <div className={s.inlineNote}>
             {row.status === "LATE" && (
               <label className={s.minutes}>
                 <input
@@ -1148,6 +1122,7 @@ function PupilRow({
             )}
             <input
               className={s.noteInput}
+              hidden={teacher && row.status === "PRESENT" && !row.note}
               aria-label={name(p) + " izohi"}
               placeholder="Izoh"
               maxLength={300}
@@ -1156,8 +1131,50 @@ function PupilRow({
               onChange={(e) => change({ note: e.target.value })}
             />
           </div>
+  );
+  return (
+    <>
+      <tr className={skip ? s.skipRow : ""}>
+        <td>{number}</td>
+        <td>
+          <strong>{name(p)}</strong>{" "}
+          <small className={s.code}>{p.studentNo}</small>
+          {!teacher && <a className={s.code} href={"/dashboard/messages?"+new URLSearchParams({studentId:p.id,category:"ATTENDANCE"})}>Ota-onaga xabar</a>}
+          {!teacher && <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>}
         </td>
         <td>
+          <div className={s.statusButtons}>
+            {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
+              (status) => (
+                <button
+                  key={status}
+                  aria-label={`${name(p)}: ${labels[status]}`}
+                  aria-pressed={row.status === status}
+                  disabled={
+                    !editable ||
+                    (status === "EXCUSED" && !p.excuse) ||
+                    (!!p.excuse && !["EXCUSED", "PRESENT"].includes(status))
+                  }
+                  className={row.status === status ? s[status] : ""}
+                  onClick={() => {
+                    if (p.excuse && status === "PRESENT") {
+                      earlyReturn();
+                      return;
+                    }
+                    change({ status });
+                    if (status === "EXCUSED" && !expanded) expand();
+                  }}
+                >
+                  {teacher ? labels[status] : letters[status]}
+                </button>
+              ),
+            )}
+          </div>
+          {teacher && inlineNote}
+        </td>
+        {!teacher && <td>{inlineNote}</td>}
+        <td>
+          {teacher && <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>}
           {p.firstStatus && (
             <Badge tone={skip ? "red" : ""}>
               {p.firstOrdinal}-darsda{" "}
@@ -1172,7 +1189,7 @@ function PupilRow({
       </tr>
       {row.status === "EXCUSED" && expanded && (
         <tr>
-          <td colSpan={5}>
+          <td colSpan={teacher ? 4 : 5}>
             <div className={s.excuseReasons}>
               <span>Sabab:</span>
               {Object.entries(reasons).map(([id, label]) => (

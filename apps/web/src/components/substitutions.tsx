@@ -231,7 +231,7 @@ export function Substitutions() {
       () =>
         api(
           "/substitutions/" + sub.id + "/confirm",
-          ttPost({ version: sub.version, acknowledgeLimit }),
+          ttPost({ version: sub.version, acknowledgeLimit, teacherAcceptance:true }),
         ),
       "Zamena tasdiqlandi. Tegishli kabinetlarga xabar yozildi.",
     );
@@ -1118,7 +1118,7 @@ export function Substitutions() {
                                         : ""
                                 }
                               >
-                                {subStatuses[sub.status]}
+                                {sub.teacherResponse==='PENDING'?'O‘qituvchi javobi kutilmoqda':subStatuses[sub.status]}
                               </Badge>
                             </td>
                             <td>
@@ -1722,7 +1722,7 @@ type AbsenceImpact = {
     group: boolean;
   }[];
 };
-function AbsenceForm({
+export function AbsenceForm({
   meta,
   date,
   row,
@@ -2260,7 +2260,7 @@ function MySubstitutions() {
             <span>
               {sub.scopeName} · {sub.subject} · {sub.room}
             </span>
-            <Badge tone="green">{subStatuses[sub.status]}</Badge>
+            <Badge tone="green">{sub.teacherResponse==='PENDING'?'O‘qituvchi javobi kutilmoqda':subStatuses[sub.status]}</Badge>
             <Link href="/dashboard/journal">Jurnal →</Link>
           </article>
         ))}

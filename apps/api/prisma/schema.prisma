@@ -1930,6 +1930,7 @@ model LessonSubstitution {
  roomName String
  note String @default("")
  notifyParents Boolean @default(false)
+ teacherResponse String @default("ACCEPTED")
  status String @default("DRAFT")
  createdById String @db.Uuid
  approvedById String? @db.Uuid
@@ -2720,4 +2721,20 @@ model SecurityUsage {
  lastUsedAt DateTime @db.Timestamp(3)
  count Int @default(1)
  @@id([schoolId,roleKey,module,action])
+}
+
+model TeacherLevelRecommendation {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ teacherId String @db.Uuid
+ groupId String @db.Uuid
+ schemeId String @db.Uuid
+ studentId String @db.Uuid
+ fromLevelId String @db.Uuid
+ toLevelId String @db.Uuid
+ requestKey String @db.Uuid
+ reason String
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ @@unique([schoolId,teacherId,requestKey])
+ @@index([schoolId,teacherId,createdAt])
 }

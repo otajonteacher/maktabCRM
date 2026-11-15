@@ -767,3 +767,69 @@ describe('electronic journal workspace: weighted terms and scoped class views',(
  });
 
 });
+
+describe('teacher workspace: own identity, dashboard and sessions',()=>{
+ it('projects only the active teacher identity and rejects other roles and stale employment',async()=>{
+  const f=fixture,anon=new Agent();await anon.prepare();expect((await anon.send('/teacher/profile')).status).toBe(401);
+  for(const a of [f.a,f.parent,f.student,f.assistant,f.accountant])expect((await a.send('/teacher/profile')).status).toBe(403);
+  const profile=await f.teacherAgent.send('/teacher/profile');expect(profile.status).toBe(200);expect(profile.data).toMatchObject({id:f.teacher.id,employeeNo:'JT1',login:f.users.TEACHER.login,subjects:[{id:f.subject.id}]});
+  expect(Object.keys(profile.data).sort()).toEqual(['detail','employeeNo','employmentStatus','firstName','id','lastName','login','middleName','phone','position','startDate','subjects'].sort());
+  expect(JSON.stringify(profile.data)).not.toMatch(/passwordHash|totp|securityVersion|tokenHash|emergencyPhone/);
+  await fixtures.staffProfile.update({where:{id:f.teacher.id},data:{employmentStatus:'ON_LEAVE'}});expect((await f.teacherAgent.send('/teacher/profile')).status).toBeGreaterThanOrEqual(400);
+ });
+ it('shows only own journal metadata and aggregate attendance without pupils or private notes',async()=>{
+  const f=fixture,d=await open();expect((await f.teacherAgent.send('/journal/lessons/'+d.lesson.id+'/save','POST',saveBody(d))).status).toBe(201);
+  const home=await f.teacherAgent.send('/teacher/home');expect(home.status).toBe(200);expect(home.data.lessons).toHaveLength(1);expect(home.data.lessons[0]).toMatchObject({sourceId:f.source.id,marks:1,topic:'Synthetic equations'});
+  expect(home.data.attendance).toHaveLength(7);expect(JSON.stringify(home.data)).not.toContain('Private teacher note');expect(JSON.stringify(home.data)).not.toContain('Synthetic private comment');expect(JSON.stringify(home.data)).not.toContain(f.students[0].id);
+  expect((await f.parent.send('/teacher/home')).status).toBe(403);
+ });
+ it('lists and revokes only own sessions with atomic audit and no session secrets',async()=>{
+  const f=fixture,own=await fixtures.session.create({data:{userId:f.users.TEACHER.id,tokenHash:digest(token()),securityVersion:f.users.TEACHER.securityVersion,expiresAt:new Date(Date.now()+3600000),lastSeenAt:new Date(),device:'Synthetic second device'}}),foreign=await fixtures.session.findFirst({where:{userId:f.users.DIRECTOR.id}}),list=await f.teacherAgent.send('/teacher/sessions');
+  expect(list.status).toBe(200);expect(list.data.items.some((x:any)=>x.id===own.id)).toBe(true);expect(list.data.items.some((x:any)=>x.id===foreign.id)).toBe(false);expect(JSON.stringify(list.data)).not.toMatch(/tokenHash|ipHash/);
+  const current=list.data.items.find((x:any)=>x.current);expect((await f.teacherAgent.send('/teacher/sessions/'+current.id+'/revoke','POST',{version:current.version})).status).toBe(403);
+  expect((await f.teacherAgent.send('/teacher/sessions/'+foreign.id+'/revoke','POST',{version:0})).status).toBe(404);
+  expect((await f.teacherAgent.send('/teacher/sessions/'+own.id+'/revoke','POST',{version:0,userId:f.users.DIRECTOR.id})).status).toBe(400);
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_teacher_session_audit CHECK(action<>\'OWN_SESSION_REVOKED\') NOT VALID');
+  try{expect((await f.teacherAgent.send('/teacher/sessions/'+own.id+'/revoke','POST',{version:0})).status).toBe(500);expect(await fixtures.session.count({where:{id:own.id}})).toBe(1)}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_teacher_session_audit')}
+  expect((await f.teacherAgent.send('/teacher/sessions/'+own.id+'/revoke','POST',{version:0})).status).toBe(201);expect(await fixtures.session.count({where:{id:own.id}})).toBe(0);expect(await fixtures.auditEvent.count({where:{action:'OWN_SESSION_REVOKED',entityId:own.id,actorId:f.users.TEACHER.id}})).toBe(1);
+ });
+});
+
+describe('teacher level recommendations: scoped advice without moving pupils',()=>{
+ it('restricts higher levels to an owned active group, persists once with audit, and preserves membership',async()=>{
+  const f=fixture,subject=await fixtures.subject.create({data:{code:'SYN_LEVEL',name:'Synthetic level subject'}});await fixtures.staffSubject.create({data:{staffId:f.teacher.id,subjectId:subject.id}});
+  const {scheme,low,high,group,member}=await fixtures.$transaction(async(tx:any)=>{
+  const scheme=await tx.groupScheme.create({data:{academicYearId:f.year.id,subjectId:subject.id,code:'SYN_LEVEL',name:'Synthetic level scheme',levelManaged:true,workspaceManaged:true,gradeFrom:8,gradeTo:8,mode:'LEVEL_GROUP',startDate:f.start,endDate:f.until}});
+  const low=await tx.groupLevel.create({data:{schoolId:'school',schemeId:scheme.id,ordinal:1,name:'Synthetic beginner',code:'LOW',minimum:0,maximum:60}}),high=await tx.groupLevel.create({data:{schoolId:'school',schemeId:scheme.id,ordinal:2,name:'Synthetic advanced',code:'HIGH',minimum:61,maximum:100}});
+  const group=await tx.teachingGroup.create({data:{schemeId:scheme.id,code:'SYN_LOW',name:'Synthetic beginner group',levelId:low.id,capacity:15,startDate:f.start,endDate:f.until}}),plan=await tx.classTeachingPlan.create({data:{classId:f.classes[0].id,subjectId:subject.id,schemeId:scheme.id,mode:'LEVEL_GROUP',startDate:f.start,endDate:f.until}});
+  await tx.groupTeacherAssignment.create({data:{groupId:group.id,teacherId:f.teacher.id,startDate:f.start,endDate:f.until}});
+  const enrollment=await tx.classEnrollment.findFirst({where:{studentId:f.students[0].id,classId:f.classes[0].id}}),member=await tx.groupMember.create({data:{schemeId:scheme.id,groupId:group.id,planId:plan.id,studentId:f.students[0].id,enrollmentId:enrollment.id,startDate:f.start,endDate:f.until}});
+  await tx.scheduleLesson.create({data:{termId:f.term.id,slotId:f.slots[1].id,groupId:group.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:add(f.d,0),endDate:f.until,seriesId:randomUUID()}});
+   await tx.teachingGroup.create({data:{schemeId:scheme.id,code:'SYN_HIGH',name:'Synthetic advanced group',levelId:high.id,capacity:15,startDate:f.start,endDate:f.until}});
+   return {scheme,low,high,group,member};
+  });
+  const options=await f.teacherAgent.send('/teacher/levels?scopeId='+group.id);expect(options.status,JSON.stringify(options.data)).toBe(200);expect(options.data).toEqual({current:{id:low.id,name:low.name},levels:[{id:high.id,name:high.name}]});
+  const body={scopeId:group.id,studentId:f.students[0].id,toLevelId:high.id,reason:'Synthetic evidence for higher level',requestKey:randomUUID()};
+  expect((await f.parent.send('/teacher/recommendations','POST',body)).status).toBe(403);
+  expect((await f.teacherAgent.send('/teacher/recommendations','POST',{...body,studentId:f.students[2].id})).status).toBe(403);
+  expect((await f.teacherAgent.send('/teacher/recommendations','POST',{...body,toLevelId:low.id})).status).toBe(400);
+  expect((await f.teacherAgent.send('/teacher/recommendations','POST',{...body,teacherId:f.teacher.id})).status).toBe(400);
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_teacher_recommendation_audit CHECK(action<>\'TEACHER_LEVEL_RECOMMENDED\') NOT VALID');
+  try{expect((await f.teacherAgent.send('/teacher/recommendations','POST',body)).status).toBe(500);expect(await fixtures.teacherLevelRecommendation.count()).toBe(0);expect(await fixtures.groupMember.findUnique({where:{id:member.id}})).toEqual(member)}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_teacher_recommendation_audit')}
+  const result=await f.teacherAgent.send('/teacher/recommendations','POST',body);expect(result.status,JSON.stringify(result.data)).toBe(201);expect((await f.teacherAgent.send('/teacher/recommendations','POST',body)).data.id).toBe(result.data.id);
+  expect(await fixtures.teacherLevelRecommendation.count()).toBe(1);expect(await fixtures.groupMember.findUnique({where:{id:member.id}})).toEqual(member);expect(await fixtures.auditEvent.count({where:{action:'TEACHER_LEVEL_RECOMMENDED',entityId:result.data.id,actorId:f.users.TEACHER.id}})).toBe(1);expect(await fixtures.attendanceNotice.count({where:{event:'TEACHER_LEVEL_RECOMMENDED',userId:f.users.DIRECTOR.id}})).toBe(1);
+ });
+});
+
+describe('teacher quarterly exports: complete authorized roster and audited delivery',()=>{
+ it('exports server-calculated quarter results only for the teacher course and with mandatory audit',async()=>{
+  const f=fixture,body={scopeId:f.plan.id,termId:f.term.id};
+  expect((await f.parent.send('/teacher/quarters/export','POST',body)).status).toBe(403);
+  expect((await f.teacherAgent.send('/teacher/quarters/export','POST',{...body,scopeId:randomUUID()})).status).toBe(403);
+  expect((await f.teacherAgent.send('/teacher/quarters/export','POST',{...body,userId:f.users.DIRECTOR.id})).status).toBe(400);
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_teacher_export_audit CHECK(action<>\'JOURNAL_EXPORTED\') NOT VALID');
+  try{expect((await f.teacherAgent.send('/teacher/quarters/export','POST',body)).status).toBe(500)}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_teacher_export_audit')}
+  const result=await f.teacherAgent.send('/teacher/quarters/export','POST',body);expect(result.status,JSON.stringify(result.data)).toBe(201);expect(result.headers.get('content-type')).toContain('spreadsheetml');expect(result.data.subarray(0,2).toString()).toBe('PK');expect(result.headers.get('cache-control')).toContain('no-store');
+  const events=await fixtures.auditEvent.findMany({where:{action:'JOURNAL_EXPORTED',entityId:f.plan.id,actorId:f.users.TEACHER.id}});expect(events).toHaveLength(1);expect(events[0].after).toMatchObject({count:2,termId:f.term.id,kind:'QUARTERS'});
+ });
+});

@@ -1272,3 +1272,31 @@
 @media screen and (max-width: 600px) {
   .dialog { padding: 16px !important; }
 }
+
+/* Teacher cabinet uses the same attendance rules with the compact reference layout. */
+.teacher {font-size:12px;line-height:1.45;padding:0;background:transparent;}
+.teacher .card,.teacher .summaryCard,.teacher .attentionCard {border-radius:12px;padding:16px;}
+.teacher .heading {margin-bottom:14px;}
+.teacher .tabs {gap:22px;margin-bottom:14px;}
+.teacher .tabs button {font-size:11px;padding:8px 0;}
+.teacher .actions button,.teacher .actions input,.teacher .actions select,.teacher .filters select {font-size:11px;min-height:30px;padding:5px 10px;}
+.teacher .lessonPill {border-radius:18px;padding:6px 10px;min-height:30px;font-size:10px;}
+.teacher .lessonPill small {font-size:9px;}
+.teacher .markTable {font-size:11px;}
+.teacher .markTable th {font-size:9px;font-weight:500;text-transform:uppercase;}
+.teacher .markTable td {padding:10px 6px;}
+.teacher .markTable th:first-child,.teacher .markTable td:first-child {width:24px;}
+.teacher .statusButtons {gap:0;display:flex;}
+.teacher .statusButtons button {border-radius:0;min-width:0;width:auto;min-height:28px;padding:4px 7px;font-size:10px;}
+.teacher .statusButtons button:first-child {border-radius:5px 0 0 5px;}
+.teacher .statusButtons button:last-child {border-radius:0 5px 5px 0;}
+.teacher .code {display:block;font-size:9px;}
+.teacher .noteInput {font-size:10px;min-height:25px;}
+.teacher .inlineNote:has(input[hidden]) {display:none;}
+@media(max-width:767px){.teacher .card{padding:12px;}.teacher .actions input,.teacher .actions select,.teacher .noteInput{font-size:16px}.teacher .markTable{min-width:560px}}
+.teacherDonut{width:98px;height:98px;border-radius:50%;position:relative;float:left;margin:8px 14px 8px 0;display:grid;place-items:center;}
+.teacherDonut::after{content:'';position:absolute;inset:13px;background:white;border-radius:50%;}
+.teacherDonut span{position:relative;z-index:1;display:grid;text-align:center;font-size:15px;color:#142745;}
+.teacherDonut small{font-size:9px;font-weight:400;color:#7487ac;}
+.teacherDonut + .summary{margin-left:112px;}
+.teacherDonut ~ p{clear:both;}

@@ -42,9 +42,9 @@ export class SubstitutionWorker implements OnModuleInit, OnModuleDestroy {
         clearInterval(this.timer); }
     async once() {
         const clock = schoolClock();
-        const rows = await this.db.lessonSubstitution.findMany({ where: { status: 'CONFIRMED', OR: [{ targetDate: { lt: dateOnly(clock.date) } }, { targetDate: dateOnly(clock.date), endMinute: { lte: clock.minute } }] }, select: { id: true, schoolId: true }, orderBy: { targetDate: 'asc' }, take: 20 });
+        const rows = await this.db.lessonSubstitution.findMany({ where: { status: 'CONFIRMED', teacherResponse:'ACCEPTED', OR: [{ targetDate: { lt: dateOnly(clock.date) } }, { targetDate: dateOnly(clock.date), endMinute: { lte: clock.minute } }] }, select: { id: true, schoolId: true }, orderBy: { targetDate: 'asc' }, take: 20 });
         for (const row of rows)
-            await this.db.$transaction(async (tx) => { await tx.$queryRaw `SELECT id FROM "School" WHERE id=${row.schoolId} FOR UPDATE`; const s = await tx.lessonSubstitution.findFirst({ where: { id: row.id, schoolId: row.schoolId, status: 'CONFIRMED' } }); if (!s)
+            await this.db.$transaction(async (tx) => { await tx.$queryRaw `SELECT id FROM "School" WHERE id=${row.schoolId} FOR UPDATE`; const s = await tx.lessonSubstitution.findFirst({ where: { id: row.id, schoolId: row.schoolId, teacherResponse:'ACCEPTED', status: 'CONFIRMED' } }); if (!s)
                 return; await tx.lessonSubstitution.update({ where: { id: s.id, version: s.version }, data: { status: 'COMPLETED', version: { increment: 1 } } }); await audit(tx, { actorId: null, actorName: 'Jadval xizmati', actorRole: 'SYSTEM', action: 'SUBSTITUTION_COMPLETED', entityId: s.id, after: { status: 'COMPLETED' }, reason: 'Tasdiqlangan dars vaqti tugadi' }); });
         if (!this.sms.ready() || this.stopped)
             return;

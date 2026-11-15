@@ -113,7 +113,7 @@ const supplementary = new Set([
 const errorMessage = (e: unknown) =>
   e instanceof Error ? e.message : "Amal bajarilmadi. Qayta urinib ko‘ring.";
 
-export function ReportsStudio({ section }: { section: StudioSection }) {
+export function ReportsStudio({ section,teacher=false }: { section: StudioSection;teacher?:boolean }) {
   const [draft, setDraft] = useState<Filters>({ ...emptyFilters }),
     [applied, setApplied] = useState<Filters>({ ...emptyFilters }),
     [boot, setBoot] = useState(false),
@@ -1761,10 +1761,10 @@ export function ReportsStudio({ section }: { section: StudioSection }) {
                 disabled={actionBusy || dirty}
                 onClick={() => void drill(m)}
                 aria-label={
-                  m.label + ": " + value(m.value, m.kind) + ". Batafsil ro‘yxat"
+                  (teacher ? m.label.replace(/^Maktab/,"Guruhlarim") : m.label) + ": " + value(m.value, m.kind) + ". Batafsil ro‘yxat"
                 }
               >
-                <span>{m.label}</span>
+                <span>{teacher ? m.label.replace(/^Maktab/,"Guruhlarim") : m.label}</span>
                 <strong
                   title={
                     m.kind === "money"

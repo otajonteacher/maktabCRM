@@ -23,7 +23,7 @@ const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonVa
 const fail = (s: string, status = 400): never => { throw new SettingsError(s, status); };
 const deputy = (date = schoolToday()) => ({ active: true, employmentStatus: 'ACTIVE', staffType: 'OIBDO', startDate: { lte: dateOnly(date) }, OR: [{ endDate: null }, { endDate: { gte: dateOnly(date) } }] });
 const staffSelect = { id: true, userId: true, lastName: true, firstName: true, middleName: true, active: true, employmentStatus: true, startDate: true, endDate: true, subjects: { where: { active: true }, select: { subjectId: true, subject: { select: { name: true } } } } } as const;
-const publicSub = (s: LessonSubstitution) => ({ id: s.id, code: s.code, absenceId: s.absenceId, sourceId: s.sourceId, date: iso(s.date), decision: s.decision, teacherId: s.teacherId, subjectId: s.subjectId, roomId: s.roomId, targetDate: iso(s.targetDate), ordinal: s.ordinal, startMinute: s.startMinute, endMinute: s.endMinute, scopeName: s.scopeName, subject: s.subjectName, teacher: s.teacherName, originalTeacher: s.originalTeacherName, room: s.roomName, status: s.status, version: s.version, note: s.note, notifyParents: s.notifyParents });
+const publicSub = (s: LessonSubstitution) => ({ id: s.id, code: s.code, absenceId: s.absenceId, sourceId: s.sourceId, date: iso(s.date), decision: s.decision, teacherId: s.teacherId, subjectId: s.subjectId, roomId: s.roomId, targetDate: iso(s.targetDate), ordinal: s.ordinal, startMinute: s.startMinute, endMinute: s.endMinute, scopeName: s.scopeName, subject: s.subjectName, teacher: s.teacherName, originalTeacher: s.originalTeacherName, room: s.roomName, status: s.status, teacherResponse:s.teacherResponse, version: s.version, note: s.note, notifyParents: s.notifyParents });
 @Injectable()
 export class SubstitutionService {
     constructor(readonly db: Database, readonly journal: JournalService, readonly sms: SmsProvider) { }
@@ -147,7 +147,7 @@ export class SubstitutionService {
             const subs = await tx.lessonSubstitution.findMany({ where: { schoolId: r.actor.schoolId, date: day, status: { not: 'CANCELLED' } }, take: 5001 });
             const teachers = await tx.staffProfile.findMany({ where: { schoolId: r.actor.schoolId, id: { in: absences.map(a => a.teacherId) } }, select: staffSelect });
             let total = 0, resolved = 0;
-            const groups = await Promise.all(absences.map(async (a) => { const rows = await affectedLessons(tx, r.actor.schoolId, { ...a, startDate: day, endDate: day }), lessons = rows.map(({ source: s }) => { const sub = subs.find(x => x.sourceId === s.id); total++; if (sub && sub.status !== 'DRAFT')
+            const groups = await Promise.all(absences.map(async (a) => { const rows = await affectedLessons(tx, r.actor.schoolId, { ...a, startDate: day, endDate: day }), lessons = rows.map(({ source: s }) => { const sub = subs.find(x => x.sourceId === s.id); total++; if (sub && sub.status !== 'DRAFT' && sub.teacherResponse==='ACCEPTED')
                 resolved++; return { sourceId: s.id, date: b.date, absenceId: a.id, ordinal: s.slot.ordinal, startMinute: s.slot.startMinute, endMinute: s.slot.endMinute, scopeName: subScope(s), subject: subSubjectName(s), room: s.room.code, roomId: s.roomId, subjectId: subSubject(s), group: !!s.groupId, substitution: sub ? publicSub(sub) : null }; }); const t = teachers.find(t => t.id === a.teacherId)!; return { id: a.id, version: a.version, teacherId: t.id, teacher: shortName(t), subjects: t.subjects.map(s => s.subject.name).join(', '), reason: a.reason, startDate: iso(a.startDate), endDate: iso(a.endDate), lessons }; }));
             const tomorrow = nextDate(dateOnly(schoolToday())), tomorrowDate = iso(tomorrow);
             let reminder = 0;
@@ -279,7 +279,7 @@ export class SubstitutionService {
     async confirm(r: AuthRequest, id: string, b: D.SubConfirm) { return this.run(r, async (tx) => { const old = await tx.lessonSubstitution.findFirst({ where: { id, schoolId: r.actor.schoolId } }); if (!old)
         throw new NotFoundException(); if (old.version !== b.version || old.status !== 'DRAFT')
         fail('Zamena yangilangan yoki allaqachon tasdiqlangan.', 409); const choice: D.SubChoice = { date: iso(old.date), absenceId: old.absenceId, sourceId: old.sourceId, version: old.version, decision: old.decision, teacherId: old.teacherId ?? undefined, subjectId: old.subjectId, roomId: old.roomId, targetDate: iso(old.targetDate), ordinal: old.ordinal, acknowledgeLimit: b.acknowledgeLimit, notifyParents: old.notifyParents, note: old.note }; const { s } = await this.source(tx, r, choice); if (s.teacherId !== old.originalTeacherId || subSubject(s) !== old.originalSubjectId || s.slot.startMinute !== old.originalStart || s.slot.endMinute !== old.originalEnd || s.slot.ordinal !== old.originalOrdinal || s.roomId !== old.originalRoomId || JSON.stringify(subClasses(s).map(c => c.id).sort()) !== JSON.stringify([...old.classIds].sort()))
-        fail('Asosiy jadval o‘zgargan. Zamenani bekor qilib qayta tanlang.', 409); await this.untouched(tx, r, old); await this.validate(tx, r, s, choice); const row = await tx.lessonSubstitution.update({ where: { id, version: b.version }, data: { status: 'CONFIRMED', approvedById: r.actor.id, approvedAt: new Date(), version: { increment: 1 } } }); await this.record(tx, r, id, 'CONFIRMED', { status: row.status, teacherId: row.teacherId }, { status: old.status }); await this.notify(tx, r, row, 'CONFIRMED'); return publicSub(row); }, true); }
+        fail('Asosiy jadval o‘zgargan. Zamenani bekor qilib qayta tanlang.', 409); await this.untouched(tx, r, old); await this.validate(tx, r, s, choice); const row = await tx.lessonSubstitution.update({ where: { id, version: b.version }, data: { teacherResponse:b.teacherAcceptance && old.teacherId && old.teacherId!==old.originalTeacherId && old.decision!=='CANCEL' ? 'PENDING' : 'ACCEPTED', status: 'CONFIRMED', approvedById: r.actor.id, approvedAt: new Date(), version: { increment: 1 } } }); await this.record(tx, r, id, 'CONFIRMED', { status: row.status, teacherId: row.teacherId }, { status: old.status }); if(row.teacherResponse==='ACCEPTED')await this.notify(tx,r,row,'CONFIRMED');else { const recipient=await tx.staffProfile.findFirst({where:{id:row.teacherId!,schoolId:r.actor.schoolId},select:{userId:true}});if(recipient?.userId)await this.replyNotice(tx,r,row,recipient.userId,'ASSIGNED'); } return publicSub(row); }, true); }
     cancel(r: AuthRequest, id: string, b: D.SubVersion) { return this.run(r, async (tx) => { const old = await tx.lessonSubstitution.findFirst({ where: { id, schoolId: r.actor.schoolId } }); if (!old)
         throw new NotFoundException(); if (old.status === 'CANCELLED' || old.version !== b.version)
         fail('Zamena yangilangan.', 409); if ((iso(old.date) < schoolToday() || iso(old.targetDate) < schoolToday()) && r.actor.role !== 'DIRECTOR')
@@ -325,7 +325,35 @@ export class SubstitutionService {
     } return result; }, exporting, true); }
     async export(r: AuthRequest, b: D.SubQuery) { const report = await this.report(r, b, true); const cells = [['O‘qituvchi', 'Oldi', 'Berdi', 'Jami dars', 'Daqiqa'], ...report.teachers.map(t => [t.teacher, String(t.taken), String(t.given), String(t.hours), String(t.minutes)])]; const sheets = [{ name: 'Oylik hisobot', xml: worksheet(cells, [30, 12, 12, 16, 14], 4 * 1024 * 1024) }]; if ('exportRows' in report && report.exportRows?.length)
         sheets.push({ name: 'Zamenalar', xml: worksheet([['Kod', 'Sana', 'Dars', 'Sinf/guruh', 'Fan', 'Asl o‘qituvchi', 'Yangi o‘qituvchi', 'Qaror', 'Holat'], ...report.exportRows.map(s => [s.code, s.targetDate, String(s.ordinal), s.scopeName, s.subject, s.originalTeacher, s.teacher, s.decision, s.status])], [14, 16, 10, 26, 26, 26, 26, 18, 18], 4 * 1024 * 1024) }); return zipParts(workbookParts(sheets)); }
-    mine(r: AuthRequest, b: D.SubDay) { return this.journal.read(r, async (tx) => { const teacherId = await this.teacher(tx, r), day = dateOnly(b.date), items = await tx.lessonSubstitution.findMany({ where: { schoolId: r.actor.schoolId, teacherId, targetDate: day, status: { in: ['CONFIRMED', 'COMPLETED'] } }, orderBy: { startMinute: 'asc' }, take: 101 }), absences = await tx.teacherAbsence.findMany({ where: { schoolId: r.actor.schoolId, teacherId }, select: { id: true, startDate: true, endDate: true, reason: true, status: true, version: true }, orderBy: { startDate: 'desc' }, take: 25 }); return { items: items.map(s => ({ ...publicSub(s), note: undefined, originalTeacher: undefined })), absences: absences.map(a => ({ ...a, startDate: iso(a.startDate), endDate: iso(a.endDate) })), teacherId }; }); }
+    mine(r: AuthRequest, b: D.SubMine) { return this.journal.read(r, async (tx) => { const teacherId = await this.teacher(tx, r), day = dateOnly(b.date), items = await tx.lessonSubstitution.findMany({ where: { schoolId: r.actor.schoolId, teacherId, targetDate: b.window==='month'?{gte:dateOnly(b.date.slice(0,7)+'-01'),lt:new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth()+1,1))}:day, status: { in: b.window==='month'?['CONFIRMED','COMPLETED','CANCELLED']:['CONFIRMED','COMPLETED'] } }, orderBy: [{targetDate:'asc'},{startMinute:'asc'},{id:'asc'}], take: 501 }), absences = await tx.teacherAbsence.findMany({ where: { schoolId: r.actor.schoolId, teacherId }, select: { id: true, startDate: true, endDate: true, reason: true, status: true, version: true }, orderBy: { startDate: 'desc' }, take: 25 }); if(items.length>500)fail('Zamenalar hajmi oshdi. Boshqa oyni tanlang.',413); return { items: items.map(s => ({ ...publicSub(s), note: undefined, ...(b.window==='month'?{}:{originalTeacher:undefined}) })), absences: absences.map(a => ({ ...a, startDate: iso(a.startDate), endDate: iso(a.endDate) })), teacherId }; }); }
+    async replyNotice(tx:Tx,r:AuthRequest,s:LessonSubstitution,userId:string,event:string){
+        const dedupe='teacher-substitution:'+s.id+':'+event+':'+userId;
+        await tx.attendanceNotice.upsert({where:{dedupe},update:{},create:{schoolId:r.actor.schoolId,sourceId:s.sourceId,date:s.targetDate,event:'SUBSTITUTION_'+event,profileKind:'USER',profileId:userId,userId,createdById:r.actor.id,securityVersion:r.actor.securityVersion,title:'Dars almashtirish',body:`${iso(s.targetDate)} · ${s.ordinal}-dars · ${s.scopeName}. ${event==='ASSIGNED'?'Javobingiz kutilmoqda.':event==='ACCEPTED'?'O‘qituvchi zamenani qabul qildi.':'O‘qituvchi zamenani rad etdi. Qayta tayinlash kerak.'}`,smsState:'NONE',dedupe}});
+    }
+    respond(r:AuthRequest,id:string,b:D.SubReply){
+        return this.journal.transaction(r,async tx=>{
+            if(r.actor.role!=='TEACHER')throw new ForbiddenException();
+            const teacherId=await this.teacher(tx,r),old=await tx.lessonSubstitution.findFirst({where:{id,schoolId:r.actor.schoolId,teacherId}});
+            if(!old)throw new NotFoundException();
+            if(old.status!=='CONFIRMED'||old.teacherResponse!=='PENDING'||old.version!==b.version)fail('Zamena holati o‘zgargan. Sahifani yangilang.',409);
+            const clock=schoolClock();if(iso(old.targetDate)<clock.date||iso(old.targetDate)===clock.date&&old.startMinute<=clock.minute)fail('Boshlangan yoki o‘tgan darsga javob berilmaydi.',409);
+            if(b.decision==='DECLINED'&&b.reason.trim().length<5)fail('Rad etish sababini yozing.');
+            await this.untouched(tx,r,old);
+            if(b.decision==='ACCEPTED'){
+                const choice:D.SubChoice={date:iso(old.date),absenceId:old.absenceId,sourceId:old.sourceId,version:old.version,decision:old.decision,teacherId:old.teacherId!,subjectId:old.subjectId,roomId:old.roomId,targetDate:iso(old.targetDate),ordinal:old.ordinal,acknowledgeLimit:true,notifyParents:old.notifyParents,note:old.note};
+                const {s}=await this.source(tx,r,choice);await this.validate(tx,r,s,choice);
+            }
+            const row=await tx.lessonSubstitution.update({where:{id,version:b.version},data:{teacherResponse:b.decision,...(b.decision==='DECLINED'?{status:'CANCELLED',cancelledAt:new Date()}:{}),version:{increment:1}}});
+            await this.record(tx,r,id,'TEACHER_'+b.decision,{response:b.decision,status:row.status},{response:old.teacherResponse,status:old.status},b.reason||undefined);
+            if(old.approvedById)await this.replyNotice(tx,r,row,old.approvedById,b.decision);
+            if(b.decision==='ACCEPTED'){
+                await this.notify(tx,r,row,'CONFIRMED');
+                // A teacher reply sends in-app updates. It does not inherit a manager's SMS grant.
+                await tx.substitutionNotice.updateMany({where:{schoolId:r.actor.schoolId,substitutionId:id,createdById:r.actor.id,smsState:'QUEUED'},data:{smsState:'NONE'}});
+            }
+            return publicSub(row);
+        });
+    }
     async notify(tx: Tx, r: AuthRequest, s: LessonSubstitution, event: string) {
         const sid = r.actor.schoolId, staffIds = [...new Set([...(s.teacherId ? [s.teacherId] : []), ...(await tx.schoolClass.findMany({ where: { schoolId: sid, id: { in: s.classIds } }, select: { homeroomTeacherId: true } })).flatMap(c => c.homeroomTeacherId ? [c.homeroomTeacherId] : [])])], staff = await tx.staffProfile.findMany({ where: { schoolId: sid, id: { in: staffIds }, active: true }, select: { id: true, userId: true,phone:true } });
         const body = `${iso(s.targetDate)} · ${s.ordinal}-dars · ${s.scopeName} · ${s.subjectName}. ${event === 'CANCELLED' ? 'Zamena bekor qilindi.' : s.decision === 'CANCEL' ? 'Dars bekor qilindi.' : `Zamena: ${s.teacherName}. Xona: ${s.roomName}.`}`;
@@ -378,7 +406,7 @@ export class SubstitutionDocumentLimit implements NestInterceptor {
 @Injectable()
 export class SubstitutionGuard implements CanActivate {
     constructor(private service: SubstitutionService) { }
-    async canActivate(c: ExecutionContext) { const r = c.switchToHttp().getRequest<AuthRequest>(), method = c.getHandler().name; if (['access', 'mine', 'preview', 'absenceCreate'].includes(method))
+    async canActivate(c: ExecutionContext) { const r = c.switchToHttp().getRequest<AuthRequest>(), method = c.getHandler().name; if (['access', 'mine', 'preview', 'absenceCreate', 'respond'].includes(method))
         return this.service.journal.read(r, async (tx) => { if (await this.service.manager(tx, r) || r.actor.role === 'TEACHER')
             return true; if (method === 'access' && r.actor.role === 'ACCOUNTANT')
             return true; throw new ForbiddenException(); }); return this.service.run(r, async () => true, false, ['report', 'export'].includes(method)); }
@@ -497,7 +525,8 @@ export class SubstitutionController {
     @Req()
     r: AuthRequest,
     @Body()
-    b: D.SubDay) { return this.service.mine(r, b); }
+    b: D.SubMine) { return this.service.mine(r, b); }
+    @Post(':id/respond') respond(@Req()r:AuthRequest,@Param('id',new ParseUUIDPipe())id:string,@Body()b:D.SubReply){return this.service.respond(r,id,b);}
     @Get('absence/:id/document')
     async documentGet(
     @Req()
