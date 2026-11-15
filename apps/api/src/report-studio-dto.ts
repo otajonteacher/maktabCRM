@@ -18,6 +18,7 @@ import { studioTabs } from "./report-studio-types";
 const boolean = ({ value }: { value: unknown }) =>
   value === "true" ? true : value === "false" ? false : value;
 export class StudioQuery extends ReportQuery {
+  @IsOptional() @Transform(boolean) @IsBoolean() teachingOnly?: boolean;
   @IsOptional()
   @IsIn([
     ...new Set(Object.values(studioTabs).flatMap((t) => t.map((x) => x[0]))),

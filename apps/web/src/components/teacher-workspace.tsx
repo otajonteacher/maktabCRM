@@ -1,7 +1,7 @@
 "use client";
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   Home,
   CalendarDays,
@@ -37,9 +37,11 @@ import { TeacherSubstitutions } from "./teacher-substitutions";
 import { Attendance } from "./attendance-workspace";
 import { TeacherExams } from "./teacher-exams";
 import { TeacherGroups } from "./teacher-groups";
+import { TeacherPoints } from "./teacher-points";
 import { CommunityManager, InboxLink } from "./community-workspace";
-import { ReportsManager } from "./reports-manager";
-import { KpiResultsStudio } from "./kpi-studio-results";
+import { TeacherReports } from "./teacher-reports";
+import { TeacherKpi } from "./teacher-kpi";
+import { TeacherMessages, TeacherAnnouncements } from "./teacher-bulletin";
 import { TeacherProfilePage } from "./teacher-profile";
 import type { ReportSection } from "@/lib/reports";
 import s from "./teacher.module.css";
@@ -127,6 +129,14 @@ const groups: { label: string; items: Entry[] }[] = [
         label: "Profil va xavfsizlik",
         href: "/dashboard/profile",
         icon: Shield,
+        children: [
+          { label: "Shaxsiy ma’lumotlar", href: "/dashboard/profile" },
+          { label: "Sessiyalarim", href: "/dashboard/profile?tab=sessions" },
+          {
+            label: "Mening faoliyatim",
+            href: "/dashboard/profile?tab=activity",
+          },
+        ],
       },
     ],
   },
@@ -148,11 +158,14 @@ function NavGroup({
   const selected = entry.children
       ? entry.children.some((c) => active(c.href, path))
       : active(entry.href, path),
-    [open, setOpen] = useState(selected || !!entry.children),
+    [open, setOpen] = useState(
+      selected || (!!entry.children && entry.href !== "/dashboard/profile"),
+    ),
     Icon = entry.icon;
   useEffect(() => {
     if (selected) setOpen(true);
-  }, [selected]);
+    else if (entry.href === "/dashboard/profile") setOpen(false);
+  }, [selected, entry.href]);
   return (
     <div className={s.navGroup}>
       {entry.children ? (
@@ -215,7 +228,13 @@ export function TeacherWorkspace({
   reportSection?: ReportSection;
   scheduleView?: string;
 }) {
-  const path = usePathname(),
+  const pathname = usePathname(),
+    searchParams = useSearchParams(),
+    path =
+      pathname === "/dashboard/profile" &&
+      ["sessions", "activity"].includes(searchParams.get("tab") || "")
+        ? pathname + "?tab=" + searchParams.get("tab")
+        : pathname,
     [profile, setProfile] = useState<TeacherProfile | null>(null),
     [brand, setBrand] = useState<SchoolBrand | null>(null),
     [open, setOpen] = useState(false),
@@ -244,6 +263,14 @@ export function TeacherWorkspace({
     setOpen(false);
   }, [path]);
   useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = () => {
+      if (wide.matches) setOpen(false);
+    };
+    wide.addEventListener("change", closeOnDesktop);
+    return () => wide.removeEventListener("change", closeOnDesktop);
+  }, []);
+  useEffect(() => {
     const guard = (e: MouseEvent) => {
       const a =
         e.target instanceof Element ? e.target.closest("a[href]") : null;
@@ -258,6 +285,8 @@ export function TeacherWorkspace({
   }, []);
   useEffect(() => {
     if (!open) return;
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
@@ -267,7 +296,10 @@ export function TeacherWorkspace({
       }
     };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.body.style.overflow = oldOverflow;
+    };
   }, [open]);
   async function logout() {
     setBusy(true);
@@ -313,15 +345,11 @@ export function TeacherWorkspace({
   else if (page === "group-list" || page === "classes")
     content = <TeacherGroups />;
   else if (page === "points")
-    content = (
-      <CommunityManager
-        page="points"
-        role="TEACHER"
-        view={communityView || "penalties"}
-      />
-    );
-  else if (page === "kpi") content = <KpiResultsStudio personal />;
-  else if (["messages", "inbox", "announcements"].includes(page))
+    content = <TeacherPoints key={communityView} view={communityView} />;
+  else if (page === "kpi") content = <TeacherKpi />;
+  else if (page === "messages") content = <TeacherMessages />;
+  else if (page === "announcements") content = <TeacherAnnouncements />;
+  else if (page === "inbox")
     content = (
       <CommunityManager
         page={page as "messages" | "inbox" | "announcements"}
@@ -334,9 +362,15 @@ export function TeacherWorkspace({
     ["overview", "grades", "attendance", "lessons"].includes(reportSection)
   )
     content = (
-      <ReportsManager
-        teacher
-        section={reportSection === "overview" ? "grades" : reportSection}
+      <TeacherReports
+        key={reportSection}
+        section={
+          reportSection === "attendance"
+            ? "attendance"
+            : reportSection === "lessons"
+              ? "lessons"
+              : "grades"
+        }
       />
     );
   else if (page === "profile")

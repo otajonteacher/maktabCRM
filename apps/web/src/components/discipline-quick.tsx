@@ -12,6 +12,7 @@ export function DisciplineQuick({
   classCode = "",
   sourceId = "",
   date,
+  compact = false,
 }: {
   studentId: string;
   classId?: string;
@@ -19,6 +20,7 @@ export function DisciplineQuick({
   lessonId?: string;
   sourceId?: string;
   date?: string;
+  compact?: boolean;
 }) {
   const [kind, setKind] = useState(""),
     [openedLesson, setOpenedLesson] = useState(lessonId),
@@ -83,6 +85,7 @@ export function DisciplineQuick({
         createPortal(
           <div className={s.root}>
             <DisciplineGiveDialog
+              compact={compact}
               kind={kind}
               meta={meta}
               initialStudent={studentId}

@@ -766,6 +766,35 @@ const studioQuery=(section:string,tab:string,extra:Record<string,unknown>={})=>(
 async function studio(section:string,tab:string,extra:Record<string,unknown>={},who=fixture.a){const r=await who.send('/reports/studio/data?'+new URLSearchParams(studioQuery(section,tab,extra) as Record<string,string>));expect(r.status,JSON.stringify(r.data)).toBe(200);return r.data;}
 const studioMetric=(data:any,id:string)=>data.metrics.find((m:any)=>m.id===id)?.value;
 describe('report studio: 27 tabs, source consistency and private artifacts',()=>{
+ it('keeps teaching-only attendance and grade reports scoped to the actor, independent of homeroom privileges',async()=>{
+  const f=fixture;await seedJournal();
+  const query={teachingOnly:true};
+  const catalog=await f.teacherAgent.send('/reports/studio/catalog?section=attendance&teachingOnly=true');
+  expect(catalog.status,JSON.stringify(catalog.data)).toBe(200);
+  expect(catalog.data.mode).toBe('TEACHER');
+  expect(catalog.data.classes.map((x:any)=>x.id)).toContain(f.classes[0].id);
+  expect(catalog.data.classes.map((x:any)=>x.id)).not.toContain(f.classes[1].id);
+  const attendance=await studio('attendance','classes',query,f.teacherAgent);
+  expect(studioMetric(attendance,'rate')).toBe(metric(await report('attendance',{},f.teacherAgent),'Davomat'));
+  for(const section of['attendance','grades']){
+   const tab=section==='attendance'?'classes':'matrix';
+   expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery(section,tab,{...query,classId:f.classes[1].id})as any))).status).toBe(404);
+  }
+  expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('attendance','classes',{...query,teacherId:randomUUID()})as any))).status).toBe(404);
+  expect((await f.parent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('attendance','classes',query)as any))).status).toBe(403);
+  expect((await f.teacherAgent.send('/reports/studio/data?section=attendance&teachingOnly=invalid')).status).toBe(400);
+  expect((await f.teacherAgent.send('/reports/studio/data?'+new URLSearchParams(studioQuery('students','parents',query)as any))).status).toBe(403);
+  await fixtures.schoolClass.update({where:{id:f.classes[1].id},data:{homeroomTeacherId:f.teacher.id}});
+  const grades=await studio('grades','matrix',query,f.teacherAgent);
+  for(const d of[attendance,grades])for(const hidden of[f.students[2].studentNo,'Private teacher note','Synthetic private attendance note','passwordHash','totpEncrypted'])expect(JSON.stringify(d)).not.toContain(hidden);
+  const exported=await f.teacherAgent.send('/reports/studio/export','POST',{...studioQuery('attendance','classes',query),format:'xlsx',masked:true,background:false});
+  expect(exported.status,JSON.stringify(exported.data)).toBe(201);
+  const parts=Object.values(await readXlsx(exported.data)).join('\n');
+  expect(parts).toContain(f.classes[0].code);expect(parts).not.toContain(f.students[2].studentNo);
+  const {queryOnly}=require('../apps/api/dist/report-studio-artifacts');
+  expect(queryOnly({...studioQuery('attendance','classes'),teachingOnly:true}).teachingOnly).toBe(true);
+ });
+
  it('serves every requested tab from real scoped sources and keeps legacy reports intact',async()=>{
   const f=fixture;await seedJournal();expect((await f.a.send('/journal/policies','POST',policy())).status).toBe(201);
   const tabs={students:['overview','classes','movements','groups','parents'],attendance:['today','classes','students','problems'],grades:['matrix','ledger','exams','ranking','risk','card'],lessons:['completion','held','workload','quality','rooms'],finance:['income','debt','accrual','discounts','expenses','payroll','balance']};

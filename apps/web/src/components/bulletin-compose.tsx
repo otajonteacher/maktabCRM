@@ -17,6 +17,7 @@ import {
 } from "@/lib/bulletin";
 import { Badge, Banner, Modal, SafeText } from "./bulletin-parts";
 import s from "./bulletin.module.css";
+import tp from "./teacher-pages.module.css";
 const messageCats = [
   "ATTENDANCE",
   "GRADES",
@@ -226,6 +227,252 @@ export function Compose({
         : catalog.access.finance || c !== "FINANCE",
     ),
     first = preview?.preview[0];
+  if (catalog.access.mode === "TEACHER" && !ann)
+    return (
+      <Modal
+        className={tp.composeDialog}
+        title={detail ? "Xabarni tahrirlash" : "Yangi xabar"}
+        subtitle="Bir tomonlama · faqat o‘z guruhlaringiz ota-onalariga"
+        small
+        busy={busy}
+        onClose={onClose}
+      >
+        <div className={tp.page}>
+          {error && (
+            <p className={tp.error} role="alert">
+              {error}
+            </p>
+          )}
+          {persisted && (
+            <p className={tp.notice}>
+              Qoralama saqlandi. Yuborish holatini tekshiring yoki tahrirlashni
+              davom ettiring.{" "}
+              <button
+                className={tp.button}
+                disabled={busy}
+                onClick={() => void resumeDraft()}
+              >
+                Tahrirlash
+              </button>
+            </p>
+          )}
+          <form
+            ref={form}
+            onSubmit={makePreview}
+            className={tp.stack}
+            aria-busy={busy}
+          >
+            <fieldset
+              disabled={busy || !!persisted}
+              style={{
+                border: 0,
+                padding: 0,
+                margin: 0,
+                minWidth: 0,
+                display: "grid",
+                gap: 12,
+              }}
+            >
+              <div>
+                <label>Kimga *</label>
+                <div className={tp.pillButtons} style={{ marginTop: 6 }}>
+                  {catalog.classes.map((c) => (
+                    <button
+                      type="button"
+                      className={tp.button}
+                      key={c.id}
+                      aria-pressed={draft.selector.classIds.includes(c.id)}
+                      onClick={() =>
+                        select({
+                          ids: [],
+                          classIds: draft.selector.classIds.includes(c.id)
+                            ? draft.selector.classIds.filter(
+                                (id) => id !== c.id,
+                              )
+                            : [...draft.selector.classIds, c.id],
+                        })
+                      }
+                    >
+                      {c.code}
+                    </button>
+                  ))}
+                  {catalog.groups.map((g) => (
+                    <button
+                      type="button"
+                      className={tp.button}
+                      key={g.id}
+                      aria-pressed={draft.selector.groupIds.includes(g.id)}
+                      onClick={() =>
+                        select({
+                          ids: [],
+                          groupIds: draft.selector.groupIds.includes(g.id)
+                            ? draft.selector.groupIds.filter(
+                                (id) => id !== g.id,
+                              )
+                            : [...draft.selector.groupIds, g.id],
+                        })
+                      }
+                    >
+                      {g.name}
+                    </button>
+                  ))}
+                  {!!draft.selector.ids.length && (
+                    <span className={tp.badge}>
+                      Tanlangan o‘quvchi ota-onasiga
+                    </span>
+                  )}
+                </div>
+                <small className={tp.muted}>
+                  Faqat sizga biriktirilgan sinf va guruhlar. Tanlov bo‘sh
+                  bo‘lsa, ruxsatli barcha ota-onalar tekshiriladi.
+                </small>
+              </div>
+              <div>
+                <label>Toifa</label>
+                <div className={tp.pillButtons} style={{ marginTop: 6 }}>
+                  {["ATTENDANCE", "GRADES", "DISCIPLINE", "GENERAL"].map(
+                    (c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        className={tp.button}
+                        aria-pressed={draft.category === c}
+                        onClick={() =>
+                          patch({ category: c, templateId: undefined })
+                        }
+                      >
+                        {labels[c]}
+                      </button>
+                    ),
+                  )}
+                  <button type="button" disabled className={tp.button}>
+                    Moliya · yopiq
+                  </button>
+                  <button type="button" disabled className={tp.button}>
+                    Shoshilinch · yopiq
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label>Kanal</label>
+                <div className={s.checks}>
+                  <label className={s.check}>
+                    <input
+                      type="checkbox"
+                      checked
+                      disabled
+                      aria-label="Kabinet · doim yuboriladi"
+                    />
+                    <span>
+                      Kabinet<small>doim</small>
+                    </span>
+                  </label>
+                  <label className={s.check}>
+                    <input
+                      type="checkbox"
+                      checked={draft.sms}
+                      disabled={!catalog.smsReady}
+                      onChange={(e) => patch({ sms: e.target.checked })}
+                    />
+                    <span>
+                      SMS
+                      <small>
+                        {catalog.smsReady ? "zaxira" : "provayder ulanmagan"}
+                      </small>
+                    </span>
+                  </label>
+                  <label className={s.check}>
+                    <input type="checkbox" disabled />
+                    <span>
+                      Telegram<small>bot ulanmagan</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+              <label className={tp.field}>
+                Matn *{" "}
+                <small className={tp.muted}>{draft.body.length} belgi</small>
+                <textarea
+                  required
+                  minLength={5}
+                  maxLength={4000}
+                  rows={3}
+                  value={draft.body}
+                  onChange={(e) =>
+                    patch({
+                      body: e.target.value,
+                      title:
+                        detail?.input.title ||
+                        initial?.title ||
+                        e.target.value
+                          .trim()
+                          .replace(/\s+/g, " ")
+                          .slice(0, 120),
+                    })
+                  }
+                />
+              </label>
+            </fieldset>
+            {preview && (
+              <p className={tp.notice} role="status">
+                Xulosa: {preview.summary.recipients} ta ota-ona. Kabinet:{" "}
+                {preview.summary.platform}. SMS: {preview.summary.sms}, segment:{" "}
+                {preview.summary.segments}. Telefoni yo‘q:{" "}
+                {preview.summary.missingPhone}.{" "}
+                {preview.summary.requiresApproval
+                  ? "Zavuch yoki direktor tasdig‘i talab qilinadi."
+                  : "Yuborishga tayyor."}{" "}
+                {preview.summary.deferred > 0
+                  ? preview.summary.deferred + " ta yetkazish keyinga suriladi."
+                  : ""}
+              </p>
+            )}
+            <p className={tp.notice + " " + tp.warning}>
+              Moliya va shoshilinch xabarlar vakolatli xodim tomonidan
+              yuboriladi. Qabul qiluvchi, kunlik limit va yuborish vaqti
+              tekshiriladi.
+            </p>
+            <footer className={tp.footer}>
+              <button
+                type="button"
+                className={tp.button}
+                disabled={busy}
+                onClick={onClose}
+              >
+                Bekor qilish
+              </button>
+              {preview ? (
+                <>
+                  <button
+                    type="button"
+                    className={tp.button}
+                    disabled={busy}
+                    onClick={() => void finish(false)}
+                  >
+                    Qoralama
+                  </button>
+                  <button
+                    type="button"
+                    className={tp.button + " " + tp.primary}
+                    disabled={busy}
+                    onClick={() => void finish(true)}
+                  >
+                    {busy ? "Yuborilmoqda…" : "Yuborish"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  className={tp.button + " " + tp.primary}
+                  disabled={busy}
+                >
+                  {busy ? "Tekshirilmoqda…" : "Qabul qiluvchilarni tekshirish"}
+                </button>
+              )}
+            </footer>
+          </form>
+        </div>
+      </Modal>
+    );
   return (
     <Modal
       title={

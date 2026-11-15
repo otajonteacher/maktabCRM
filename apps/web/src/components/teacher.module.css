@@ -22,7 +22,10 @@
 .sidebar {
   position: sticky;
   top: 0;
-  min-height: 100dvh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
   align-self: start;
   width: 208px;
   background: var(--nav);
@@ -33,6 +36,7 @@
   z-index: 50;
 }
 .brand {
+  flex-shrink: 0;
   display: flex;
   gap: 9px;
   align-items: center;
@@ -68,7 +72,12 @@
   display: block;
 }
 .sidebar nav {
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--nav-line) transparent;
   flex: 1;
   padding: 4px 0;
 }
@@ -139,6 +148,7 @@
   color: white;
 }
 .user {
+  flex-shrink: 0;
   border-top: 1px solid #304264;
   padding: 13px 4px 0;
   display: flex;
@@ -704,7 +714,7 @@
   }
   .sidebar {
     display: none;
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
     transform: translateX(-100%);
@@ -916,7 +926,7 @@
   text-decoration: underline;
 }
 
-/* Shared school identity and a sidebar that scrolls with the page, never inside the menu. */
+/* Shared school identity; only the menu navigation scrolls, with no page chaining. */
 .brand,
 .user {
   border-color: var(--nav-line);

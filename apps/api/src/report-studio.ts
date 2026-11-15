@@ -266,12 +266,15 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
     if (r.actor.role === "TEACHER" && p?.kind === "TEACHER") {
       const homeIds = p.homeroomClasses.map((cl) => cl.id),
         section = q.section === "overview" ? "grades" : q.section;
-      const home =
+      // The teacher cabinet explicitly asks for owned teaching, even when
+      // the same teacher also manages a homeroom. The actor's staff ID is
+      // resolved above; a caller cannot supply another teacher's scope.
+      const home = !q.teachingOnly && (
         section === "students" ||
         section === "attendance" ||
         (section === "grades" &&
           homeIds.length > 0 &&
-          (!q.classId || homeIds.includes(q.classId)));
+          (!q.classId || homeIds.includes(q.classId))));
       if (home && !homeIds.length) throw new ForbiddenException();
       return {
         ...base,
@@ -283,9 +286,10 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
         classIds: home ? homeIds : undefined,
         homeIds,
         tabs: {
-          ...(homeIds.length
+          ...(homeIds.length && !q.teachingOnly
             ? { students: all.students, attendance: all.attendance }
             : {}),
+          ...(q.teachingOnly ? {attendance: all.attendance} : {}),
           grades: all.grades,
           lessons: ["completion"],
         },
