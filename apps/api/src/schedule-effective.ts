@@ -56,6 +56,7 @@ export async function effectiveDay(tx: Prisma.TransactionClient, sid: string, da
     const result: Occurrence[] = [];
     for (const s of [...sources, ...incomingSources]) {
         const change = changes.find(c => c.sourceId === s.id && (iso(c.date) === date || c.decision === 'MOVE' && iso(c.targetDate) === date));
+        if (change?.teacherResponse === 'PENDING' && !includeDrafts) continue;
         if (change && (change.decision === 'CANCEL'&&!includeCancelled || iso(change.targetDate) !== date))
             continue;
         result.push({ cancelled:change?.decision==='CANCEL', source: s, date, ordinal: change?.ordinal ?? s.slot.ordinal, startMinute: change?.startMinute ?? s.slot.startMinute, endMinute: change?.endMinute ?? s.slot.endMinute, teacherId: change?.teacherId ?? s.teacherId, teacher: change?.teacherName ?? shortName(s.teacher), subjectId: change?.subjectId ?? subSubject(s), subject: change?.subjectName ?? subSubjectName(s), roomId: change?.roomId ?? s.roomId, room: change?.roomName ?? s.room.code, classes: subClasses(s), substitutionId: change?.id ?? null, status: change?.status ?? 'BASE', originalDate: change ? iso(change.date) : date });

@@ -1263,3 +1263,14 @@
   .workspace .classTable .grade { width: 28px; height: 28px; min-height: 28px; }
   .workspace .lessonTable { min-width: 0; }
 }
+
+/* Keep the teacher journal's 34px date columns inside the compact cabinet. */
+.teacher.workspace {padding:0;background:transparent;font-size:12px;}
+.teacher .card {border-radius:12px;padding:16px;}
+.teacher .toolbar {border-radius:10px;padding:10px;}
+.teacher .tabs button {font-size:11px;padding:9px 0;}
+.teacher .toolbar select,.teacher .toolbar button,.teacher .actions button {font-size:11px;min-height:30px;padding:5px 9px;}
+.teacher .todayColumn {background:#ffa000;border-radius:5px;color:#17243f;}
+.teacher .todayColumn span {color:inherit;}
+.teacher .gradeTable {width:100%;}
+@media(max-width:767px){.teacher .card{padding:12px}.teacher .toolbar select{font-size:16px}.teacher .tabs{gap:18px}}

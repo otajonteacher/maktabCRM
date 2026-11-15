@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { loadJournalGrid } from "@/lib/journal-grid";
 import { QuickGrades } from "@/lib/quick-grades";
+import {TeacherTopic} from './teacher-topic';
+import { TeacherQuarters } from './teacher-journal';
 import { QuickGradeCell } from "./quick-grade-cell";
 import { journalCalendar, journalMonthRange, journalMonths } from "@/lib/journal-calendar";
 import {
@@ -83,16 +85,18 @@ async function download(path: string, body: unknown, name: string) {
 }
 export function JournalManager({
   attendanceOnly = false,
+  teacher = false,
 }: {
   attendanceOnly?: boolean;
+  teacher?: boolean;
 }) {
   return attendanceOnly ? (
     <LegacyJournalManager attendanceOnly />
   ) : (
-    <ElectronicJournal />
+    <ElectronicJournal teacher={teacher} />
   );
 }
-function ElectronicJournal() {
+function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
   const [catalog, setCatalog] = useState<JournalCatalog | null>(null),
     [year, setYear] = useState(""),
     [term, setTerm] = useState(""),
@@ -300,6 +304,8 @@ function ElectronicJournal() {
     if (p.get("year")) setYear(p.get("year")!);
     if (p.get("term")) setTerm(p.get("term")!);
     if (p.get("scope")) setScope(p.get("scope")!);
+    if (teacher && p.get("view") === "topics") setTab("LESSONS");
+    const requestedDate=p.get("date");if(teacher && requestedDate && /^20\d{2}-\d{2}-\d{2}$/.test(requestedDate))setMonth(requestedDate.slice(0,7));
     if (p.get("lesson")) setEditor(p.get("lesson")!);
     const source = p.get("source"),
       date = p.get("date");
@@ -313,7 +319,7 @@ function ElectronicJournal() {
   }, []);
   const selectedScope = catalog?.scopes.find((x) => x.id === scope),
     columns = grid?.columns.filter(c => c.date.slice(0, 7) === selectedMonth) || [],
-    calendar = journalCalendar(selectedMonth, columns),
+    calendar = teacher ? columns.map(column=>({key:column.key,date:column.date,column})) : journalCalendar(selectedMonth, columns),
     locked = busy || loading || quick.pending;
   function assessment(c: JournalColumn) {
     const list = grid?.assessments.filter((a) => a.lessonId === c.id) || [];
@@ -509,20 +515,22 @@ function ElectronicJournal() {
         ),
     ) || [];
   return (
-    <div className={`${s.workspace} journal-board`} data-journal-workspace>
+    <div className={`${s.workspace} ${teacher ? s.teacher : ""} journal-board`} data-journal-workspace>
       <header className={s.header}>
         <div>
           <div className={s.breadcrumbRow}>
             <a className={s.back} href="/dashboard" aria-label="Bosh sahifaga qaytish">‹</a>
             <p className={s.breadcrumb}>Elektron jurnal › Jurnal</p>
           </div>
-          <h1>Jurnal</h1>
+          <h1>{teacher ? "Elektron jurnal" : "Jurnal"}</h1>
         </div>
         <div className={s.actions}>
+          {teacher && tab === "LESSONS" && <button disabled={locked || !columns.some(c=>!c.cancelled&&c.date<=today())} onClick={()=>{const c=columns.filter(c=>!c.cancelled&&c.date<=today()).at(-1);if(c)void open(c)}}>+ Mavzu kiritish</button>}
           <button disabled={locked} onClick={() => window.print()}>
             {tab === "CLASS" ? "Chorak qaydnomasi (PDF)" : "Chop etish"}
           </button>
           <button
+            hidden={teacher && tab === "QUARTERS"}
             disabled={locked || (tab === "CLASS" ? !sheet : !grid)}
             onClick={() => void exportData()}
           >
@@ -531,11 +539,9 @@ function ElectronicJournal() {
         </div>
       </header>
       <nav className={s.tabs} aria-label="Jurnal ko‘rinishi">
-        {[
-          ["SUBJECT", "Fan jurnali"],
-          ["CLASS", "Sinf jurnali"],
-          ["LESSONS", "Dars yozuvlari"],
-        ].map(([id, label]) => (
+        {(teacher ? [["SUBJECT", "Jurnal"], ["LESSONS", "Mavzular va uy vazifasi"], ["QUARTERS", "Choraklik baholar"]] : [
+          ["SUBJECT", "Fan jurnali"], ["CLASS", "Sinf jurnali"], ["LESSONS", "Dars yozuvlari"],
+        ]).map(([id, label]) => (
           <button
             key={id}
             aria-current={tab === id ? "page" : undefined}
@@ -800,12 +806,12 @@ function ElectronicJournal() {
               tabIndex={0}
               aria-label="Fan baholari jadvali"
             >
-              <table className={s.gradeTable} style={{ minWidth: 176 + calendar.length * 34 + 4 * 64 }}>
+              <table className={s.gradeTable} style={{ minWidth: 176 + calendar.length * 34 + (teacher ? 1 : 4) * 64, width: teacher ? 176 + calendar.length * 34 + 64 : undefined }}>
                 <caption className={s.printCaption}>{readonlySubject ? `${sheet?.schoolClass.code || ''} · ${sheet?.subjects.find(x => x.id === readonlySubject)?.name || ''}` : `${selectedScope?.name || ''} · ${selectedScope?.subjectName || ''}`} · {monthNames[Number(selectedMonth.slice(5, 7)) - 1]} {selectedMonth.slice(0, 4)}</caption>
                 <colgroup>
                   <col className={s.nameColumn}/>
                   {calendar.map(slot => <col key={slot.key} className={s.dayColumn}/>)}
-                  <col span={4} className={s.summaryColumn}/>
+                  <col span={teacher ? 1 : 4} className={s.summaryColumn}/>
                 </colgroup>
                 <thead>
                   <tr>
@@ -816,7 +822,7 @@ function ElectronicJournal() {
                       return (
                         <th key={c.key}>
                           <button
-                            className={s.columnButton}
+                            className={`${s.columnButton} ${teacher && c.date === today() ? s.todayColumn : ""}`}
                             disabled={c.cancelled || c.date > today()}
                             title={`${short(c.date)} · ${c.ordinal}-dars · ${a?.name || 'Kunlik'} · ${c.teacherName}`}
                             onClick={() => setSelected({ column: c })}
@@ -841,6 +847,7 @@ function ElectronicJournal() {
                         </th>
                       );
                     })}
+                    {!teacher && <>
                     <th>
                       Joriy
                       {grid.grading && (
@@ -868,10 +875,9 @@ function ElectronicJournal() {
                         </>
                       )}
                     </th>
+                    </>}
                     <th>
-                      Chorak
-                      <br />
-                      bahosi
+                      {teacher ? 'O‘rtacha' : <>Chorak<br/>bahosi</>}
                     </th>
                   </tr>
                 </thead>
@@ -956,7 +962,7 @@ function ElectronicJournal() {
                             </td>
                           );
                         })}
-                        {["CURRENT", "CONTROL", "FINAL"].map((k) => (
+                        {!teacher && ["CURRENT", "CONTROL", "FINAL"].map((k) => (
                           <td key={k}>
                             <span className={s.grade + " " + s.summaryScore}>
                               {round(result?.components?.[k]?.average)}
@@ -988,7 +994,7 @@ function ElectronicJournal() {
             </div>
             <p className={s.more}>
               {grid.students.length} o‘quvchi
-              {" · "}{monthNames[Number(selectedMonth.slice(5, 7)) - 1]}ning barcha sanalari · {columns.length} ta dars{readonlySubject ? " · Faqat ko‘rish" : ""}
+              {" · "}{monthNames[Number(selectedMonth.slice(5, 7)) - 1]}{teacher ? "dagi darslar" : "ning barcha sanalari"} · {columns.length} ta dars{readonlySubject ? " · Faqat ko‘rish" : ""}
             </p>
             {!columns.length && (
               <p className={s.muted}>
@@ -1238,11 +1244,12 @@ function ElectronicJournal() {
           </p>
         </section>
       )}
+      {teacher && tab === "QUARTERS" && catalog && scope && term && <TeacherQuarters scope={scope} term={term} />}
       {tab === "LESSONS" && (
         <section className={s.card}>
           <div className={s.cardTitle}>
-            <h2>Dars yozuvlari</h2>
-            <button onClick={() => setLegacy(true)}>
+            <h2>{teacher ? "Mavzular va uy vazifasi" : "Dars yozuvlari"}</h2>
+            <button hidden={teacher} onClick={() => setLegacy(true)}>
               Natijalar, tarix va chorak nazorati →
             </button>
           </div>
@@ -1258,7 +1265,7 @@ function ElectronicJournal() {
               <thead>
                 <tr>
                   <th>Sana · dars</th>
-                  <th>O‘qituvchi</th>
+                  <th>{teacher ? "Holat" : "O‘qituvchi"}</th>
                   <th>Mavzu</th>
                   <th>Uy vazifasi</th>
                   <th>Amal</th>
@@ -1270,7 +1277,7 @@ function ElectronicJournal() {
                     <td>
                       {short(c.date)} · {c.ordinal}
                     </td>
-                    <td>{c.teacherName}</td>
+                    <td>{teacher ? (c.topic ? "To‘ldirilgan" : "To‘ldirilmagan") : c.teacherName}</td>
                     <td>{c.topic || "Kiritilmagan"}</td>
                     <td>{c.homework || "—"}</td>
                     <td>
@@ -1389,7 +1396,8 @@ function ElectronicJournal() {
           </form>
         </Dialog>
       )}
-      {editor && (
+      {teacher && editor && <TeacherTopic id={editor} close={()=>setEditor('')} saved={()=>setRevision(v=>v+1)}/>}
+      {editor && !teacher && (
         <JournalEditor
           id={editor}
           startWithAssessment={controlEditor}

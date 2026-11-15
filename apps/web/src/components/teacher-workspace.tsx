@@ -1,0 +1,436 @@
+"use client";
+import { CSSProperties, ReactNode, useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Home,
+  CalendarDays,
+  BookOpen,
+  CircleCheck,
+  FileText,
+  School,
+  Award,
+  ChartNoAxesCombined,
+  MessageCircle,
+  TrendingUp,
+  Shield,
+  ChevronDown,
+  Menu,
+  X,
+  LogOut,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import { SchoolBrand, brandLogo } from "@/lib/branding";
+import { TeacherProfile, teacherPost } from "@/lib/teacher";
+import { TeacherCard } from "./teacher-parts";
+import { TeacherHome } from "./teacher-home";
+import { TeacherSchedule } from "./teacher-schedule";
+import { TeacherJournal } from "./teacher-journal";
+import { TeacherSubstitutions } from "./teacher-substitutions";
+import { Attendance } from "./attendance-workspace";
+import { TeacherExams } from "./teacher-exams";
+import { TeacherGroups } from "./teacher-groups";
+import { CommunityManager } from "./community-workspace";
+import { ReportsManager } from "./reports-manager";
+import { KpiResultsStudio } from "./kpi-studio-results";
+import { TeacherProfilePage } from "./teacher-profile";
+import type { ReportSection } from "@/lib/reports";
+import s from "./teacher.module.css";
+type Entry = {
+  label: string;
+  href: string;
+  icon: typeof Home;
+  children?: { label: string; href: string }[];
+};
+const groups: { label: string; items: Entry[] }[] = [
+  {
+    label: "Asosiy",
+    items: [{ label: "Bosh sahifa", href: "/dashboard", icon: Home }],
+  },
+  {
+    label: "Dars jarayoni",
+    items: [
+      {
+        label: "Dars jadvali",
+        href: "/dashboard/schedule",
+        icon: CalendarDays,
+        children: [
+          { label: "Mening jadvalim", href: "/dashboard/schedule" },
+          {
+            label: "Dars almashtirish (Zamena)",
+            href: "/dashboard/schedule/substitutions",
+          },
+        ],
+      },
+      { label: "Elektron jurnal", href: "/dashboard/journal", icon: BookOpen },
+      { label: "Davomat", href: "/dashboard/attendance", icon: CircleCheck },
+      { label: "Imtihonlar", href: "/dashboard/exams", icon: FileText },
+    ],
+  },
+  {
+    label: "O‘quvchilar",
+    items: [
+      {
+        label: "Sinflar va guruhlarim",
+        href: "/dashboard/groups/list",
+        icon: School,
+      },
+      {
+        label: "Jarima va rag‘bat ballari",
+        href: "/dashboard/points",
+        icon: Award,
+      },
+    ],
+  },
+  {
+    label: "Hisobotlar",
+    items: [
+      {
+        label: "Hisobotlar",
+        href: "/dashboard/reports/grades",
+        icon: ChartNoAxesCombined,
+        children: [
+          { label: "O‘zlashtirish", href: "/dashboard/reports/grades" },
+          { label: "Davomat", href: "/dashboard/reports/attendance" },
+          { label: "Darslar va jurnal", href: "/dashboard/reports/lessons" },
+        ],
+      },
+    ],
+  },
+  {
+    label: "Aloqa",
+    items: [
+      {
+        label: "Axborotnoma",
+        href: "/dashboard/inbox",
+        icon: MessageCircle,
+        children: [
+          { label: "Xabarlar", href: "/dashboard/messages" },
+          { label: "Kelgan xabarlar", href: "/dashboard/inbox" },
+          { label: "E’lonlar", href: "/dashboard/announcements" },
+        ],
+      },
+    ],
+  },
+  {
+    label: "Shaxsiy",
+    items: [
+      { label: "Mening KPI", href: "/dashboard/kpi/results", icon: TrendingUp },
+      {
+        label: "Profil va xavfsizlik",
+        href: "/dashboard/profile",
+        icon: Shield,
+      },
+    ],
+  },
+];
+function active(href: string, path: string) {
+  return href === "/dashboard"
+    ? path === href
+    : path === href || path.startsWith(href + "/");
+}
+function NavGroup({
+  entry,
+  path,
+  close,
+}: {
+  entry: Entry;
+  path: string;
+  close: () => void;
+}) {
+  const selected = entry.children
+      ? entry.children.some((c) => active(c.href, path))
+      : active(entry.href, path),
+    [open, setOpen] = useState(selected),
+    Icon = entry.icon;
+  useEffect(() => {
+    if (selected) setOpen(true);
+  }, [selected]);
+  return (
+    <div className={s.navGroup}>
+      {entry.children ? (
+        <button
+          className={s.navItem + " " + (selected ? s.groupSelected : "")}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Icon size={15} />
+          <span>{entry.label}</span>
+          <ChevronDown size={12} />
+        </button>
+      ) : (
+        <Link
+          href={entry.href}
+          prefetch={false}
+          onClick={close}
+          aria-current={selected ? "page" : undefined}
+          className={s.navItem + " " + (selected ? s.active : "")}
+        >
+          <Icon size={15} />
+          <span>{entry.label}</span>
+        </Link>
+      )}
+      {entry.children && open && (
+        <div className={s.submenu}>
+          {entry.children.map((c) => {
+            const chosen =
+              c.href === "/dashboard/schedule"
+                ? path === c.href
+                : path === c.href;
+            return (
+              <Link
+                key={c.href}
+                href={c.href}
+                prefetch={false}
+                onClick={close}
+                aria-current={chosen ? "page" : undefined}
+                className={chosen ? s.subActive : ""}
+              >
+                · {c.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+export function TeacherWorkspace({
+  name,
+  page,
+  communityView = "",
+  reportSection = "overview",
+  scheduleView = "main",
+}: {
+  name: string;
+  page: string;
+  communityView?: string;
+  reportSection?: ReportSection;
+  scheduleView?: string;
+}) {
+  const path = usePathname(),
+    [profile, setProfile] = useState<TeacherProfile | null>(null),
+    [brand, setBrand] = useState<SchoolBrand | null>(null),
+    [open, setOpen] = useState(false),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    api<TeacherProfile>("/teacher/profile", { signal: c.signal })
+      .then((d) => {
+        if (!c.signal.aborted) setProfile(d);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(e.message);
+      });
+    api<SchoolBrand>("/branding", { signal: c.signal })
+      .then((d) => {
+        if (!c.signal.aborted) setBrand(d);
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, []);
+  useEffect(() => {
+    setOpen(false);
+  }, [path]);
+  useEffect(() => {
+    const guard = (e: MouseEvent) => {
+      const a =
+        e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (a && document.querySelector('[data-attendance-pending="true"]')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.dispatchEvent(new Event("attendance-save-before-navigation"));
+      }
+    };
+    document.addEventListener("click", guard, true);
+    return () => document.removeEventListener("click", guard, true);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        document
+          .querySelector<HTMLButtonElement>("[data-teacher-menu]")
+          ?.focus();
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [open]);
+  async function logout() {
+    setBusy(true);
+    try {
+      await api("/auth/logout", teacherPost({}));
+      location.assign("/login");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Chiqish bajarilmadi.");
+      setBusy(false);
+    }
+  }
+  const subjects =
+      profile?.subjects.map((x) => x.name).join(", ") || "O‘qituvchi",
+    title =
+      groups
+        .flatMap((g) => g.items)
+        .find(
+          (e) =>
+            e.children?.some((c) => c.href === path) || active(e.href, path),
+        )?.label || "O‘qituvchi kabineti";
+  let content: ReactNode;
+  if (page === "home")
+    content = (
+      <TeacherHome name={profile?.firstName || name} profile={profile} />
+    );
+  else if (page === "schedule")
+    content =
+      scheduleView === "substitutions" ? (
+        <TeacherSubstitutions />
+      ) : (
+        <TeacherSchedule />
+      );
+  else if (page === "journal") content = <TeacherJournal />;
+  else if (page === "attendance") content = <Attendance teacher />;
+  else if (page === "exams") content = <TeacherExams />;
+  else if (page === "group-list" || page === "classes")
+    content = <TeacherGroups />;
+  else if (page === "points")
+    content = (
+      <CommunityManager
+        page="points"
+        role="TEACHER"
+        view={communityView || "penalties"}
+      />
+    );
+  else if (page === "kpi") content = <KpiResultsStudio personal />;
+  else if (["messages", "inbox", "announcements"].includes(page))
+    content = (
+      <CommunityManager
+        page={page as "messages" | "inbox" | "announcements"}
+        view={communityView}
+        role="TEACHER"
+      />
+    );
+  else if (
+    page === "reports" &&
+    ["overview", "grades", "attendance", "lessons"].includes(reportSection)
+  )
+    content = (
+      <ReportsManager
+        teacher
+        section={reportSection === "overview" ? "grades" : reportSection}
+      />
+    );
+  else if (page === "profile")
+    content = <TeacherProfilePage profile={profile} />;
+  else
+    content = (
+      <TeacherCard title="Bu bo‘lim o‘qituvchi kabinetiga kirmaydi">
+        <Link href="/dashboard">Bosh sahifaga qaytish</Link>
+      </TeacherCard>
+    );
+  return (
+    <div
+      className={s.shell + " teacher-workspace"}
+      style={{ "--teacher-brand": "#ffa000" } as CSSProperties}
+    >
+      <a className={s.skip} href="#teacher-content">
+        Asosiy mazmunga o‘tish
+      </a>
+      <aside
+        className={s.sidebar + " " + (open ? s.open : "")}
+        id="teacher-sidebar"
+        aria-label="O‘qituvchi menyusi"
+      >
+        <div className={s.brand}>
+          <span>
+            {brand?.hasSquare ? (
+              <img src={brandLogo(brand)} alt="" />
+            ) : (
+              (brand?.shortName || "M")[0]
+            )}
+          </span>
+          <div>
+            <strong>{brand?.shortName || brand?.name || "Maktab CRM"}</strong>
+            <small>O‘qituvchi kabineti</small>
+          </div>
+          <button
+            className={s.closeMenu}
+            aria-label="Menyuni yopish"
+            onClick={() => setOpen(false)}
+          >
+            <X size={17} />
+          </button>
+        </div>
+        <nav>
+          {groups.map((group) => (
+            <section key={group.label}>
+              <h2>{group.label}</h2>
+              {group.items.map((entry) => (
+                <NavGroup
+                  key={entry.href}
+                  entry={entry}
+                  path={path}
+                  close={() => setOpen(false)}
+                />
+              ))}
+            </section>
+          ))}
+        </nav>
+        <div className={s.user}>
+          <span>
+            {name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((x) => x[0])
+              .join("")}
+          </span>
+          <div>
+            <strong>
+              {profile ? [profile.lastName, profile.firstName].join(" ") : name}
+            </strong>
+            <small>O‘qituvchi · {subjects}</small>
+          </div>
+          <button
+            aria-label="Tizimdan chiqish"
+            title="Tizimdan chiqish"
+            disabled={busy}
+            onClick={() => void logout()}
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
+      </aside>
+      {open && (
+        <button
+          className={s.backdrop}
+          aria-label="Menyuni yopish"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <div className={s.main}>
+        <header className={s.top}>
+          <button
+            data-teacher-menu
+            aria-label="Menyuni ochish"
+            aria-controls="teacher-sidebar"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          >
+            <Menu size={18} />
+          </button>
+          <span>{title}</span>
+        </header>
+        <main id="teacher-content" className={s.content}>
+          {error && (
+            <p className={s.error} role="alert">
+              {error}
+            </p>
+          )}
+          {content}
+        </main>
+      </div>
+    </div>
+  );
+}

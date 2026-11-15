@@ -8,6 +8,7 @@ export async function effectiveJournalSource(tx: Prisma.TransactionClient, sid: 
     const c = rows.find(c => c.sourceId === s.id && (iso(c.date) === iso(date) || c.decision === 'MOVE' && iso(c.targetDate) === iso(date)));
     if (!c)
         return { ...s, substitutionId: null as string | null, originalDate: date };
+    if (c.teacherResponse === 'PENDING') return null;
     if (c.decision === 'CANCEL' || iso(c.targetDate) !== iso(date))
         return null;
     const teacher = await tx.staffProfile.findFirst({ where: { id: c.teacherId!, schoolId: sid }, select: sourceSelect.teacher.select });
@@ -25,7 +26,7 @@ export async function effectiveJournalSource(tx: Prisma.TransactionClient, sid: 
     }
     return clone;
 }
-export async function substitutionForJournal(tx: Prisma.TransactionClient, sid: string, sourceId: string, date: Date) { return tx.lessonSubstitution.findFirst({ where: { schoolId: sid, sourceId, targetDate: date, status: { in: ['CONFIRMED', 'COMPLETED'] }, decision: { not: 'CANCEL' } } }); }
+export async function substitutionForJournal(tx: Prisma.TransactionClient, sid: string, sourceId: string, date: Date) { return tx.lessonSubstitution.findFirst({ where: { schoolId: sid, sourceId, targetDate: date, teacherResponse: 'ACCEPTED', status: { in: ['CONFIRMED', 'COMPLETED'] }, decision: { not: 'CANCEL' } } }); }
 export async function teacherAbsent(tx:Prisma.TransactionClient,sid:string,teacherId:string,date:Date,ordinal:number,startMinute?:number,endMinute?:number){
  const absences=await tx.teacherAbsence.findMany({where:{schoolId:sid,teacherId,status:'ACTIVE',startDate:{lte:date},endDate:{gte:date}},select:{ordinals:true},take:1001});
  if(absences.some(a=>!a.ordinals.length||a.ordinals.includes(ordinal)))return true;

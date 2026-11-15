@@ -114,7 +114,10 @@ export class SubChoice extends SubSource {
     @MaxLength(500)
     note = '';
 }
+export class SubMine extends SubDay { @IsIn(["day","month"]) window: "day"|"month" = "day"; }
+export class SubReply extends SubVersion { @IsIn(["ACCEPTED","DECLINED"]) decision!:"ACCEPTED"|"DECLINED"; }
 export class SubConfirm extends SubVersion {
+    @IsBoolean() teacherAcceptance = false;
     @IsBoolean()
     acknowledgeLimit = false;
 }

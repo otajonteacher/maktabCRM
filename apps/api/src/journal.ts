@@ -107,7 +107,7 @@ export class JournalService {
         const t = await this.term(tx, r, termId);
         const count = await tx.scheduleLesson.count({ where: { schoolId: r.actor.schoolId, termId, endDate:{gt:tx.scheduleLesson.fields.startDate}, teacherId: a.staffId, OR: [{ planId: scopeId }, { groupId: scopeId }] } });
         const saved = await tx.journalLesson.count({ where: { schoolId: r.actor.schoolId, termId, scopeId, teacherId: a.staffId } });
-        const substituted = await tx.lessonSubstitution.count({where:{schoolId:r.actor.schoolId,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']},sourceId:{in:(await tx.scheduleLesson.findMany({where:{schoolId:r.actor.schoolId,termId,OR:[{planId:scopeId},{groupId:scopeId}]},select:{id:true},take:1001})).map(s=>s.id)}}});
+        const substituted = await tx.lessonSubstitution.count({where:{schoolId:r.actor.schoolId,teacherId:a.staffId,teacherResponse:'ACCEPTED',status:{in:['CONFIRMED','COMPLETED']},sourceId:{in:(await tx.scheduleLesson.findMany({where:{schoolId:r.actor.schoolId,termId,OR:[{planId:scopeId},{groupId:scopeId}]},select:{id:true},take:1001})).map(s=>s.id)}}});
         if (!count && !saved && !substituted)
             throw new ForbiddenException();
     }
@@ -160,7 +160,7 @@ export class JournalService {
             if (q.termId && !terms.some(t => t.id === q.termId))
                 throw new NotFoundException();
             // Count course scopes, not repeated weekly periods or historical revisions.
-            const subIds=a.staffId?(await tx.lessonSubstitution.findMany({where:{schoolId:sid,teacherId:a.staffId,status:{in:['CONFIRMED','COMPLETED']}},select:{sourceId:true},take:1001})).map(s=>s.sourceId):[];
+            const subIds=a.staffId?(await tx.lessonSubstitution.findMany({where:{schoolId:sid,teacherId:a.staffId,teacherResponse:'ACCEPTED',status:{in:['CONFIRMED','COMPLETED']}},select:{sourceId:true},take:1001})).map(s=>s.sourceId):[];
             const sources = termId ? await tx.scheduleLesson.findMany({ where: { schoolId: sid, termId, endDate:{gt:tx.scheduleLesson.fields.startDate}, ...(a.staffId ? { OR:[{teacherId:a.staffId},{id:{in:subIds}}] } : {}) }, select: sourceSelect, distinct: ['planId', 'groupId'], orderBy: { startDate: 'desc' }, take: 1001 }) : [];
             const saved = termId ? await tx.journalLesson.findMany({ where: { schoolId: sid, termId, ...(a.staffId ? { teacherId: a.staffId } : {}) }, select: { scopeId: true, scopeName: true, subjectId: true, subjectName: true, mode: true }, distinct: ['scopeId'], take: 1001 }) : [];
             if (sources.length > 1000 || saved.length > 1000)
