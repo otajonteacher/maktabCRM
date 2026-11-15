@@ -91,14 +91,16 @@
   width: 100%;
   color: #edf2ff;
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   border: 0;
   background: transparent;
   text-decoration: none;
-  padding: 9px 8px;
-  border-radius: 7px;
-  min-height: 34px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  min-height: 41px;
+  line-height: 18px;
+  margin: 2px 0;
 }
 .navItem > span {
   flex: 1;
@@ -116,14 +118,20 @@
 .submenu {
   display: grid;
   gap: 2px;
-  padding-top: 3px;
+  margin: 2px 0 7px 20px;
+  padding-left: 10px;
+  border-left: 1px solid var(--nav-line);
 }
 .submenu a {
-  padding: 7px 7px 7px 24px;
-  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  min-height: 36px;
+  line-height: 18px;
+  border-radius: 8px;
   text-decoration: none;
   color: #bed0ee;
-  font-size: 10px;
+  font-size: 11px;
 }
 .submenu a:hover,
 .submenu .subActive {
@@ -168,16 +176,23 @@
 .main {
   margin-left: 0;
   min-width: 0;
+  align-self: stretch;
 }
 .top {
-  height: 28px;
+  height: 70px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--nav-line);
   background: var(--nav);
   color: var(--nav-ink);
   display: flex;
   align-items: center;
-  padding: 0 22px;
-  font-size: 10px;
-  font-weight: 600;
+  padding: 0 30px;
+  gap: 15px;
+  font-size: 13px;
+  font-weight: 550;
+  justify-content: space-between;
 }
 .top button,
 .closeMenu {
@@ -688,6 +703,7 @@
     display: block;
   }
   .sidebar {
+    display: none;
     position: absolute;
     top: 0;
     left: 0;
@@ -696,13 +712,14 @@
     transition: transform 0.16s;
   }
   .sidebar.open {
+    display: flex;
     transform: translateX(0);
   }
   .main {
     margin-left: 0;
   }
   .top {
-    height: 44px;
+    height: 62px;
     position: sticky;
     top: 0;
     z-index: 40;
@@ -939,17 +956,12 @@
   padding: 4px 4px 12px;
 }
 .sidebar nav section {
-  margin: 8px 0;
+  margin: 12px 0;
 }
 .sidebar nav h2 {
-  margin-bottom: 3px;
-}
-.navItem {
-  padding: 6px 8px;
-  min-height: 28px;
-}
-.submenu a {
-  padding-block: 5px;
+  margin: 6px 10px 8px;
+  padding: 0;
+  font-weight: 700;
 }
 .user {
   padding-top: 10px;
@@ -959,36 +971,42 @@
   background: var(--teacher-brand);
   color: var(--teacher-active-ink);
 }
-@media screen and (min-width: 768px) and (max-height: 720px) {
-  .sidebar {
-    padding: 8px 10px;
+
+.schoolName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topActions {
+  gap: 20px;
+}
+.topActions :global(.avatar) {
+  text-decoration: none;
+}
+.topActions :global(.avatar):focus-visible {
+  outline: 2px solid var(--teacher-brand);
+  outline-offset: 3px;
+}
+.user strong {
+  font-size: 12px;
+}
+.user small {
+  font-size: 10px;
+}
+@media (max-width: 767px) {
+  .topActions {
+    gap: 8px !important;
   }
-  .brand {
-    padding-bottom: 8px;
+  .top :global(.secure-label) {
+    display: none;
   }
-  .brand > span,
-  .brand img {
-    width: 30px;
-    height: 30px;
+  .top .schoolName {
+    font-size: 12px;
   }
-  .sidebar nav section {
-    margin: 5px 0;
-  }
-  .sidebar nav h2 {
-    font-size: 8px;
-    line-height: 12px;
-    margin-bottom: 2px;
-  }
-  .navItem {
-    min-height: 25px;
-    padding: 4px 8px;
-    font-size: 10px;
-  }
-  .submenu a {
-    padding-block: 3px;
-    font-size: 9px;
-  }
-  .user {
-    padding-top: 8px;
-  }
+}
+
+.top :global(.secure-label) {
+  color: var(--nav-ink);
 }
