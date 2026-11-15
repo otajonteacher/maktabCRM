@@ -483,6 +483,31 @@ async function list(who = fixture.a, query = "") {
   return r.data;
 }
 describe("student discipline catalog, scoped workflow and immutable history", () => {
+  it("narrows own records, summaries and exports to the session actor without widening homeroom access", async () => {
+    const f = fixture, c = await criterion(), l = await open();
+    await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:f.teacher.id}});
+    await record(c, {studentIds:[f.students[0].id]});
+    await record(c, {studentIds:[f.students[1].id],lessonId:l.lesson.id}, f.teacherAgent);
+    expect((await list(f.teacherAgent)).total).toBe(2);
+    const own = await list(f.teacherAgent, "&own=true");
+    expect(own.total).toBe(1);
+    expect(own.items[0].studentId).toBe(f.students[1].id);
+    expect(own.summary.records).toBe(1);
+    expect(own.summary.penalty).toBe(c.points);
+    expect(own.balances.map((x:any)=>x.id)).toEqual([f.students[1].id]);
+    const directorOwn = await list(f.a, "&own=true");
+    expect(directorOwn.items.map((x:any)=>x.studentId)).toEqual([f.students[0].id]);
+    expect((await list(f.teacherAgent, "&own=true&classId="+f.classes[1].id)).total).toBe(0);
+    expect((await f.teacherAgent.send("/discipline/records?own="+f.users.DIRECTOR.id)).status).toBe(400);
+    expect((await f.teacherAgent.send("/discipline/records?own=true&createdById="+f.users.DIRECTOR.id)).status).toBe(400);
+    const exported = await f.a.send("/discipline/export/records?kind=ALL&own=true&termId="+f.term.id+"&format=XLSX");
+    expect(exported.status).toBe(200);
+    const parts=await readXlsx(exported.data);
+    const cells=Object.entries(parts).filter(([name])=>name.startsWith("xl/worksheets/")).flatMap(([,xml])=>sheetCells(xml));
+    expect(JSON.stringify(cells)).toContain(directorOwn.items[0].studentName);
+    expect(JSON.stringify(cells)).not.toContain(own.items[0].studentName);
+  });
+
   it("uses generated codes, frozen points and idempotent batch requests", async () => {
     const c = await criterion("REWARD"),
       b = giving(c),

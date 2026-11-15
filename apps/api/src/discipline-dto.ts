@@ -21,6 +21,7 @@ import {
 const Trim = () =>
   Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
 export class DisciplineQuery {
+  @IsOptional() @IsIn(["true", "false"]) own?: string;
   @IsIn(["PENALTY", "REWARD", "ALL"]) kind = "PENALTY";
   @IsOptional() @IsUUID() termId?: string;
   @IsOptional() @IsUUID() classId?: string;

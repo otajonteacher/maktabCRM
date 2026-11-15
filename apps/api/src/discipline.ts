@@ -196,6 +196,7 @@ export class DisciplineService {
         { createdById: r.actor.id },
         { classId: { in: a.homerooms } },
       ];
+    if (q.own === "true") where.createdById = r.actor.id;
     if (q.termId) where.termId = q.termId;
     if (q.studentId) where.AND = [{ studentId: q.studentId }];
     if (q.classId) where.classId = q.classId;

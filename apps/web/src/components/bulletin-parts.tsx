@@ -126,6 +126,7 @@ export function Modal({
   onClose,
   small = false,
   busy = false,
+  className = "",
 }: {
   title: string;
   subtitle?: string;
@@ -133,6 +134,7 @@ export function Modal({
   onClose: () => void;
   small?: boolean;
   busy?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -149,7 +151,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-label={title}
-      className={`${s.modal} ${small ? s.smallModal : ""}`}
+      className={`${s.modal} ${small ? s.smallModal : ""} ${className}`}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) onClose();

@@ -43,6 +43,7 @@ const queryKeys = [
   "grade",
   "staffType",
   "compare",
+  "teachingOnly",
 ] as const;
 export function queryOnly(q: StudioQuery) {
   return Object.fromEntries(

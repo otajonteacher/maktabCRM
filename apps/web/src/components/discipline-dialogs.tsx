@@ -27,12 +27,14 @@ export function DisciplineDialog({
   children,
   close,
   small = false,
+  className = "",
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   close: () => void;
   small?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     heading = useId();
@@ -42,7 +44,9 @@ export function DisciplineDialog({
   return (
     <dialog
       ref={ref}
-      className={s.dialog + (small ? " " + s.quickDialog : "")}
+      className={
+        s.dialog + (small ? " " + s.quickDialog : "") + " " + className
+      }
       aria-labelledby={heading}
       onCancel={(e) => {
         e.preventDefault();
@@ -471,6 +475,7 @@ export function DisciplineGiveDialog({
   initialClass = "",
   initialLesson = "",
   initialDate,
+  compact = false,
 }: {
   kind: string;
   meta: DisciplineMeta;
@@ -480,6 +485,7 @@ export function DisciplineGiveDialog({
   initialClass?: string;
   initialLesson?: string;
   initialDate?: string;
+  compact?: boolean;
 }) {
   const [mode, setMode] = useState("ONE"),
     [classId, setClassId] = useState(initialClass || meta.classes[0]?.id || ""),
@@ -597,6 +603,25 @@ export function DisciplineGiveDialog({
       setBusy(false);
     }
   }
+  const evidenceField = (
+    <label>
+      Dalil{" "}
+      {criterion?.rules.evidenceRequired ||
+      criterion?.rules.severity === "HEAVY"
+        ? "*"
+        : "· ixtiyoriy"}
+      <input
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.pdf"
+        disabled={busy}
+        onChange={(e) => upload(e.target.files?.[0])}
+      />
+      <small>
+        {fileName ||
+          "Haqiqiy surat yoki PDF, 2 MiBgacha. Fayl xususiy saqlanadi."}
+      </small>
+    </label>
+  );
   const minimum = new Date(
     new Date(meta.today + "T00:00:00Z").getTime() - 7 * 86400000,
   )
@@ -604,23 +629,30 @@ export function DisciplineGiveDialog({
     .slice(0, 10);
   return (
     <DisciplineDialog
+      className={compact ? s.teacherGive : ""}
       title={(kind === "REWARD" ? "Rag‘bat" : "Jarima") + " ball qo‘yish"}
-      subtitle="Mezon katalogdan tanlanadi. Ball va ruxsatlar serverda tekshiriladi."
+      subtitle={
+        compact
+          ? "Faqat sizga ruxsat etilgan mezonlar"
+          : "Mezon katalogdan tanlanadi. Ball va ruxsatlar serverda tekshiriladi."
+      }
       close={() => !busy && close()}
     >
       <form className={s.form} onSubmit={submit}>
-        <Segments
-          options={[
-            ["ONE", "Bitta o‘quvchi"],
-            ["MANY", "Bir nechta o‘quvchi"],
-            ["CLASS", "Butun sinfga"],
-          ]}
-          value={mode}
-          onChange={(v) => {
-            setMode(v);
-            setSelected(initialStudent ? [initialStudent] : []);
-          }}
-        />
+        {!compact && (
+          <Segments
+            options={[
+              ["ONE", "Bitta o‘quvchi"],
+              ["MANY", "Bir nechta o‘quvchi"],
+              ["CLASS", "Butun sinfga"],
+            ]}
+            value={mode}
+            onChange={(v) => {
+              setMode(v);
+              setSelected(initialStudent ? [initialStudent] : []);
+            }}
+          />
+        )}
         <div className={s.formGrid}>
           <label>
             Sinf
@@ -725,7 +757,7 @@ export function DisciplineGiveDialog({
             ))}
           </select>
         </label>
-        {criterion && (
+        {criterion && (!compact || criterion.rules.pointType === "RANGE") && (
           <div className={s.formGrid}>
             <label>
               Ball
@@ -757,12 +789,21 @@ export function DisciplineGiveDialog({
           </div>
         )}
         <label>
-          Dars · ixtiyoriy
+          {compact && !(meta.access.homerooms || []).includes(classId)
+            ? "Fan va dars *"
+            : "Dars · ixtiyoriy"}
           <select
+            required={
+              compact && !(meta.access.homerooms || []).includes(classId)
+            }
             value={lessonId}
             onChange={(e) => setLessonId(e.target.value)}
           >
-            <option value="">Darsdan tashqari</option>
+            <option value="">
+              {compact && !(meta.access.homerooms || []).includes(classId)
+                ? "Darsni tanlang"
+                : "Darsdan tashqari"}
+            </option>
             {initialLesson && (
               <option value={initialLesson}>Tanlangan dars</option>
             )}
@@ -793,23 +834,19 @@ export function DisciplineGiveDialog({
             onChange={(e) => setNote(e.target.value)}
           />
         </label>
-        <label>
-          Dalil{" "}
-          {criterion?.rules.evidenceRequired ||
-          criterion?.rules.severity === "HEAVY"
-            ? "*"
-            : "· ixtiyoriy"}
-          <input
-            type="file"
-            accept=".png,.jpg,.jpeg,.webp,.pdf"
-            disabled={busy}
-            onChange={(e) => upload(e.target.files?.[0])}
-          />
-          <small>
-            {fileName ||
-              "Haqiqiy surat yoki PDF, 2 MiBgacha. Fayl xususiy saqlanadi."}
-          </small>
-        </label>
+        {compact ? (
+          <details
+            open={
+              !!criterion?.rules.evidenceRequired ||
+              criterion?.rules.severity === "HEAVY"
+            }
+          >
+            <summary>Dalil qo‘shish</summary>
+            {evidenceField}
+          </details>
+        ) : (
+          evidenceField
+        )}
         {criterion?.rules.notify && (
           <p className={s.notice + " " + s.info}>
             Tasdiqlangach o‘quvchi va ota-ona kabinetida xabar ko‘rinadi.

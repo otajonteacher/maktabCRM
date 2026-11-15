@@ -2,6 +2,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import type { DisciplinePage } from "@/lib/discipline";
+import type { Catalog, StudioData } from "@/lib/reports-studio";
+import { teacherReportDownload } from "@/lib/teacher-download";
 import {
   JournalCatalog,
   JournalGrid,
@@ -10,20 +13,54 @@ import {
   journalName,
 } from "@/lib/journal";
 import { teacherGrid, teacherNumber, teacherPost } from "@/lib/teacher";
-import { TeacherCard, TeacherHeading, TeacherStats } from "./teacher-parts";
+import { TeacherHeading, TeacherStats } from "./teacher-parts";
 import { Dialog } from "./student-controls";
-import { courseColor } from "./teacher-schedule";
+import { DisciplineQuick } from "./discipline-quick";
+import { Progress, TeacherChart } from "./teacher-visuals";
 import s from "./teacher.module.css";
+import p from "./teacher-pages.module.css";
+const mean = (vs: (number | null | undefined)[]) => {
+  const values = vs.filter((x): x is number => x != null);
+  return values.length
+    ? values.reduce((a, b) => a + b, 0) / values.length
+    : null;
+};
+const avg = (g: JournalGrid | undefined, id: string) =>
+  g?.averages.find((a) => a.studentId === id)?.value ?? null;
+const pct = (v: number | null | undefined) =>
+  teacherNumber(v) + (v == null ? "" : "%");
 export function TeacherGroups() {
   const [catalog, setCatalog] = useState<JournalCatalog | null>(null),
-    [counts, setCounts] = useState<Record<string, number>>({}),
-    [selected, setSelected] = useState<JournalScope | null>(null),
-    [grid, setGrid] = useState<JournalGrid | null>(null),
+    [grids, setGrids] = useState<Record<string, JournalGrid>>({}),
+    [balances, setBalances] = useState<DisciplinePage["balances"] | null>(null),
+    [levelName, setLevelName] = useState(""),
+    [attendance, setAttendance] = useState<
+      Record<
+        string,
+        {
+          rate: number | null;
+          rows: Record<string, number | null>;
+          canExport: boolean;
+          query: Record<string, string>;
+        }
+      >
+    >({}),
+    [exporting, setExporting] = useState(false),
+    [tab, setTab] = useState("groups"),
+    [scopeId, setScopeId] = useState(""),
     [query, setQuery] = useState(""),
-    [student, setStudent] = useState<JournalPerson | null>(null),
-    [recommend, setRecommend] = useState<JournalPerson | null>(null),
+    [status, setStatus] = useState(""),
+    [student, setStudent] = useState<{
+      person: JournalPerson;
+      scope: JournalScope;
+    } | null>(null),
+    [recommend, setRecommend] = useState<{
+      person: JournalPerson;
+      scope: JournalScope;
+    } | null>(null),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [loading, setLoading] = useState(true);
   useEffect(() => {
     const c = new AbortController();
     void (async () => {
@@ -38,244 +75,609 @@ export function TeacherGroups() {
         await Promise.all(
           Array.from({ length: Math.min(2, d.scopes.length) }, async () => {
             while (cursor < d.scopes.length) {
-              const scope = d.scopes[cursor++],
-                part = await api<JournalGrid>(
-                  "/journal/grid?" +
-                    new URLSearchParams({
-                      scopeId: scope.id,
-                      termId: d.termId!,
-                      page: "1",
-                    }),
-                  { signal: c.signal },
-                );
+              const scope = d.scopes[cursor++];
+              const grid = await teacherGrid(scope.id, d.termId!, c.signal);
               if (!c.signal.aborted)
-                setCounts((old) => ({ ...old, [scope.id]: part.total }));
+                setGrids((old) => ({ ...old, [scope.id]: grid }));
             }
           }),
         );
       } catch (e) {
         if (!c.signal.aborted)
           setError(e instanceof Error ? e.message : "Guruhlar ochilmadi.");
+      } finally {
+        if (!c.signal.aborted) setLoading(false);
       }
     })();
     return () => c.abort();
   }, []);
+  const scopes = catalog?.scopes ?? [],
+    levels = scopes.filter((x) => x.mode === "LEVEL_GROUP"),
+    selected = scopes.find((x) => x.id === scopeId),
+    level = selected?.mode === "LEVEL_GROUP" ? selected : levels[0],
+    shown =
+      tab === "levels"
+        ? level
+          ? [level]
+          : []
+        : selected
+          ? [selected]
+          : scopes;
+  const rows = shown
+    .flatMap((scope) =>
+      (grids[scope.id]?.students ?? []).map((person) => ({
+        person,
+        scope,
+        grid: grids[scope.id],
+      })),
+    )
+    .filter(
+      ({ person, grid }) =>
+        (!query ||
+          (journalName(person) + " " + person.studentNo)
+            .toLocaleLowerCase()
+            .includes(query.toLocaleLowerCase())) &&
+        (!status ||
+          (status === "risk"
+            ? avg(grid, person.id) != null && avg(grid, person.id)! < 55
+            : person.status === status)),
+    );
+  function showStudents(scope: JournalScope) {
+    setScopeId(scope.id);
+    setTab("students");
+  }
   useEffect(() => {
-    if (!selected || !catalog?.termId) return;
+    if (!catalog?.termId) return;
     const c = new AbortController();
-    setGrid(null);
-    setError("");
-    teacherGrid(selected.id, catalog.termId, c.signal)
+    setBalances(null);
+    api<DisciplinePage>(
+      "/discipline/records?kind=ALL&termId=" + catalog.termId,
+      { signal: c.signal },
+    )
       .then((d) => {
-        if (!c.signal.aborted) setGrid(d);
+        if (!c.signal.aborted) setBalances(d.balances);
       })
-      .catch((e) => {
-        if (!c.signal.aborted) setError(e.message);
-      });
+      .catch(() => {});
     return () => c.abort();
-  }, [selected, catalog?.termId]);
-  const scopes =
-    catalog?.scopes.filter((g) =>
-      (g.name + " " + g.subjectName)
-        .toLocaleLowerCase("uz")
-        .includes(query.toLocaleLowerCase("uz")),
-    ) || [];
+  }, [catalog?.termId]);
+  useEffect(() => {
+    setLevelName("");
+    if (!level) return;
+    const c = new AbortController();
+    api<{ current: { name: string } }>("/teacher/levels?scopeId=" + level.id, {
+      signal: c.signal,
+    })
+      .then((d) => {
+        if (!c.signal.aborted) setLevelName(d.current.name);
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [level?.id]);
+  useEffect(() => {
+    if (!catalog?.termId) return;
+    const c = new AbortController();
+    void (async () => {
+      try {
+        const choices = await api<Catalog>(
+          "/reports/studio/catalog?" +
+            new URLSearchParams({
+              section: "attendance",
+              teachingOnly: "true",
+              ...(catalog.yearId ? { academicYearId: catalog.yearId } : {}),
+            }),
+          { signal: c.signal },
+        );
+        if (c.signal.aborted) return;
+        let cursor = 0;
+        await Promise.all(
+          Array.from(
+            { length: Math.min(2, catalog.scopes.length) },
+            async () => {
+              while (cursor < catalog.scopes.length) {
+                const scope = catalog.scopes[cursor++],
+                  classId = choices.classes.find(
+                    (x) => x.code === scope.name,
+                  )?.id;
+                if (scope.mode === "WHOLE_CLASS" && !classId) continue;
+                const query = {
+                  section: "attendance",
+                  tab: "students",
+                  teachingOnly: "true",
+                  termId: catalog.termId!,
+                  subjectId: scope.subjectId,
+                  ...(scope.mode === "WHOLE_CLASS"
+                    ? { classId: classId! }
+                    : { groupId: scope.id }),
+                };
+                const [result, summary] = await Promise.all([
+                  api<StudioData>(
+                    "/reports/studio/data?" + new URLSearchParams(query),
+                    { signal: c.signal },
+                  ),
+                  api<StudioData>(
+                    "/reports/studio/data?" +
+                      new URLSearchParams({ ...query, tab: "classes" }),
+                    { signal: c.signal },
+                  ),
+                ]);
+                if (c.signal.aborted) return;
+                const rate = summary.metrics.find(
+                  (x) => x.id === "rate",
+                )?.value;
+                const rows = Object.fromEntries(
+                  (
+                    result.panels.find((x) => x.id === "students")?.rows ?? []
+                  ).map((x) => [
+                    String(x.id),
+                    typeof x.rate === "number" ? x.rate : null,
+                  ]),
+                );
+                setAttendance((old) => ({
+                  ...old,
+                  [scope.id]: {
+                    rate: typeof rate === "number" ? rate : null,
+                    rows,
+                    canExport: result.canExport,
+                    query,
+                  },
+                }));
+              }
+            },
+          ),
+        );
+      } catch {
+        /* Optional report permission: never replace an unavailable rate with an invented number. */
+      }
+    })();
+    return () => c.abort();
+  }, [catalog]);
+  const rate = (scopeId: string, studentId?: string) =>
+    studentId
+      ? (attendance[scopeId]?.rows[studentId] ?? null)
+      : (attendance[scopeId]?.rate ?? null);
+  const exportScope =
+    tab === "levels" ? level : tab === "students" ? selected : undefined;
+  const canExport =
+    tab === "levels" && !level
+      ? false
+      : exportScope
+        ? attendance[exportScope.id]?.canExport
+        : Object.values(attendance).some((x) => x.canExport);
+  async function download() {
+    if (exporting || !catalog?.termId || !canExport) return;
+    setExporting(true);
+    try {
+      const query = exportScope
+        ? attendance[exportScope.id].query
+        : {
+            section: "attendance",
+            tab: "students",
+            teachingOnly: "true",
+            termId: catalog.termId,
+            ...(catalog.yearId ? { academicYearId: catalog.yearId } : {}),
+          };
+      await teacherReportDownload(query, "xlsx");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Eksport bajarilmadi.");
+    } finally {
+      setExporting(false);
+    }
+  }
+  const balance = (id: string) =>
+    balances ? (balances.find((x) => x.id === id)?.net ?? 0) : null;
+  const selectedStudent = student ? grids[student.scope.id] : undefined;
+  const trend =
+    student && selectedStudent
+      ? Array.from(
+          new Set(selectedStudent.columns.map((c) => c.date.slice(0, 7))),
+        )
+          .sort()
+          .map((month) => {
+            const ids = new Set(
+              selectedStudent.columns
+                .filter((c) => c.date.startsWith(month))
+                .map((c) => c.id),
+            );
+            return {
+              name: month.slice(5) + "." + month.slice(0, 4),
+              value: mean(
+                selectedStudent.marks
+                  .filter(
+                    (m) =>
+                      m.studentId === student.person.id &&
+                      ids.has(m.lessonId) &&
+                      m.status === "SCORED",
+                  )
+                  .map((m) => m.score),
+              ),
+            };
+          })
+      : [];
   return (
-    <>
+    <div className={p.page}>
       <TeacherHeading
         title="Sinflar va guruhlarim"
-        description="Faqat sizga biriktirilgan sinf va guruhlar"
-      />
-      <div className={s.filters}>
-        <input
-          aria-label="Mening sinf yoki guruhimni qidirish"
-          placeholder="Sinf, guruh yoki fan…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {selected && (
+        description="Siz dars o‘tadigan sinf va guruhlar · faqat o‘z fanlaringiz bo‘yicha"
+        actions={
           <button
-            className={s.secondary}
+            className={p.button}
+            title="Ruxsatli o‘quvchilar davomati · Excel"
+            disabled={!canExport || exporting}
+            onClick={() => void download()}
+          >
+            ↓ Excel
+          </button>
+        }
+      />
+      <nav className={p.tabs} aria-label="Sinflar va guruhlarim tablari">
+        {[
+          ["groups", "Guruhlarim"],
+          ["students", "O‘quvchilar"],
+          ["levels", "Daraja guruhi"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            aria-current={tab === id ? "page" : undefined}
             onClick={() => {
-              setSelected(null);
-              setGrid(null);
+              setTab(id);
+              setQuery("");
+              setStatus("");
+              if (id === "levels") setScopeId(levels[0]?.id ?? "");
             }}
           >
-            Barcha guruhlar
+            {label}
+            {id === "groups" ? " " + scopes.length : ""}
           </button>
-        )}
-      </div>
+        ))}
+      </nav>
       {error && (
-        <p role="alert" className={s.error}>
+        <p className={p.error} role="alert">
           {error}
         </p>
       )}
       {notice && (
-        <p role="status" className={s.notice}>
+        <p className={p.notice} role="status">
           {notice}
         </p>
       )}
-      {!selected ? (
-        <>
-          <TeacherStats
-            items={[
-              {
-                label: "Sinf va guruhlarim",
-                value: catalog?.scopes.length ?? "—",
-              },
-              {
-                label: "Fanlar",
-                value: catalog
-                  ? new Set(catalog.scopes.map((s) => s.subjectId)).size
-                  : "—",
-              },
-              {
-                label: "Daraja guruhlari",
-                value: catalog
-                  ? catalog.scopes.filter((g) => g.mode === "LEVEL_GROUP")
-                      .length
-                  : "—",
-              },
-            ]}
-          />
-          <div className={s.threeColumns}>
-            {scopes.map((g) => (
-              <TeacherCard key={g.id} title={g.name}>
+      {tab === "groups" ? (
+        <div className={p.grid}>
+          {scopes.map((scope, index) => {
+            const g = grids[scope.id],
+              average = mean(g?.averages.map((x) => x.value) ?? []),
+              risk = g?.averages.filter(
+                (x) => x.value != null && x.value < 55,
+              ).length;
+            return (
+              <section className={p.card} key={scope.id}>
                 <span
-                  className={s.pill}
-                  style={{ background: courseColor(g.name) }}
+                  className={p.badge}
+                  style={{
+                    background:
+                      scope.mode === "LEVEL_GROUP"
+                        ? "#e9ddf9"
+                        : ["#e2e9fb", "#e0f2eb", "#fff0d3"][index % 3],
+                  }}
                 >
-                  {g.mode === "LEVEL_GROUP"
+                  {scope.name} · {scope.subjectName}
+                </span>
+                <div className={p.metrics}>
+                  <div className={p.metric}>
+                    <small>O‘quvchi</small>
+                    <strong>{g?.total ?? "—"}</strong>
+                  </div>
+                  <div className={p.metric}>
+                    <small>O‘rtacha</small>
+                    <strong>{pct(average)}</strong>
+                  </div>
+                  <div className={p.metric}>
+                    <small>Davomat</small>
+                    <strong>{pct(rate(scope.id))}</strong>
+                  </div>
+                </div>
+                <p className={p.muted}>
+                  {scope.mode === "LEVEL_GROUP"
                     ? "Daraja guruhi"
-                    : g.mode === "WHOLE_CLASS"
+                    : scope.mode === "WHOLE_CLASS"
                       ? "Sinf"
                       : "Sinf ichidagi guruh"}
-                </span>
-                <p>
-                  <strong>{g.subjectName}</strong>
                 </p>
-                <p className={s.muted}>{counts[g.id] ?? "—"} o‘quvchi</p>
-                <button className={s.secondary} onClick={() => setSelected(g)}>
-                  O‘quvchilarni ko‘rish
-                </button>
-              </TeacherCard>
-            ))}
-          </div>
-          {catalog && !scopes.length && (
-            <p className={s.empty}>Biriktirilgan guruh topilmadi.</p>
-          )}
-        </>
+                {risk != null && risk > 0 && (
+                  <p>
+                    <span className={p.badge} data-tone="amber">
+                      {risk} ta o‘quvchining bali 55 dan past
+                    </span>
+                  </p>
+                )}
+                <div className={p.actions}>
+                  <Link
+                    className={p.button}
+                    href={"/dashboard/journal?scope=" + scope.id}
+                  >
+                    Jurnal
+                  </Link>
+                  <Link
+                    className={p.button}
+                    href={"/dashboard/attendance?scope=" + scope.id}
+                  >
+                    Davomat
+                  </Link>
+                  <button
+                    className={p.button}
+                    onClick={() => showStudents(scope)}
+                  >
+                    O‘quvchilar
+                  </button>
+                </div>
+              </section>
+            );
+          })}
+          <section className={p.card}>
+            <h2>Eslatma</h2>
+            <p className={p.notice}>
+              Bu yerda faqat o‘zingiz dars o‘tadigan guruhlar ko‘rinadi. Boshqa
+              sinflar va maxfiy ma’lumotlar sizga ochiq emas.
+            </p>
+          </section>
+        </div>
       ) : (
-        <TeacherCard title={selected.name + " · " + selected.subjectName}>
-          <div className={s.actions}>
-            <Link
-              className={s.secondary}
-              href={"/dashboard/journal?scope=" + selected.id}
-            >
-              Jurnal
-            </Link>
-            <Link
-              className={s.secondary}
-              href={"/dashboard/attendance?scope=" + selected.id}
-            >
-              Davomat
-            </Link>
-          </div>
-          <div className={s.tableScroll}>
-            <table className={s.table}>
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <th>O‘quvchi</th>
-                  <th>Joriy chorak</th>
-                  <th>Amal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {grid?.students.map((p, i) => (
-                  <tr key={p.id}>
-                    <td>{i + 1}</td>
-                    <td>
-                      <button
-                        className={s.textButton}
-                        onClick={() => setStudent(p)}
-                      >
-                        {journalName(p)}
-                      </button>
-                      <small className={s.muted} style={{ display: "block" }}>
-                        {p.studentNo}
-                      </small>
-                    </td>
-                    <td>
-                      {teacherNumber(
-                        grid.averages.find((a) => a.studentId === p.id)?.value,
-                      )}
-                    </td>
-                    <td>
-                      {selected.mode === "LEVEL_GROUP" && (
-                        <button
-                          className={s.secondary}
-                          onClick={() => setRecommend(p)}
-                        >
-                          Yuqori darajaga tavsiya
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!grid && !error && (
-            <p className={s.empty}>To‘liq ro‘yxat yuklanmoqda…</p>
-          )}
-          <p className={s.small}>
-            O‘quvchi kartasi faqat shu fan va guruh doirasidagi ma’lumotlarni
-            ko‘rsatadi.
+        <>
+          <p className={p.notice}>
+            Ota-ona telefoni, manzil va moliya ma’lumoti ko‘rinmaydi. Ota-onaga
+            xabar “Axborotnoma” orqali yuboriladi.
           </p>
-        </TeacherCard>
+          <div className={p.filters}>
+            <select
+              aria-label="Guruh"
+              value={tab === "levels" ? (level?.id ?? "") : scopeId}
+              onChange={(e) => setScopeId(e.target.value)}
+            >
+              {tab !== "levels" && <option value="">Guruh: hammasi</option>}
+              {(tab === "levels" ? levels : scopes).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · {x.subjectName}
+                </option>
+              ))}
+            </select>
+            {tab !== "levels" && (
+              <>
+                <select
+                  aria-label="O‘quvchi holati"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="">Holat: hammasi</option>
+                  <option value="risk">Ball 55 dan past</option>
+                </select>
+                <input
+                  aria-label="O‘quvchi qidirish"
+                  placeholder="O‘quvchi ismi yoki kodi…"
+                  maxLength={100}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </>
+            )}
+          </div>
+          {tab === "levels" && level && (
+            <TeacherStats
+              items={[
+                { label: "Daraja", value: levelName || level.name },
+                { label: "O‘quvchi", value: grids[level.id]?.total ?? "—" },
+                {
+                  label: "O‘rtacha ball",
+                  value: pct(
+                    mean(grids[level.id]?.averages.map((x) => x.value) ?? []),
+                  ),
+                },
+                {
+                  label: "Yuqori darajaga o‘tish",
+                  value: "Tavsiya",
+                  note: "Zavuch yoki direktor tasdiqlaydi",
+                },
+              ]}
+            />
+          )}
+          <section className={p.card}>
+            <h2>
+              {tab === "levels"
+                ? (level?.name ?? "Daraja guruhlari")
+                : "O‘quvchilar"}{" "}
+              <small>· {rows.length} ta yozuv</small>
+            </h2>
+            <div className={p.tableWrap}>
+              <table className={p.table}>
+                <thead>
+                  <tr>
+                    <th>O‘quvchi</th>
+                    <th>Sinf / guruh</th>
+                    {tab === "levels" ? (
+                      <>
+                        <th>Kirish testi</th>
+                        <th>Joriy o‘rtacha</th>
+                        <th>Daraja</th>
+                      </>
+                    ) : (
+                      <>
+                        <th>O‘rtacha ball</th>
+                        <th>Davomat</th>
+                        <th>Intizom balansi</th>
+                        <th>Holat</th>
+                      </>
+                    )}
+                    <th>Amal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ person, scope, grid }) => (
+                    <tr key={scope.id + person.id}>
+                      <td>
+                        {journalName(person)}
+                        <small>
+                          {person.studentNo} · {scope.subjectName}
+                        </small>
+                      </td>
+                      <td>
+                        <span className={p.badge}>
+                          {person.classCode || scope.name}
+                        </span>
+                      </td>
+                      {tab === "levels" ? (
+                        <>
+                          <td>—</td>
+                          <td>
+                            <Progress value={avg(grid, person.id)} />
+                          </td>
+                          <td>
+                            <span className={p.badge} data-tone="green">
+                              {levelName || scope.name}
+                            </span>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td>
+                            <Progress value={avg(grid, person.id)} />
+                          </td>
+                          <td>{pct(rate(scope.id, person.id))}</td>
+                          <td title="Sizga ko‘rinadigan intizom yozuvlari bo‘yicha">
+                            {balance(person.id) == null
+                              ? "—"
+                              : (balance(person.id)! > 0 ? "+" : "") +
+                                balance(person.id)}
+                          </td>
+                          <td>
+                            {avg(grid, person.id) != null &&
+                            avg(grid, person.id)! < 55 ? (
+                              <span className={p.badge} data-tone="red">
+                                Ball past
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        </>
+                      )}
+                      <td>
+                        {tab === "levels" ? (
+                          <button
+                            className={p.button}
+                            onClick={() => setRecommend({ person, scope })}
+                          >
+                            Yuqoriga tavsiya
+                          </button>
+                        ) : (
+                          <button
+                            className={p.button}
+                            onClick={() => setStudent({ person, scope })}
+                          >
+                            Karta
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!rows.length && (
+              <p className={p.empty}>
+                {loading
+                  ? "To‘liq ro‘yxat yuklanmoqda…"
+                  : "Tanlov bo‘yicha o‘quvchi topilmadi."}
+              </p>
+            )}
+            {tab === "levels" && (
+              <p className={p.readonly}>
+                Darajani o‘zgartirishni siz tavsiya qilasiz, vakolatli zavuch
+                yoki direktor tasdiqlaydi. O‘quvchi avtomatik ko‘chirilmaydi.
+              </p>
+            )}
+          </section>
+        </>
       )}
-      {student && selected && grid && (
+      {loading && tab === "groups" && (
+        <p className={p.empty} role="status">
+          Guruh ko‘rsatkichlari yuklanmoqda…
+        </p>
+      )}
+      {student && selectedStudent && (
         <Dialog
-          title={journalName(student)}
-          className={s.dialog}
+          title="O‘quvchi kartasi · cheklangan"
+          className={s.dialog + " " + p.detail}
           onClose={() => setStudent(null)}
         >
-          <span className={s.pill}>Cheklangan o‘quvchi kartasi</span>
-          <p>
-            {student.studentNo} · {selected.name} · {selected.subjectName}
+          <div className={p.studentHeader}>
+            <span className={p.avatar}>
+              {student.person.firstName[0]}
+              {student.person.lastName[0]}
+            </span>
+            <div>
+              <h3>{journalName(student.person)}</h3>
+              <small>
+                {student.person.studentNo} · {student.scope.name}
+              </small>
+            </div>
+          </div>
+          <p className={p.notice}>
+            Siz faqat o‘z faningiz bo‘yicha ma’lumotni ko‘rasiz. Ota-ona
+            kontakti va moliyaviy ma’lumotlar berilmaydi.
           </p>
-          <TeacherStats
-            items={[
-              {
-                label: "Joriy chorak",
-                value: teacherNumber(
-                  grid.averages.find((a) => a.studentId === student.id)?.value,
-                ),
-              },
-              {
-                label: "Baholar soni",
-                value: grid.marks.filter(
-                  (m) => m.studentId === student.id && m.status === "SCORED",
-                ).length,
-              },
-            ]}
-          />
-          <p className={s.small}>
-            Bu kartada ota-ona kontaktlari, moliyaviy ma’lumotlar, hujjatlar va
-            boshqa fanlarning shaxsiy izohlari berilmaydi.
-          </p>
-          <footer className={s.actions}>
-            <button className={s.secondary} onClick={() => setStudent(null)}>
-              Yopish
-            </button>
+          <div className={p.metrics}>
+            <div className={p.metric}>
+              <small>{student.scope.subjectName} o‘rtacha</small>
+              <strong className={p.green}>
+                {pct(avg(selectedStudent, student.person.id))}
+              </strong>
+            </div>
+            <div className={p.metric}>
+              <small>Davomat · mening darslarim</small>
+              <strong>{pct(rate(student.scope.id, student.person.id))}</strong>
+            </div>
+            <div className={p.metric}>
+              <small>Intizom · mening doiramda</small>
+              <strong className={p.green}>
+                {balance(student.person.id) == null
+                  ? "—"
+                  : (balance(student.person.id)! > 0 ? "+" : "") +
+                    balance(student.person.id)}
+              </strong>
+            </div>
+          </div>
+          <section className={p.card}>
+            <h2>{student.scope.subjectName}: oylik dinamika</h2>
+            <TeacherChart items={trend} line />
+            <p className={p.readonly}>
+              Grafikdagi qiymat — oy ichidagi qo‘yilgan ballarning arifmetik
+              o‘rtachasi. Chorak natijasi baholash siyosati bo‘yicha yuqorida
+              ko‘rsatilgan.
+            </p>
+          </section>
+          <footer className={p.footer}>
+            <DisciplineQuick compact studentId={student.person.id} />
+            <Link
+              className={p.button}
+              href={
+                "/dashboard/messages?studentId=" +
+                student.person.id +
+                "&category=GRADES"
+              }
+            >
+              Xabar yuborish
+            </Link>
+            <Link
+              className={p.button + " " + p.primary}
+              href={"/dashboard/journal?scope=" + student.scope.id}
+            >
+              Jurnalga o‘tish
+            </Link>
           </footer>
         </Dialog>
       )}
-      {recommend && selected && (
+      {recommend && (
         <LevelRecommendation
-          pupil={recommend}
-          scope={selected}
+          pupil={recommend.person}
+          scope={recommend.scope}
           close={() => setRecommend(null)}
           saved={() => {
             setRecommend(null);
@@ -285,7 +687,7 @@ export function TeacherGroups() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 function LevelRecommendation({

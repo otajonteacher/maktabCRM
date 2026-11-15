@@ -849,3 +849,54 @@
   color: var(--ink);
   font-weight: 700;
 }
+
+.teacherGive {
+  width: min(540px, calc(100vw - 28px));
+  padding: 22px;
+  border-radius: 18px;
+}
+.teacherGive h2 {
+  font-size: 18px;
+}
+.teacherGive .form {
+  gap: 12px;
+}
+.teacherGive .form label {
+  font-size: 11px;
+}
+.teacherGive .form input:not([type="checkbox"]),
+.teacherGive .form select,
+.teacherGive .form textarea {
+  min-height: 30px;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.teacherGive .form textarea {
+  min-height: 55px;
+}
+.teacherGive .form button {
+  font-size: 11px;
+  min-height: 30px;
+}
+.teacherGive .notice {
+  font-size: 10px;
+  padding: 9px 11px;
+}
+@media (max-width: 767px) {
+  .teacherGive {
+    padding: 16px;
+  }
+  .teacherGive .form input:not([type="checkbox"]),
+  .teacherGive .form select,
+  .teacherGive .form textarea {
+    font-size: 16px;
+  }
+}
+
+.teacherGive {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
