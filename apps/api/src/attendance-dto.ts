@@ -30,7 +30,7 @@ export class AttendanceLesson extends AttendanceDay {
 }
 export class AttendanceMark {
   @IsUUID() studentId!: string;
-  @IsIn(["PRESENT", "LATE", "ABSENT", "EXCUSED"]) status!: string;
+  @IsIn(["PRESENT", "LATE", "ABSENT", "EXCUSED", "UNKNOWN"]) status!: string;
   @IsOptional() @IsInt() @Min(1) @Max(300) minutes?: number;
   @IsOptional()
   @IsIn(["ILLNESS", "FAMILY", "COMPETITION", "OTHER"])
@@ -77,4 +77,12 @@ export class AttendanceClosure extends AttendanceDay {
   @IsDateString({ strict: true })
   endDate!: string;
   @IsString() @MaxLength(150) reason!: string;
+}
+
+// A journal click updates exactly one pupil; ownership and the attendance window still apply.
+export class AttendanceQuick extends AttendanceLesson {
+  @IsUUID() studentId!: string;
+  @IsIn(["PRESENT", "ABSENT"]) status!: string;
+  @IsInt() @Min(0) version!: number;
+  @IsString() @MaxLength(500) reason = "";
 }

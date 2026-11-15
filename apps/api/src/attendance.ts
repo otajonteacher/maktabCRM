@@ -849,7 +849,11 @@ export class AttendanceService {
     });
     return l;
   }
-  save(r: AuthRequest, b: D.AttendanceSave) {
+  save(r: AuthRequest, b: D.AttendanceSave) { return this.persist(r, b, false); }
+  quick(r: AuthRequest, b: D.AttendanceQuick) {
+    return this.persist(r, {sourceId:b.sourceId,date:b.date,version:b.version,reason:b.reason,finalize:false,rows:[{studentId:b.studentId,status:b.status,note:""}]}, true);
+  }
+  private persist(r: AuthRequest, b: D.AttendanceSave, partial: boolean) {
     return this.journal.transaction(r, async (tx) => {
       const { a, d, data } = await this.target(tx, r, b);
       await this.window(tx, r, b, d, a, b.reason);
@@ -858,7 +862,7 @@ export class AttendanceService {
       const own = a.manage || d.o.teacherId === a.staffId,
         allowed = d.rows.filter((p) => own || a.homerooms.includes(p.classId));
       if (
-        b.rows.length !== allowed.length ||
+        (!partial && b.rows.length !== allowed.length) ||
         b.rows.some((p) => !allowed.some((x) => x.id === p.studentId))
       )
         fail(
@@ -870,6 +874,7 @@ export class AttendanceService {
       for (const p of b.rows) {
         const old = allowed.find((x) => x.id === p.studentId)!,
           excuse = old.excuse;
+        if (p.status === "UNKNOWN" && old.status !== "UNKNOWN") fail("Belgilangan davomatni bo‘sh holatga qaytarib bo‘lmaydi.", 409);
         if (p.status === "EXCUSED" && !excuse)
           fail("Avval Sababli yo‘qliklar bo‘limida ariza tasdiqlansin.");
         if (excuse && p.status !== "EXCUSED")
@@ -882,7 +887,7 @@ export class AttendanceService {
             ? reasons[excuse?.reason ?? p.excuse!] + " · "
             : p.status === "LATE" && p.minutes
               ? p.minutes + " daqiqa · "
-              : "") + p.note.trim();
+              : "") + (partial ? old.note.replace(/^(\d+ daqiqa|Kasallik|Oilaviy|Musobaqa \/ olimpiada|Boshqa) · /, "") : p.note.trim());
         if (old.status !== p.status || old.note !== note) {
           await tx.journalParticipant.update({
             where: {
@@ -908,7 +913,7 @@ export class AttendanceService {
         }))
       )
         fail(
-          "Guruhning boshqa sinflaridagi davomat ham belgilanishi kerak.",
+          "Barcha o‘quvchilar davomatini belgilang yoki «Hammasi keldi» tugmasidan foydalaning.",
           409,
         );
       const now = new Date(),
@@ -1640,6 +1645,7 @@ export class AttendanceController {
   @Post("lesson") lesson(@Req() r: AuthRequest, @Body() b: D.AttendanceLesson) {
     return this.s.detail(r, b);
   }
+  @Post("quick") quick(@Req() r: AuthRequest, @Body() b: D.AttendanceQuick) { return this.s.quick(r, b); }
   @Post("save") save(@Req() r: AuthRequest, @Body() b: D.AttendanceSave) {
     return this.s.save(r, b);
   }

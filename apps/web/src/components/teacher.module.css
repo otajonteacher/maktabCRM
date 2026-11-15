@@ -4,6 +4,15 @@
   --line: #dce4f2;
   --nav: #16233f;
   --accent: #ffa000;
+  --teacher-brand: #ffa000;
+  --teacher-active-ink: #14233d;
+  --nav-ink: #ffffff;
+  --nav-line: #304264;
+  --teacher-logo: #ffa000;
+  --teacher-logo-ink: #142745;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  align-items: start;
   color: var(--ink);
   background: #f5f6fb;
   min-height: 100dvh;
@@ -11,11 +20,13 @@
   line-height: 1.45;
 }
 .sidebar {
-  position: fixed;
-  inset: 0 auto 0 0;
+  position: sticky;
+  top: 0;
+  min-height: 100dvh;
+  align-self: start;
   width: 208px;
   background: var(--nav);
-  color: #fff;
+  color: var(--nav-ink);
   padding: 18px 12px 12px;
   display: flex;
   flex-direction: column;
@@ -57,7 +68,7 @@
   display: block;
 }
 .sidebar nav {
-  overflow: auto;
+  overflow: visible;
   flex: 1;
   padding: 4px 0;
 }
@@ -155,13 +166,13 @@
   padding: 3px;
 }
 .main {
-  margin-left: 208px;
+  margin-left: 0;
   min-width: 0;
 }
 .top {
   height: 28px;
   background: var(--nav);
-  color: #fff;
+  color: var(--nav-ink);
   display: flex;
   align-items: center;
   padding: 0 22px;
@@ -319,9 +330,9 @@
 }
 .primary,
 .content a.primary {
-  background: var(--teacher-brand);
-  border-color: var(--teacher-brand);
-  color: #132541;
+  background: var(--button-color, var(--teacher-brand));
+  border-color: var(--button-color, var(--teacher-brand));
+  color: var(--button-ink, #132541);
 }
 .filters {
   display: flex;
@@ -647,11 +658,14 @@
   }
 }
 @media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
   .sidebar {
     width: 190px;
   }
   .main {
-    margin-left: 190px;
+    margin-left: 0;
   }
   .content {
     padding: 18px;
@@ -670,7 +684,13 @@
   }
 }
 @media (max-width: 767px) {
+  .shell {
+    display: block;
+  }
   .sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
     transform: translateX(-100%);
     width: 225px;
     transition: transform 0.16s;
@@ -785,6 +805,7 @@
     padding: 0;
   }
   .shell {
+    display: block;
     background: white;
   }
   .content button,
@@ -854,8 +875,9 @@
   outline-offset: 2px;
 }
 .dialog .primary {
-  background: #ffa000;
-  border-color: #ffa000;
+  background: var(--button-color, #ffa000);
+  border-color: var(--button-color, #ffa000);
+  color: var(--button-ink, #142745);
 }
 .dialog .filters {
   margin-bottom: 0;
@@ -875,4 +897,98 @@
 }
 .textButton:hover {
   text-decoration: underline;
+}
+
+/* Shared school identity and a sidebar that scrolls with the page, never inside the menu. */
+.brand,
+.user {
+  border-color: var(--nav-line);
+}
+.brand > span {
+  background: var(--teacher-logo);
+  color: var(--teacher-logo-ink);
+}
+.brand small,
+.user small,
+.sidebar nav h2,
+.user button {
+  color: var(--nav-ink);
+  opacity: 0.72;
+}
+.navItem,
+.submenu a {
+  color: var(--nav-ink);
+}
+.navItem.active {
+  color: var(--teacher-active-ink);
+}
+.navItem:hover,
+.groupSelected,
+.submenu a:hover,
+.submenu .subActive {
+  background: color-mix(in srgb, var(--nav-ink) 12%, transparent);
+  color: var(--nav-ink);
+}
+.user {
+  margin-top: auto;
+}
+.sidebar {
+  padding: 12px 10px;
+}
+.brand {
+  padding: 4px 4px 12px;
+}
+.sidebar nav section {
+  margin: 8px 0;
+}
+.sidebar nav h2 {
+  margin-bottom: 3px;
+}
+.navItem {
+  padding: 6px 8px;
+  min-height: 28px;
+}
+.submenu a {
+  padding-block: 5px;
+}
+.user {
+  padding-top: 10px;
+}
+
+.navItem.active:hover {
+  background: var(--teacher-brand);
+  color: var(--teacher-active-ink);
+}
+@media screen and (min-width: 768px) and (max-height: 720px) {
+  .sidebar {
+    padding: 8px 10px;
+  }
+  .brand {
+    padding-bottom: 8px;
+  }
+  .brand > span,
+  .brand img {
+    width: 30px;
+    height: 30px;
+  }
+  .sidebar nav section {
+    margin: 5px 0;
+  }
+  .sidebar nav h2 {
+    font-size: 8px;
+    line-height: 12px;
+    margin-bottom: 2px;
+  }
+  .navItem {
+    min-height: 25px;
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  .submenu a {
+    padding-block: 3px;
+    font-size: 9px;
+  }
+  .user {
+    padding-top: 8px;
+  }
 }

@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useJournalAttendance } from "./journal-attendance";
+import {currentAttendanceColumn} from "@/lib/journal-attendance";
 import { api } from "@/lib/api";
 import { loadJournalGrid } from "@/lib/journal-grid";
 import { QuickGrades } from "@/lib/quick-grades";
@@ -16,6 +18,7 @@ import {
   JournalMark,
   QuickMarkResult,
   journalName,
+  dailyAverage,
 } from "@/lib/journal";
 import { Dialog } from "./student-controls";
 import { JournalEditor } from "./journal-editor";
@@ -61,6 +64,7 @@ const scoreClass = (v: number | null | undefined) =>
         : v >= 56
           ? s.yellow
           : s.red;
+const dailyDisplay = (v:number|null) => v==null ? "—" : v.toLocaleString("uz-UZ",{maximumFractionDigits:1});
 const round = (v: number | null | undefined) =>
   v == null ? "—" : Math.round(v);
 async function download(path: string, body: unknown, name: string) {
@@ -129,6 +133,9 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
     [score, setScore] = useState(""),
     [reason, setReason] = useState(""),
     [legacy, setLegacy] = useState(false);
+  const [attendanceKey, setAttendanceKey] = useState(""), [attendanceNow, setAttendanceNow] = useState(()=>new Date().toISOString());
+  useEffect(()=>{const tick=setInterval(()=>setAttendanceNow(new Date().toISOString()),30000);return()=>clearInterval(tick)},[]);
+  useEffect(()=>setAttendanceKey(""),[scope,term,month]);
   const [, renderQuick] = useState(0), [quickReason, setQuickReason] = useState("");
   const [quick] = useState(() => new QuickGrades(
     async body => {
@@ -321,6 +328,8 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
     columns = grid?.columns.filter(c => c.date.slice(0, 7) === selectedMonth) || [],
     calendar = teacher ? columns.map(column=>({key:column.key,date:column.date,column})) : journalCalendar(selectedMonth, columns),
     locked = busy || loading || quick.pending;
+  const attendanceColumn = columns.find(c=>c.key===attendanceKey) ?? currentAttendanceColumn(columns, attendanceNow);
+  const attendance = useJournalAttendance(teacher && !readonlySubject ? attendanceColumn : null, ()=>setRevision(n=>n+1));
   function assessment(c: JournalColumn) {
     const list = grid?.assessments.filter((a) => a.lessonId === c.id) || [];
     return (
@@ -801,21 +810,22 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
                 Bahoni katakka yozing. Enter, Tab yoki strelkalar bilan kataklar orasida yuring. Baho avtomatik saqlanadi.
               </p>
             )}
+            {teacher && !readonlySubject && <div className={s.attendanceToolbar}><label>Davomat darsi<select aria-label="Jurnaldagi davomat darsi" value={attendanceKey} disabled={attendance.pending} onChange={e=>setAttendanceKey(e.target.value)}><option value="">Joriy dars · avtomatik</option>{columns.filter(c=>c.date<=today()&&!c.cancelled).map(c=><option key={c.key} value={c.key}>{short(c.date)} · {c.ordinal}-dars</option>)}</select></label>{attendance.toolbar}</div>}
             <div
               className={s.scroll}
               tabIndex={0}
               aria-label="Fan baholari jadvali"
             >
-              <table className={s.gradeTable} style={{ minWidth: 176 + calendar.length * 34 + (teacher ? 1 : 4) * 64, width: teacher ? 176 + calendar.length * 34 + 64 : undefined }}>
+              <table className={s.gradeTable} style={{ minWidth: 176 + calendar.length * 34 + (teacher ? 144 : 4 * 64), width: teacher ? 176 + calendar.length * 34 + 144 : undefined }}>
                 <caption className={s.printCaption}>{readonlySubject ? `${sheet?.schoolClass.code || ''} · ${sheet?.subjects.find(x => x.id === readonlySubject)?.name || ''}` : `${selectedScope?.name || ''} · ${selectedScope?.subjectName || ''}`} · {monthNames[Number(selectedMonth.slice(5, 7)) - 1]} {selectedMonth.slice(0, 4)}</caption>
                 <colgroup>
-                  <col className={s.nameColumn}/>
+                  <col className={s.nameColumn}/>{teacher && <col style={{width:80}}/>}
                   {calendar.map(slot => <col key={slot.key} className={s.dayColumn}/>)}
                   <col span={teacher ? 1 : 4} className={s.summaryColumn}/>
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>O‘quvchi</th>
+                    <th>O‘quvchi</th>{teacher && <th>Davomat<br/><small>K / A</small></th>}
                     {calendar.map(({ column: c, key, date }) => {
                       if (!c) return <th key={key} title={short(date) + ' · Jadvalda dars yo‘q'}><span className={s.emptyDate}>{short(date)}<br/>—</span></th>;
                       const a = assessment(c);
@@ -825,7 +835,7 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
                             className={`${s.columnButton} ${teacher && c.date === today() ? s.todayColumn : ""}`}
                             disabled={c.cancelled || c.date > today()}
                             title={`${short(c.date)} · ${c.ordinal}-dars · ${a?.name || 'Kunlik'} · ${c.teacherName}`}
-                            onClick={() => setSelected({ column: c })}
+                            onClick={() => {setSelected({ column: c });if(teacher)setAttendanceKey(c.key)}}
                           >
                             <span>{short(c.date)}</span>
                             <span
@@ -891,6 +901,7 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
                         <td>
                           <strong>{journalName(p)}</strong>
                         </td>
+                        {teacher && attendance.cell(p)}
                         {calendar.map(({ column: c, key, date }) => {
                           if (!c || c.date > today()) return <td key={key}><span className={s.grade + ' ' + s.empty} aria-label={short(date) + (c ? ' · Kelgusi dars' : ' · Dars yo‘q')}>—</span></td>;
                           const a = assessment(c),
@@ -965,25 +976,25 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
                         {!teacher && ["CURRENT", "CONTROL", "FINAL"].map((k) => (
                           <td key={k}>
                             <span className={s.grade + " " + s.summaryScore}>
-                              {round(result?.components?.[k]?.average)}
+                              {k === "CURRENT" ? dailyDisplay(dailyAverage(result)) : round(result?.components?.[k]?.average)}
                             </span>
                           </td>
                         ))}
                         <td>
                           <span
                             className={
-                              s.grade + " " + scoreClass(result?.value)
+                              s.grade + " " + scoreClass(teacher ? dailyAverage(result) : result?.value)
                             }
                             title={
-                              result?.status === "INSUFFICIENT"
+                              teacher ? "Kunlik baholar o‘rtachasi. Chorak natijasi alohida hisoblanadi." : result?.status === "INSUFFICIENT"
                                 ? "Taxminiy: joriy baholar yetarli emas"
                                 : result?.status === "INCOMPLETE"
                                   ? "Baho guruhlari to‘liq emas"
                                   : ""
                             }
                           >
-                            {result?.value ?? "—"}
-                            {result?.status === "INSUFFICIENT" && <sup>*</sup>}
+                            {teacher ? dailyDisplay(dailyAverage(result)) : result?.value ?? "—"}
+                            {!teacher && result?.status === "INSUFFICIENT" && <sup>*</sup>}
                           </span>
                         </td>
                       </tr>

@@ -1300,3 +1300,13 @@
 .teacherDonut small{font-size:9px;font-weight:400;color:#7487ac;}
 .teacherDonut + .summary{margin-left:112px;}
 .teacherDonut ~ p{clear:both;}
+
+.teacherStatusLine { display: flex; align-items: center; gap: 6px; height: 30px; white-space: nowrap; }
+.teacherExtras { display:flex; align-items:center; gap:6px; width:96px; flex-shrink:0; font-size:10px; }
+.teacher .teacherExtras input { width:46px; height:26px; min-height:26px; padding:2px 4px; font-size:11px; }
+.teacher .teacherExtras .link { margin-left:auto; font-size:10px; }
+.teacher .markTable td { height:52px; padding:6px; }
+.dialogRow, .dialogRow > td { display: contents; }
+
+.teacher .primary { background:var(--button-color,#ffa500); color:var(--button-ink,#17243f); }
+.teacher .tabs button[aria-current="page"] { border-bottom-color:var(--teacher-brand,#ffa500); }
