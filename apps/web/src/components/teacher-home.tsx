@@ -13,6 +13,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { schoolDate } from "@/lib/dates";
+import { dailyAverage } from "@/lib/journal";
 import { api } from "@/lib/api";
 import {
   TeacherHomeData,
@@ -106,7 +107,7 @@ export function TeacherHome({
                 c.signal,
               );
               const numbers = grid.averages
-                .map((x) => x.value)
+                .map((x) => dailyAverage(x))
                 .filter((v): v is number => typeof v === "number");
               values.push({
                 name: scope.name + " · " + scope.subjectName,

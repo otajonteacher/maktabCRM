@@ -4050,6 +4050,23 @@ describe('lesson attendance: shared journal, dated scope and daily monitoring',(
  }
  const body=(f:any,source=f.first,more={})=>({date:f.date,sourceId:source.id,version:0,rows:f.students.map((p:any)=>({studentId:p.id,status:'PRESENT',note:''})),finalize:true,reason:'',...more});
  async function send(a:any,path:string,b:any){return a.send('/attendance/'+path,'POST',b)}
+ it('saves one journal attendance click without marking classmates or the next lesson, and enforces scope, versions and audit',async()=>{
+  const f=await setup(),quick=(more={})=>({sourceId:f.first.id,date:f.date,studentId:f.students[0].id,status:'PRESENT',version:0,...more});
+  const saved=await send(f.aTeacher,'quick',quick());expect(saved.status,JSON.stringify(saved.data)).toBe(201);
+  const first=await send(f.aTeacher,'lesson',{sourceId:f.first.id,date:f.date});expect(first.data.rows.find((p:any)=>p.id===f.students[0].id).status).toBe('PRESENT');expect(first.data.rows.filter((p:any)=>p.status==='UNKNOWN')).toHaveLength(2);
+  const second=await send(f.aTeacher,'lesson',{sourceId:f.second.id,date:f.date});expect(second.data.rows.every((p:any)=>p.status==='UNKNOWN')).toBe(true);
+  expect((await send(f.aTeacher,'quick',quick())).status).toBe(409);
+  expect((await send(f.aTeacher,'quick',quick({studentId:randomUUID(),version:saved.data.version}))).status).toBe(403);
+  expect((await send(f.aTeacher,'quick',quick({teacherId:f.teacher2.id,version:saved.data.version}))).status).toBe(400);
+  const other=await attendanceRole('ASSISTANT');expect((await send(other,'quick',quick())).status).toBe(403);
+  const before=await db.journalLesson.findFirst({where:{sourceId:f.first.id}});
+  await migration.query('ALTER TABLE "AuditEvent" ADD CONSTRAINT reject_quick_attendance CHECK(action<>$$ATTENDANCE_SAVED$$) NOT VALID');
+  try{expect((await send(f.aTeacher,'quick',quick({status:'ABSENT',version:saved.data.version}))).status).toBe(500);expect((await db.journalLesson.findUnique({where:{id:before.id}})).version).toBe(before.version);expect((await db.journalParticipant.findFirst({where:{lessonId:before.id,studentId:f.students[0].id}})).attendance).toBe('PRESENT')}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT reject_quick_attendance')}
+  const partialRows=f.students.map((p:any,i:number)=>({studentId:p.id,status:i?'UNKNOWN':'PRESENT',note:''}));
+  const draft=await send(f.aTeacher,'save',body(f,f.first,{version:saved.data.version,rows:partialRows,finalize:false}));expect(draft.status,JSON.stringify(draft.data)).toBe(201);
+  expect((await send(f.aTeacher,'save',body(f,f.first,{version:draft.data.version,rows:partialRows}))).status).toBe(409);
+  const complete=await send(f.aTeacher,'save',body(f,f.first,{version:draft.data.version}));expect(complete.status,JSON.stringify(complete.data)).toBe(201);expect(complete.data.finalized).toBe(true);
+ });
  it("explains empty dates without exposing other teachers, drafts or closure reasons", async () => {
    const f = await setup();
    const none = await send(f.aTeacher, "day", { date: scheduleAdd(f.date, 1) });

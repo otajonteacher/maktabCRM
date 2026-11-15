@@ -3,6 +3,7 @@ import {ReportsManager} from './reports-manager';
 import {DisciplineQuick} from "./discipline-quick";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {currentAttendanceColumn} from "@/lib/journal-attendance";
 import { api } from "@/lib/api";
 import { staffDownload } from "@/lib/staff-directory";
 import { Dialog } from "./student-controls";
@@ -363,11 +364,17 @@ function Marking({
       null,
     ),
     [source, setSource] = useState(""),
+    [autoLesson,setAutoLesson] = useState(true),
     [error, setError] = useState(""),
     [classFilter, setFilter] = useState(""),
     [teacherFilter, setTeacher] = useState(""),
     [loading, setLoading] = useState(true),
     [localRev, setLocalRev] = useState(0);
+  const selectionInitialized = useRef(false);
+  useEffect(() => {
+    selectionInitialized.current = false;
+    setAutoLesson(true);
+  }, [date]);
   useEffect(() => {
     const c = new AbortController();
     setLoading(true);
@@ -386,6 +393,10 @@ function Marking({
             new URLSearchParams(window.location.search).get("source"),
           scope = new URLSearchParams(window.location.search).get("scope");
         window.sessionStorage.removeItem("attendance-source");
+        if (!selectionInitialized.current) {
+          setAutoLesson(!(requested || scope));
+          selectionInitialized.current = true;
+        }
         setSource((old) =>
           b.lessons.some((l) => l.sourceId === old)
             ? old
@@ -425,6 +436,23 @@ function Marking({
       });
     return () => c.abort();
   }, [date, classFilter, revision, localRev]);
+  useEffect(() => {
+    if (!teacher || !autoLesson || date !== meta.date) return;
+    const selectCurrent = () => {
+      if (document.querySelector('[data-attendance-pending="true"]')) return;
+      const next = currentAttendanceColumn(
+        lessons
+          .filter(l => l.teacherId === meta.access.staffId &&
+            (!classFilter || l.classes.some(c => c.id === classFilter)))
+          .map(l => ({ key: l.sourceId, date, startMinute: l.startMinute, cancelled: false })),
+        new Date().toISOString(),
+      );
+      if (next) setSource(next.key);
+    };
+    selectCurrent();
+    const timer = setInterval(selectCurrent, 30000);
+    return () => clearInterval(timer);
+  }, [teacher, autoLesson, date, meta.date, meta.access.staffId, lessons, classFilter]);
   const teachers = [
       ...new Map(lessons.map((l) => [l.teacherId, l.teacher])).entries(),
     ],
@@ -446,6 +474,7 @@ function Marking({
               : "O‘z darslaringiz va sinf rahbarligi"}
           </span>
           <div className={s.filters}>
+            {teacher && date===meta.date && <button className={s.secondary} aria-pressed={autoLesson} onClick={()=>{if(mayNavigate())setAutoLesson(true)}}>Joriy dars</button>}
             {meta.access.manage && (
               <select
                 aria-label="Dars o‘qituvchisi"
@@ -491,7 +520,7 @@ function Marking({
               key={l.sourceId}
               aria-pressed={l.sourceId === source}
               className={`${s.lessonPill} ${l.finalized ? s.done : ""} ${l.sourceId === source ? s.active : ""}`}
-              onClick={() => mayNavigate() && setSource(l.sourceId)}
+              onClick={() => {if(mayNavigate()){setAutoLesson(false);setSource(l.sourceId)}}}
             >
               <strong>
                 {l.ordinal}-dars · {l.classes.map((c) => c.code).join(", ")}
@@ -604,13 +633,10 @@ function LessonEditor({
         )
       : false;
   async function persist(finalize: boolean) {
-    if (
-      !detail ||
-      saving.current ||
-      invalid ||
-      (past && reason.trim().length < 3)
-    )
-      return false;
+    if (!detail || saving.current) return false;
+    if (invalid) { setError("Sababli yo‘qlik uchun tasdiqlangan asos kerak."); return false; }
+    if (past && reason.trim().length < 3) { setError("O‘tgan kun davomatini saqlash uchun tuzatish sababini kiriting (kamida 3 belgi)."); document.getElementById("attendance-correction-reason")?.focus(); return false; }
+    if (finalize && latest.current.some(p=>p.status === "UNKNOWN")) { setError("Barcha o‘quvchilar davomatini belgilang yoki «Hammasi keldi» tugmasidan foydalaning."); return false; }
     saving.current = true;
     setBusy(true);
     const snapshot = latest.current;
@@ -784,14 +810,14 @@ function LessonEditor({
               </div>
             </div>
             <p className={s.help}>
-              K keldi · L kechikdi · A kelmadi · S sababli. Tizim hammani
-              “Keldi” deb boshlaydi, faqat istisnolarni o‘zgartiring.
+              K keldi · L kechikdi · A kelmadi · S sababli. Har bir dars davomati alohida olinadi. Barchasi kelgan bo‘lsa, “Hammasi keldi” tugmasini bosing.
             </p>
             {!detail.editable && <p className={s.warning}>{detail.lock}</p>}
             {past && detail.editable && (
               <label className={s.reasonField}>
-                Tuzatish sababi
+                Tuzatish sababi · o‘tgan kunni saqlash uchun kamida 3 belgi
                 <input
+                  id="attendance-correction-reason"
                   value={reason}
                   maxLength={500}
                   onChange={(e) => setReason(e.target.value)}
@@ -864,9 +890,7 @@ function LessonEditor({
                 disabled={
                   !detail.editable ||
                   busy ||
-                  invalid ||
-                  !rows.length ||
-                  (past && reason.trim().length < 3)
+                  !rows.length
                 }
                 onClick={() => void persist(true)}
               >
@@ -879,7 +903,7 @@ function LessonEditor({
               <div className={s.cardHeading}>
                 <h2>Shu dars xulosasi</h2>
                 <Badge tone="green">
-                  {rows.length} / {detail.count} tanlangan
+                  {rows.filter(p=>p.status!=="UNKNOWN").length} / {detail.count} belgilangan
                 </Badge>
               </div>
               {teacher && rows.length>0 && <div className={s.teacherDonut} role="img" aria-label={'Davomat '+Math.round((counts.PRESENT+counts.LATE)/rows.length*100)+' foiz'} style={{background:`conic-gradient(#70c8a0 0 ${counts.PRESENT/rows.length*100}%, #f3c15b ${counts.PRESENT/rows.length*100}% ${(counts.PRESENT+counts.LATE)/rows.length*100}%, #e57565 ${(counts.PRESENT+counts.LATE)/rows.length*100}% ${(counts.PRESENT+counts.LATE+counts.ABSENT)/rows.length*100}%, #9ab1e6 ${(counts.PRESENT+counts.LATE+counts.ABSENT)/rows.length*100}% 100%)`}}><span><strong>{Math.round((counts.PRESENT+counts.LATE)/rows.length*100)}%</strong><small>davomat</small></span></div>}
@@ -1082,6 +1106,7 @@ function PupilRow({
   expand: () => void;
   change: (p: Partial<Edit>) => void;
 }) {
+  const [noteOpen, setNoteOpen] = useState(false);
   const inlineNote = (          <div className={s.inlineNote}>
             {row.status === "LATE" && (
               <label className={s.minutes}>
@@ -1143,7 +1168,7 @@ function PupilRow({
           {!teacher && <DisciplineQuick studentId={p.id} classId={p.classId} lessonId={lessonId} sourceId={sourceId} date={date}/>}
         </td>
         <td>
-          <div className={s.statusButtons}>
+          <div className={teacher ? s.teacherStatusLine : undefined}><div className={s.statusButtons}>
             {(["PRESENT", "LATE", "ABSENT", "EXCUSED"] as const).map(
               (status) => (
                 <button
@@ -1170,7 +1195,11 @@ function PupilRow({
               ),
             )}
           </div>
-          {teacher && inlineNote}
+          {teacher && <div className={s.teacherExtras}>
+            {row.status === "LATE" && <input type="number" min={1} max={300} aria-label={name(p)+" kechikish daqiqasi"} placeholder="daq." value={row.minutes??""} disabled={!editable} onChange={e=>change({minutes:e.target.value?Number(e.target.value):undefined})}/>}
+            {row.status === "EXCUSED" && <span title="Tasdiqlangan sababli yo‘qlik">Sababli</span>}
+            <button className={s.link} type="button" disabled={!editable} onClick={()=>setNoteOpen(true)} aria-label={name(p)+" izohini yozish"}>Izoh</button>
+          </div>}</div>
         </td>
         {!teacher && <td>{inlineNote}</td>}
         <td>
@@ -1187,7 +1216,8 @@ function PupilRow({
           )}
         </td>
       </tr>
-      {row.status === "EXCUSED" && expanded && (
+      {teacher && noteOpen && <tr className={s.dialogRow}><td colSpan={4}><Dialog title={name(p)+" · davomat izohi"} onClose={()=>setNoteOpen(false)}><label>Izoh<input value={row.note} maxLength={300} onChange={e=>change({note:e.target.value})}/></label><button className={s.primary} onClick={()=>setNoteOpen(false)}>Tayyor</button></Dialog></td></tr>}
+      {!teacher && row.status === "EXCUSED" && expanded && (
         <tr>
           <td colSpan={teacher ? 4 : 5}>
             <div className={s.excuseReasons}>

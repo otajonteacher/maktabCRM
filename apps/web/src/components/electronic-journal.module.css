@@ -1274,3 +1274,16 @@
 .teacher .todayColumn span {color:inherit;}
 .teacher .gradeTable {width:100%;}
 @media(max-width:767px){.teacher .card{padding:12px}.teacher .toolbar select{font-size:16px}.teacher .tabs{gap:18px}}
+
+.attendanceToolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0; font-size:11px; }
+.attendanceToolbar label { display:flex; align-items:center; gap:6px; margin:0; }
+.attendanceToolbar select,.attendanceToolbar input { min-height:28px; height:28px; font-size:11px; padding:3px 6px; }
+.attendanceToolbar .attendanceReason input { width:190px; }
+.attendanceCell { width:80px; }
+.attendanceCell > div { display:flex; justify-content:center; gap:3px; }
+.attendanceCell button { padding:0; width:27px; height:27px; min-height:27px; border:1px solid #cfdaee; border-radius:5px; background:#f3f5fa; font-size:11px; color:#7487ac; }
+.attendanceCell button.attendancePresent { background:#187548; border-color:#187548; color:white; }
+.attendanceCell button.attendanceAbsent { background:#c1362e; border-color:#c1362e; color:white; }
+
+.teacher .primary,.teacher .navy { background:var(--button-color,#ffa500); border-color:var(--button-color,#ffa500); color:var(--button-ink,#17243f); }
+.teacher .tabs button[aria-current="page"] { border-bottom-color:var(--teacher-brand,#ffa500); }

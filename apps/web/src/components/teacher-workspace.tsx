@@ -20,7 +20,13 @@ import {
   LogOut,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { SchoolBrand, brandLogo } from "@/lib/branding";
+import {
+  SchoolBrand,
+  brandLogo,
+  brandPalette,
+  applyBrandControls,
+  monogram,
+} from "@/lib/branding";
 import { TeacherProfile, teacherPost } from "@/lib/teacher";
 import { TeacherCard } from "./teacher-parts";
 import { TeacherHome } from "./teacher-home";
@@ -57,7 +63,7 @@ const groups: { label: string; items: Entry[] }[] = [
         children: [
           { label: "Mening jadvalim", href: "/dashboard/schedule" },
           {
-            label: "Dars almashtirish (Zamena)",
+            label: "Dars almashtirish",
             href: "/dashboard/schedule/substitutions",
           },
         ],
@@ -141,7 +147,9 @@ function NavGroup({
   const selected = entry.children
       ? entry.children.some((c) => active(c.href, path))
       : active(entry.href, path),
-    [open, setOpen] = useState(selected),
+    [open, setOpen] = useState(
+      selected || entry.href === "/dashboard/schedule",
+    ),
     Icon = entry.icon;
   useEffect(() => {
     if (selected) setOpen(true);
@@ -225,7 +233,10 @@ export function TeacherWorkspace({
       });
     api<SchoolBrand>("/branding", { signal: c.signal })
       .then((d) => {
-        if (!c.signal.aborted) setBrand(d);
+        if (!c.signal.aborted) {
+          setBrand(d);
+          applyBrandControls(d);
+        }
       })
       .catch(() => {});
     return () => c.abort();
@@ -269,15 +280,22 @@ export function TeacherWorkspace({
       setBusy(false);
     }
   }
-  const subjects =
-      profile?.subjects.map((x) => x.name).join(", ") || "O‘qituvchi",
-    title =
-      groups
-        .flatMap((g) => g.items)
-        .find(
-          (e) =>
-            e.children?.some((c) => c.href === path) || active(e.href, path),
-        )?.label || "O‘qituvchi kabineti";
+  const palette = brand
+    ? brandPalette(
+        brand.color,
+        brand.menuTheme,
+        brand.menuBackground,
+        brand.menuActiveColor,
+        brand.buttonColor,
+        brand.logoBackground,
+      )
+    : null;
+  const title =
+    groups
+      .flatMap((g) => g.items)
+      .find(
+        (e) => e.children?.some((c) => c.href === path) || active(e.href, path),
+      )?.label || "O‘qituvchi kabineti";
   let content: ReactNode;
   if (page === "home")
     content = (
@@ -333,7 +351,21 @@ export function TeacherWorkspace({
   return (
     <div
       className={s.shell + " teacher-workspace"}
-      style={{ "--teacher-brand": "#ffa000" } as CSSProperties}
+      style={
+        palette
+          ? ({
+              "--teacher-brand": palette.active,
+              "--teacher-active-ink": palette.activeInk,
+              "--nav": palette.menu,
+              "--nav-ink": palette.menuInk,
+              "--nav-line": palette.line,
+              "--button-color": palette.button,
+              "--button-ink": palette.buttonInk,
+              "--teacher-logo": palette.logo,
+              "--teacher-logo-ink": palette.logoInk,
+            } as CSSProperties)
+          : undefined
+      }
     >
       <a className={s.skip} href="#teacher-content">
         Asosiy mazmunga o‘tish
@@ -348,12 +380,12 @@ export function TeacherWorkspace({
             {brand?.hasSquare ? (
               <img src={brandLogo(brand)} alt="" />
             ) : (
-              (brand?.shortName || "M")[0]
+              monogram(brand?.shortName || brand?.name || "M")
             )}
           </span>
           <div>
             <strong>{brand?.shortName || brand?.name || "Maktab CRM"}</strong>
-            <small>O‘qituvchi kabineti</small>
+            <small>{brand?.slogan || "O‘qituvchi kabineti"}</small>
           </div>
           <button
             className={s.closeMenu}
@@ -390,7 +422,7 @@ export function TeacherWorkspace({
             <strong>
               {profile ? [profile.lastName, profile.firstName].join(" ") : name}
             </strong>
-            <small>O‘qituvchi · {subjects}</small>
+            <small>O‘qituvchi</small>
           </div>
           <button
             aria-label="Tizimdan chiqish"

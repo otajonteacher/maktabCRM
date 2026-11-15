@@ -69,7 +69,7 @@ export type Detail = Lesson & {
 };
 export type Edit = {
   studentId: string;
-  status: Exclude<Status, "UNKNOWN">;
+  status: Status;
   minutes?: number;
   excuse?: string;
   note: string;
@@ -179,9 +179,7 @@ export function editRow(p: Pupil): Edit {
     studentId: p.id,
     status: p.excuse
       ? "EXCUSED"
-      : p.status === "UNKNOWN"
-        ? "PRESENT"
-        : p.status,
+      : p.status,
     excuse: reason,
     minutes: minutes ? Number(minutes[1]) : undefined,
     note: p.note.replace(

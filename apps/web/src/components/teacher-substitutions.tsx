@@ -93,7 +93,7 @@ export function TeacherSubstitutions() {
   return (
     <>
       <TeacherHeading
-        title="Dars almashtirish (Zamena)"
+        title="Dars almashtirish"
         description="Sizga tayinlangan va siz so‘ragan almashtirishlar"
         actions={
           <button

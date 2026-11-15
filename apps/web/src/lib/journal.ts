@@ -244,3 +244,9 @@ export type QuickMarkResult = {
     mark: JournalMark;
     average: JournalGrid['averages'][number] | null;
 };
+
+// Daily progress is visible before weighted control/final components exist.
+// Quarter value/status remain authoritative and are never replaced by this mean.
+export function dailyAverage(result: JournalGrid["averages"][number] | undefined): number | null {
+  return result ? result.components ? result.components.CURRENT?.average ?? null : result.average : null;
+}
