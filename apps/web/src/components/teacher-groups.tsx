@@ -11,6 +11,7 @@ import {
   JournalPerson,
   JournalScope,
   journalName,
+  dailyAverage,
 } from "@/lib/journal";
 import { teacherGrid, teacherNumber, teacherPost } from "@/lib/teacher";
 import { TeacherHeading, TeacherStats } from "./teacher-parts";
@@ -26,7 +27,7 @@ const mean = (vs: (number | null | undefined)[]) => {
     : null;
 };
 const avg = (g: JournalGrid | undefined, id: string) =>
-  g?.averages.find((a) => a.studentId === id)?.value ?? null;
+  dailyAverage(g?.averages.find((a) => a.studentId === id));
 const pct = (v: number | null | undefined) =>
   teacherNumber(v) + (v == null ? "" : "%");
 export function TeacherGroups() {
@@ -344,10 +345,10 @@ export function TeacherGroups() {
         <div className={p.grid}>
           {scopes.map((scope, index) => {
             const g = grids[scope.id],
-              average = mean(g?.averages.map((x) => x.value) ?? []),
-              risk = g?.averages.filter(
-                (x) => x.value != null && x.value < 55,
-              ).length;
+              average = mean(g?.averages.map(dailyAverage) ?? []),
+              risk = g?.averages
+                .map(dailyAverage)
+                .filter((value) => value != null && value < 55).length;
             return (
               <section className={p.card} key={scope.id}>
                 <span
@@ -467,7 +468,7 @@ export function TeacherGroups() {
                 {
                   label: "O‘rtacha ball",
                   value: pct(
-                    mean(grids[level.id]?.averages.map((x) => x.value) ?? []),
+                    mean(grids[level.id]?.averages.map(dailyAverage) ?? []),
                   ),
                 },
                 {
@@ -649,8 +650,8 @@ export function TeacherGroups() {
             <TeacherChart items={trend} line />
             <p className={p.readonly}>
               Grafikdagi qiymat — oy ichidagi qo‘yilgan ballarning arifmetik
-              o‘rtachasi. Chorak natijasi baholash siyosati bo‘yicha yuqorida
-              ko‘rsatilgan.
+              o‘rtachasi. Yuqoridagi ko‘rsatkich — kundalik baholar o‘rtachasi;
+              yakuniy chorak natijasi jurnalda alohida hisoblanadi.
             </p>
           </section>
           <footer className={p.footer}>

@@ -158,13 +158,10 @@ function NavGroup({
   const selected = entry.children
       ? entry.children.some((c) => active(c.href, path))
       : active(entry.href, path),
-    [open, setOpen] = useState(
-      selected || (!!entry.children && entry.href !== "/dashboard/profile"),
-    ),
+    [open, setOpen] = useState(selected || !!entry.children),
     Icon = entry.icon;
   useEffect(() => {
     if (selected) setOpen(true);
-    else if (entry.href === "/dashboard/profile") setOpen(false);
   }, [selected, entry.href]);
   return (
     <div className={s.navGroup}>
