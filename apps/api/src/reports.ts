@@ -1,3 +1,4 @@
+import {journalSettings,defaultJournalSettings} from './journal-policy';
 import {schoolClock} from './school-clock';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, NotFoundException, Post, Query, Req, Res } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -347,7 +348,7 @@ export class ReportsService {
     async grades(tx: Tx, r: AuthRequest, q: ReportQuery, a: Access, c: Context, all: boolean) {
         const sid = r.actor.schoolId;
         const terms = c.terms.filter(t => (!q.termId || t.id === q.termId) && stamp(t.startDate) <= c.to && stamp(t.endDate) >= c.from);
-        const policies = await tx.gradingPolicy.findMany({ where: { schoolId: sid, academicYearId: c.year.id, ...(q.subjectId ? { subjectId: q.subjectId } : {}) }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take: 10001 });
+        const policies = await tx.gradingPolicy.findMany({ where: { schoolId: sid, academicYearId: c.year.id, ...(q.subjectId ? { OR:[{subjectId:q.subjectId},{subjectId:null}] } : {}) }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], take: 10001 });
         limit(policies);
         const states = await tx.journalTermState.findMany({ where: { schoolId: sid, termId: { in: c.terms.map(t => t.id) } }, select: { termId: true, closedAt: true, results: true } });
         const raw = await tx.$queryRaw<(Omit<ResultSource, 'date' | 'updatedAt' | 'attemptAt'> & {
@@ -355,11 +356,12 @@ export class ReportsService {
             subjectId: string;
             classId: string;
             termId: string;
+            attendance: string;
             date: Date;
             updatedAt: Date;
             attemptAt: Date;
         })[]>(Prisma.sql `
-      ${this.lessonCte(r, q, a, c)} SELECT m."id",m."studentId",l."subjectId",p."classId",l."termId",m."assessmentId",a."rootId",m."score",l.date,m."updatedAt",a."createdAt" AS "attemptAt",a."kind",a."name"
+      ${this.lessonCte(r, q, a, c)} SELECT m."id",m."studentId",l."subjectId",p."classId",l."termId",m."assessmentId",a."rootId",m."score",l.date,m."updatedAt",a."createdAt" AS "attemptAt",a."kind",a."name",p.attendance
       FROM lessons l JOIN "JournalMark" m ON m."lessonId"=l.id AND m."schoolId"=${sid}
       JOIN "JournalAssessment" a ON a."id"=m."assessmentId" AND a."lessonId"=l.id AND a."schoolId"=m."schoolId"
       JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."studentId"=m."studentId" AND p."schoolId"=m."schoolId"
@@ -422,13 +424,13 @@ export class ReportsService {
             }[];
             for (const p of pairs) {
                 const values = byKey.get(term.id + ':' + p.studentId + ':' + p.subjectId) || [];
-                const ps = policies.filter(x => x.subjectId === p.subjectId && x.effectiveFrom <= term.startDate), policy = ps.find(x => x.classId === p.classId) || ps.find(x => !x.classId) || null;
-                const calc = calculate(values.map(x => ({ ...x, date: stamp(x.date), updatedAt: x.updatedAt.toISOString(), attemptAt: x.attemptAt.toISOString() })), policy);
+                const ps = policies.filter(x => x.subjectId === p.subjectId && x.effectiveFrom <= term.startDate), policy = policies.find(x=>!x.subjectId && x.effectiveFrom<=term.startDate) || ps.find(x => x.classId === p.classId) || ps.find(x => !x.classId) || null;
+                const calc = calculate(values.filter(x=>x.kind==='FINAL'||!(journalSettings(policy?.settings)||defaultJournalSettings).blockAbsent||!['ABSENT','EXCUSED'].includes(x.attendance)).map(x => ({ ...x, date: stamp(x.date), updatedAt: x.updatedAt.toISOString(), attemptAt: x.attemptAt.toISOString() })), policy);
                 const final = state?.closedAt ? frozen.find(x => x.studentId === p.studentId && x.subjectId === p.subjectId) : null;
                 const perYear = c.terms.map(t => { const s = states.find(s => s.termId === t.id); return s?.closedAt && Array.isArray(s.results) ? (s.results as unknown as typeof frozen).find(x => x.studentId === p.studentId && x.subjectId === p.subjectId) : undefined; });
                 const complete = perYear.length > 0 && perYear.every(x => x?.status === 'READY' && x.value !== null && Number.isFinite(x.value) && x.count > 0);
                 const last = perYear.filter((x): x is NonNullable<typeof x> => !!x).at(-1), annual = complete && last?.policy ? this.journal.annual(perYear as NonNullable<typeof last>[], last.policy.annualPrecision, last.policy.rounding) : null;
-                rows.push({ ...(a.detailIds ? {studentId:p.studentId,subjectId:p.subjectId,classId:p.classId,termId:term.id} : {}), studentNo: p.studentNo, name: p.name, classCode: p.classCode, subject: p.subject, term: term.name, average: calc.average, count: calc.count, readiness: stamp(term.startDate) > schoolToday() ? 'Chorak boshlanmagan' : calc.status === 'READY' ? 'Yetarli' : calc.status === 'NO_POLICY' ? 'Siyosat belgilanmagan' : 'Baho yetarli emas', final: final?.status === 'READY' ? final.value : null, finalState: state?.closedAt ? 'Yakunlangan' : 'Joriy', annual, annualState: annual === null ? 'Yakunlanmagan' : 'Yakunlangan' });
+                rows.push({ ...(a.detailIds ? {studentId:p.studentId,subjectId:p.subjectId,classId:p.classId,termId:term.id} : {}), studentNo: p.studentNo, name: p.name, classCode: p.classCode, subject: p.subject, term: term.name, dailyAverage: calc.components ? calc.components.CURRENT.average : calc.average, dailyCount: calc.components ? calc.components.CURRENT.count : calc.count, average: calc.average, count: calc.count, readiness: stamp(term.startDate) > schoolToday() ? 'Chorak boshlanmagan' : calc.status === 'READY' ? 'Yetarli' : calc.status === 'NO_POLICY' ? 'Siyosat belgilanmagan' : 'Baho yetarli emas', final: final?.status === 'READY' ? final.value : null, finalState: state?.closedAt ? 'Yakunlangan' : 'Joriy', annual, annualState: annual === null ? 'Yakunlanmagan' : 'Yakunlangan' });
             }
         }
         limit(rows);

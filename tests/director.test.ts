@@ -3945,6 +3945,17 @@ describe('substitutions: dated decisions, permission boundaries and immutable te
  async function chosen(f:any,more={}){return f.post('/substitutions/choose',choice(f,more))}
  async function confirmed(f:any,more={}){const sub=await chosen(f,more),r=await f.a.send('/substitutions/'+sub.id+'/confirm','POST',{version:sub.version});expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data}
  async function linked(f:any,profile:any){const a=await otherRole('TEACHER'),me=await fixtureIdentity(a);await fixtures.staffProfile.update({where:{id:profile.id},data:{userId:me.id}});return a}
+ it('connects weekly director HR figures to real absences and accepted substitutions without exposing medical notes',async()=>{
+  const f=await setup(true),instant=Math.max(Date.now()+60000,new Date(f.date+'T10:00:00Z').getTime());vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(instant));
+  await fixtures.session.updateMany({data:{lastSeenAt:new Date(),expiresAt:new Date(Date.now()+86400000)}});
+  const home=async()=>{const r=await f.a.send('/dashboard/widgets?section=hr');expect(r.status,JSON.stringify(r.data)).toBe(200);expect(JSON.stringify(r.data)).not.toContain('Synthetic private medical note');return r.data.absences};
+  expect(await home()).toMatchObject({absentTeachers:1,affected:1,resolved:0,unresolved:1});
+  const sub=await confirmed(f);expect(await home()).toMatchObject({affected:1,resolved:1,unresolved:0});
+  await f.post('/substitutions/'+sub.id+'/cancel',{version:sub.version,reason:'Synthetic cancellation check'});
+  expect(await home()).toMatchObject({affected:1,resolved:0,unresolved:1});
+  await f.post('/substitutions/absence/'+f.absence.id+'/cancel',{version:f.absence.version,reason:'Synthetic absence cancellation'});
+  expect(await home()).toMatchObject({absentTeachers:0,affected:0,resolved:0,unresolved:0});
+ });
  it('keeps acceptance-required assignments closed until the assigned teacher answers, and rejects forged or replayed replies',async()=>{
   const f=await setup(),a=await linked(f,f.teacher2),other=await linked(f,f.teacher),draft=await chosen(f);
   const pending=await f.a.send('/substitutions/'+draft.id+'/confirm','POST',{version:draft.version,teacherAcceptance:true});expect(pending.status,JSON.stringify(pending.data)).toBe(201);expect(pending.data.teacherResponse).toBe('PENDING');

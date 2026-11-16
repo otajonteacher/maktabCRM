@@ -457,17 +457,51 @@ describe('director dashboard widgets: protected read projections',()=>{
   await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});expect((await f.a.send('/dashboard/widgets?section=finance')).status).toBe(401);
  });
  it('uses existing grading policy, marks unknown attendance, counts missing journals and never returns private notes',async()=>{
-  let d=await widgets('education');expect(d.attendance).toHaveLength(2);expect(d.attendance.every((c:any)=>c.known===0&&c.unknown===0)).toBe(true);expect(d.incomplete).toHaveLength(1);expect(d.classes).toEqual([]);
+  let d=await widgets('education');expect(d.attendance).toHaveLength(2);expect(d.attendance.every((c:any)=>c.known===0)).toBe(true);expect(d.incomplete).toHaveLength(1);expect(d.classes).toEqual([]);
   await seedJournal();expect((await fixture.a.send('/journal/policies','POST',policy())).status).toBe(201);const before=await db.journalLesson.count();
   d=await widgets('education');expect(d.incomplete).toEqual([]);expect(d.attendance.find((c:any)=>c.code==='8A')).toMatchObject({known:1,unknown:1,present:1});expect(d.classes).toEqual([{code:'8A',average:80,count:1}]);expect(await db.journalLesson.count()).toBe(before);
   for(const secret of ['Private teacher note','Synthetic private comment','Synthetic private attendance note','passwordHash','totpEncrypted','birthDate'])expect(JSON.stringify(d)).not.toContain(secret);
+ });
+ it('shows weighted daily scores while quarter controls are missing and never changes the final calculation',async()=>{
+  const f=fixture;
+  const created=await f.a.send('/journal-workspace/policy','POST',{academicYearId:f.year.id,termId:f.term.id,minimumCount:5,currentWeight:40,controlWeight:35,finalWeight:25,passingScore:56,correctionDays:3,notifyParents:true,blockAbsent:true,types:[{code:'KN',name:'Synthetic daily',group:'CURRENT'},{code:'NI',name:'Synthetic control',group:'CONTROL'},{code:'CI',name:'Synthetic final',group:'FINAL'}],reason:'Synthetic weighted source verification'});
+  expect(created.status,JSON.stringify(created.data)).toBe(201);
+  const lesson=await seedJournal(),d=await open();
+  const grid=await f.a.send('/journal/grid?'+query());expect(grid.status).toBe(200);
+  expect(grid.data.averages.find((x:any)=>x.studentId===f.students[0].id)).toMatchObject({value:null,status:'INSUFFICIENT',components:{CURRENT:{average:80}}});
+  expect((await widgets('education')).classes).toEqual([{code:'8A',average:80,count:1}]);
+  const matrix=await studio('grades','matrix');expect(studioMetric(matrix,'average')).toBe(80);
+  const card=await studio('grades','card',{studentId:f.students[0].id});expect(studioMetric(card,'average')).toBe(80);
+  for(let i=0;i<4;i++){const a=await fixtures.journalAssessment.create({data:{schoolId:'school',lessonId:d.lesson.id,kind:'CURRENT',name:'Synthetic daily '+i}});await fixtures.journalMark.create({data:{schoolId:'school',lessonId:d.lesson.id,assessmentId:a.id,studentId:f.students[0].id,score:80,status:'SCORED',authorId:f.users.DIRECTOR.id}});}
+  const ranking=await f.a.send('/dashboard/ranking');expect(ranking.status).toBe(200);expect(ranking.data.items[0]).toMatchObject({score:80,count:5});
+  const raw=await report('grades');expect(raw.tables[0].rows[0]).toMatchObject({dailyAverage:80,average:null,final:null});
+  expect(await db.journalLesson.count()).toBe(1);expect(lesson).toBeTruthy();
+ });
+ it('uses first-lesson attendance consistently before opening and after a second lesson is marked differently',async()=>{
+  const f=fixture,initial=await widgets('education');expect(initial.attendance.find((c:any)=>c.id===f.classes[0].id)).toMatchObject({known:0,unknown:2,present:0});
+  await seedJournal();
+  const second=await fixtures.scheduleLesson.create({data:{schoolId:'school',termId:f.term.id,slotId:f.slots[1].id,planId:f.plan.id,teacherId:f.teacher.id,roomId:f.room.id,startDate:add(f.d,0),endDate:f.until,seriesId:randomUUID()}});
+  const opened=await f.a.send('/journal/lessons/open','POST',{date:f.d,sourceId:second.id});expect(opened.status).toBe(201);
+  await fixtures.journalParticipant.updateMany({where:{lessonId:opened.data.id},data:{attendance:'ABSENT'}});
+  const data=await widgets('education'),home=await f.a.send('/dashboard/summary');
+  const c=data.attendance.find((c:any)=>c.id===f.classes[0].id);expect(c).toMatchObject({known:1,unknown:1,present:1});expect(home.data.attendance.today).toMatchObject({known:c.known,unknown:c.unknown,present:c.present});
+ });
+ it('projects saved security alerts and masked session metadata without secret evidence or a write',async()=>{
+  const f=fixture,session=await fixtures.session.findFirstOrThrow({where:{userId:f.users.DIRECTOR.id}});
+  await fixtures.session.update({where:{id:session.id},data:{device:'Chrome · Windows',ipMasked:'192.0.*.*',ipHash:'private-network-hash'}});
+  await fixtures.securityAlert.create({data:{schoolId:'school',key:randomUUID(),kind:'LOGIN',severity:'HIGH',summary:'Synthetic repeated login failures',evidence:{private:'Secret alert evidence'}}});
+  await fixtures.securityAlert.create({data:{schoolId:'school',key:randomUUID(),kind:'LOGIN',severity:'HIGH',state:'RESOLVED',summary:'Closed synthetic alert',evidence:{}}});
+  const before=await db.auditEvent.count(),data=await widgets('system');expect(data.alertTotal).toBe(1);expect(data.alerts).toHaveLength(1);expect(data.alerts[0].summary).toBe('Synthetic repeated login failures');
+  expect(data.sessions.find((x:any)=>x.current)).toMatchObject({device:'Chrome · Windows',ipMasked:'192.0.*.*'});
+  for(const secret of ['private-network-hash','Secret alert evidence','tokenHash','passwordHash','evidence'])expect(JSON.stringify(data)).not.toContain(secret);
+  expect(await db.auditEvent.count()).toBe(before);
  });
  it('keeps exact money, top overdue balances and a bounded trend without inventing expenses or cash balances',async()=>{
   const f=fixture,send=async(path:string,body:any)=>{const r=await f.a.send('/finance'+path,'POST',{key:randomUUID(),reason:'Synthetic dashboard money',...body});expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data};
   await send('/requests',{kind:'OPENING',approveNow:true,data:{studentId:f.students[0].id,debt:'100.01',advance:'0.00',date:f.d}});await tick(day(add(f.d,1))+'T10:00:00Z');
   const date=day(add(f.d,1));await send('/payments',{studentId:f.students[0].id,payerName:'Synthetic payer',amount:'25.03',date,method:'CASH',reference:'',note:'Private financial note',confirmed:true,allocations:[]});
   const d=await widgets('finance');expect(d.trend).toHaveLength(6);expect(d.trend.at(-1)).toMatchObject({net:'25.03',receipts:'25.03',refunds:'0.00'});expect(d.today).toEqual({net:'25.03',receipts:'25.03',count:1});expect(d.methods).toEqual([{method:'CASH',amount:'25.03'}]);expect(d.debtors[0]).toMatchObject({debt:'100.01',days:1});expect((await widgets('finance','&months=1')).trend).toHaveLength(1);
-  expect(JSON.stringify(d)).not.toContain('Private financial note');for(const field of ['expenses','payroll','cashBalance'])expect(d).not.toHaveProperty(field);expect((await f.a.send('/dashboard/summary')).data.finance.debt).toBe('100.01');
+  expect(JSON.stringify(d)).not.toContain('Private financial note');expect(d.expenses).toEqual([]);expect(d.payroll).toEqual({status:null,total:'0.00',paid:'0.00',due:'0.00'});expect(d).not.toHaveProperty('cashBalance');expect((await f.a.send('/dashboard/summary')).data.finance.debt).toBe('100.01');
  });
  it('ranks latest teacher KPI revisions rather than a paginated subset and excludes voided/incomplete results',async()=>{
   const f=fixture,month=f.d.slice(0,7),p=await fixtures.kpiPolicy.create({data:{schoolId:'school',effectiveMonth:month,criteria:[],createdById:f.users.DIRECTOR.id}});
@@ -477,9 +511,9 @@ describe('director dashboard widgets: protected read projections',()=>{
  });
  it('projects communications and valid sessions without secrets, device guesses or implicit inbox writes',async()=>{
   const f=fixture,c=await fixtures.communication.create({data:{schoolId:'school',requestKey:randomUUID(),kind:'ANNOUNCEMENT',channel:'PLATFORM',title:'Synthetic dashboard announcement',body:'Private message body',audience:{type:'STAFF',ids:[]},status:'PUBLISHED',publishAt:new Date(Date.now()-60000),expiresAt:new Date(Date.now()+60000),createdById:f.users.DIRECTOR.id}});
-  await fixtures.communicationRecipient.create({data:{schoolId:'school',communicationId:c.id,recipientKey:'STAFF:'+f.teacher.id,profileKind:'STAFF',profileId:f.teacher.id,userId:f.users.DIRECTOR.id,studentIds:[],phoneEncrypted:'Private encrypted phone',phoneHash:'f'.repeat(64)}});
+  await fixtures.communicationRecipient.create({data:{schoolId:'school',communicationId:c.id,recipientKey:'USER:'+f.users.DIRECTOR.id,profileKind:'USER',profileId:f.users.DIRECTOR.id,userId:f.users.DIRECTOR.id,studentIds:[],phoneEncrypted:'Private encrypted phone',phoneHash:'f'.repeat(64)}});
   const d=await widgets('system');expect(d.announcements[0]).toMatchObject({title:c.title,read:0,recipients:1});expect(d.unread).toBe(1);expect(d.sessionTotal).toBe(6);expect(d.sessions).toHaveLength(4);expect(d.terms[0].id).toBe(f.term.id);expect(await db.communicationRecipient.count({where:{readAt:{not:null}}})).toBe(0);
-  for(const field of ['tokenHash','passwordHash','phoneEncrypted','Private message body','Private encrypted phone','device','ipAddress'])expect(JSON.stringify(d)).not.toContain(field);
+  for(const field of ['tokenHash','passwordHash','phoneEncrypted','Private message body','Private encrypted phone','tokenHash','ipHash','ipAddress'])expect(JSON.stringify(d)).not.toContain(field);
   await tick(new Date(Date.now()+120000).toISOString());expect((await widgets('system')).unread).toBe(0);
  });
 });

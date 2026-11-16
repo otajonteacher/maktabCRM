@@ -30,8 +30,8 @@ const score = (r: StudioRow): number | null =>
     ? r.final === null
       ? null
       : Number(r.final)
-    : r.readiness === "Yetarli" && r.average !== null
-      ? Number(r.average)
+    : typeof r.dailyAverage === "number"
+      ? r.dailyAverage
       : null;
 export async function gradeReport(core: ReportsService, b: StudioBuild) {
   const { tx, r, q, a, c } = b,
@@ -476,8 +476,8 @@ export async function gradeReport(core: ReportsService, b: StudioBuild) {
             gs
               .map((g) =>
                 current
-                  ? g.readiness === "Yetarli" && g.average !== null
-                    ? Number(g.average)
+                  ? typeof g.dailyAverage === "number"
+                    ? g.dailyAverage
                     : null
                   : score(g),
               )

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowDownToLine, Pencil, Pin, Plus, Archive } from "lucide-react";
 import { api } from "@/lib/api";
 import {
@@ -57,6 +58,7 @@ type Action = {
 };
 export function BulletinStudio({ kind }: { kind: Kind }) {
   const ann = kind === "ANNOUNCEMENT";
+  const requestedTab = useSearchParams().get("tab");
   const [tab, setTab] = useState(ann ? "active" : "sent"),
     [catalog, setCatalog] = useState<Catalog | null>(null),
     [data, setData] = useState<Data | null>(null),
@@ -78,6 +80,11 @@ export function BulletinStudio({ kind }: { kind: Kind }) {
     [reason, setReason] = useState(""),
     [exportOpen, setExportOpen] = useState(false);
   const [initial, setInitial] = useState<Partial<Write>>();
+  useEffect(() => {
+    const allowed = (ann ? announcementTabs : messageTabs).some(([id]) => id === requestedTab);
+    setTab(allowed && (requestedTab !== "settings" || catalog?.access.settings)
+      ? requestedTab! : ann ? "active" : "sent");
+  }, [requestedTab, ann, catalog?.access.settings]);
   useEffect(() => {
     if (!catalog) return;
     const url = new URL(window.location.href),
