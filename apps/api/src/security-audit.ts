@@ -1,3 +1,4 @@
+import { schoolToday, dateOnly } from "./student-rules";
 import {
   Injectable,
   ForbiddenException,
@@ -256,12 +257,45 @@ export class SecurityAudit {
     return this.core.run(
       r,
       async (tx, a) => {
-        if (
-          !a.deputy ||
-          a.grants.find((g) => g.module === "parents")?.fields.guardianPhone ===
-            "HIDDEN"
-        )
+        const parentGrant = a.grants.find((g) => g.module === "parents");
+        if (!parentGrant?.read || parentGrant.fields.guardianPhone === "HIDDEN")
           throw new ForbiddenException();
+        if (!a.deputy) {
+          const today = dateOnly(schoolToday());
+          if (
+            r.actor.role !== "TEACHER" ||
+            !(await tx.studentGuardian.count({
+              where: {
+                schoolId: r.actor.schoolId,
+                guardianId: id,
+                validFrom: { lte: new Date() },
+                OR: [{ validTo: null }, { validTo: { gt: new Date() } }],
+                student: {
+                  status: { in: ["ACTIVE", "PROBATION", "PAUSED"] },
+                  enrollments: {
+                    some: {
+                      startDate: { lte: today },
+                      endDate: { gt: today },
+                      schoolClass: {
+                        active: true,
+                        academicYear: { status: "ACTIVE" },
+                        homeroomTeacher: {
+                          userId: r.actor.id,
+                          active: true,
+                          kind: "TEACHER",
+                          employmentStatus: { in: ["ACTIVE", "PROBATION"] },
+                          startDate: { lte: today },
+                          OR: [{ endDate: null }, { endDate: { gte: today } }],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            }))
+          )
+            throw new ForbiddenException();
+        }
         const g = await tx.guardian.findFirst({
           where: {
             id,

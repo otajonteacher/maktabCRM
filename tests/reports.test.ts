@@ -974,3 +974,454 @@ describe('report studio: scoped notifications and personal aggregates',()=>{
   await fixtures.schoolClass.update({where:{id:f.classes[0].id},data:{homeroomTeacherId:null}});expect(JSON.stringify((await f.teacherAgent.send('/community/inbox')).data)).not.toContain('xavf guruhi hisoboti');
  });
 });
+
+describe("homeroom workspace: scoped teacher extension", () => {
+  async function assigned() {
+    const f = fixture;
+    await fixtures.schoolClass.update({
+      where: { id: f.classes[0].id },
+      data: { homeroomTeacherId: f.teacher.id },
+    });
+    return f;
+  }
+  it("keeps the teacher role and returns real class grades, marks and masked contacts without other class pupils", async () => {
+    const f = await assigned();
+    await seedJournal();
+    await fixtures.guardian.update({
+      where: { id: f.guardian.id },
+      data: { phone: "+998901234567", lastLoginAt: new Date() },
+    });
+    const meta = await f.teacherAgent.send("/homeroom/meta");
+    expect(meta.status, JSON.stringify(meta.data)).toBe(200);
+    expect(meta.data.classes.map((c: any) => c.id)).toEqual([f.classes[0].id]);
+    const r = await f.teacherAgent.send(
+      "/homeroom/data?classId=" + f.classes[0].id,
+    );
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.students.map((p: any) => p.id)).toEqual(
+      expect.arrayContaining(f.students.slice(0, 2).map((p: any) => p.id)),
+    );
+    expect(r.data.students).toHaveLength(2);
+    expect(
+      r.data.students.find((p: any) => p.id === f.students[0].id).average,
+    ).toBe(80);
+    expect(r.data.lessons[0].subject).toBe(f.subject.name);
+    expect(JSON.stringify(r.data)).not.toContain(f.students[2].id);
+    expect(JSON.stringify(r.data)).not.toContain("+998901234567");
+    expect(JSON.stringify(r.data)).not.toContain("Private teacher note");
+    expect(JSON.stringify(r.data)).not.toContain("Synthetic private comment");
+  });
+  it("rejects anonymous, other roles, unassigned teachers, foreign classes, surplus fields and direct writes outside the roster", async () => {
+    const f = fixture,
+      n = new Agent();
+    await n.prepare();
+    expect((await n.send("/homeroom/meta")).status).toBe(401);
+    for (const a of [f.a, f.parent, f.student, f.assistant, f.accountant])
+      expect((await a.send("/homeroom/data")).status).toBe(403);
+    expect((await f.teacherAgent.send("/homeroom/data")).status).toBe(403);
+    await assigned();
+    expect(
+      (await f.teacherAgent.send("/homeroom/data?classId=" + f.classes[1].id))
+        .status,
+    ).toBe(404);
+    expect(
+      (await f.teacherAgent.send("/homeroom/meta?role=DIRECTOR")).status,
+    ).toBe(400);
+    expect(
+      (
+        await f.teacherAgent.send("/homeroom/entries", "POST", {
+          classId: f.classes[0].id,
+          studentId: f.students[2].id,
+          kind: "NOTE",
+          requestKey: randomUUID(),
+          text: "Synthetic private note",
+        })
+      ).status,
+    ).toBe(404);
+  });
+  it("encrypts append-only private notes, binds replay to author and content, and revokes access when assignment is removed", async () => {
+    const f = await assigned(),
+      body = {
+        classId: f.classes[0].id,
+        studentId: f.students[0].id,
+        kind: "NOTE",
+        requestKey: randomUUID(),
+        text: "Synthetic confidential homeroom note",
+      };
+    const r = await f.teacherAgent.send("/homeroom/entries", "POST", body);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(
+      (await f.teacherAgent.send("/homeroom/entries", "POST", body)).data.id,
+    ).toBe(r.data.id);
+    expect(
+      (
+        await f.teacherAgent.send("/homeroom/entries", "POST", {
+          ...body,
+          text: "Changed replay content",
+        })
+      ).status,
+    ).toBe(409);
+    const raw = await fixtures.homeroomEntry.findUnique({
+      where: { id: r.data.id },
+    });
+    expect(raw.encrypted).not.toContain(body.text);
+    expect(
+      await fixtures.auditEvent.count({
+        where: { action: "HOMEROOM_ENTRY_CREATED", entityId: r.data.id },
+      }),
+    ).toBe(1);
+    expect(
+      (await f.teacherAgent.send("/homeroom/data")).data.notes[0].text,
+    ).toBe(body.text);
+    await expect(
+      fixtures.homeroomEntry.update({
+        where: { id: r.data.id },
+        data: { encrypted: "tamper" },
+      }),
+    ).rejects.toThrow();
+    await fixtures.schoolClass.update({
+      where: { id: f.classes[0].id },
+      data: { homeroomTeacherId: null },
+    });
+    expect((await f.teacherAgent.send("/homeroom/data")).status).toBe(403);
+    expect(
+      (await f.teacherAgent.send("/homeroom/entries", "POST", body)).status,
+    ).toBe(403);
+  });
+  it("reveals only a linked current homeroom guardian with an audited reason and denies after link or homeroom revocation", async () => {
+    const f = await assigned();
+    await fixtures.guardian.update({
+      where: { id: f.guardian.id },
+      data: { phone: "+998901234567" },
+    });
+    const challenge = await f.teacherAgent.send(
+      "/security-studio/reveal/" + f.guardian.id,
+      "POST",
+      { reason: "Synthetic attendance phone call" },
+    );
+    expect(challenge.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    const proof = await f.teacherAgent.send("/security-studio/proof", "POST", {
+      challengeId: challenge.data.detail.challengeId,
+      password: syntheticPassword,
+    });
+    expect(proof.status, JSON.stringify(proof.data)).toBe(201);
+    const r = await f.teacherAgent.send(
+      "/security-studio/reveal/" + f.guardian.id,
+      "POST",
+      { reason: "Synthetic attendance phone call" },
+      { "x-security-proof": proof.data.proofId },
+    );
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.phone).toBe("+998901234567");
+    expect([400, 403]).toContain(
+      (
+        await f.teacherAgent.send(
+          "/security-studio/reveal/" + f.guardian.id,
+          "POST",
+          { reason: "x" },
+        )
+      ).status,
+    );
+    await fixtures.schoolClass.update({
+      where: { id: f.classes[0].id },
+      data: { homeroomTeacherId: null },
+    });
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/security-studio/reveal/" + f.guardian.id,
+          "POST",
+          { reason: "Synthetic attendance phone call" },
+        )
+      ).status,
+    ).toBe(403);
+  });
+  it("records task steps with optimistic versions, closes a real system task once and notifies only deputies without the private outcome", async () => {
+    const f = await assigned();
+    await fixtures.staffProfile.create({
+      data: {
+        userId: f.users.ASSISTANT.id,
+        schoolId: "school",
+        employeeNo: "SYNDEPUTY",
+        firstName: "Synthetic",
+        lastName: "Deputy",
+        kind: "STAFF",
+        staffType: "OIBDO",
+        position: "Deputy",
+        startDate: f.start,
+      },
+    });
+    const criterion = await f.a.send("/discipline/criteria", "POST", {
+      version: 0,
+      kind: "PENALTY",
+      name: "Synthetic homeroom penalty",
+      category: "Intizom",
+      points: 10,
+      active: true,
+      rules: { maximum: 10, givers: ["HOMEROOM", "DIRECTOR"], grades: [8] },
+      reason: "Synthetic homeroom policy",
+    });
+    expect(criterion.status, JSON.stringify(criterion.data)).toBe(201);
+    const point = await f.a.send("/discipline/records", "POST", {
+      requestKey: randomUUID(),
+      criterionId: criterion.data.id,
+      studentIds: [f.students[0].id],
+      classId: f.classes[0].id,
+      date: f.d,
+      note: "Synthetic source",
+      duplicateConfirmed: false,
+    });
+    expect(point.status, JSON.stringify(point.data)).toBe(201);
+    const task = await fixtures.disciplineTask.findFirst({
+      where: { studentId: f.students[0].id, threshold: 10, kind: "ACTION" },
+    });
+    expect(task).toBeTruthy();
+    expect(task.dueAt).toBeTruthy();
+    const body = {
+      classId: f.classes[0].id,
+      studentId: f.students[0].id,
+      sourceId: task.id,
+      kind: "TASK_STEP",
+      version: task.version,
+      requestKey: randomUUID(),
+      text: "Synthetic confidential family outcome",
+      steps: ["notified"],
+    };
+    const step = await f.teacherAgent.send("/homeroom/entries", "POST", body);
+    expect(step.status, JSON.stringify(step.data)).toBe(201);
+    expect(
+      (
+        await f.teacherAgent.send("/homeroom/entries", "POST", {
+          ...body,
+          requestKey: randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
+    const done = {
+      ...body,
+      kind: "TASK_DONE",
+      version: task.version + 1,
+      requestKey: randomUUID(),
+      steps: ["notified", "conversation", "meeting"],
+      meetingAt: new Date(Date.now() - 3600000).toISOString(),
+      participants: "Synthetic parent and pupil",
+      notifyDeputy: true,
+    };
+    expect(
+      (
+        await f.teacherAgent.send("/homeroom/entries", "POST", {
+          ...done,
+          requestKey: randomUUID(),
+          steps: ["notified"],
+        })
+      ).status,
+    ).toBe(400);
+    const closed = await f.teacherAgent.send("/homeroom/entries", "POST", done);
+    expect(closed.status, JSON.stringify(closed.data)).toBe(201);
+    expect(
+      (await fixtures.disciplineTask.findUnique({ where: { id: task.id } }))
+        .status,
+    ).toBe("DONE");
+    expect(
+      (await f.teacherAgent.send("/homeroom/entries", "POST", done)).data.id,
+    ).toBe(closed.data.id);
+    const remaining = await fixtures.disciplineTask.findFirst({
+      where: { studentId: f.students[0].id, kind: "ACTION", status: "OPEN" },
+    });
+    await fixtures.journalTermState.create({
+      data: {
+        schoolId: "school",
+        termId: f.term.id,
+        closedAt: new Date(),
+        results: [],
+      },
+    });
+    expect(
+      (
+        await f.teacherAgent.send("/homeroom/entries", "POST", {
+          ...body,
+          sourceId: remaining.id,
+          version: remaining.version,
+          requestKey: randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
+    const posts = await fixtures.communication.findMany({
+      where: { requestKey: closed.data.id },
+    });
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).not.toContain(done.text);
+    const recipients = await fixtures.communicationRecipient.findMany({
+      where: { communicationId: posts[0].id },
+    });
+    expect(recipients.map((r: any) => r.profileKind)).toEqual(["STAFF"]);
+  });
+  it("exports only the chosen homeroom with masked contacts and rejects a changed class ID or revoked export permission", async () => {
+    const f = await assigned();
+    await fixtures.guardian.update({
+      where: { id: f.guardian.id },
+      data: { phone: "+998901234567" },
+    });
+    const r = await f.teacherAgent.send(
+      "/homeroom/export?" +
+        new URLSearchParams({
+          classId: f.classes[0].id,
+          section: "parents",
+          format: "xlsx",
+        }),
+    );
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    const parts = await readXlsx(r.data);
+    expect(parts["xl/worksheets/sheet1.xml"]).toContain(f.guardian.firstName);
+    expect(JSON.stringify(parts)).not.toContain("+998901234567");
+    expect(
+      (
+        await f.teacherAgent.send(
+          "/homeroom/export?" +
+            new URLSearchParams({
+              classId: f.classes[1].id,
+              section: "parents",
+              format: "pdf",
+            }),
+        )
+      ).status,
+    ).toBe(404);
+    const criterion = await f.a.send("/discipline/criteria", "POST", {
+      version: 0,
+      kind: "REWARD",
+      name: "Synthetic approved homeroom award",
+      category: "Taqdirlash",
+      points: 20,
+      active: true,
+      rules: { maximum: 20, givers: ["HOMEROOM", "DIRECTOR"], grades: [8] },
+      reason: "Synthetic award policy",
+    });
+    expect(criterion.status).toBe(201);
+    expect(
+      (
+        await f.a.send("/discipline/records", "POST", {
+          requestKey: randomUUID(),
+          criterionId: criterion.data.id,
+          studentIds: [f.students[0].id],
+          classId: f.classes[0].id,
+          date: f.d,
+          note: "Synthetic award source",
+          duplicateConfirmed: false,
+        })
+      ).status,
+    ).toBe(201);
+    const award = await fixtures.disciplineTask.findFirst({
+      where: { studentId: f.students[0].id, kind: "AWARD", status: "OPEN" },
+    });
+    expect(
+      (
+        await f.teacherAgent.send("/discipline/tasks/" + award.id, "POST", {
+          version: award.version,
+          status: "PROPOSED",
+          reason: "Synthetic homeroom award proposal",
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await f.a.send("/discipline/tasks/" + award.id, "POST", {
+          version: award.version + 1,
+          status: "APPROVED",
+          reason: "Synthetic director award approval",
+        })
+      ).status,
+    ).toBe(201);
+    const certificate =
+      "/homeroom/export?" +
+      new URLSearchParams({
+        classId: f.classes[0].id,
+        termId: f.term.id,
+        section: "certificates",
+        format: "pdf",
+      });
+    expect((await f.teacherAgent.send(certificate)).status).toBe(403);
+    await fixtures.journalTermState.create({
+      data: {
+        schoolId: "school",
+        termId: f.term.id,
+        closedAt: new Date(),
+        results: [],
+      },
+    });
+    const pdf = await f.teacherAgent.send(certificate);
+    expect(pdf.status, JSON.stringify(pdf.data)).toBe(200);
+    expect(pdf.data.subarray(0, 4).toString()).toBe("%PDF");
+    const role = await fixtures.securityRole.findUnique({
+      where: { schoolId_key: { schoolId: "school", key: "HOMEROOM" } },
+    });
+    await fixtures.securityGrant.updateMany({
+      where: { roleId: role.id, module: "reports" },
+      data: { export: false },
+    });
+    const denied = await fetch(
+      base +
+        "/api/homeroom/export?" +
+        new URLSearchParams({
+          classId: f.classes[0].id,
+          section: "parents",
+          format: "xlsx",
+        }),
+      {
+        headers: {
+          cookie: [...f.teacherAgent.cookies]
+            .map(([k, v]) => k + "=" + v)
+            .join("; "),
+        },
+      },
+    );
+    expect(denied.status).toBe(403);
+  });
+
+  it("rolls an encrypted note back if mandatory audit fails and rejects writes after employment ends", async () => {
+    const f = await assigned(),
+      body = {
+        classId: f.classes[0].id,
+        studentId: f.students[0].id,
+        kind: "NOTE",
+        requestKey: randomUUID(),
+        text: "Synthetic confidential audit rollback note",
+      };
+    await migration.query(
+      `CREATE FUNCTION homeroom_test_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action IN('HOMEROOM_ENTRY_CREATED','HOMEROOM_EXPORTED') THEN RAISE EXCEPTION 'Synthetic homeroom audit rejected'; END IF; RETURN NEW; END $$; CREATE TRIGGER homeroom_test_audit_failure BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION homeroom_test_audit_failure()`,
+    );
+    try {
+      const exported = await f.teacherAgent.send(
+        "/homeroom/export?" +
+          new URLSearchParams({
+            classId: f.classes[0].id,
+            section: "parents",
+            format: "xlsx",
+          }),
+      );
+      expect(exported.status).toBe(500);
+      expect(exported.headers.get("content-type")).toContain("json");
+      const r = await f.teacherAgent.send("/homeroom/entries", "POST", body);
+      expect(r.status).toBe(500);
+      expect(JSON.stringify(r.data)).not.toContain(body.text);
+      expect(await fixtures.homeroomEntry.count()).toBe(0);
+    } finally {
+      await migration.query(
+        'DROP TRIGGER homeroom_test_audit_failure ON "AuditEvent"; DROP FUNCTION homeroom_test_audit_failure()',
+      );
+    }
+    await fixtures.schoolClass.update({
+      where: { id: f.classes[0].id },
+      data: { homeroomTeacherId: null },
+    });
+    await fixtures.scheduleLesson.delete({ where: { id: f.source.id } });
+    await fixtures.classTeachingPlan.delete({ where: { id: f.plan.id } });
+    await fixtures.staffProfile.update({
+      where: { id: f.teacher.id },
+      data: { active: false, employmentStatus: "LEFT", endDate: add(f.d, -1) },
+    });
+    expect((await f.teacherAgent.send("/homeroom/meta")).status).toBe(401);
+    expect(
+      (await f.teacherAgent.send("/homeroom/entries", "POST", body)).status,
+    ).toBe(401);
+  });
+});

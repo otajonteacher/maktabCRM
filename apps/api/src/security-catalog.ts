@@ -257,6 +257,9 @@ export function securityCategory(action: string) {
             : "system";
 }
 export function requestModule(path: string): SecurityModule | null {
+  if (path === "/homeroom/export") return "reports";
+  if (path === "/homeroom/entries") return "points";
+  if (path.startsWith("/homeroom/")) return "students";
   if (/^\/(?:security-studio|users)/.test(path)) return "accounts";
   if (/^\/audit/.test(path)) return "audit";
   if (/^\/(?:finance|finance-desk|finance-import)/.test(path)) return "finance";

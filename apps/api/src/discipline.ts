@@ -705,6 +705,7 @@ export class DisciplineService {
             kind,
             threshold: step.threshold,
             title: step.name + (step.reward ? " · " + step.reward : ""),
+            dueAt: kind === "ACTION" ? new Date(Date.now()+7*86400000) : null,
             status,
           },
           update: { status, version: { increment: 1 } },
