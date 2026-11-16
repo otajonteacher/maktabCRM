@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   Award, BookOpen, Briefcase, CalendarDays, ChartColumn, CheckCircle2,
   ChevronDown, ChevronRight, ClipboardList, GraduationCap, Layers,
-  LockKeyhole, MessagesSquare, Settings, ShieldCheck, TrendingUp,
+  MessagesSquare, Settings, ShieldCheck, TrendingUp,
   Wallet, type LucideIcon,
 } from 'lucide-react';
 import type { AcademicKind } from '@/lib/academic';
@@ -21,7 +21,6 @@ type Entry = {
   icon?: LucideIcon;
   href?: string;
   current?: boolean;
-  unavailable?: string;
   children?: Entry[];
 };
 type Section = { id: string; label: string; entries: Entry[] };
@@ -109,7 +108,7 @@ function entries(p: Props): Section[] {
     ] },
     { id: 'system', label: 'TIZIM VA ALOQA', entries: [
       { id: 'communications', label: 'Axborotnoma', icon: MessagesSquare, current: p.page === 'inbox', children: [
-        link('messages', 'Xabarlar', 'messages', p.page === 'messages'),
+        link('messages', 'Xabarlar', 'messages', p.page === 'messages' && p.communityView !== 'settings'),
         link('announcements', 'E’lonlar', 'announcements', p.page === 'announcements'),
       ] },
       { id: 'security', label: 'Xavfsizlik va Huquqlar', icon: ShieldCheck, children: [
@@ -125,7 +124,7 @@ function entries(p: Props): Section[] {
         link('terms', 'Choraklar', 'academic?section=terms', p.page === 'academic' && p.academicKind === 'terms'),
         link('subjects', 'Fanlar', 'academic?section=subjects', p.page === 'academic' && p.academicKind === 'subjects'),
         link('rooms', 'Xonalar', 'academic?section=rooms', p.page === 'academic' && p.academicKind === 'rooms'),
-        { id: 'sms', label: 'SMS shlyuz', unavailable: 'SMS shlyuzni sozlash sahifasi keyin qo‘shiladi. Xabarlar bo‘limidagi mavjud SMS yuborish ishlaydi.' },
+        link('sms', 'SMS va xabar sozlamalari', 'messages?tab=settings', p.page === 'messages' && p.communityView === 'settings'),
       ] },
     ] },
   ];
@@ -149,11 +148,6 @@ function NavigationEntry({ entry, onNavigate }: { entry: Entry; onNavigate: () =
       </div>
     </div>;
   }
-  if (entry.unavailable) return <button type="button" className="nav-item director-nav-locked" disabled title={entry.unavailable}>
-    {Icon && <Icon size={18} aria-hidden="true" />}<span>{entry.label}</span>
-    <LockKeyhole className="director-nav-lock" size={13} aria-hidden="true" />
-    <span className="sr-only"> — Hali tayyor emas</span>
-  </button>;
   return <Link href={entry.href!} prefetch={false} onNavigate={onNavigate}
     className={'nav-item' + (entry.current ? ' active' : '')} aria-current={entry.current ? 'page' : undefined}>
     {Icon && <Icon size={18} aria-hidden="true" />}<span>{entry.label}</span>
@@ -167,6 +161,5 @@ export function DirectorNavigation(props: Props) {
       <h2 id={'director-section-' + section.id} className="director-nav-section-title">{section.label}</h2>
       {section.entries.map(entry => <NavigationEntry key={entry.id} entry={entry} onNavigate={props.onNavigate} />)}
     </section>)}
-    <p className="director-nav-help"><LockKeyhole size={12} aria-hidden="true" /><span>Qulfli bo‘limlar keyin qo‘shiladi</span></p>
   </nav>;
 }

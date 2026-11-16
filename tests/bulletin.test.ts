@@ -1819,6 +1819,11 @@ it("reviews an announcement edit against its existing audience and preserves the
   expect(
     (await f.parent.send("/bulletin/inbox?tab=announcements")).data.items,
   ).toHaveLength(1);
+  const home=await f.a.send("/dashboard/widgets?section=system");
+  expect(home.status,JSON.stringify(home.data)).toBe(200);
+  expect(home.data.announcements.filter((x:any)=>x.id===d.id)).toHaveLength(1);
+  const inbox=await f.a.send("/community/inbox");
+  expect(home.data.unread).toBe(inbox.data.unread);
 });
 it("reserves a future SMS month separately and does not dispatch before its scheduled time", async () => {
   const f = fixture,

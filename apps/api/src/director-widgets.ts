@@ -1,3 +1,6 @@
+import {AttendanceService} from './attendance';
+import {CommunicationsService} from './communications';
+import {CommunityQuery} from './community-dto';
 import {Prisma} from '@prisma/client';
 import {AuthRequest} from './security';
 import {ReportsService,ReportError} from './reports';
@@ -5,6 +8,8 @@ import {ReportQuery} from './reports-dto';
 import {dateOnly} from './student-rules';
 import {schoolClock} from './school-clock';
 import {overdueBalances} from './finance-overdue';
+import {directorCashOut,directorApprovalCounts} from './director-finance';
+import {directorAbsences} from './director-hr';
 type Tx=Prisma.TransactionClient;
 const access={academic:true,academicExport:false,finance:true,financeExport:false,staffId:null};
 const amount=(v:Prisma.Decimal|string|null)=>new Prisma.Decimal(v??0).toFixed(2);
@@ -12,17 +17,14 @@ const stamp=(d:Date)=>d.toISOString().slice(0,10);
 type Setup={year:{id:string;startDate:Date;endDate:Date}|null;term:{id:string}|null};
 
 /** Read projections only. The caller rechecks the director session under the journal read lock. */
-export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsService,setup:Setup){
+export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsService,setup:Setup,attendanceService:AttendanceService){
  const sid=r.actor.schoolId,{date,minute}=schoolClock(),{year,term}=setup;
  if(!year)return {attendance:[],incomplete:[],exams:[],classes:[],penalties:[],groupCounts:{internal:0,level:0}};
- const attendance=await tx.$queryRaw<{id:string;code:string;known:number;unknown:number;present:number}[]>`
-  SELECT c.id,c.code,count(p."studentId") FILTER(WHERE p.attendance<>'UNKNOWN')::int AS known,
-   count(p."studentId") FILTER(WHERE p.attendance='UNKNOWN')::int AS unknown,
-   count(p."studentId") FILTER(WHERE p.attendance IN('PRESENT','LATE'))::int AS present
-  FROM "SchoolClass" c LEFT JOIN "JournalParticipant" p ON p."classId"=c.id AND p."schoolId"=c."schoolId"
-   AND EXISTS(SELECT 1 FROM "JournalLesson" l WHERE l.id=p."lessonId" AND l."schoolId"=p."schoolId" AND NOT l.cancelled AND l.date=${date}::date AND l."startMinute"<=${minute})
-  WHERE c."schoolId"=${sid} AND c."academicYearId"=${year.id}::uuid AND c.active
-  GROUP BY c.id ORDER BY (count(p."studentId") FILTER(WHERE p.attendance='UNKNOWN')>0) DESC,c.grade,c.code LIMIT 1000`;
+ const classesForAttendance=await tx.schoolClass.findMany({where:{schoolId:sid,academicYearId:year.id,active:true},select:{id:true,code:true},orderBy:[{grade:'asc'},{code:'asc'}],take:1001});
+ if(classesForAttendance.length>1000)throw new ReportError('Sinflar soni chegaradan oshdi.',413);
+ const day=await attendanceService.dayData(tx,r,date);
+ const attendance=classesForAttendance.map(c=>({id:c.id,code:c.code,...attendanceService.dailySummary(day,date,c.id)}));
+ attendance.sort((a,b)=>Number(b.unknown>0)-Number(a.unknown>0)||a.code.localeCompare(b.code));
  const until=date<stamp(year.endDate)?date:stamp(year.endDate);
  if(dateOnly(until).getTime()-year.startDate.getTime()>370*86400000)throw new ReportError('Faol o‘quv yili davri juda katta. Yil sanalarini tekshiring.',413);
  const incomplete=await tx.$queryRaw<{seriesId:string;date:string;subjectName:string;scopeName:string;teacherName:string;opened:boolean}[]>(Prisma.sql`
@@ -39,7 +41,7 @@ export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsServic
  const classes:{code:string;average:number;count:number}[]=[];
  if(term){const q=Object.assign(new ReportQuery(),{section:'grades',academicYearId:year.id,termId:term.id});
   const c=await reports.context(tx,r,access,q),grades=await reports.grades(tx,r,q,access,c,true),groups=new Map<string,number[]>();
-  for(const row of grades.tables[0].rows){if(typeof row.average!=='number')continue;const code=String(row.classCode),values=groups.get(code)||[];values.push(row.average);groups.set(code,values)}
+  for(const row of grades.tables[0].rows){const value=row.finalState==='Yakunlangan'?row.final:row.dailyAverage;if(typeof value!=='number')continue;const code=String(row.classCode),values=groups.get(code)||[];values.push(value);groups.set(code,values)}
   for(const [code,values]of groups)classes.push({code,average:Math.round(values.reduce((n,v)=>n+v,0)/values.length*10)/10,count:values.length});
   classes.sort((a,b)=>a.average-b.average||a.code.localeCompare(b.code));
  }
@@ -55,8 +57,24 @@ export async function educationWidgets(tx:Tx,r:AuthRequest,reports:ReportsServic
 
 export async function hrWidgets(tx:Tx,r:AuthRequest){
  const month=schoolClock().date.slice(0,7);
- const latestQuarter=await tx.kpiFinal.findFirst({where:{schoolId:r.actor.schoolId,voidedAt:null},select:{cycleId:true},orderBy:{createdAt:'desc'}});
- if(latestQuarter){const cycle=await tx.kpiCycle.findUniqueOrThrow({where:{id:latestQuarter.cycleId}}),term=await tx.term.findUniqueOrThrow({where:{id:cycle.termId}}),cycles=await tx.kpiCycle.findMany({where:{schoolId:r.actor.schoolId,termId:term.id},select:{id:true}}),finals=await tx.kpiFinal.findMany({where:{schoolId:r.actor.schoolId,voidedAt:null,cycleId:{in:cycles.map(c=>c.id)},score:{not:null}},select:{score:true,snapshot:true},orderBy:{score:'desc'},take:1001}),rows=finals.filter(f=>(f.snapshot as any).person?.staffType==='TEACHER').map(f=>({name:(f.snapshot as any).person.name as string,score:Number(f.score),status:'APPROVED'}));return {month:term.name,highest:rows.length<=1000?rows.slice(0,5):[],lowest:rows.length<=1000?[...rows].reverse().slice(0,5):[],total:rows.length<=1000?rows.length:null,limited:rows.length>1000};}
+ const absences=await directorAbsences(tx,r);
+ const [latestQuarter]=await tx.$queryRaw<{termId:string;name:string}[]>`
+  SELECT c."termId",t.name FROM "KpiFinal" f
+  JOIN "KpiCycle" c ON c.id=f."cycleId" AND c."schoolId"=f."schoolId"
+  JOIN "Term" t ON t.id=c."termId" AND t."schoolId"=c."schoolId"
+  WHERE f."schoolId"=${r.actor.schoolId} AND f."voidedAt" IS NULL
+  ORDER BY t."startDate" DESC,t."endDate" DESC,f."createdAt" DESC,f.id LIMIT 1`;
+ if(latestQuarter){
+  const rows=await tx.$queryRaw<{name:string;score:number;status:string}[]>`
+   WITH latest AS(SELECT DISTINCT ON(f."staffId") f."staffId",f.score,f.snapshot FROM "KpiFinal" f
+    JOIN "KpiCycle" c ON c.id=f."cycleId" AND c."schoolId"=f."schoolId"
+    WHERE f."schoolId"=${r.actor.schoolId} AND c."termId"=${latestQuarter.termId}::uuid AND f."voidedAt" IS NULL
+    ORDER BY f."staffId",f."createdAt" DESC,f.revision DESC,f.id)
+   SELECT snapshot->'person'->>'name' AS name,score::float8 AS score,'APPROVED'::text AS status
+   FROM latest WHERE snapshot->'person'->>'staffType'='TEACHER' AND score IS NOT NULL
+   ORDER BY score DESC,name,"staffId" LIMIT 1001`;
+  return {month:latestQuarter.name,highest:rows.length<=1000?rows.slice(0,5):[],lowest:rows.length<=1000?[...rows].reverse().slice(0,5):[],total:rows.length<=1000?rows.length:null,limited:rows.length>1000,absences};
+ }
  // Rank the latest revision for each teacher across the entire school, never a paginated subset.
  const rows=await tx.$queryRaw<{name:string;score:number;status:string}[]>`
   WITH latest AS(SELECT DISTINCT ON(k."staffId") k."staffId",k.snapshot,k.status FROM "KpiResult" k
@@ -66,13 +84,14 @@ export async function hrWidgets(tx:Tx,r:AuthRequest){
   WHERE p.active AND p.kind='TEACHER' AND k.status IN('DRAFT','APPROVED') AND k.snapshot->>'complete'='true' AND jsonb_typeof(k.snapshot->'score')='number'
   ORDER BY score DESC,name,p.id LIMIT 1001`;
  // Never present an arbitrary truncated selection as a school-wide ranking.
- if(rows.length>1000)return {month,highest:[],lowest:[],total:null,limited:true};
- return {month,highest:rows.slice(0,5),lowest:[...rows].reverse().slice(0,5),total:rows.length,limited:false};
+ if(rows.length>1000)return {month,highest:[],lowest:[],total:null,limited:true,absences};
+ return {month,highest:rows.slice(0,5),lowest:[...rows].reverse().slice(0,5),total:rows.length,limited:false,absences};
 }
 
 export async function financeWidgets(tx:Tx,r:AuthRequest,months:number){
  const sid=r.actor.schoolId,{date}=schoolClock(),today=dateOnly(date),first=dateOnly(date.slice(0,7)+'-01');
  const start=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()-months+1,1));
+ const cashOut=await directorCashOut(tx,r,start,date);
  const rows=await tx.$queryRaw<{month:string;net:string;receipts:string;refunds:string}[]>`
   SELECT to_char("paidAt",'YYYY-MM') AS month,sum("cashDelta")::text AS net,
    COALESCE(sum("amount") FILTER(WHERE kind='PAYMENT'),0)::text AS receipts,
@@ -85,21 +104,29 @@ export async function financeWidgets(tx:Tx,r:AuthRequest,months:number){
   WITH overdue AS(${overdueBalances(sid,date)}) SELECT concat_ws(' ',s."lastName",s."firstName",NULLIF(s."middleName",'')) AS name,s."studentNo",sum(o.balance)::text AS debt,max(${date}::date-i."dueDate")::int AS days
   FROM overdue o JOIN "FinanceInvoice" i ON i.id=o.id AND i."schoolId"=${sid} JOIN "Student" s ON s.id=o."studentId" AND s."schoolId"=${sid} WHERE o.balance>0 GROUP BY s.id ORDER BY sum(o.balance) DESC,s."studentNo" LIMIT 5`);
  const discounts=await tx.financeDiscount.groupBy({by:['kind'],where:{schoolId:sid,active:true,startMonth:{lte:first},endMonth:{gt:first}},_count:{_all:true}});
- const approvals=await tx.financeApproval.count({where:{schoolId:sid,status:'PENDING'}});
- return {trend,today:{...totals,net:amount(totals.net),receipts:amount(totals.receipts)},methods:methods.map(x=>({...x,amount:amount(x.amount)})),debtors,discounts:discounts.map(x=>({kind:x.kind,count:x._count._all})),approvals};
+ const approvals=(await directorApprovalCounts(tx,r)).pendingDecisions;
+ return {trend:trend.map(x=>{const out=cashOut.trend.find(o=>o.month===x.month);return {...x,expense:amount(out?.expense??null),payroll:amount(out?.payroll??null)}}),expenses:cashOut.expenses,payroll:cashOut.payroll,today:{...totals,net:amount(totals.net),receipts:amount(totals.receipts)},methods:methods.map(x=>({...x,amount:amount(x.amount)})),debtors,discounts:discounts.map(x=>({kind:x.kind,count:x._count._all})),approvals};
 }
 
-export async function systemWidgets(tx:Tx,r:AuthRequest,setup:Setup){
+export async function systemWidgets(tx:Tx,r:AuthRequest,setup:Setup,communications:CommunicationsService){
  const sid=r.actor.schoolId,now=new Date();
  const announcements=await tx.$queryRaw<{id:string;title:string;kind:string;publishAt:Date;read:number;recipients:number}[]>`
-  SELECT c.id,c.title,c.kind,c."publishAt",count(p.id) FILTER(WHERE p."readAt" IS NOT NULL)::int AS read,count(p.id)::int AS recipients
+  SELECT COALESCE(b.id,c.id) AS id,c.title,c.kind,c."publishAt",count(p.id) FILTER(WHERE p."readAt" IS NOT NULL)::int AS read,count(p.id)::int AS recipients
   FROM "Communication" c LEFT JOIN "CommunicationRecipient" p ON p."communicationId"=c.id AND p."schoolId"=c."schoolId"
+  LEFT JOIN "BulletinRevision" v ON v."communicationId"=c.id AND v."schoolId"=c."schoolId"
+  LEFT JOIN "BulletinPost" b ON b.id=v."postId" AND b."schoolId"=v."schoolId"
   WHERE c."schoolId"=${sid} AND c.status='PUBLISHED' AND c."publishAt"<=${now} AND (c."expiresAt" IS NULL OR c."expiresAt">${now})
-  GROUP BY c.id ORDER BY c."publishAt" DESC,c.id LIMIT 3`;
- const [unread]=await tx.$queryRaw<{total:number}[]>`SELECT count(*)::int AS total FROM "CommunicationRecipient" p JOIN "Communication" c ON c.id=p."communicationId" AND c."schoolId"=p."schoolId" WHERE p."schoolId"=${sid} AND p."userId"=${r.actor.id}::uuid AND p."readAt" IS NULL AND c.status='PUBLISHED' AND c."publishAt"<=${now} AND (c."expiresAt" IS NULL OR c."expiresAt">${now})`;
+  AND (v.id IS NULL OR (b."currentId"=c.id AND b.state='PUBLISHED'))
+  GROUP BY c.id,b.id ORDER BY c."publishAt" DESC,c.id LIMIT 3`;
+ const inbox=await communications.inboxWithin(tx,r,Object.assign(new CommunityQuery(),{page:1}));
+ const alertWhere={schoolId:sid,state:{in:['NEW','INVESTIGATING']}};
+ const [alertTotal,alerts]=await Promise.all([
+  tx.securityAlert.count({where:alertWhere}),
+  tx.securityAlert.findMany({where:alertWhere,select:{id:true,summary:true,severity:true,state:true,createdAt:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:3}),
+ ]);
  const sessionFilter=Prisma.sql`u."schoolId"=${sid} AND u.active AND s."securityVersion"=u."securityVersion" AND s."expiresAt">${now} AND s."lastSeenAt">((${now}::timestamptz AT TIME ZONE 'UTC')-security_idle_interval(u.id,false))`;
- const sessions=await tx.$queryRaw<{name:string;role:string;lastSeenAt:Date;current:boolean}[]>(Prisma.sql`SELECT u.name,u.role,s."lastSeenAt" AT TIME ZONE 'UTC' AS "lastSeenAt",(s.id=${r.sessionId}::uuid) AS current FROM "Session" s JOIN "User" u ON u.id=s."userId" WHERE ${sessionFilter} ORDER BY s."lastSeenAt" DESC,s.id LIMIT 4`);
+ const sessions=await tx.$queryRaw<{name:string;role:string;device:string;ipMasked:string|null;lastSeenAt:Date;current:boolean}[]>(Prisma.sql`SELECT u.name,u.role,s.device,s."ipMasked",s."lastSeenAt" AT TIME ZONE 'UTC' AS "lastSeenAt",(s.id=${r.sessionId}::uuid) AS current FROM "Session" s JOIN "User" u ON u.id=s."userId" WHERE ${sessionFilter} ORDER BY (s.id=${r.sessionId}::uuid) DESC,s."lastSeenAt" DESC,s.id LIMIT 4`);
  const [count]=await tx.$queryRaw<{total:number}[]>(Prisma.sql`SELECT count(*)::int AS total FROM "Session" s JOIN "User" u ON u.id=s."userId" WHERE ${sessionFilter}`);
  const terms=setup.year?await tx.term.findMany({where:{schoolId:sid,academicYearId:setup.year.id},select:{id:true,name:true,startDate:true,endDate:true,status:true},orderBy:{order:'asc'},take:100}):[];
- return {announcements,unread:unread.total,sessions,sessionTotal:count.total,terms};
+ return {announcements,unread:inbox.unread,sessions,sessionTotal:count.total,terms,alerts,alertTotal};
 }

@@ -1,3 +1,7 @@
+import {directorApprovalCounts} from './director-finance';
+import {BulletinCore} from './bulletin-core';
+import {SecurityCore} from './security-core';
+import {CommunicationsService} from './communications';
 import {AttendanceService} from './attendance';
 import {Controller,ForbiddenException,Get,Injectable,NotFoundException,Query,Req} from '@nestjs/common';
 import {IsOptional,IsUUID,IsIn,IsInt,Min,Max} from 'class-validator';
@@ -24,8 +28,8 @@ const access={academic:true,academicExport:true,finance:true,financeExport:true,
 const money=(n:Prisma.Decimal|null|undefined)=>new Prisma.Decimal(n??0).toFixed(2);
 @Injectable()
 export class DirectorHomeService{
- constructor(private readonly journal:JournalService,private readonly reports:ReportsService,private readonly attendanceService:AttendanceService){}
- async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();return this.journal.read(r,work)}
+ constructor(private readonly journal:JournalService,private readonly reports:ReportsService,private readonly attendanceService:AttendanceService,private readonly communications:CommunicationsService,private readonly security:SecurityCore,private readonly bulletin:BulletinCore){}
+ async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();return this.journal.read(r,async tx=>{await this.security.context(tx,r);return work(tx)})}
  async setup(tx:Tx,r:AuthRequest,today:string){
   const sid=r.actor.schoolId,day=dateOnly(today);
   const year=await tx.academicYear.findFirst({where:{schoolId:sid,status:'ACTIVE'},select:{id:true,name:true,startDate:true,endDate:true},orderBy:{startDate:'desc'}});
@@ -43,7 +47,14 @@ export class DirectorHomeService{
     AND EXISTS(SELECT 1 FROM "BellSlot" s WHERE s."schoolId"=b."schoolId" AND s."scheduleId"=b."id")) ORDER BY c."code" LIMIT 1001`:[];
   return {year,term,classes,subjects,rooms,missingBell};
  }
- widgets(r:AuthRequest,q:WidgetsQuery){return this.read(r,async tx=>{if(q.section==='hr')return hrWidgets(tx,r);if(q.section==='finance')return financeWidgets(tx,r,q.months);const setup=await this.setup(tx,r,schoolClock().date);return q.section==='education'?educationWidgets(tx,r,this.reports,setup):systemWidgets(tx,r,setup)})}
+ widgets(r:AuthRequest,q:WidgetsQuery){return this.read(r,async tx=>{
+  if(q.section==='hr')return hrWidgets(tx,r);
+  if(q.section==='finance')return financeWidgets(tx,r,q.months);
+  const setup=await this.setup(tx,r,schoolClock().date);
+  if(q.section==='education')return educationWidgets(tx,r,this.reports,setup,this.attendanceService);
+  await this.bulletin.context(tx,r);
+  return systemWidgets(tx,r,setup,this.communications);
+ })}
  ranking(r:AuthRequest,q:RankingQuery){return this.read(r,tx=>studentRanking(tx,r,q))}
  points(r:AuthRequest,q:PointsQuery){return this.read(r,tx=>classPoints(tx,r,q.period))}
  readiness(r:AuthRequest){const today=schoolClock().date;return this.read(r,tx=>this.setup(tx,r,today))}
@@ -53,12 +64,12 @@ export class DirectorHomeService{
    if(q.classId&&!classes.some(c=>c.id===q.classId))throw new NotFoundException();
    const start=stamp(new Date(dateOnly(today).getTime()-6*86400000));
    const [overdue]=await tx.$queryRaw<{amount:Prisma.Decimal;students:bigint;invoices:bigint}[]>(Prisma.sql`SELECT COALESCE(sum(balance),0)::numeric AS amount,count(DISTINCT "studentId") FILTER(WHERE balance>0) AS students,count(*) FILTER(WHERE balance>0) AS invoices FROM (${overdueBalances(sid,today)}) x`);
-   const [cash,debt,pendingDecisions,awaitingExecution]=await Promise.all([
+   const [cash,debt,approvals]=await Promise.all([
     tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{gte:dateOnly(today.slice(0,7)+'-01'),lte:dateOnly(today)}},_sum:{cashDelta:true}}),
     tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{lte:dateOnly(today)}},_sum:{debtDelta:true}}),
-    tx.financeApproval.count({where:{schoolId:sid,status:'PENDING'}}),tx.financeApproval.count({where:{schoolId:sid,status:'APPROVED'}}),
+    directorApprovalCounts(tx,r),
    ]);
-   const finance={debt:money(debt._sum.debtDelta),overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),pendingDecisions,awaitingExecution};
+   const finance={debt:money(debt._sum.debtDelta),overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),...approvals};
    let journal:{total:number;unopened:number;missingTopic:number;recorded:number}|null=null;
    let lessons:{items:HomeLesson[];total:number}={items:[],total:0};
    let ongoing:{items:HomeLesson[];total:number}={items:[],total:0};

@@ -1,3 +1,4 @@
+import {journalSettings,defaultJournalSettings} from './journal-policy';
 import {effectiveTerm} from './settings-rules';
 import {NotFoundException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
@@ -40,11 +41,12 @@ export async function studentRanking(tx:Tx,r:AuthRequest,q:{termId?:string;grade
   capped(frozen,100000);
   for(const x of frozen)if(x.count>0){const score=x.average??x.value;add(x.studentId,score??0,x.count,x.status==='READY'&&typeof score==='number'&&Number.isFinite(score))}
  }else if(pupils.length&&term.status!=='CLOSED'){
-  const policies=await tx.gradingPolicy.findMany({where:{schoolId:sid,academicYearId:year.id,effectiveFrom:{lte:term.startDate}},select:{subjectId:true,classId:true,minimumCount:true,rounding:true,retake:true},orderBy:[{effectiveFrom:'desc'},{createdAt:'desc'},{id:'desc'}],take:10001});capped(policies,10000);
-  const raw=await tx.$queryRaw<(Omit<ResultSource,'date'|'updatedAt'|'attemptAt'>&{studentId:string;subjectId:string;date:Date;updatedAt:Date;attemptAt:Date})[]>(Prisma.sql`
-   SELECT m.id,m."studentId",l."subjectId",m."assessmentId",a."rootId",m.score,l.date,m."updatedAt",a."createdAt" AS "attemptAt",a.kind,a.name
+  const policies=await tx.gradingPolicy.findMany({where:{schoolId:sid,academicYearId:year.id,effectiveFrom:{lte:term.startDate}},select:{subjectId:true,classId:true,minimumCount:true,rounding:true,retake:true,settings:true},orderBy:[{effectiveFrom:'desc'},{createdAt:'desc'},{id:'desc'}],take:10001});capped(policies,10000);
+  const raw=await tx.$queryRaw<(Omit<ResultSource,'date'|'updatedAt'|'attemptAt'>&{studentId:string;subjectId:string;attendance:string;date:Date;updatedAt:Date;attemptAt:Date})[]>(Prisma.sql`
+   SELECT m.id,m."studentId",l."subjectId",m."assessmentId",a."rootId",m.score,l.date,m."updatedAt",a."createdAt" AS "attemptAt",a.kind,a.name,p.attendance
    FROM "JournalMark" m JOIN "JournalLesson" l ON l.id=m."lessonId" AND l."schoolId"=m."schoolId"
    JOIN "JournalAssessment" a ON a.id=m."assessmentId" AND a."lessonId"=l.id AND a."schoolId"=l."schoolId"
+   JOIN "JournalParticipant" p ON p."lessonId"=l.id AND p."studentId"=m."studentId" AND p."schoolId"=m."schoolId"
    JOIN "Student" s ON s.id=m."studentId" AND s."schoolId"=m."schoolId"
    WHERE m."schoolId"=${sid} AND l."academicYearId"=${year.id}::uuid AND l."termId"=${term.id}::uuid AND l.date BETWEEN ${from}::date AND ${to}::date
     AND NOT l.cancelled AND (l.date<${today}::date OR l."startMinute"<=${schoolClock().minute}) AND m.status='SCORED' AND s.status='ACTIVE'
@@ -52,9 +54,10 @@ export async function studentRanking(tx:Tx,r:AuthRequest,q:{termId?:string;grade
    ORDER BY l.date,a."createdAt",a.id,m.id LIMIT 100001`);capped(raw,100000);
   const byPupil=new Map(pupils.map(p=>[p.id,p])),pairs=new Map<string,typeof raw>();
   for(const x of raw){const key=x.studentId+':'+x.subjectId;const rows=pairs.get(key)||[];rows.push(x);pairs.set(key,rows)}
-  for(const rows of pairs.values()){const first=rows[0],pupil=byPupil.get(first.studentId);if(!pupil)continue;const applicable=policies.filter(p=>p.subjectId===first.subjectId),policy=applicable.find(p=>p.classId===pupil.classId)||applicable.find(p=>!p.classId)||null;
-   const result=calculate(rows.map(x=>({...x,date:stamp(x.date),updatedAt:x.updatedAt.toISOString(),attemptAt:x.attemptAt.toISOString()})),policy);
-   if(result.count)add(first.studentId,result.average??0,result.count,result.status==='READY');
+  for(const rows of pairs.values()){const first=rows[0],pupil=byPupil.get(first.studentId);if(!pupil)continue;const applicable=policies.filter(p=>p.subjectId===first.subjectId),policy=policies.find(p=>!p.subjectId)||applicable.find(p=>p.classId===pupil.classId)||applicable.find(p=>!p.classId)||null;
+   const result=calculate(rows.filter(x=>x.kind==='FINAL'||!(journalSettings(policy?.settings)||defaultJournalSettings).blockAbsent||!['ABSENT','EXCUSED'].includes(x.attendance)).map(x=>({...x,date:stamp(x.date),updatedAt:x.updatedAt.toISOString(),attemptAt:x.attemptAt.toISOString()})),policy);
+   const average=result.components?result.components.CURRENT.average:result.average,count=result.components?result.components.CURRENT.count:result.count;
+   if(count)add(first.studentId,average??0,count,!!policy&&count>=policy.minimumCount&&average!==null);
   }
  }
  const attendance=await tx.$queryRaw<{studentId:string;rate:number|null}[]>`SELECT p."studentId",100.0*count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE'))/NULLIF(count(*) FILTER(WHERE p.attendance IN('PRESENT','LATE','ABSENT','EXCUSED')),0)::float8 AS rate FROM "JournalParticipant" p JOIN "JournalLesson" l ON l.id=p."lessonId" AND l."schoolId"=p."schoolId" WHERE p."schoolId"=${sid} AND l."termId"=${term.id}::uuid AND NOT l.cancelled AND l.date BETWEEN ${from}::date AND ${to}::date AND (l.date<${today}::date OR l."startMinute"<=${schoolClock().minute}) GROUP BY p."studentId"`;

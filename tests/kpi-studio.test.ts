@@ -1279,6 +1279,10 @@ describe("KPI results design projections, filters and bonus estimates", () => {
         approvedById: f.users.DIRECTOR.id,
       },
     });
+    const dashboard = await ok(f.a, "/dashboard/widgets?section=hr");
+    expect(dashboard.month).toBe(currentTerm.name);
+    expect(dashboard.total).toBe(1);
+    expect(dashboard.highest[0].score).toBe(80);
     const ranking = await ok(f.a, root + "/results?cycleId=" + c.id);
     expect(ranking.items[0].previousScore).toBe(70);
     expect(ranking.items[0].change).toBe(10);

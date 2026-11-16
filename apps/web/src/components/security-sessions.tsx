@@ -292,7 +292,7 @@ export function SecuritySessions({
     [alertState, setAlertState] = useState("INVESTIGATING");
   useEffect(() => {
     const t = new URL(location.href).searchParams.get("tab");
-    if (t === "policy" && director) setTab(t);
+    if (t && tabs.some(([id]) => id === t) && (t !== "policy" || director)) setTab(t);
   }, [director]);
   const q = new URLSearchParams({
       page: String(page),
