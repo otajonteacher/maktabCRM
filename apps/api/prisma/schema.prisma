@@ -2758,3 +2758,20 @@ model HomeroomEntry {
  @@unique([schoolId,authorId,requestKey])
  @@index([schoolId,classId,studentId,createdAt])
 }
+
+model ParentCredentialPackage {
+ id String @id @default(uuid()) @db.Uuid
+ schoolId String
+ ownerId String @db.Uuid
+ ownerVersion Int
+ requestKey String @db.Uuid
+ fingerprint String
+ encrypted String?
+ count Int
+ result Json
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ expiresAt DateTime @db.Timestamptz(3)
+ @@unique([schoolId,ownerId,requestKey])
+ @@index([schoolId,ownerId,createdAt])
+ @@index([expiresAt])
+}

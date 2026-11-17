@@ -60,7 +60,13 @@ export async function checkSecurityExport(
     })) >= 5
   )
     throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
-  if (rows === null || rows > 500) {
+  // Credential distribution is an explicit director workflow: one bound MFA
+  // confirmation covers the owner-scoped, expiring packages for up to 10k parents.
+  // General personal/financial exports retain their two-person 500-row limit.
+  const parentCards = c.actorRole === "DIRECTOR" && c.method === "POST" &&
+    c.path === "/parent-access/packages/export" && entry.action === "PARENT_CARDS_EXPORTED" &&
+    rows !== null && rows <= 10000;
+  if (rows === null || (rows > 500 && !parentCards)) {
     const approval = await tx.securityChange.findFirst({
       where: {
         schoolId: c.schoolId,

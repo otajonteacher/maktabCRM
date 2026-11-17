@@ -145,14 +145,14 @@ export class UsersService {
   },id);
  })}
  async ownPassword(r:AuthRequest,b:D.OwnPassword){return this.hashWork(r,async()=>{
-  // Only an authenticated teacher's mandatory setup may omit the password
+  // Only an authenticated teacher/parent's mandatory setup may omit the password
   // just verified by login. The snapshot is checked again under the User lock.
   let proof:Awaited<ReturnType<UsersService['proof']>>;
   if(b.currentPassword!==undefined&&b.currentPassword!==null)proof=await this.proof(r,b.currentPassword);
   else{
    await this.auth.limit('user-security:'+r.actor.id,5);
-   const u=await this.db.user.findFirst({where:{id:r.actor.id,schoolId:r.actor.schoolId,role:'TEACHER',active:true,securityVersion:r.actor.securityVersion,mustChangePassword:true},select:{passwordHash:true,totpEncrypted:true,totpCounter:true,mustChangePassword:true}});
-   if(r.actor.role!=='TEACHER'||!u)throw new UserError('USER_STEP_UP',403);
+   const u=await this.db.user.findFirst({where:{id:r.actor.id,schoolId:r.actor.schoolId,role:{in:['TEACHER','PARENT']},active:true,securityVersion:r.actor.securityVersion,mustChangePassword:true},select:{passwordHash:true,totpEncrypted:true,totpCounter:true,mustChangePassword:true}});
+   if(!['TEACHER','PARENT'].includes(r.actor.role)||!u)throw new UserError('USER_STEP_UP',403);
    proof=u;
   }
   if(await argon2.verify(proof.passwordHash,b.password))throw new UserError('USER_PASSWORD');

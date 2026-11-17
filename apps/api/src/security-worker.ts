@@ -27,6 +27,7 @@ export class SecurityWorker implements OnModuleInit, OnModuleDestroy {
           async (tx) => {
             await tx.$queryRaw`SELECT set_config('TimeZone','UTC',true),set_config('app.security_worker','1',true),set_config('app.security_school',${school.id},true)`;
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(781452302)`;
+            await tx.parentCredentialPackage.updateMany({where:{schoolId:school.id,expiresAt:{lte:new Date()},encrypted:{not:null}},data:{encrypted:null}});
             if (
               await tx.securityCheckpoint.findUnique({
                 where: { schoolId_day: { schoolId: school.id, day } },
