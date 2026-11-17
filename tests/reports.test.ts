@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { Client } from 'pg';
+import {inflateSync} from 'node:zlib';
 // Validate BOTH endpoints before importing application code or creating clients.
 function localTestTarget(value: string | undefined, role: string) {
     try {
@@ -1423,5 +1424,553 @@ describe("homeroom workspace: scoped teacher extension", () => {
     expect(
       (await f.teacherAgent.send("/homeroom/entries", "POST", body)).status,
     ).toBe(401);
+  });
+});
+
+
+function parentPdfText(bytes: Buffer) {
+  const streams: string[] = [];
+  for (const m of bytes
+    .toString("latin1")
+    .matchAll(/\/Length (\d+) \/Filter \/FlateDecode[^]*?stream\n/g)) {
+    const offset = m.index! + m[0].length;
+    streams.push(
+      inflateSync(bytes.subarray(offset, offset + Number(m[1]))).toString(
+        "ascii",
+      ),
+    );
+  }
+  const cmap = streams.find((s) => s.includes("beginbfchar"))!,
+    mapping = new Map<string, string>();
+  for (const m of cmap.matchAll(/<([0-9a-f]{4})> <([0-9a-f]+)>/g)) {
+    const unicode = Buffer.from(m[2], "hex");
+    unicode.swap16();
+    mapping.set(m[1], unicode.toString("utf16le"));
+  }
+  return streams
+    .filter((s) => s.startsWith("BT "))
+    .flatMap((s) =>
+      [...s.matchAll(/<([0-9a-f]*)> Tj/g)].map((m) =>
+        (m[1].match(/.{4}/g) || []).map((g) => mapping.get(g) || "").join(""),
+      ),
+    )
+    .join("\n");
+}
+describe("parent portal: fresh child scope and private projections", () => {
+  const url = (part: string, studentId = fixture.students[0].id, extra = {}) =>
+    "/parent-portal/" +
+    part +
+    "?" +
+    new URLSearchParams({ studentId, ...extra });
+  it("rejects anonymous and every non-parent role on the complete portal surface", async () => {
+    const f = fixture,
+      n = new Agent();
+    await n.prepare();
+    for (const part of [
+      "meta",
+      "grades",
+      "attendance",
+      "schedule",
+      "discipline",
+      "messages",
+      "finance",
+      "exams",
+      "security",
+      "security/sessions",
+    ]) {
+      expect((await n.send("/parent-portal/" + part)).status).toBe(401);
+      for (const a of [
+        f.a,
+        f.teacherAgent,
+        f.student,
+        f.assistant,
+        f.accountant,
+      ])
+        expect((await a.send("/parent-portal/" + part)).status).toBe(403);
+    }
+  });
+  it("returns only school-confirmed own children and rejects foreign IDs and unexpected query fields", async () => {
+    const f = fixture,
+      r = await f.parent.send("/parent-portal/meta");
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.children.map((x: any) => x.id)).toEqual([f.students[0].id]);
+    expect(r.data.children[0].confirmed).toBe(true);
+    for (const part of [
+      "meta",
+      "grades",
+      "attendance",
+      "schedule",
+      "discipline",
+      "messages",
+      "finance",
+      "exams",
+      "security",
+    ])
+      expect((await f.parent.send(url(part, f.students[2].id))).status).toBe(
+        404,
+      );
+    expect(
+      (await f.parent.send("/parent-portal/meta?role=DIRECTOR")).status,
+    ).toBe(400);
+    expect(
+      (await f.parent.send("/parent-portal/meta?studentId=invalid")).status,
+    ).toBe(400);
+  });
+  it("uses the grading engine and excludes hidden comments, private lesson notes and peer scores", async () => {
+    const f = fixture;
+    await f.a.send("/journal/policies", "POST", policy());
+    await seedJournal();
+    const r = await f.parent.send(
+      url("grades", undefined, { termId: f.term.id }),
+    );
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.average).toBe(80);
+    expect(r.data.marks[0].score).toBe(80);
+    expect(r.data.marks[0].comment).toBe("");
+    expect(
+      r.data.rows.every((x: any) => x.studentId === f.students[0].id),
+    ).toBe(true);
+    expect(JSON.stringify(r.data)).not.toContain("Synthetic private");
+    expect(JSON.stringify(r.data)).not.toContain("Private teacher note");
+  });
+  it("retains recorded attendance after the current class enrollment ends", async () => {
+    const f=fixture;await seedJournal();await fixtures.classEnrollment.updateMany({where:{studentId:f.students[0].id},data:{endDate:add(f.d,1)}});await tick(day(add(f.d,2))+'T10:00:00Z');f.parent=await agent(f.users.PARENT.id);
+    const meta=await f.parent.send('/parent-portal/meta');expect(meta.status).toBe(200);expect(meta.data.children[0].class).toBeNull();
+    const d=await f.parent.send(url('attendance',undefined,{month:f.d.slice(0,7)}));expect(d.status,JSON.stringify(d.data)).toBe(200);expect(d.data.days.find((d:any)=>d.date===f.d)?.status).toBe('PRESENT');expect(d.data.absent).toBe(0);
+  });
+  it("keeps unknown attendance distinct, projects one pupil and serves effective timetable homework", async () => {
+    const f = fixture,
+      d = await open();
+    await seedJournal();
+    await fixtures.journalLesson.update({
+      where: { id: d.lesson.id },
+      data: { homework: "Synthetic parent homework" },
+    });
+    const a = await f.parent.send(
+      url("attendance", undefined, { month: f.d.slice(0, 7) }),
+    );
+    expect(a.status, JSON.stringify(a.data)).toBe(200);
+    expect(a.data.absent).toBe(0);
+    expect(JSON.stringify(a.data)).not.toContain("Synthetic private");
+    const r = await f.parent.send(url("schedule", undefined, { date: f.d }));
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(
+      r.data.items.some(
+        (x: any) =>
+          x.homework === "Synthetic parent homework" &&
+          x.attendance === "PRESENT",
+      ),
+    ).toBe(true);
+  });
+  it.each(["cabinetAccess", "cabinetBlocked", "expired", "merged", "inactive"])(
+    "revokes all portal projections immediately on %s",
+    async (mode) => {
+      const f = fixture;
+      if (mode === "cabinetAccess") {
+        await fixtures.studentGuardian.updateMany({
+          where: { guardianId: f.guardian.id },
+          data: { validTo: new Date() },
+        });
+        await fixtures.studentGuardian.create({
+          data: {
+            schoolId: "school",
+            guardianId: f.guardian.id,
+            studentId: f.students[0].id,
+            relationship: "FATHER",
+            cabinetAccess: false,
+            confirmedById: f.users.DIRECTOR.id,
+          },
+        });
+      } else if (mode === "expired")
+        await fixtures.studentGuardian.updateMany({
+          where: { guardianId: f.guardian.id },
+          data: { validTo: new Date(Date.now() - 1) },
+        });
+      else if (mode === "cabinetBlocked")
+        await fixtures.guardian.update({
+          where: { id: f.guardian.id },
+          data: { cabinetBlocked: true },
+        });
+      else if (mode === "inactive") {
+        await fixtures.studentGuardian.updateMany({
+          where: { guardianId: f.guardian.id },
+          data: { validTo: new Date() },
+        });
+        await fixtures.guardian.update({
+          where: { id: f.guardian.id },
+          data: { active: false },
+        });
+      } else if (mode === "deleted")
+        await fixtures.guardian.update({
+          where: { id: f.guardian.id },
+          data: { deletedAt: new Date() },
+        });
+      else {
+        await fixtures.studentGuardian.updateMany({
+          where: { guardianId: f.guardian.id },
+          data: { validTo: new Date() },
+        });
+        const other = await fixtures.guardian.create({
+          data: {
+            schoolId: "school",
+            lastName: "Synthetic",
+            firstName: "Merged target",
+          },
+        });
+        await fixtures.guardian.update({
+          where: { id: f.guardian.id },
+          data: { mergedIntoId: other.id },
+        });
+      }
+      for (const part of [
+        "grades",
+        "attendance",
+        "schedule",
+        "discipline",
+        "messages",
+        "finance",
+        "exams",
+        "security",
+      ])
+        expect((await f.parent.send(url(part))).status).toBe(401);
+      expect((await f.parent.send("/parent-portal/meta")).status).toBe(401);
+    },
+  );
+  it("paginates child messages after child scoping and permits shared personal announcements only", async () => {
+    const f = fixture;
+    await fixtures.studentGuardian.updateMany({
+      where: { guardianId: f.guardian.id },
+      data: { validTo: new Date() },
+    });
+    await fixtures.studentGuardian.create({
+      data: {
+        schoolId: "school",
+        guardianId: f.guardian.id,
+        studentId: f.students[0].id,
+        relationship: "FATHER",
+        cabinetAccess: true,
+        notifications: true,
+        confirmedById: f.users.DIRECTOR.id,
+        validFrom: new Date(Date.now() - 60000),
+      },
+    });
+    await fixtures.studentGuardian.create({
+      data: {
+        schoolId: "school",
+        guardianId: f.guardian.id,
+        studentId: f.students[1].id,
+        relationship: "FATHER",
+        cabinetAccess: true,
+        notifications: true,
+        confirmedById: f.users.DIRECTOR.id,
+        validFrom: new Date(Date.now() - 60000),
+      },
+    });
+    for (let i = 0; i < 28; i++) {
+      const child = f.students[i < 26 ? 1 : 0];
+      const c = await fixtures.communication.create({
+        data: {
+          schoolId: "school",
+          requestKey: randomUUID(),
+          kind: "MESSAGE",
+          channel: "PLATFORM",
+          title: "Synthetic child " + child.id + " message " + i,
+          body: "Synthetic child-only body",
+          audience: { type: "GUARDIAN", ids: [f.guardian.id] },
+          status: "PUBLISHED",
+          publishAt: new Date(Date.now() - 60000),
+          createdById: f.users.DIRECTOR.id,
+        },
+      });
+      await fixtures.communicationRecipient.create({
+        data: {
+          schoolId: "school",
+          communicationId: c.id,
+          recipientKey: "GUARDIAN:" + f.guardian.id,
+          profileKind: "GUARDIAN",
+          profileId: f.guardian.id,
+          userId: f.users.PARENT.id,
+          studentIds: [child.id],
+          renderedBody: "Synthetic child-only body",
+        },
+      });
+    }
+    f.parent = await agent(f.users.PARENT.id);
+    const r = await f.parent.send(url("messages"));
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.items).toHaveLength(2);
+    expect(r.data.total).toBe(2);
+    expect(r.data.hasNext).toBe(false);
+    expect(
+      r.data.items.every((x: any) => x.title.includes(f.students[0].id)),
+    ).toBe(true);
+  });
+  it("shows roles without staff identities for verified student read audit", async () => {
+    const f = fixture;
+    await seedJournal();
+    await report("students");
+    const r = await f.parent.send(url("security"));
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.views.length).toBeGreaterThan(0);
+    expect(
+      r.data.views.every(
+        (x: any) =>
+          Object.keys(x).sort().join(",") === "action,actorRole,createdAt",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(r.data)).not.toContain(f.users.DIRECTOR.name);
+    expect(JSON.stringify(r.data)).not.toContain(f.users.DIRECTOR.id);
+  });
+  it("returns and revokes only own other sessions, with no tokens or actor escalation", async () => {
+    const f = fixture,
+      raw = token();
+    const other = await fixtures.session.create({
+      data: {
+        userId: f.users.PARENT.id,
+        tokenHash: digest(raw),
+        securityVersion: f.users.PARENT.securityVersion,
+        expiresAt: new Date(Date.now() + 3600000),
+        lastSeenAt: new Date(),
+      },
+    });
+    const foreign = await fixtures.session.findFirst({
+      where: { userId: f.users.TEACHER.id },
+    });
+    const r = await f.parent.send("/parent-portal/security/sessions");
+    expect(r.status).toBe(200);
+    expect(r.data.items).toHaveLength(2);
+    expect(JSON.stringify(r.data)).not.toContain(raw);
+    expect(JSON.stringify(r.data)).not.toContain("tokenHash");
+    expect(
+      (
+        await f.parent.send(
+          "/parent-portal/security/sessions/" + foreign!.id + "/revoke",
+          "POST",
+          { version: f.users.PARENT.securityVersion },
+        )
+      ).status,
+    ).toBe(404);
+    const current = r.data.items.find((x: any) => x.current);
+    expect(
+      (
+        await f.parent.send(
+          "/parent-portal/security/sessions/" + current.id + "/revoke",
+          "POST",
+          { version: current.version },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.parent.send(
+          "/parent-portal/security/sessions/" + other.id + "/revoke",
+          "POST",
+          { version: current.version },
+        )
+      ).status,
+    ).toBe(201);
+    expect(await fixtures.session.count({ where: { id: other.id } })).toBe(0);
+  });
+  it("requires financialAccess independently and prevents cross-child document escalation", async () => {
+    const f = fixture;
+    await fixtures.studentGuardian.updateMany({
+      where: { guardianId: f.guardian.id },
+      data: { validTo: new Date() },
+    });
+    await fixtures.studentGuardian.create({
+      data: {
+        schoolId: "school",
+        guardianId: f.guardian.id,
+        studentId: f.students[0].id,
+        relationship: "FATHER",
+        cabinetAccess: true,
+        financialAccess: false,
+        confirmedById: f.users.DIRECTOR.id,
+      },
+    });
+    f.parent = await agent(f.users.PARENT.id);
+    expect((await f.parent.send(url("finance"))).status).toBe(403);
+    for (const kind of ["receipt", "contract"])
+      expect(
+        (
+          await f.parent.send("/parent-portal/" + kind, "POST", {
+            studentId: f.students[0].id,
+            kind,
+            id: randomUUID(),
+            reason: "Synthetic personal document",
+          })
+        ).status,
+      ).toBe(403);
+    const r = await f.parent.send("/parent-portal/meta");
+    expect(r.data.children[0].financialAccess).toBe(false);
+  });
+  it("serves exact discounted finance and sanitized receipts/contracts behind financial proof", async () => {
+    const f = fixture,
+      C = (b: any) => ({
+        key: randomUUID(),
+        reason: "Synthetic parent finance setup",
+        ...b,
+      });
+    async function fin(path: string, b: any) {
+      const r = await f.a.send("/finance" + path, "POST", C(b));
+      expect(r.status, JSON.stringify(r.data)).toBe(201);
+      return r.data;
+    }
+    const service = await fin("/services", {
+      code: "PARENT_TUITION",
+      name: "Synthetic tuition",
+    });
+    await fin("/tariffs", {
+      serviceId: service.id,
+      amount: "2000000.01",
+      startMonth: f.d.slice(0, 7),
+    });
+    const contract = await fin("/contracts", {
+      studentId: f.students[0].id,
+      academicYearId: f.year.id,
+      payerId: f.guardian.id,
+      billMonths: [f.d.slice(0, 7)],
+      serviceIds: [service.id],
+    });
+    await fin("/discounts", {
+      contractId: contract.contract.id,
+      serviceId: service.id,
+      kind: "PERCENT",
+      value: "10",
+      fromMonth: f.d.slice(0, 7),
+      toMonth: f.d.slice(0, 7),
+    });
+    const gen = await fin("/invoices/generate", {
+        contractIds: [contract.contract.id],
+        month: f.d.slice(0, 7),
+      }),
+      invoice = gen.items[0];
+    await fin("/invoices/issue", {
+      invoices: [{ id: invoice.id, version: invoice.version }],
+    });
+    const payment = await fin("/payments", {
+      studentId: f.students[0].id,
+      payerName: "Synthetic payer",
+      amount: "500000.00",
+      date: f.d,
+      method: "BANK",
+      reference: "8600000000000000",
+      note: "SYN_PRIVATE_FINANCE_NOTE",
+      confirmed: true,
+      allocations: [{ invoiceId: invoice.id, amount: "500000.00" }],
+    });
+    const raw = await fetch(base + "/api" + url("finance"), {
+      headers: {
+        cookie: [...f.parent.cookies].map(([k, v]) => k + "=" + v).join("; "),
+      },
+    });
+    expect(raw.status).toBe(403);
+    expect((await raw.json()).code).toBe("SECURITY_STEP_UP_REQUIRED");
+    const r = await f.parent.send(url("finance"));
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.invoices[0].net).toBe("1800000.01");
+    expect(r.data.invoices[0].balance).toBe("1300000.01");
+    expect(r.data.balance.debt).toBe("1300000.01");
+    expect(r.data.funding[0].amount).toBe("500000.00");
+    expect(JSON.stringify(r.data)).not.toContain("8600000000000000");
+    expect(JSON.stringify(r.data)).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
+    expect(JSON.stringify(r.data.contracts)).not.toContain("payerId");
+    const legacy=await f.parent.send('/finance/receipts/'+payment.id);expect(legacy.status).toBe(200);expect(parentPdfText(legacy.data)).not.toContain('8600000000000000');
+    for (const [kind, id] of [
+      ["receipt", payment.id],
+      ["contract", contract.contract.id],
+    ]) {
+      const d = await f.parent.send("/parent-portal/" + kind, "POST", {
+        kind,
+        id,
+        studentId: f.students[0].id,
+        reason: "Synthetic own financial document",
+      });
+      expect(d.status, JSON.stringify(d.data)).toBe(201);
+      expect(d.data.subarray(0, 5).toString()).toBe("%PDF-");
+      const text = parentPdfText(d.data);
+      expect(text).not.toContain("8600000000000000");
+      expect(text).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
+      expect(text).not.toContain(f.users.DIRECTOR.name);
+      expect(text).toContain(f.students[0].studentNo);
+    }
+    expect(
+      (
+        await f.parent.send("/parent-portal/receipt", "POST", {
+          kind: "receipt",
+          id: payment.id,
+          studentId: f.students[2].id,
+          reason: "Synthetic wrong child",
+        })
+      ).status,
+    ).toBe(404);
+  });
+  it("honors denied grade fields and module grants in fresh requests without creating alternative read paths", async () => {
+    const f = fixture;
+    await f.parent.send(url("grades"));
+    const role = await fixtures.securityRole.findUnique({
+      where: { schoolId_key: { schoolId: "school", key: "PARENT" } },
+    });
+    const grant = await fixtures.securityGrant.findUnique({
+      where: { roleId_module: { roleId: role.id, module: "grades" } },
+    });
+    await fixtures.securityGrant.update({
+      where: { id: grant.id },
+      data: { fields: { ...grant.fields, grade: "HIDDEN" } },
+    });
+    const headers = {
+      cookie: [...f.parent.cookies].map(([k, v]) => k + "=" + v).join("; "),
+    };
+    let response = await fetch(base + "/api" + url("grades"), { headers });
+    expect(response.status).toBe(403);
+    const meta = await fetch(base + "/api/parent-portal/meta", { headers });
+    expect(meta.status).toBe(200);
+    expect((await meta.json()).permissions.grades).toBe(false);
+  });
+  it("exports only own quarter PDF and rolls back on audit failure", async () => {
+    const f = fixture;
+    await seedJournal();
+    const b = {
+      studentId: f.students[0].id,
+      termId: f.term.id,
+      kind: "grades",
+      reason: "Synthetic own personal PDF",
+    };
+    let r = await f.parent.send("/parent-portal/grades/export", "POST", b);
+    expect(
+      r.status,
+      Buffer.isBuffer(r.data)
+        ? r.data.toString().slice(0, 50)
+        : JSON.stringify(r.data),
+    ).toBe(201);
+    expect(r.data.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(
+      (
+        await f.parent.send("/parent-portal/grades/export", "POST", {
+          ...b,
+          studentId: f.students[2].id,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await f.parent.send("/parent-portal/grades/export", "POST", {
+          ...b,
+          kind: "receipt",
+        })
+      ).status,
+    ).toBe(403);
+    await migration.query(
+      `CREATE FUNCTION parent_document_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='PARENT_PERSONAL_DOCUMENT' THEN RAISE EXCEPTION 'Synthetic audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER parent_document_fail BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION parent_document_fail()`,
+    );
+    try {
+      r = await f.parent.send("/parent-portal/grades/export", "POST", b);
+      expect(r.status).toBe(500);
+      expect(Buffer.isBuffer(r.data)).toBe(false);
+    } finally {
+      await migration.query(
+        'DROP TRIGGER parent_document_fail ON "AuditEvent"; DROP FUNCTION parent_document_fail()',
+      );
+    }
   });
 });

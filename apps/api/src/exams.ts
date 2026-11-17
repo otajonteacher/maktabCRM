@@ -565,12 +565,13 @@ export class ExamsService {
       };
     });
   }
-  async resultRows(tx: ExamTx, e: Exam, scopeIds?: string[]) {
+  async resultRows(tx: ExamTx, e: Exam, scopeIds?: string[], studentIds?:string[]) {
     const participants = await tx.examParticipant.findMany({
       where: {
         schoolId: e.schoolId,
         examId: e.id,
         ...(scopeIds ? { scopeId: { in: scopeIds } } : {}),
+        ...(studentIds ? {studentId:{in:studentIds}} : {}),
       },
       orderBy: [
         { classCode: "asc" },

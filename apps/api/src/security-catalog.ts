@@ -257,6 +257,15 @@ export function securityCategory(action: string) {
             : "system";
 }
 export function requestModule(path: string): SecurityModule | null {
+  if (path.startsWith("/parent-portal/"))
+    return path.includes("/finance") || path.includes("/receipt") || path.includes("/contract")
+      ? "finance"
+      : path.includes("/grades") ? "grades"
+      : path.includes("/attendance") ? "attendance"
+      : path.includes("/discipline") ? "points"
+      : path.includes("/exams") ? "exams"
+      : path.includes("/messages") ? "bulletin"
+      : null;
   if (path === "/homeroom/export") return "reports";
   if (path === "/homeroom/entries") return "points";
   if (path.startsWith("/homeroom/")) return "students";
@@ -352,6 +361,7 @@ export function requestAction(
   exporting = false,
 ): SecurityAction {
   if (exporting) return "export";
+  if (["/parent-portal/receipt","/parent-portal/contract"].includes(path)) return "read";
   if (
     method === "GET" ||
     /^\/attendance\/(?:day|lesson|school|month|excuses)$/.test(path) ||

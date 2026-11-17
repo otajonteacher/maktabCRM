@@ -37,6 +37,7 @@ export function securityFinancialRequest(
   const path = r.path.replace(/^\/api/, "");
   return (
     /^\/finance(?:\/|$)/.test(path) ||
+    /^\/parent-portal\/(?:finance|receipt|contract)(?:\/|$)/.test(path) ||
     (/^\/reports(?:\/|$)/.test(path) &&
       (r.query?.section === "finance" || r.body?.section === "finance")) ||
     path === "/dashboard/summary" ||
@@ -138,7 +139,7 @@ export async function enforceSecurity(
       ["PARENT", "STUDENT"].includes(a.key) &&
       ((/^\/exams\/[a-f0-9-]+\/export$/.test(path) &&
         ["RESULTS_XLSX", "RESULTS_PDF"].includes(r.body?.kind)) ||
-        path === "/discipline/export/records"),
+        path === "/discipline/export/records" || (a.key === "PARENT" && path === "/parent-portal/grades/export")),
     personalWrite =
       (a.key === "STUDENT" &&
         (/^\/(?:exams|exam-studio)\/attempts\/[a-f0-9-]+\/(?:answers|submit|focus)$/.test(

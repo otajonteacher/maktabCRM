@@ -156,6 +156,70 @@ export class SecurityPrivacy implements NestInterceptor {
               entityId: r.path.split("/").at(-1)!,
               after: { module: r.path.split("/")[2] },
             });
+          // Record only verified student subjects, never the returned private values.
+          // This includes roster/report reads as well as individual pupil cards.
+          if (
+            ["DIRECTOR", "ASSISTANT", "TEACHER", "ACCOUNTANT"].includes(
+              r.actor.role,
+            ) &&
+            requestAction(
+              r.path.replace(/^\/api/, ""),
+              r.method,
+              r.body,
+              securityExportPath(r.path, r.query),
+            ) === "read"
+          ) {
+            const ids = new Set<string>(),
+              nos = new Set<string>();
+            const visit = (x: any, depth = 0) => {
+              if (!x || typeof x !== "object" || depth > 30) return;
+              if (Array.isArray(x)) {
+                x.forEach((v) => visit(v, depth + 1));
+                return;
+              }
+              if (
+                typeof x.studentId === "string" &&
+                /^[a-f0-9-]{36}$/i.test(x.studentId)
+              )
+                ids.add(x.studentId);
+              if (
+                typeof x.id === "string" &&
+                /^[a-f0-9-]{36}$/i.test(x.id) &&
+                (x.studentNo || (x.firstName && x.lastName))
+              )
+                ids.add(x.id);
+              if (typeof x.studentNo === "string") nos.add(x.studentNo);
+              Object.values(x).forEach((v) => visit(v, depth + 1));
+            };
+            visit(data);
+            if (ids.size || nos.size) {
+              const subjects = await tx.student.findMany({
+                where: {
+                  schoolId: r.actor.schoolId,
+                  OR: [
+                    { id: { in: [...ids] } },
+                    { studentNo: { in: [...nos] } },
+                  ],
+                },
+                select: { id: true },
+                take: 10001,
+              });
+              if (subjects.length)
+                await audit(tx, {
+                  actorId: r.actor.id,
+                  actorName: r.actor.name,
+                  actorRole: r.actor.role,
+                  action: "STUDENT_DATA_VIEWED",
+                  entityId: r.path,
+                  after: {
+                    studentIds: subjects.map((x) => x.id),
+                    viewerRole: access.key,
+                    area:
+                      requestModule(r.path.replace(/^\/api/, "")) ?? "profile",
+                  },
+                });
+            }
+          }
           const module = requestModule(r.path.replace(/^\/api/, ""));
           if (module && !r.path.includes("/security-studio")) {
             const path = r.path.replace(/^\/api/, ""),
