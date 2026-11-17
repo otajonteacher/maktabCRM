@@ -188,7 +188,7 @@ export class AuthController {
       name: req.actor.name,
       login: req.actor.login,
       role: req.actor.role,
-      mustChangePassword: req.actor.role === 'PARENT' ? false : u.mustChangePassword,
+      mustChangePassword: u.mustChangePassword,
       passwordMfaRequired: policy.mfa || !!u.totpEncrypted,
     };
   }

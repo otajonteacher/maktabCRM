@@ -257,6 +257,7 @@ export function securityCategory(action: string) {
             : "system";
 }
 export function requestModule(path: string): SecurityModule | null {
+  if(path.startsWith("/parent-access"))return "accounts";
   if (path.startsWith("/parent-portal/"))
     return path.includes("/finance") || path.includes("/receipt") || path.includes("/contract")
       ? "finance"

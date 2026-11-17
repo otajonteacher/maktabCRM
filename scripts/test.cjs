@@ -14,6 +14,7 @@ if (!safe(process.env.TEST_DATABASE_URL,'maktabcrm_app') || !safe(process.env.TE
 // its fixtures; a fresh worker per group also releases ORM/parser/HTTP state.
 // Every assertion, parser budget, transaction budget and test timeout stays intact.
 const volumes = [
+ 'previews 1000 existing school links without per-parent confirmation and issues them in bounded real-hash batches',
  'commits 5000 distinct profiles/qualifications atomically and records only counts in import audit',
  'handles 5000 new READY cards and 200 admissions with atomic confirmation',
  'handles a 5000-row group allocation atomically within the transaction budget',

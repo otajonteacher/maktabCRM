@@ -99,7 +99,7 @@ beforeEach(async()=>{
   // Any remaining fixture still triggers the exact full reset, including counters.
   // Include empty referencing tables too: PostgreSQL checks TRUNCATE foreign keys
   // even when ExamBankTopic has no rows. Keep the reset explicit, without CASCADE.
-  const fixtureTables=['HomeroomEntry','TeacherLevelRecommendation','SecurityUsage','SecurityAuditMeta','SecurityCheckpoint','SecurityImport','SecurityReview','SecurityReveal','SecurityDevice','SecurityProof','SecurityInvite','SecurityChange','SecurityAssignment','SecurityGrant','SecurityRole','SecurityPolicy','SecurityAlert','BulletinEvent','BulletinRevision','BulletinPost','BulletinSettings','BulletinTemplateVersion','BulletinTemplate','BulletinRule','BulletinPreference','BulletinPermission','BulletinAttachment','FinanceImport','FinanceSalaryRate','FinanceDeskRequest','FinanceCashEntry','FinanceWalletGrant','FinanceExpense','FinanceBudget','FinanceSalary','FinancePayroll','FinanceAttachment','FinanceWallet','DisciplineNotice','DisciplinePreference','DisciplineDismissal','DisciplineImport','DisciplineEvidence','DisciplineTask','DisciplineTermPolicy','DisciplineSettings','KpiTemplateVersion','KpiCycle','KpiParticipant','KpiAssignment','KpiRating','KpiResolution','KpiFinal','KpiAppeal','KpiReminder','KpiPayrollAdvice','StaffAccountSecurity','StaffBirthdayPolicy','StaffNotification','StaffTelegramInvite','StaffOfficeOperation','StaffSelfPreference','StaffPointEvent','StaffPrivateDocument','StaffCredentialPackage','StaffProfileDetails','StaffOrganisation','ExamBankTopic','ExamBankImport','ExamBankPolicy','StudentExcuseEvent','StudentExcuseChange','SchoolClosure','AttendanceSeal','AttendanceNotice','StudentExcuse','TeachingAssignmentJob','TeachingRequirement','SubstitutionNotice','LessonSubstitution','TeacherAbsence','SubstitutionCounter','TimetablePublication','TimetableDraft','TimetablePolicy','ParentOtp','ParentActivity','GuardianNumberCounter','LevelGroupPreview','GroupLevel','ClassGroupEvent','GroupCapacityHistory','StaffNumberCounter','ExamDecision','ExamAttempt','ExamParticipant','ExamVariant','ExamScope','Exam','ExamQuestion','CommunityPermission','CommunicationRecipient','Communication','SmsBudget','StudentPoint','StudentPointCriterion','JournalCompletion','KpiResult','KpiPolicy','FinanceAllocation','FinanceOperation','FinanceApproval','FinanceInvoice','FinanceDiscount','FinanceContractVersion','FinanceContract','FinanceTariff','FinanceService','FinancePolicy','FinancePermission','FinancePeriod','FinanceRequest','FinancePaymentDraft','FinanceCounter','JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
+  const fixtureTables=['ParentCredentialPackage','HomeroomEntry','TeacherLevelRecommendation','SecurityUsage','SecurityAuditMeta','SecurityCheckpoint','SecurityImport','SecurityReview','SecurityReveal','SecurityDevice','SecurityProof','SecurityInvite','SecurityChange','SecurityAssignment','SecurityGrant','SecurityRole','SecurityPolicy','SecurityAlert','BulletinEvent','BulletinRevision','BulletinPost','BulletinSettings','BulletinTemplateVersion','BulletinTemplate','BulletinRule','BulletinPreference','BulletinPermission','BulletinAttachment','FinanceImport','FinanceSalaryRate','FinanceDeskRequest','FinanceCashEntry','FinanceWalletGrant','FinanceExpense','FinanceBudget','FinanceSalary','FinancePayroll','FinanceAttachment','FinanceWallet','DisciplineNotice','DisciplinePreference','DisciplineDismissal','DisciplineImport','DisciplineEvidence','DisciplineTask','DisciplineTermPolicy','DisciplineSettings','KpiTemplateVersion','KpiCycle','KpiParticipant','KpiAssignment','KpiRating','KpiResolution','KpiFinal','KpiAppeal','KpiReminder','KpiPayrollAdvice','StaffAccountSecurity','StaffBirthdayPolicy','StaffNotification','StaffTelegramInvite','StaffOfficeOperation','StaffSelfPreference','StaffPointEvent','StaffPrivateDocument','StaffCredentialPackage','StaffProfileDetails','StaffOrganisation','ExamBankTopic','ExamBankImport','ExamBankPolicy','StudentExcuseEvent','StudentExcuseChange','SchoolClosure','AttendanceSeal','AttendanceNotice','StudentExcuse','TeachingAssignmentJob','TeachingRequirement','SubstitutionNotice','LessonSubstitution','TeacherAbsence','SubstitutionCounter','TimetablePublication','TimetableDraft','TimetablePolicy','ParentOtp','ParentActivity','GuardianNumberCounter','LevelGroupPreview','GroupLevel','ClassGroupEvent','GroupCapacityHistory','StaffNumberCounter','ExamDecision','ExamAttempt','ExamParticipant','ExamVariant','ExamScope','Exam','ExamQuestion','CommunityPermission','CommunicationRecipient','Communication','SmsBudget','StudentPoint','StudentPointCriterion','JournalCompletion','KpiResult','KpiPolicy','FinanceAllocation','FinanceOperation','FinanceApproval','FinanceInvoice','FinanceDiscount','FinanceContractVersion','FinanceContract','FinanceTariff','FinanceService','FinancePolicy','FinancePermission','FinancePeriod','FinanceRequest','FinancePaymentDraft','FinanceCounter','JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
   const anyRows=fixtureTables.map(table=>'SELECT 1 FROM "'+table+'"').join(' UNION ALL ');
   await migration.query('DO $reset$ BEGIN IF EXISTS ('+anyRows+') THEN TRUNCATE '+fixtureTables.map(table=>'"'+table+'"').join(',')+'; END IF; END $reset$');
   await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit";');
@@ -4154,4 +4154,546 @@ describe('lesson attendance: shared journal, dated scope and daily monitoring',(
 
  it('rejects substitution decisions on holidays and moves into a closed school day',async()=>{const f=await setup(),absence=await f.post('/substitutions/absence',{requestKey:randomUUID(),teacherId:f.teacher.id,reason:'SICK',startDate:f.date,endDate:f.date,ordinals:[],note:'Synthetic holiday absence'}),choice={date:f.date,absenceId:absence.id,sourceId:f.first.id,version:0,decision:'MOVE',targetDate:scheduleAdd(f.date,1),ordinal:1,teacherId:f.teacher2.id,roomId:f.room.id,acknowledgeLimit:false,notifyParents:false,note:''};expect((await send(f.a,'closure',{date:scheduleAdd(f.date,1),endDate:scheduleAdd(f.date,1),reason:'Synthetic Tuesday holiday'})).status).toBe(201);const move=await f.a.send('/substitutions/choose','POST',choice);expect(move.status,JSON.stringify(move.data)).toBe(409);expect(move.data.message).toContain('dars bo‘lmagan');expect((await send(f.a,'closure',{date:f.date,endDate:f.date,reason:'Synthetic Monday holiday'})).status).toBe(201);const closed=await f.a.send('/substitutions/choose','POST',{...choice,decision:'TEACHER',targetDate:undefined,ordinal:undefined});expect(closed.status).toBe(409);expect(closed.data.message).toContain('dars bo‘lmagan');expect((await f.a.send('/substitutions/day','POST',{date:f.date})).data.stats.total).toBe(0);expect(await db.lessonSubstitution.count()).toBe(0)});
 
+});
+
+describe("parent credential cards: bulk setup, private delivery and recovery", () => {
+  const why = "Synthetic parent credential delivery";
+  async function setup(n = 2) {
+    const { a } = await enrolled(),
+      { schoolClass } = await studentClass(a, Math.max(25, n));
+    const students = await seedEnrolledStudents(
+      schoolClass,
+      Array.from({ length: n }, (_, i) => "SyntheticParentCard_" + i),
+    );
+    const guardians = await fixtures.guardian.findMany({
+      where: {
+        students: {
+          some: { studentId: { in: students.map((s: any) => s.id) } },
+        },
+      },
+      orderBy: { guardianNo: "asc" },
+    });
+    return { a, students, guardians, schoolClass };
+  }
+  const issueBody = (rows: any[], mode = "ISSUE", key = randomUUID()) => ({
+    requestKey: key,
+    parents: rows.map((g) => ({ id: g.id, version: g.version })),
+    mode,
+    reason: why,
+  });
+  async function issue(
+    a: Agent,
+    rows: any[],
+    mode = "ISSUE",
+    key = randomUUID(),
+  ) {
+    return a.send(
+      mode === "RESET"
+        ? "/parent-access/password/reset"
+        : "/parent-access/issue",
+      "POST",
+      issueBody(rows, mode, key),
+    );
+  }
+  async function cards(a: Agent, packageIds: string[], ids: string[] = []) {
+    const r = await domainFixtureFetch(
+      fixtures,
+      base + "/api/parent-access/packages/export",
+      {
+        method: "POST",
+        headers: {
+          cookie: [...a.cookies].map(([k, v]) => k + "=" + v).join("; "),
+          origin: process.env.APP_ORIGIN!,
+          "content-type": "application/json",
+          "x-csrf-token": a.csrf,
+        },
+        body: JSON.stringify({ packageIds, ids, reason: why }),
+      },
+    );
+    return {
+      status: r.status,
+      headers: r.headers,
+      data: r.headers.get("content-type")?.includes("json")
+        ? await r.json()
+        : Buffer.from(await r.arrayBuffer()),
+    };
+  }
+  async function payload(id: string) {
+    const row = await fixtures.parentCredentialPackage.findUniqueOrThrow({
+      where: { id },
+    });
+    return JSON.parse(
+      require("../apps/api/dist/crypto").decrypt(row.encrypted),
+    );
+  }
+  it("denies unauthenticated, non-director, CSRF and injected requests without creating accounts", async () => {
+    const f = await setup(),
+      n = new Agent();
+    await n.prepare();
+    expect((await n.send("/parent-access/preview", "POST", {})).status).toBe(
+      401,
+    );
+    for (const role of [
+      "TEACHER",
+      "ASSISTANT",
+      "ACCOUNTANT",
+      "PARENT",
+      "STUDENT",
+    ]) {
+      const a = await otherRole(role);
+      expect(
+        (await a.send("/parent-access/preview", "POST", {})).status,
+      ).not.toBe(200);
+      expect((await issue(a, f.guardians)).status).not.toBe(201);
+    }
+    expect(
+      (
+        await f.a.send("/parent-access/issue", "POST", issueBody(f.guardians), {
+          "x-csrf-token": "",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await f.a.send("/parent-access/preview", "POST", { role: "DIRECTOR" }))
+        .status,
+    ).toBe(400);
+    expect((await issue(f.a, [{ id: randomUUID(), version: 0 }])).status).toBe(
+      404,
+    );
+    expect(await fixtures.parentCredentialPackage.count()).toBe(0);
+  });
+  it("creates individual parent logins and one-time cards without per-child checkboxes, widening finance or returning secrets", async () => {
+    const f = await setup(),
+      before = await fixtures.studentGuardian.findMany({
+        where: { guardianId: { in: f.guardians.map((g: any) => g.id) } },
+      });
+    expect(
+      before.every((l: any) => !l.cabinetAccess && !l.financialAccess),
+    ).toBe(true);
+    const preview = await f.a.send("/parent-access/preview", "POST", {});
+    expect(preview.status, JSON.stringify(preview.data)).toBe(201);
+    expect(preview.data.items.filter((g: any) => g.eligible)).toHaveLength(2);
+    const b = issueBody(f.guardians),
+      r = await f.a.send("/parent-access/issue", "POST", b);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.count).toBe(2);
+    expect(Object.keys(r.data).sort()).toEqual([
+      "count",
+      "packageId",
+      "skipped",
+    ]);
+    const data = await payload(r.data.packageId);
+    expect(new Set(data.map((c: any) => c.password)).size).toBe(2);
+    for (const c of data) {
+      expect(c.login).toMatch(/^par\d+/);
+      expect(c.password).toHaveLength(14);
+      const u = await fixtures.user.findUniqueOrThrow({ where: { id: c.id } });
+      expect(u.role).toBe("PARENT");
+      expect(u.mustChangePassword).toBe(true);
+      expect(await argon2.verify(u.passwordHash, c.password)).toBe(true);
+      expect(
+        JSON.stringify(
+          await fixtures.auditEvent.findMany({
+            select: { action: true, before: true, after: true },
+          }),
+        ),
+      ).not.toContain(c.password);
+    }
+    const after = await fixtures.studentGuardian.findMany({
+      where: {
+        guardianId: { in: f.guardians.map((g: any) => g.id) },
+        validTo: null,
+      },
+    });
+    expect(
+      after.every(
+        (l: any) => l.cabinetAccess && !l.financialAccess && !l.notifications,
+      ),
+    ).toBe(true);
+    expect(await fixtures.studentGuardian.count()).toBe(before.length * 2);
+    const pdf = await cards(f.a, [r.data.packageId]);
+    expect(pdf.status, JSON.stringify(pdf.data)).toBe(201);
+    expect(pdf.data.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.headers.get("cache-control")).toContain("no-store");
+    const replay = await f.a.send("/parent-access/issue", "POST", b);
+    expect(replay.data).toEqual(r.data);
+    expect(
+      await fixtures.user.count({
+        where: { role: "PARENT", guardian: { isNot: null } },
+      }),
+    ).toBe(2);
+    expect(
+      (
+        await f.a.send("/parent-access/issue", "POST", {
+          ...b,
+          reason: "Synthetic altered request",
+        })
+      ).status,
+    ).toBe(409);
+  });
+  it("requires the printed initial password to be replaced, then retains established accounts on repeated bulk creation", async () => {
+    const f = await setup(1),
+      r = await issue(f.a, f.guardians);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    const [card] = await payload(r.data.packageId),
+      p = new Agent();
+    await p.prepare();
+    const login = await p.send("/auth/login", "POST", {
+      login: card.login,
+      password: card.password,
+    });
+    expect(login.status, JSON.stringify(login.data)).toBe(201);
+    expect(login.data.next).toBe("password-change");
+    expect((await p.send("/auth/me")).data.mustChangePassword).toBe(true);
+    expect((await p.send("/parent-portal/meta")).status).toBe(403);
+    const next = "Synthetic-new-parent-password-2026!";
+    const changed = await p.send("/auth/password", "POST", { password: next });
+    expect(changed.status, JSON.stringify(changed.data)).toBe(201);
+    expect((await p.send("/auth/me")).status).toBe(401);
+    expect(
+      (
+        await p.send("/auth/login", "POST", {
+          login: card.login,
+          password: next,
+        })
+      ).data.next,
+    ).toBe("dashboard");
+    const meta = await p.send("/parent-portal/meta");
+    expect(meta.status).toBe(200);
+    expect(meta.data.children.map((c: any) => c.id)).toEqual(
+      f.students.map((s: any) => s.id),
+    );
+    expect((await cards(f.a, [r.data.packageId])).status).toBe(409);
+    const g = await fixtures.guardian.findUnique({
+        where: { id: f.guardians[0].id },
+      }),
+      u = await fixtures.user.findUnique({ where: { id: card.id } });
+    const again = await issue(f.a, [g]);
+    expect(again.status, JSON.stringify(again.data)).toBe(201);
+    expect(again.data.count).toBe(0);
+    expect(
+      (await fixtures.user.findUnique({ where: { id: card.id } })).passwordHash,
+    ).toBe(u.passwordHash);
+  });
+  it("resets only the chosen parent and invalidates old passwords, sessions and older PDF cards", async () => {
+    const f = await setup(),
+      r = await issue(f.a, f.guardians);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    const list = await payload(r.data.packageId),
+      p = new Agent();
+    await p.prepare();
+    expect(
+      (
+        await p.send("/auth/login", "POST", {
+          login: list[0].login,
+          password: list[0].password,
+        })
+      ).status,
+    ).toBe(201);
+    const invite = await fixtures.securityInvite.create({
+        data: {
+          schoolId: "school",
+          userId: list[0].id,
+          ownerId: directorId,
+          userVersion: list[0].version,
+          tokenHash: digest(token()),
+          expiresAt: new Date(Date.now() + 3600000),
+        },
+      }),
+      device = await fixtures.securityDevice.create({
+        data: {
+          schoolId: "school",
+          userId: list[0].id,
+          tokenHash: digest(token()),
+          label: "Synthetic remembered device",
+          lastUsedAt: new Date(),
+          expiresAt: new Date(Date.now() + 86400000),
+        },
+      });
+    const g = await fixtures.guardian.findUnique({
+      where: { id: list[0].guardianId },
+    });
+    const reset = await issue(f.a, [g], "RESET");
+    expect(reset.status, JSON.stringify(reset.data)).toBe(201);
+    const [fresh] = await payload(reset.data.packageId);
+    expect(
+      (
+        await fixtures.securityInvite.findUniqueOrThrow({
+          where: { id: invite.id },
+        })
+      ).state,
+    ).toBe("CANCELLED");
+    expect(
+      (
+        await fixtures.securityDevice.findUniqueOrThrow({
+          where: { id: device.id },
+        })
+      ).revokedAt,
+    ).not.toBeNull();
+    for (const [entityId, action] of [
+      [invite.id, "SECURITY_INVITE_CANCELLED"],
+      [device.id, "SECURITY_DEVICE_REVOKED"],
+    ])
+      expect(
+        await fixtures.auditEvent.count({ where: { entityId, action } }),
+      ).toBe(1);
+    expect(fresh.password).not.toBe(list[0].password);
+    expect((await p.send("/auth/me")).status).toBe(401);
+    expect(
+      (
+        await p.send("/auth/login", "POST", {
+          login: fresh.login,
+          password: list[0].password,
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await p.send("/auth/login", "POST", {
+          login: fresh.login,
+          password: fresh.password,
+        })
+      ).data.next,
+    ).toBe("password-change");
+    const other = await fixtures.user.findUnique({ where: { id: list[1].id } });
+    expect(await argon2.verify(other.passwordHash, list[1].password)).toBe(
+      true,
+    );
+    expect(
+      (await cards(f.a, [r.data.packageId, reset.data.packageId], [g.id]))
+        .status,
+    ).toBe(201);
+    expect((await issue(f.a, [g], "RESET")).status).toBe(409);
+  });
+  it("never activates blocked, departed or merged guardians, rejects stale batches and keeps school-owned links intact", async () => {
+    const f = await setup();
+    await fixtures.guardian.update({
+      where: { id: f.guardians[0].id },
+      data: { cabinetBlocked: true },
+    });
+    await fixtures.student.update({
+      where: { id: f.students[1].id },
+      data: { status: "WITHDRAWN", departureDate: new Date("2026-11-01") },
+    });
+    const preview = await f.a.send("/parent-access/preview", "POST", {});
+    expect(preview.data.items.every((g: any) => !g.eligible)).toBe(true);
+    const r = await issue(f.a, f.guardians);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.count).toBe(0);
+    expect(
+      await fixtures.user.count({
+        where: { role: "PARENT", guardian: { isNot: null } },
+      }),
+    ).toBe(0);
+    expect(
+      await fixtures.studentGuardian.count({ where: { cabinetAccess: true } }),
+    ).toBe(0);
+  });
+  it("rolls accounts, cabinet grants and encrypted packages back if the mandatory delivery audit fails", async () => {
+    const f = await setup();
+    await migration.query(
+      `ALTER TABLE "AuditEvent" ADD CONSTRAINT parent_cards_test_fail CHECK(action<>'PARENT_CREDENTIALS_ISSUED') NOT VALID`,
+    );
+    try {
+      const r = await issue(f.a, f.guardians);
+      expect(r.status).toBe(500);
+      expect(
+        await fixtures.user.count({
+          where: { role: "PARENT", guardian: { isNot: null } },
+        }),
+      ).toBe(0);
+      expect(await fixtures.parentCredentialPackage.count()).toBe(0);
+      expect(
+        await fixtures.studentGuardian.count({
+          where: { cabinetAccess: true },
+        }),
+      ).toBe(0);
+      expect(await fixtures.studentGuardian.count()).toBe(2);
+    } finally {
+      await migration.query(
+        'ALTER TABLE "AuditEvent" DROP CONSTRAINT parent_cards_test_fail',
+      );
+    }
+  });
+  it("prevents a revoked owner session from retrieving delivery copies", async () => {
+    const f = await setup(1),
+      r = await issue(f.a, f.guardians);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    const row = await fixtures.parentCredentialPackage.findUnique({
+      where: { id: r.data.packageId },
+    });
+    await fixtures.session.deleteMany({ where: { userId: directorId } });
+    expect((await cards(f.a, [row.id])).status).toBe(401);
+    expect(await fixtures.parentCredentialPackage.count()).toBe(1);
+  });
+  it("rejects oversized batches, stale versions and credential field injection", async () => {
+    const f = await setup(26);
+    expect((await issue(f.a, f.guardians)).status).toBe(400);
+    expect(
+      (await issue(f.a, [{ ...f.guardians[0], version: 999 }])).status,
+    ).toBe(409);
+    expect(
+      (
+        await f.a.send("/parent-access/issue", "POST", {
+          ...issueBody([f.guardians[0]]),
+          password: "Injected-password-2026!",
+        })
+      ).status,
+    ).toBe(400);
+    expect(await fixtures.parentCredentialPackage.count()).toBe(0);
+  });
+  it("keeps encrypted cards private to their issuing director and enforces expiration with cleanup", async () => {
+    const f = await setup(1),
+      r = await issue(f.a, f.guardians);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    await fixtures.user.update({
+      where: { id: directorId },
+      data: { active: false },
+    });
+    const other = await otherRole("DIRECTOR");
+    expect((await other.send("/parent-access/packages")).data.items).toEqual(
+      [],
+    );
+    expect((await cards(other, [r.data.packageId])).status).toBe(404);
+    await fixtures.user.updateMany({
+      where: { role: "DIRECTOR", id: { not: directorId }, active: true },
+      data: { active: false },
+    });
+    await fixtures.user.update({
+      where: { id: directorId },
+      data: { active: true },
+    });
+    await migration.query(
+      'ALTER TABLE "ParentCredentialPackage" DISABLE TRIGGER parent_credential_immutable',
+    );
+    try {
+      await migration.query(
+        `UPDATE "ParentCredentialPackage" SET "createdAt"=clock_timestamp()-interval '25 hours',"expiresAt"=clock_timestamp()-interval '1 hour' WHERE id=$1::uuid`,
+        [r.data.packageId],
+      );
+    } finally {
+      await migration.query(
+        'ALTER TABLE "ParentCredentialPackage" ENABLE TRIGGER parent_credential_immutable',
+      );
+    }
+    expect((await cards(f.a, [r.data.packageId])).status).toBe(404);
+    expect((await f.a.send("/parent-access/packages")).data.items).toEqual([]);
+    const worker = app.get(
+      require("../apps/api/dist/security-worker").SecurityWorker,
+    );
+    await worker.tick();
+    expect(
+      (
+        await fixtures.parentCredentialPackage.findUniqueOrThrow({
+          where: { id: r.data.packageId },
+        })
+      ).encrypted,
+    ).toBeNull();
+  });
+  it("replaces an unused legacy invitation account with a printable password while retaining its child scope", async () => {
+    const f = await setup(1),
+      g = f.guardians[0];
+    const u = await fixtures.user.create({
+      data: {
+        schoolId: "school",
+        role: "PARENT",
+        login: "parent_" + g.id.replaceAll("-", ""),
+        name: "Synthetic legacy parent",
+        passwordHash: (
+          await fixtures.user.findUniqueOrThrow({ where: { id: directorId } })
+        ).passwordHash,
+      },
+    });
+    await fixtures.guardian.update({
+      where: { id: g.id },
+      data: { userId: u.id },
+    });
+    const old = await fixtures.studentGuardian.findFirstOrThrow({
+      where: { guardianId: g.id, validTo: null },
+    });
+    await fixtures.studentGuardian.update({
+      where: { id: old.id },
+      data: { validTo: new Date() },
+    });
+    const { id, validTo, ...link } = old;
+    await fixtures.studentGuardian.create({
+      data: { ...link, cabinetAccess: true, validFrom: new Date() },
+    });
+    const fresh = await fixtures.guardian.findUniqueOrThrow({
+        where: { id: g.id },
+      }),
+      r = await issue(f.a, [fresh]);
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.count).toBe(1);
+    const [card] = await payload(r.data.packageId);
+    expect(card.id).toBe(u.id);
+    expect(card.login).toBe(u.login);
+    expect((await cards(f.a, [r.data.packageId])).status).toBe(201);
+  });
+  it("withholds the PDF when its required export audit cannot be committed", async () => {
+    const f = await setup(1),
+      r = await issue(f.a, f.guardians);
+    expect(r.status).toBe(201);
+    await migration.query(
+      `ALTER TABLE "AuditEvent" ADD CONSTRAINT parent_export_test_fail CHECK(action<>'PARENT_CARDS_EXPORTED') NOT VALID`,
+    );
+    try {
+      const pdf = await cards(f.a, [r.data.packageId]);
+      expect(pdf.status).toBe(500);
+      expect(pdf.headers.get("content-type")).toContain("json");
+    } finally {
+      await migration.query(
+        'ALTER TABLE "AuditEvent" DROP CONSTRAINT parent_export_test_fail',
+      );
+    }
+  });
+  it("previews 1000 existing school links without per-parent confirmation and issues them in bounded real-hash batches", async () => {
+    const { a } = await enrolled(),
+      { year, schoolClass } = await studentClass(a, 100);
+    await seedEnrolledStudents(
+      schoolClass,
+      Array.from({ length: 100 }, (_, i) => "ParentVolume_" + i),
+    );
+    for (let i = 1; i < 10; i++) {
+      const cl = await fixtures.schoolClass.create({
+        data: {
+          schoolId: "school",
+          academicYearId: year.id,
+          code: "7-" + String.fromCharCode(65 + i),
+          grade: 7,
+          label: String.fromCharCode(65 + i),
+          capacity: 100,
+          shift: "MORNING",
+        },
+      });
+      await seedEnrolledStudents(
+        cl,
+        Array.from({ length: 100 }, (_, j) => "ParentVolume_" + (i * 100 + j)),
+      );
+    }
+    const p = await a.send("/parent-access/preview", "POST", {});
+    expect(p.status, JSON.stringify(p.data)).toBe(201);
+    const rows = p.data.items.filter((r: any) => r.eligible);
+    expect(rows).toHaveLength(1000);
+    const packages = [];
+    for (let i = 0; i < rows.length; i += 25) {
+      const r = await issue(a, rows.slice(i, i + 25));
+      expect(r.status, JSON.stringify(r.data)).toBe(201);
+      expect(r.data.count).toBe(25);
+      packages.push(r.data.packageId);
+    }
+    expect(
+      await fixtures.user.count({
+        where: { role: "PARENT", guardian: { isNot: null } },
+      }),
+    ).toBe(1000);
+    expect(
+      await fixtures.studentGuardian.count({
+        where: { cabinetAccess: true, validTo: null },
+      }),
+    ).toBe(1000);
+    const pdf = await cards(a, packages);
+    expect(pdf.status, JSON.stringify(pdf.data)).toBe(201);
+    expect(pdf.data.subarray(0, 5).toString()).toBe("%PDF-");
+  }, 300000);
 });

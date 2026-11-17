@@ -15,6 +15,7 @@ export type StaffPrintCard = {
   employeeNo: string;
   role: string;
   typeLabel?: string;
+  detail?: string;
   login?: string;
   password?: string;
   initials: string;
@@ -41,6 +42,7 @@ type Design = {
   address: string;
   phone: string;
   website: string;
+  footer?: string;
 };
 type PdfOptions = {
   footer: string;
@@ -55,8 +57,10 @@ export function staffPrintPdf(
   cards: StaffPrintCard[],
   design: Design,
   brand: PdfBrand,
+  maxCards = 500,
 ) {
-  if (!cards.length || cards.length > 500) throw new RangeError("Card limit");
+  if (!cards.length || cards.length > Math.min(maxCards, 10000))
+    throw new RangeError("Card limit");
   return textPdf(
     [],
     {
@@ -330,11 +334,17 @@ async function textPdf(
         )
       );
     };
+    const matrices = new Map<
+      string,
+      ReturnType<typeof QRCode.create>["modules"]
+    >();
     const qr = (value: string, x: number, y: number, size: number) => {
-      const matrix = QRCode.create(value, {
-          errorCorrectionLevel: "M",
-        }).modules,
-        n = matrix.size,
+      let matrix = matrices.get(value);
+      if (!matrix) {
+        matrix = QRCode.create(value, { errorCorrectionLevel: "M" }).modules;
+        matrices.set(value, matrix);
+      }
+      const n = matrix.size,
         cell = size / (n + 8);
       let result = rect(x, y, size, size, "1 1 1") + "q " + ink + " rg ";
       for (let row = 0; row < n; row++)
@@ -531,6 +541,14 @@ async function textPdf(
                 9,
                 muted,
               );
+              if (c.detail)
+                content += text(
+                  fit(c.detail, 235, 7),
+                  x + 12,
+                  y + h - 100,
+                  7,
+                  muted,
+                );
               for (const [i, label, value] of [
                 [0, "Login", c.login || ""],
                 [1, "Vaqtinchalik parol", c.password || ""],
@@ -619,10 +637,15 @@ async function textPdf(
         });
         if (!plastic)
           content += text(
-            "Maktab · " +
-              (start / perPage + 1) +
-              " / " +
-              Math.ceil(cards.length / perPage),
+            fit(
+              (design.footer || "Maktab") +
+                " · " +
+                (start / perPage + 1) +
+                " / " +
+                Math.ceil(cards.length / perPage),
+              535,
+              7,
+            ),
             30,
             24,
             7,
