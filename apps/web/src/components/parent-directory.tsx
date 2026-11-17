@@ -1,48 +1,794 @@
-'use client';
-import {RevealPhone} from './security-users';
-import {useEffect,useState} from 'react';
-import Link from 'next/link';
-import {MoreHorizontal,Pencil,ChevronLeft,ChevronRight,X,LogOut} from 'lucide-react';
-import {api} from '@/lib/api';
-import {ParentCredentials} from './parent-credentials';
-import {auditDate} from '@/lib/dates';
-import {staffDownload} from '@/lib/staff-directory';
-import {Dialog} from './student-controls';
-import {ParentForm,ParentChildForm,ParentMergeDialog,ParentMessageDialog,ParentLinkEditor} from './parent-forms';
-import {ParentRow,ParentLimited,ParentMeta,ParentFilters,ParentResult,parentName,parentRelation,parentChildStatus,parentCabinet,parentPost,displayPhone,displayMoney} from '@/lib/parents';
-import s from './parents.module.css';
-const errorText=(e:unknown)=>e instanceof Error?e.message:'Amal bajarilmadi.';
-export function ParentDirectoryLink(){const [allowed,setAllowed]=useState(false);useEffect(()=>{const c=new AbortController();api('/parents/meta',{signal:c.signal}).then(()=>setAllowed(true)).catch(()=>{});return()=>c.abort()},[]);return allowed?<Link href="/dashboard/parents">Ota-onalar</Link>:null;}
-export function ParentWorkspace({name}:{name:string}){return <div className="journal-personal"><header className="topbar"><strong>MaktabCRM</strong><span>{name}</span><Link href="/dashboard">Kabinet</Link><button aria-label="Tizimdan chiqish" onClick={()=>void api('/auth/logout',parentPost({})).then(()=>window.location.assign('/login'))}><LogOut size={18}/></button></header><main><ParentDirectory/></main></div>;}
-export function ParentDirectory(){
- const [meta,setMeta]=useState<ParentMeta|null>(null),[result,setResult]=useState<ParentResult|null>(null),[filter,setFilter]=useState<ParentFilters>({q:'',status:'ALL',cabinet:'ALL',children:'ALL',quick:'ALL'}),[page,setPage]=useState(1),[revision,setRevision]=useState(0),[selected,setSelected]=useState<string[]>([]),[profile,setProfile]=useState<string|null>(null),[credentials,setCredentials]=useState(false),[creating,setCreating]=useState(false),[merging,setMerging]=useState(false),[message,setMessage]=useState<string[]|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
- useEffect(()=>{const c=new AbortController();api<ParentMeta>('/parents/meta',{signal:c.signal}).then(m=>{setMeta(m);const id=new URLSearchParams(window.location.search).get('id');if(id&&/^[a-f0-9-]{36}$/i.test(id))setProfile(id);}).catch(e=>{if(!c.signal.aborted)setError(errorText(e))});return()=>c.abort()},[]);
- useEffect(()=>{if(!meta||profile)return;const c=new AbortController();setResult(null);const timer=setTimeout(()=>api<ParentResult>('/parents/search',{...parentPost({...filter,page,limit:25}),signal:c.signal}).then(d=>{if(!c.signal.aborted){setResult(d);setError('')}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e))}),250);return()=>{c.abort();clearTimeout(timer)}},[meta,filter,page,revision,profile]);
- function refresh(){setRevision(n=>n+1);setSelected([]);}
- function change(next:Partial<ParentFilters>){setFilter(f=>({...f,...next}));setResult(null);setPage(1);setSelected([]);}
- function open(id:string|null,notice=''){setNotice(notice);setProfile(id);setSelected([]);const url=new URL(window.location.href);id?url.searchParams.set('id',id):url.searchParams.delete('id');window.history.replaceState(null,'',url.pathname+url.search);}
- async function exportRows(ids=selected){setBusy(true);setError('');try{await staffDownload('/parents/export','ota-onalar.xlsx',{...filter,ids});}catch(e){setError(errorText(e));}finally{setBusy(false)}}
+"use client";
+import { RevealPhone } from "./security-users";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  MoreHorizontal,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  LogOut,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import {
+  ParentCredentials,
+  ParentAccountsPanel,
+  ParentAccountStats,
+  useParentAccountList,
+} from "./parent-credentials";
+import {
+  ParentAccountDialog,
+  ParentCardsDialog,
+} from "./parent-account-dialogs";
+import { ParentAccountAction, ParentCardsChoice } from "@/lib/parent-accounts";
+import h from "./staff-hub.module.css";
+import c from "./parent-credentials.module.css";
+import { auditDate } from "@/lib/dates";
+import { staffDownload } from "@/lib/staff-directory";
+import { Dialog } from "./student-controls";
+import {
+  ParentForm,
+  ParentChildForm,
+  ParentMergeDialog,
+  ParentMessageDialog,
+  ParentLinkEditor,
+} from "./parent-forms";
+import {
+  ParentRow,
+  ParentLimited,
+  ParentMeta,
+  ParentFilters,
+  ParentResult,
+  parentName,
+  parentRelation,
+  parentChildStatus,
+  parentCabinet,
+  parentPost,
+  displayPhone,
+  displayMoney,
+} from "@/lib/parents";
+import s from "./parents.module.css";
+const errorText = (e: unknown) =>
+  e instanceof Error ? e.message : "Amal bajarilmadi.";
+export function ParentDirectoryLink() {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    api("/parents/meta", { signal: c.signal })
+      .then(() => setAllowed(true))
+      .catch(() => {});
+    return () => c.abort();
+  }, []);
+  return allowed ? <Link href="/dashboard/parents">Ota-onalar</Link> : null;
+}
+export function ParentWorkspace({ name }: { name: string }) {
+  return (
+    <div className="journal-personal">
+      <header className="topbar">
+        <strong>MaktabCRM</strong>
+        <span>{name}</span>
+        <Link href="/dashboard">Kabinet</Link>
+        <button
+          aria-label="Tizimdan chiqish"
+          onClick={() =>
+            void api("/auth/logout", parentPost({})).then(() =>
+              window.location.assign("/login"),
+            )
+          }
+        >
+          <LogOut size={18} />
+        </button>
+      </header>
+      <main>
+        <ParentDirectory />
+      </main>
+    </div>
+  );
+}
+export function ParentDirectory() {
+  const [meta, setMeta] = useState<ParentMeta | null>(null),
+    [result, setResult] = useState<ParentResult | null>(null),
+    [filter, setFilter] = useState<ParentFilters>({
+      q: "",
+      status: "ALL",
+      cabinet: "ALL",
+      children: "ALL",
+      quick: "ALL",
+    }),
+    [page, setPage] = useState(1),
+    [revision, setRevision] = useState(0),
+    [selected, setSelected] = useState<string[]>([]),
+    [profile, setProfile] = useState<string | null>(null),
+    [tab, setTab] = useState<"list" | "accounts">("list"),
+    [accountAction, setAccountAction] = useState<ParentAccountAction | null>(
+      null,
+    ),
+    [cards, setCards] = useState<ParentCardsChoice | null>(null),
+    [creating, setCreating] = useState(false),
+    [merging, setMerging] = useState(false),
+    [message, setMessage] = useState<string[] | null>(null),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    api<ParentMeta>("/parents/meta", { signal: c.signal })
+      .then((m) => {
+        setMeta(m);
+        const id = new URLSearchParams(window.location.search).get("id");
+        if (id && /^[a-f0-9-]{36}$/i.test(id)) setProfile(id);
+        if (
+          new URLSearchParams(window.location.search).get("tab") === "accounts"
+        )
+          setTab("accounts");
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(errorText(e));
+      });
+    return () => c.abort();
+  }, []);
+  useEffect(() => {
+    if (!meta || profile) return;
+    const c = new AbortController();
+    setResult(null);
+    const timer = setTimeout(
+      () =>
+        api<ParentResult>("/parents/search", {
+          ...parentPost({ ...filter, page, limit: 25 }),
+          signal: c.signal,
+        })
+          .then((d) => {
+            if (!c.signal.aborted) {
+              setResult(d);
+              setError("");
+            }
+          })
+          .catch((e) => {
+            if (!c.signal.aborted) setError(errorText(e));
+          }),
+      250,
+    );
+    return () => {
+      c.abort();
+      clearTimeout(timer);
+    };
+  }, [meta, filter, page, revision, profile]);
+  const accounts = useParentAccountList(!!meta?.access.manage, revision);
+  function changeTab(next: "list" | "accounts") {
+    setTab(next);
+    setSelected([]);
+    const url = new URL(window.location.href);
+    next === "accounts"
+      ? url.searchParams.set("tab", "accounts")
+      : url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+  function refresh() {
+    setRevision((n) => n + 1);
+    setSelected([]);
+  }
+  function change(next: Partial<ParentFilters>) {
+    setFilter((f) => ({ ...f, ...next }));
+    setResult(null);
+    setPage(1);
+    setSelected([]);
+  }
+  function open(id: string | null, notice = "") {
+    setNotice(notice);
+    setProfile(id);
+    setSelected([]);
+    const url = new URL(window.location.href);
+    id ? url.searchParams.set("id", id) : url.searchParams.delete("id");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+  async function exportRows(ids = selected) {
+    setBusy(true);
+    setError("");
+    try {
+      await staffDownload("/parents/export", "ota-onalar.xlsx", {
+        ...filter,
+        ids,
+      });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
- if(!meta)return <div className={s.workspace}>{error?<p role="alert" className={s.error}>{error}</p>:<p>Ota-onalar yuklanmoqda…</p>}</div>;
- if(credentials&&meta.access.manage)return <ParentCredentials ids={selected} back={()=>{setCredentials(false);refresh()}}/>;
- if(profile)return <ParentProfile key={profile} id={profile} meta={meta} initialNotice={notice} back={()=>{open(null);refresh()}}/>;
- const stats=result?.stats,a=meta.access,rows=result?.items??[];
- return <div className={s.workspace}><header className={s.heading}><div><p className={s.breadcrumb}>O‘quvchilar › Ota-onalar</p><h1>Ota-onalar</h1><p>Ota-ona va vasiylar bazasi · bir ota-ona bir nechta farzandga biriktiriladi</p></div><div className={s.actions}><button className={s.secondary} disabled={busy||!result} onClick={()=>void exportRows()}>Eksport</button>{a.manage&&<button className={s.secondary} onClick={()=>setCredentials(true)}>Login-parollar</button>}{a.manage&&<button className={s.primary} onClick={()=>setCreating(true)}>+ Yangi ota-ona</button>}</div></header>
- {error&&<p role="alert" className={s.error}>{error}</p>}{notice&&<p role="status" className={s.success}>{notice}</p>}
- {a.manage&&<div className={s.stats}>{[['active','Faol farzandi bor ota-onalar'],['multiple','Bir nechta farzandli'],['never','Kabinetga hali kirmagan'],['duplicates','Takrorlanishi mumkin']].map(([key,label])=><article className={`${s.card} ${key==='never'?s.warningCard:''}`} key={key}><span>{label}</span><div><strong>{stats?.[key as keyof typeof stats]??'—'}</strong>{key==='duplicates'&&<button className={s.textButton} onClick={()=>setMerging(true)}>Birlashtirish →</button>}</div></article>)}</div>}
- <section className={`${s.card} ${s.list}`} aria-busy={!result}><div className={s.filters}><input aria-label="Ota-onalardan qidirish" placeholder={a.manage?"Ism, telefon, kod yoki farzand ismi bo‘yicha qidirish…":a.contactOnly?"Ota-ona ismi yoki telefoni bo‘yicha qidirish…":"Ota-ona ismi yoki kodi bo‘yicha qidirish…"} maxLength={100} value={filter.q} onChange={e=>change({q:e.target.value})}/>{(a.manage||a.contactOnly)&&<select aria-label="Sinf" value={filter.classId??''} onChange={e=>change({classId:e.target.value||undefined})}><option value="">Sinf</option>{meta.classes.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select>}{a.manage&&<><select aria-label="Kabinet" value={filter.cabinet} onChange={e=>change({cabinet:e.target.value})}><option value="ALL">Kabinet</option><option value="ACTIVE">Faol</option><option value="NEVER">Kirmagan</option><option value="BLOCKED">Bloklangan</option></select><select aria-label="Farzandlar soni" value={filter.children} onChange={e=>change({children:e.target.value})}><option value="ALL">Farzandlar soni</option><option value="ONE">1 farzand</option><option value="MULTIPLE">Bir nechta</option><option value="NONE">Faol farzandi yo‘q</option></select><select aria-label="Holat" value={filter.status} onChange={e=>change({status:e.target.value})}><option value="ALL">Holat</option><option value="ACTIVE">Faol</option><option value="INACTIVE">Faol emas</option></select></>}</div>
- {a.manage&&<div className={s.quick}>{[['ALL','Hammasi',stats?.total],['NEVER','Kabinetga kirmagan',stats?.never],['MULTIPLE','Bir nechta farzandli',stats?.multiple],['BLOCKED','Bloklangan',stats?.blocked]].map(([value,label,count])=><button key={value} aria-pressed={filter.quick===value} onClick={()=>change({quick:String(value)})}>{label} {count??'—'}</button>)}</div>}
- {selected.length>0&&<div className={s.selection}><strong>{selected.length} ta ota-ona tanlandi</strong><div>{a.manage&&<><button onClick={()=>setMessage(selected)}>Xabar yuborish</button></>}<button disabled={busy} onClick={()=>void exportRows()}>Eksport</button></div></div>}
- <div className={s.tableScroll}><table className={s.table}><thead><tr><th><input type="checkbox" aria-label="Sahifadagi ota-onalarni tanlash" disabled={!rows.length} checked={!!rows.length&&selected.length===rows.length} onChange={e=>setSelected(e.target.checked?rows.map(p=>p.id):[])}/></th>{a.contactOnly?<><th>Ota-ona / vasiy</th><th>Telefon</th></>:!a.manage?<><th>Kod</th><th>Ota-ona / vasiy</th><th>Joriy qarz</th><th>Keyingi to‘lov</th></>:<><th>Kod</th><th>Ota-ona / vasiy</th><th>Telefon</th><th>Farzandlari</th><th>Kabinet</th><th>Holat</th><th/></>}</tr></thead><tbody>{rows.map(p=>{
- if(!a.manage){const g=p as ParentLimited;return <tr key={p.id}><td><input aria-label={g.name+'ni tanlash'} type="checkbox" checked={selected.includes(p.id)} onChange={e=>setSelected(v=>e.target.checked?[...v,p.id]:v.filter(id=>id!==p.id))}/></td>{a.contactOnly?<><td>{g.name}</td><td>{a.reveal?<RevealPhone id={g.id} masked={displayPhone(g.phone??'')}/>:displayPhone(g.phone??'')}</td></>:<><td className={s.code}>{g.guardianNo}</td><td><button className={s.rowName} onClick={()=>open(p.id)}>{g.name}</button></td><td>{displayMoney(g.finance?.debt??'0')}</td><td>{g.finance?.nextPayment?.date??'Mavjud emas'}</td></>}</tr>;}
- const g=p as ParentRow;return <tr key={g.id} className={!g.active?s.inactive:''}><td><input type="checkbox" aria-label={g.guardianNo+'ni tanlash'} checked={selected.includes(g.id)} onChange={e=>setSelected(v=>e.target.checked?[...v,g.id]:v.filter(id=>id!==g.id))}/></td><td className={s.code}>{g.guardianNo}</td><td><button className={s.rowName} onClick={()=>open(g.id)}><strong>{g.lastName} {g.firstName}</strong><span>{g.middleName||'Mavjud emas'}</span></button></td><td className={s.phone}>{displayPhone(g.phone)||'Mavjud emas'}</td><td><div className={s.childChips}>{g.children.map(c=><span className={!c.current?s.formerChild:''} key={c.id}><strong>{c.lastName} {c.firstName}</strong><small>{c.class?.code} · {parentRelation[c.relationship]}{c.status==='PROBATION'?' · sinovda':''}{!c.current?' · '+parentChildStatus(c).toLocaleLowerCase('uz'):''}</small></span>)}{(g.childrenMore??0)>0&&<button className={s.textButton} onClick={()=>open(g.id)}>+ yana {g.childrenMore} farzand →</button>}{!g.children.length&&<span className={s.muted}>Mavjud emas</span>}</div></td><td><span className={`${s.badge} ${g.cabinet==='ACTIVE'?s.green:g.cabinet==='NEVER'?s.yellow:s.red}`}>{parentCabinet[g.cabinet]}</span></td><td><span className={`${s.badge} ${g.active?s.green:s.gray}`}>{g.active?'Faol':'Faol emas'}</span></td><td><details className={s.menu}><summary aria-label={g.guardianNo+' amallari'}><MoreHorizontal size={18}/></summary><div><button onClick={()=>open(g.id)}>Profilni ochish</button><button onClick={()=>setMessage([g.id])}>Xabar yuborish</button><button onClick={()=>void exportRows([g.id])}>Eksport</button>{g.duplicate&&<button onClick={()=>setMerging(true)}>Birlashtirish</button>}</div></details></td></tr>;
- })}</tbody></table></div>
- {!result?<p className={s.empty} role="status">Yuklanmoqda…</p>:!rows.length?<p className={s.empty}>Ota-ona topilmadi.</p>:null}
- <footer className={s.pagination}><span>{result?.total?((page-1)*25+1)+'–'+Math.min(page*25,result.total):'0'} / {result?.total??0} ota-ona · sahifada 25 ta</span><div><button aria-label="Oldingi sahifa" disabled={page<=1||!result} onClick={()=>{setPage(n=>n-1);setSelected([])}}><ChevronLeft size={17}/></button>{Array.from({length:Math.min(3,Math.ceil((result?.total??0)/25))},(_,i)=>Math.max(1,Math.min(page-1,Math.max(1,Math.ceil((result?.total??0)/25)-2)))+i).map(n=><button key={n} aria-current={page===n?'page':undefined} disabled={!result} onClick={()=>{setPage(n);setSelected([])}}>{n}</button>)}<button aria-label="Keyingi sahifa" disabled={!result?.hasNext} onClick={()=>{setPage(n=>n+1);setSelected([])}}><ChevronRight size={17}/></button></div><button disabled={!result?.hasNext} onClick={()=>{setPage(n=>n+1);setSelected([])}}>Keyingi 25 ta →</button></footer></section>
- <p className={s.note}>Ota-ona odatda o‘quvchi qo‘shilganda avtomatik yaratiladi (telefon bo‘yicha). Bu sahifada ma’lumotlarni tahrirlash, kabinetni boshqarish va xabar yuborish mumkin. Bu bo‘lim faqat ruxsati bor xodimlarga ochiladi.</p>
- {creating&&<ParentForm meta={meta} close={()=>setCreating(false)} saved={(id,notice)=>{setCreating(false);open(id,notice??'')}}/>}{merging&&<ParentMergeDialog close={()=>setMerging(false)} saved={id=>{setMerging(false);open(id)}}/>}{message&&<ParentMessageDialog ids={message} smsReady={meta.smsReady} close={()=>setMessage(null)} saved={()=>{setMessage(null);setNotice('Xabar tasdiqlandi. Yuborilish holati “Xabarlar” bo‘limida ko‘rinadi.')}}/>}
+  if (!meta)
+    return (
+      <div className={s.workspace}>
+        {error ? (
+          <p role="alert" className={s.error}>
+            {error}
+          </p>
+        ) : (
+          <p>Ota-onalar yuklanmoqda…</p>
+        )}
+      </div>
+    );
+  if (profile)
+    return (
+      <ParentProfile
+        key={profile}
+        id={profile}
+        meta={meta}
+        initialNotice={notice}
+        back={() => {
+          open(null);
+          refresh();
+        }}
+      />
+    );
+  const stats = result?.stats,
+    a = meta.access,
+    rows = result?.items ?? [];
+  return (
+    <div className={`${s.workspace} ${c.compact}`}>
+      <header className={s.heading}>
+        <div>
+          <p className={s.breadcrumb}>O‘quvchilar › Ota-onalar</p>
+          <h1>Ota-onalar</h1>
+          <p>
+            Ota-ona va vasiylar bazasi · bir ota-ona bir nechta farzandga
+            biriktiriladi
+          </p>
+        </div>
+        <div className={s.actions}>
+          <button
+            className={s.secondary}
+            disabled={busy || !result}
+            onClick={() => void exportRows()}
+          >
+            Eksport
+          </button>
+          {a.manage && (
+            <>
+              <button
+                className={s.secondary}
+                onClick={() => setCards({ ids: [] })}
+              >
+                Karta chop etish
+              </button>
+              <button
+                className={s.primary}
+                disabled={!accounts.rows?.some((r) => r.eligible)}
+                onClick={() => setAccountAction({ ids: [], mode: "ISSUE" })}
+              >
+                Login yaratish
+              </button>
+            </>
+          )}
+          {a.manage && (
+            <button className={s.primary} onClick={() => setCreating(true)}>
+              + Yangi ota-ona
+            </button>
+          )}
+        </div>
+      </header>
+      {error && (
+        <p role="alert" className={s.error}>
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className={s.success}>
+          {notice}
+        </p>
+      )}
+      {a.manage && <ParentAccountStats rows={accounts.rows} />}
+      <section
+        className={`${s.card} ${s.list}`}
+        aria-busy={tab === "list" && !result}
+      >
+        {a.manage && (
+          <div
+            className={`${h.root} ${h.tabs} ${c.tabs}`}
+            role="tablist"
+            aria-label="Ota-onalar bo‘limlari"
+          >
+            {(
+              [
+                ["list", "Ro‘yxat"],
+                ["accounts", "Hisoblar (login)"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                role="tab"
+                aria-selected={tab === value}
+                onClick={() => changeTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === "accounts" && a.manage ? (
+          <ParentAccountsPanel
+            {...accounts}
+            onAction={setAccountAction}
+            onCards={setCards}
+            onProfile={(id) => open(id)}
+          />
+        ) : (
+          <>
+            <div className={s.filters}>
+              <input
+                aria-label="Ota-onalardan qidirish"
+                placeholder={
+                  a.manage
+                    ? "Ism, telefon, kod yoki farzand ismi bo‘yicha qidirish…"
+                    : a.contactOnly
+                      ? "Ota-ona ismi yoki telefoni bo‘yicha qidirish…"
+                      : "Ota-ona ismi yoki kodi bo‘yicha qidirish…"
+                }
+                maxLength={100}
+                value={filter.q}
+                onChange={(e) => change({ q: e.target.value })}
+              />
+              {(a.manage || a.contactOnly) && (
+                <select
+                  aria-label="Sinf"
+                  value={filter.classId ?? ""}
+                  onChange={(e) =>
+                    change({ classId: e.target.value || undefined })
+                  }
+                >
+                  <option value="">Sinf</option>
+                  {meta.classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {a.manage && (
+                <>
+                  <select
+                    aria-label="Kabinet"
+                    value={filter.cabinet}
+                    onChange={(e) => change({ cabinet: e.target.value })}
+                  >
+                    <option value="ALL">Kabinet</option>
+                    <option value="ACTIVE">Faol</option>
+                    <option value="NEVER">Kirmagan</option>
+                    <option value="BLOCKED">Bloklangan</option>
+                  </select>
+                  <select
+                    aria-label="Farzandlar soni"
+                    value={filter.children}
+                    onChange={(e) => change({ children: e.target.value })}
+                  >
+                    <option value="ALL">Farzandlar soni</option>
+                    <option value="ONE">1 farzand</option>
+                    <option value="MULTIPLE">Bir nechta</option>
+                    <option value="NONE">Faol farzandi yo‘q</option>
+                  </select>
+                  <select
+                    aria-label="Holat"
+                    value={filter.status}
+                    onChange={(e) => change({ status: e.target.value })}
+                  >
+                    <option value="ALL">Holat</option>
+                    <option value="ACTIVE">Faol</option>
+                    <option value="INACTIVE">Faol emas</option>
+                  </select>
+                </>
+              )}
+            </div>
+            {a.manage && (
+              <div className={s.quick}>
+                {[
+                  ["ALL", "Hammasi", stats?.total],
+                  ["NEVER", "Kabinetga kirmagan", stats?.never],
+                  ["MULTIPLE", "Bir nechta farzandli", stats?.multiple],
+                  ["BLOCKED", "Bloklangan", stats?.blocked],
+                ].map(([value, label, count]) => (
+                  <button
+                    key={value}
+                    aria-pressed={filter.quick === value}
+                    onClick={() => change({ quick: String(value) })}
+                  >
+                    {label} {count ?? "—"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {selected.length > 0 && (
+              <div className={`${h.bulk} ${c.bulk}`}>
+                <strong>{selected.length} ta ota-ona tanlandi</strong>
+                <div className={h.row}>
+                  {a.manage && (
+                    <>
+                      <button
+                        onClick={() =>
+                          setAccountAction({ ids: selected, mode: "ISSUE" })
+                        }
+                      >
+                        Login yaratish
+                      </button>
+                      <button onClick={() => setCards({ ids: selected })}>
+                        Karta chop etish
+                      </button>
+                      <button onClick={() => setMessage(selected)}>
+                        Xabar yuborish
+                      </button>
+                    </>
+                  )}
+                  <button disabled={busy} onClick={() => void exportRows()}>
+                    Eksport
+                  </button>
+                  <button
+                    aria-label="Tanlovni tozalash"
+                    onClick={() => setSelected([])}
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className={s.tableScroll}>
+              <table className={s.table}>
+                <thead>
+                  <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Sahifadagi ota-onalarni tanlash"
+                        disabled={!rows.length}
+                        checked={
+                          !!rows.length && selected.length === rows.length
+                        }
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked ? rows.map((p) => p.id) : [],
+                          )
+                        }
+                      />
+                    </th>
+                    {a.contactOnly ? (
+                      <>
+                        <th>Ota-ona / vasiy</th>
+                        <th>Telefon</th>
+                      </>
+                    ) : !a.manage ? (
+                      <>
+                        <th>Kod</th>
+                        <th>Ota-ona / vasiy</th>
+                        <th>Joriy qarz</th>
+                        <th>Keyingi to‘lov</th>
+                      </>
+                    ) : (
+                      <>
+                        <th>Kod</th>
+                        <th>Ota-ona / vasiy</th>
+                        <th>Telefon</th>
+                        <th>Farzandlari</th>
+                        <th>Kabinet</th>
+                        <th>Holat</th>
+                        <th />
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((p) => {
+                    if (!a.manage) {
+                      const g = p as ParentLimited;
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <input
+                              aria-label={g.name + "ni tanlash"}
+                              type="checkbox"
+                              checked={selected.includes(p.id)}
+                              onChange={(e) =>
+                                setSelected((v) =>
+                                  e.target.checked
+                                    ? [...v, p.id]
+                                    : v.filter((id) => id !== p.id),
+                                )
+                              }
+                            />
+                          </td>
+                          {a.contactOnly ? (
+                            <>
+                              <td>{g.name}</td>
+                              <td>
+                                {a.reveal ? (
+                                  <RevealPhone
+                                    id={g.id}
+                                    masked={displayPhone(g.phone ?? "")}
+                                  />
+                                ) : (
+                                  displayPhone(g.phone ?? "")
+                                )}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className={s.code}>{g.guardianNo}</td>
+                              <td>
+                                <button
+                                  className={s.rowName}
+                                  onClick={() => open(p.id)}
+                                >
+                                  {g.name}
+                                </button>
+                              </td>
+                              <td>{displayMoney(g.finance?.debt ?? "0")}</td>
+                              <td>
+                                {g.finance?.nextPayment?.date ?? "Mavjud emas"}
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      );
+                    }
+                    const g = p as ParentRow;
+                    return (
+                      <tr key={g.id} className={!g.active ? s.inactive : ""}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={g.guardianNo + "ni tanlash"}
+                            checked={selected.includes(g.id)}
+                            onChange={(e) =>
+                              setSelected((v) =>
+                                e.target.checked
+                                  ? [...v, g.id]
+                                  : v.filter((id) => id !== g.id),
+                              )
+                            }
+                          />
+                        </td>
+                        <td className={s.code}>{g.guardianNo}</td>
+                        <td>
+                          <button
+                            className={s.rowName}
+                            onClick={() => open(g.id)}
+                          >
+                            <strong>
+                              {g.lastName} {g.firstName}
+                            </strong>
+                            <span>{g.middleName || "Mavjud emas"}</span>
+                          </button>
+                        </td>
+                        <td className={s.phone}>
+                          {displayPhone(g.phone) || "Mavjud emas"}
+                        </td>
+                        <td>
+                          <div className={s.childChips}>
+                            {g.children.map((c) => (
+                              <span
+                                className={!c.current ? s.formerChild : ""}
+                                key={c.id}
+                              >
+                                <strong>
+                                  {c.lastName} {c.firstName}
+                                </strong>
+                                <small>
+                                  {c.class?.code} ·{" "}
+                                  {parentRelation[c.relationship]}
+                                  {c.status === "PROBATION" ? " · sinovda" : ""}
+                                  {!c.current
+                                    ? " · " +
+                                      parentChildStatus(c).toLocaleLowerCase(
+                                        "uz",
+                                      )
+                                    : ""}
+                                </small>
+                              </span>
+                            ))}
+                            {(g.childrenMore ?? 0) > 0 && (
+                              <button
+                                className={s.textButton}
+                                onClick={() => open(g.id)}
+                              >
+                                + yana {g.childrenMore} farzand →
+                              </button>
+                            )}
+                            {!g.children.length && (
+                              <span className={s.muted}>Mavjud emas</span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            className={`${s.badge} ${g.cabinet === "ACTIVE" ? s.green : g.cabinet === "NEVER" ? s.yellow : s.red}`}
+                          >
+                            {parentCabinet[g.cabinet]}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`${s.badge} ${g.active ? s.green : s.gray}`}
+                          >
+                            {g.active ? "Faol" : "Faol emas"}
+                          </span>
+                        </td>
+                        <td>
+                          <details className={s.menu}>
+                            <summary aria-label={g.guardianNo + " amallari"}>
+                              <MoreHorizontal size={18} />
+                            </summary>
+                            <div>
+                              <button onClick={() => open(g.id)}>
+                                Profilni ochish
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setAccountAction({
+                                    ids: [g.id],
+                                    mode: "ISSUE",
+                                  })
+                                }
+                              >
+                                Login yaratish
+                              </button>
+                              <button
+                                onClick={() => {
+                                  changeTab("accounts");
+                                }}
+                              >
+                                Hisoblar (login)
+                              </button>
+                              <button onClick={() => setMessage([g.id])}>
+                                Xabar yuborish
+                              </button>
+                              <button onClick={() => void exportRows([g.id])}>
+                                Eksport
+                              </button>
+                              {g.duplicate && (
+                                <button onClick={() => setMerging(true)}>
+                                  Birlashtirish
+                                </button>
+                              )}
+                            </div>
+                          </details>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {!result ? (
+              <p className={s.empty} role="status">
+                Yuklanmoqda…
+              </p>
+            ) : !rows.length ? (
+              <p className={s.empty}>Ota-ona topilmadi.</p>
+            ) : null}
+            <footer className={s.pagination}>
+              <span>
+                {result?.total
+                  ? (page - 1) * 25 +
+                    1 +
+                    "–" +
+                    Math.min(page * 25, result.total)
+                  : "0"}{" "}
+                / {result?.total ?? 0} ota-ona · sahifada 25 ta
+              </span>
+              <div>
+                <button
+                  aria-label="Oldingi sahifa"
+                  disabled={page <= 1 || !result}
+                  onClick={() => {
+                    setPage((n) => n - 1);
+                    setSelected([]);
+                  }}
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                {Array.from(
+                  { length: Math.min(3, Math.ceil((result?.total ?? 0) / 25)) },
+                  (_, i) =>
+                    Math.max(
+                      1,
+                      Math.min(
+                        page - 1,
+                        Math.max(1, Math.ceil((result?.total ?? 0) / 25) - 2),
+                      ),
+                    ) + i,
+                ).map((n) => (
+                  <button
+                    key={n}
+                    aria-current={page === n ? "page" : undefined}
+                    disabled={!result}
+                    onClick={() => {
+                      setPage(n);
+                      setSelected([]);
+                    }}
+                  >
+                    {n}
+                  </button>
+                ))}
+                <button
+                  aria-label="Keyingi sahifa"
+                  disabled={!result?.hasNext}
+                  onClick={() => {
+                    setPage((n) => n + 1);
+                    setSelected([]);
+                  }}
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+              <button
+                disabled={!result?.hasNext}
+                onClick={() => {
+                  setPage((n) => n + 1);
+                  setSelected([]);
+                }}
+              >
+                Keyingi 25 ta →
+              </button>
+            </footer>
+          </>
+        )}
+      </section>
+      <p className={s.note}>
+        Ota-ona odatda o‘quvchi qo‘shilganda avtomatik yaratiladi (telefon
+        bo‘yicha). Bu sahifada ma’lumotlarni tahrirlash, kabinetni boshqarish va
+        xabar yuborish mumkin. Bu bo‘lim faqat ruxsati bor xodimlarga ochiladi.
+      </p>
+      {creating && (
+        <ParentForm
+          meta={meta}
+          close={() => setCreating(false)}
+          saved={(id, notice) => {
+            setCreating(false);
+            open(id, notice ?? "");
+          }}
+        />
+      )}
+      {merging && (
+        <ParentMergeDialog
+          close={() => setMerging(false)}
+          saved={(id) => {
+            setMerging(false);
+            open(id);
+          }}
+        />
+      )}
+      {message && (
+        <ParentMessageDialog
+          ids={message}
+          smsReady={meta.smsReady}
+          close={() => setMessage(null)}
+          saved={() => {
+            setMessage(null);
+            setNotice(
+              "Xabar tasdiqlandi. Yuborilish holati “Xabarlar” bo‘limida ko‘rinadi.",
+            );
+          }}
+        />
+      )}
 
- </div>;
+      {accountAction && (
+        <ParentAccountDialog
+          action={accountAction}
+          onClose={() => {
+            setAccountAction(null);
+            refresh();
+          }}
+          onDone={(d) => {
+            setAccountAction(null);
+            refresh();
+            changeTab("accounts");
+            setCards(d);
+          }}
+        />
+      )}
+      {cards && (
+        <ParentCardsDialog choice={cards} onClose={() => setCards(null)} />
+      )}
+    </div>
+  );
 }
 function ParentProfile({id,meta,back,initialNotice}:{id:string;meta:ParentMeta;back:()=>void;initialNotice?:string}){
  const [credentials,setCredentials]=useState(false),[p,setParent]=useState<ParentRow|ParentLimited|null>(null),[rev,setRev]=useState(0),[error,setError]=useState(''),[notice,setNotice]=useState(initialNotice??''),[editing,setEditing]=useState(false),[attach,setAttach]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(false),[action,setAction]=useState<'BLOCK'|'UNBLOCK'|'DELETE'|null>(null),[linkEdit,setLinkEdit]=useState<ParentRow['children'][number]|null>(null),[unlink,setUnlink]=useState<ParentRow['children'][number]|null>(null),[reason,setReason]=useState('');

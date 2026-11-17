@@ -4273,6 +4273,12 @@ describe("parent credential cards: bulk setup, private delivery and recovery", (
     const preview = await f.a.send("/parent-access/preview", "POST", {});
     expect(preview.status, JSON.stringify(preview.data)).toBe(201);
     expect(preview.data.items.filter((g: any) => g.eligible)).toHaveLength(2);
+    expect(
+      preview.data.items.every(
+        (g: any) =>
+          g.accountState === "NONE" && g.login === null && !g.resetAllowed,
+      ),
+    ).toBe(true);
     const b = issueBody(f.guardians),
       r = await f.a.send("/parent-access/issue", "POST", b);
     expect(r.status, JSON.stringify(r.data)).toBe(201);
@@ -4283,6 +4289,18 @@ describe("parent credential cards: bulk setup, private delivery and recovery", (
       "skipped",
     ]);
     const data = await payload(r.data.packageId);
+    const accounts = (await f.a.send("/parent-access/preview", "POST", {})).data
+      .items;
+    expect(
+      accounts.every(
+        (g: any) =>
+          g.accountState === "PENDING" &&
+          g.resetAllowed &&
+          data.some((c: any) => c.guardianId === g.id && c.login === g.login),
+      ),
+    ).toBe(true);
+    for (const card of data)
+      expect(JSON.stringify(accounts)).not.toContain(card.password);
     expect(new Set(data.map((c: any) => c.password)).size).toBe(2);
     for (const c of data) {
       expect(c.login).toMatch(/^par\d+/);
@@ -4364,6 +4382,10 @@ describe("parent credential cards: bulk setup, private delivery and recovery", (
       f.students.map((s: any) => s.id),
     );
     expect((await cards(f.a, [r.data.packageId])).status).toBe(409);
+    expect(
+      (await f.a.send("/parent-access/preview", "POST", {})).data.items[0]
+        .accountState,
+    ).toBe("ACTIVE");
     const g = await fixtures.guardian.findUnique({
         where: { id: f.guardians[0].id },
       }),

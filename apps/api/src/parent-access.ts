@@ -185,6 +185,21 @@ export class ParentAccessService {
             guardianNo: g.guardianNo,
             version: g.version,
             hasAccount: !!g.user,
+            login: g.user?.role === "PARENT" ? g.user.login : null,
+            accountState:
+              g.cabinetBlocked ||
+              !g.active ||
+              (g.user &&
+                (!g.user.active ||
+                  g.user.role !== "PARENT" ||
+                  !g.students.some((l) => l.cabinetAccess)))
+                ? "BLOCKED"
+                : !g.user || !this.state(g, used)
+                  ? "NONE"
+                  : g.user.mustChangePassword
+                    ? "PENDING"
+                    : "ACTIVE",
+            resetAllowed: !this.state(g, used, "RESET"),
             eligible: !this.state(g, used),
             reason: this.state(g, used),
             children: g.students.length,
