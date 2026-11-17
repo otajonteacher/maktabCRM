@@ -39,11 +39,13 @@ export function TeacherCard({
 }
 export function TeacherStats({
   items,
+  compact = false,
 }: {
+  compact?: boolean;
   items: { label: string; value: ReactNode; note?: string; tone?: string }[];
 }) {
   return (
-    <div className={s.stats}>
+    <div className={s.stats + (compact ? " " + s.compactStats : "")}>
       {items.map((x) => (
         <div className={s.stat} key={x.label}>
           <p>{x.label}</p>

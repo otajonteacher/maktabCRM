@@ -1052,3 +1052,10 @@
   color: var(--teacher-active-ink);
   font-weight: 650;
 }
+
+.homeBadge {background:#ffa000;color:#15213c;font-size:9px;padding:1px 5px;border-radius:6px;line-height:1.2;margin-left:auto;}
+
+.compactStats {margin:0;}
+.compactStats .stat {padding:12px 14px;min-height:80px;}
+.compactStats .stat strong {font-size:21px;}
+.homeNavItem {min-height:33px;padding-top:5px;padding-bottom:5px;}

@@ -45,7 +45,11 @@ import { TeacherMessages, TeacherAnnouncements } from "./teacher-bulletin";
 import { TeacherProfilePage } from "./teacher-profile";
 import type { ReportSection } from "@/lib/reports";
 import s from "./teacher.module.css";
+import { HomeroomWorkspace } from "./homeroom-workspace";
+import { HomeroomMeta, homeSections, homeLink } from "@/lib/homeroom";
+import p from "./teacher-pages.module.css";
 type Entry = {
+  badge?: number;
   label: string;
   href: string;
   icon: typeof Home;
@@ -142,6 +146,7 @@ const groups: { label: string; items: Entry[] }[] = [
   },
 ];
 function active(href: string, path: string) {
+  if (href.startsWith("/dashboard/homeroom/")) href = href.split("?")[0];
   return href === "/dashboard"
     ? path === href
     : path === href || path.startsWith(href + "/");
@@ -181,10 +186,18 @@ function NavGroup({
           prefetch={false}
           onClick={close}
           aria-current={selected ? "page" : undefined}
-          className={s.navItem + " " + (selected ? s.active : "")}
+          className={
+            s.navItem +
+            " " +
+            (entry.href.startsWith("/dashboard/homeroom/")
+              ? s.homeNavItem + " "
+              : "") +
+            (selected ? s.active : "")
+          }
         >
           <Icon size={15} />
           <span>{entry.label}</span>
+          {!!entry.badge && <b className={s.homeBadge}>{entry.badge}</b>}
         </Link>
       )}
       {entry.children && open && (
@@ -236,7 +249,64 @@ export function TeacherWorkspace({
     [brand, setBrand] = useState<SchoolBrand | null>(null),
     [open, setOpen] = useState(false),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [homeroom, setHomeroom] = useState<HomeroomMeta | null>(null),
+    [homeroomError, setHomeroomError] = useState(""),
+    [homeTab, setHomeTab] = useState("lessons");
+  useEffect(() => {
+    const c = new AbortController();
+    const refresh = () =>
+      api<HomeroomMeta>("/homeroom/meta", { signal: c.signal })
+        .then((d) => {
+          if (!c.signal.aborted) {
+            setHomeroom(d);
+            setHomeroomError("");
+          }
+        })
+        .catch((e) => {
+          if (!c.signal.aborted) {
+            setHomeroom(null);
+            setHomeroomError(e.message);
+          }
+        });
+    refresh();
+    window.addEventListener("homeroom-updated", refresh);
+    return () => {
+      c.abort();
+      window.removeEventListener("homeroom-updated", refresh);
+    };
+  }, []);
+  const homeClass =
+    homeroom?.classes.find((c) => c.id === searchParams.get("classId")) ||
+    homeroom?.classes[0];
+  const menuGroups = homeClass
+    ? [
+        groups[0],
+        {
+          label: "Mening sinfim · " + homeClass.code,
+          items: homeSections.map(([key, label], i) => ({
+            label,
+            href: homeLink(key, homeClass.id),
+            icon: [
+              Home,
+              School,
+              CircleCheck,
+              ChartNoAxesCombined,
+              Award,
+              MessageCircle,
+              FileText,
+            ][i],
+            badge:
+              key === "discipline"
+                ? homeClass.pending
+                : key === "tasks"
+                  ? homeClass.tasks
+                  : 0,
+          })),
+        },
+        ...groups.slice(1),
+      ]
+    : groups;
   useEffect(() => {
     const c = new AbortController();
     api<TeacherProfile>("/teacher/profile", { signal: c.signal })
@@ -319,7 +389,7 @@ export function TeacherWorkspace({
       )
     : null;
   const title =
-    groups
+    menuGroups
       .flatMap((g) => g.items)
       .find(
         (e) => e.children?.some((c) => c.href === path) || active(e.href, path),
@@ -327,7 +397,61 @@ export function TeacherWorkspace({
   let content: ReactNode;
   if (page === "home")
     content = (
-      <TeacherHome name={profile?.firstName || name} profile={profile} />
+      <>
+        {homeClass && (
+          <div className={p.page}>
+            <div className={p.tabs}>
+              <button
+                aria-current={homeTab === "lessons" ? "page" : undefined}
+                onClick={() => setHomeTab("lessons")}
+              >
+                Mening darslarim
+              </button>
+              <button
+                aria-current={homeTab === "class" ? "page" : undefined}
+                onClick={() => setHomeTab("class")}
+              >
+                Sinf davomati · {homeClass.code}
+              </button>
+            </div>
+          </div>
+        )}
+        {homeClass && homeTab === "class" ? (
+          <HomeroomWorkspace
+            key={homeClass.id}
+            section="home"
+            meta={homeroom!}
+            name={profile?.firstName || name}
+          />
+        ) : (
+          <TeacherHome name={profile?.firstName || name} profile={profile} />
+        )}
+      </>
+    );
+  else if (page === "homeroom")
+    content = homeroom ? (
+      <HomeroomWorkspace
+        section={communityView}
+        meta={homeroom}
+        name={profile ? [profile.lastName, profile.firstName].join(" ") : name}
+      />
+    ) : (
+      <div className={p.page}>
+        <p
+          role={homeroomError ? "alert" : undefined}
+          className={homeroomError ? p.error : p.notice}
+        >
+          {homeroomError || "Sinf rahbarligi vakolati tekshirilmoqda…"}
+        </p>
+        {homeroomError && (
+          <button
+            className={p.button}
+            onClick={() => window.dispatchEvent(new Event("homeroom-updated"))}
+          >
+            Qayta yuklash
+          </button>
+        )}
+      </div>
     );
   else if (page === "schedule")
     content =
@@ -426,7 +550,7 @@ export function TeacherWorkspace({
           </button>
         </div>
         <nav>
-          {groups.map((group) => (
+          {menuGroups.map((group) => (
             <section key={group.label}>
               <h2>{group.label}</h2>
               {group.items.map((entry) => (
@@ -452,7 +576,9 @@ export function TeacherWorkspace({
             <strong>
               {profile ? [profile.lastName, profile.firstName].join(" ") : name}
             </strong>
-            <small>O‘qituvchi</small>
+            <small>
+              {homeClass ? homeClass.code + " sinf rahbari" : "O‘qituvchi"}
+            </small>
           </div>
           <button
             aria-label="Tizimdan chiqish"
