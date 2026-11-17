@@ -170,7 +170,8 @@ export class TimetableService {
   return this.publicBoard(await this.context(tx,r,b));
  },true)}
  export(r:AuthRequest,b:D.TimetablePeriod){return this.run(r,async tx=>{const c=await this.context(tx,r,b),board=this.publicBoard(c),cells=[['Kun','Dars','Fan','Sinflar','Guruh','O‘qituvchi','Xona','Holat']];for(const e of board.entries){const s=c.sources.find(s=>s.id===e.sourceId);if(!s)continue;for(const m of s.members)cells.push([String(e.weekday),String(e.ordinal),s.subject.name,s.classIds.map(id=>c.classes.find(x=>x.id===id)?.code??'').join(', '),s.mode==='WHOLE_CLASS'?'Butun sinf':m.name??String(s.members.indexOf(m)+1)+'-guruh',m.teacher,c.rooms.find(x=>x.id===e.rooms.find(r=>r.memberId===m.id)?.roomId)?.code??'—',board.status==='PUBLISHED'?'Nashr etilgan':'Qoralama']);}await this.record(tx,r,'TIMETABLE_EXPORTED',c.year.id,{rows:cells.length-1,periodKey:c.periodKey});return zipParts(workbookParts([{name:'Dars jadvali',xml:worksheet(cells,[10,10,26,24,28,28,16,20],8*1024*1024)}]))})}
- async mine(r:AuthRequest,b:D.TimetableMine){return this.journal.transaction(r,async tx=>{
+ async mine(r:AuthRequest,b:D.TimetableMine){return this.journal.transaction(r,tx=>this.mineIn(tx,r,b),true)}
+ async mineIn(tx:Prisma.TransactionClient,r:AuthRequest,b:D.TimetableMine){
   const day=dateOnly(b.date),end=nextDate(day),sid=r.actor.schoolId;let classIds:string[]=[],teacherId:string|null=null,studentIds:string[]=[];
   if(r.actor.role==='TEACHER'){const t=await tx.staffProfile.findFirst({where:{schoolId:sid,userId:r.actor.id,active:true,kind:'TEACHER',employmentStatus:{in:['ACTIVE','PROBATION']},startDate:{lte:day},OR:[{endDate:null},{endDate:{gte:day}}]},select:{id:true}});if(!t)throw new ForbiddenException();teacherId=t.id;}
   else if(r.actor.role==='PARENT'||r.actor.role==='STUDENT'){
@@ -183,7 +184,7 @@ export class TimetableService {
    const occurrences=await effectiveDay(tx,sid,date,false,true);for(const l of occurrences){if(teacherId?l.teacherId!==teacherId:l.source.groupId?!allowedGroups.includes(l.source.groupId):!l.classes.some(c=>allowedClasses.includes(c.id)))continue;items.push({id:l.source.id+':'+date,sourceId:l.source.id,date,subject:l.subject,teacher:l.teacher,room:l.room,slot:{weekday:n+1,ordinal:l.ordinal,startMinute:l.startMinute,endMinute:l.endMinute},mode:l.source.group?.scheme.mode??'WHOLE_CLASS',group:l.source.group?.name??null,classes:l.classes.filter(c=>teacherId||allowedClasses.includes(c.id)).map(c=>({id:c.id,code:c.code})),substitution:!!l.substitutionId,cancelled:l.cancelled})}
   }
   return {date:b.date,weekDays:items.some(l=>l.slot.weekday===6)?6:5,items,manage:false};
- },true)}
+ }
 }
 @Injectable()
 export class TimetableManagementGuard implements CanActivate {

@@ -1217,8 +1217,51 @@ export class AttendanceService {
       throw new NotFoundException();
     return { a, cl };
   }
-  async monthData(tx: Tx, r: AuthRequest, b: D.AttendanceMonth) {
-    const { cl } = await this.classAccess(tx, r, b.classId),
+  async monthData(
+    tx: Tx,
+    r: AuthRequest,
+    b: D.AttendanceMonth,
+    ownStudentId?: string,
+  ) {
+    // Internal-only parent projection: never grant class-wide access through an HTTP flag.
+    if (
+      ownStudentId &&
+      (r.actor.role !== "PARENT" ||
+        !(await tx.studentGuardian.count({
+          where: {
+            schoolId: r.actor.schoolId,
+            studentId: ownStudentId,
+            cabinetAccess: true,
+            validFrom: { lte: new Date() },
+            OR: [{ validTo: null }, { validTo: { gt: new Date() } }],
+            guardian: {
+              userId: r.actor.id,
+              active: true,
+              cabinetBlocked: false,
+              mergedIntoId: null,
+              deletedAt: null,
+            },
+            student: {
+              status: { in: ["ACTIVE", "PROBATION"] },
+              enrollments: { some: { classId: b.classId } },
+            },
+          },
+        })))
+    )
+      throw new NotFoundException();
+    const { cl } = ownStudentId
+        ? {
+            cl: await tx.schoolClass.findFirstOrThrow({
+              where: { id: b.classId, schoolId: r.actor.schoolId },
+              select: {
+                id: true,
+                code: true,
+                academicYearId: true,
+                academicYear: { select: { startDate: true, endDate: true } },
+              },
+            }),
+          }
+        : await this.classAccess(tx, r, b.classId),
       from = dateOnly(b.month + "-01"),
       to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1)),
       sid = r.actor.schoolId;
@@ -1227,6 +1270,7 @@ export class AttendanceService {
         where: {
           schoolId: sid,
           classId: cl.id,
+          ...(ownStudentId ? {studentId:ownStudentId} : {}),
           startDate: { lt: to },
           endDate: { gt: from },
         },
@@ -1284,6 +1328,7 @@ export class AttendanceService {
       where: {
         schoolId: sid,
         classId: cl.id,
+        ...(ownStudentId ? {studentId:ownStudentId} : {}),
         lessonId: { in: lessons.map((l) => l.id) },
       },
       select: {

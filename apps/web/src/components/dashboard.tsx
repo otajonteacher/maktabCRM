@@ -1,4 +1,5 @@
 'use client';
+import {ParentPortalWorkspace} from './parent-portal-workspace';
 import {TeacherWorkspace} from './teacher-workspace';
 import {SecurityStudio,SecurityWorkspace} from './security-studio';
 import {BulletinHomeBanner} from './bulletin-inbox';
@@ -47,7 +48,7 @@ import type {FinanceView} from '@/lib/finance';
 type School = SchoolBrand;
 type User = {securityRole?:string;id: string; name: string; login: string; role: string};
 function ink(hex: string) {const c = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255).map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2] > .179 ? '#111111' : '#ffffff';}
-export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeView = 'overview', reportSection = 'overview',userView='accounts',communityView='',examView='list',academicKind='years',studentStatus='',scheduleView='main'}: {page?: 'homeroom' | 'profile' | 'home' | 'settings' | 'audit' | 'academic' | 'classes' | 'staff' | 'students' | 'parents' | 'groups' | 'plans' | 'group-list' | 'schedule' | 'journal' | 'attendance' | 'grading' | 'users' | 'finance' | 'reports' | 'staff-access' | 'exams' | CommunityPage; scheduleView?:'main'|'times'|'assignments'|'substitutions'; examView?:ExamView; academicKind?:AcademicKind; studentStatus?:StudentStatus|''; communityView?:string; groupMode?: GroupMode; financeView?: FinanceView; reportSection?:ReportSection;userView?:UserView}) {
+export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeView = 'overview', reportSection = 'overview',userView='accounts',communityView='',examView='list',academicKind='years',studentStatus='',scheduleView='main'}: {page?: 'parent'|'homeroom' | 'profile' | 'home' | 'settings' | 'audit' | 'academic' | 'classes' | 'staff' | 'students' | 'parents' | 'groups' | 'plans' | 'group-list' | 'schedule' | 'journal' | 'attendance' | 'grading' | 'users' | 'finance' | 'reports' | 'staff-access' | 'exams' | CommunityPage; scheduleView?:'main'|'times'|'assignments'|'substitutions'; examView?:ExamView; academicKind?:AcademicKind; studentStatus?:StudentStatus|''; communityView?:string; groupMode?: GroupMode; financeView?: FinanceView; reportSection?:ReportSection;userView?:UserView}) {
   const router = useRouter();
   const [user,setUser] = useState<User|null>(null); const [school,setSchool] = useState<School|null>(null); const [draft,setDraft] = useState<School|null>(null);
   const [students,setStudents]=useState<StudentSummary|null>(null);
@@ -70,6 +71,8 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   useEffect(() => {if (!open) return; const close = (e: KeyboardEvent) => {if(e.key === 'Escape') {setOpen(false); document.querySelector<HTMLButtonElement>('.menu-button')?.focus();}}; document.addEventListener('keydown',close); return () => document.removeEventListener('keydown',close);},[open]);
   function go(value: string) {setOpen(false); router.push(value === 'home' ? '/dashboard' : `/dashboard/${value}`);}
   async function logout() {try {await api('/auth/logout',{method:'POST'}); window.location.assign('/login');} catch {setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');}}
+  if(user?.role==='PARENT')return <ParentPortalWorkspace name={user.name} page={page} section={communityView}/>;
+  if(user&&page==='parent')return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user?.role==='TEACHER')return <TeacherWorkspace name={user.name} page={page} communityView={communityView} reportSection={reportSection} scheduleView={scheduleView}/>;
   if(user&&page==='homeroom')return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user&&page==='home'&&['ADMIN','AUDITOR'].includes(user.securityRole??''))return <SecurityWorkspace name={user.name} section={user.securityRole==='AUDITOR'?'audit':'users'}/>;

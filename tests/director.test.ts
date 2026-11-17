@@ -3149,14 +3149,17 @@ async function newPupil(a:Agent,classId:string,extra:Record<string,unknown>={}){
 async function pupilFile(a:Agent,rows:string[][],headers:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'pupils'))]),'pupils.xlsx');const res=await domainFixtureFetch(fixtures,base+'/api/imports/pupils',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...headers},body:form});return {status:res.status,data:await res.json()}}
 function pupilImportRow(code:string,extra:Record<number,string>={}){const row=['SyntheticPupil','Import','','o‘g‘il','15.01.2013',code,'ota','SyntheticGuardian','PrivateContact','','+998900001235','','','01.09.2026','faol','',''];for(const [i,v] of Object.entries(extra))row[Number(i)]=v;return row}
 describe('managed pupils: class roster, lifecycle, privacy and Excel',()=>{
- it('accepts private pupil search bodies with scoped filters and signed CSRF without writing records or audit',async()=>{
+ it('accepts private pupil search bodies with scoped filters and signed CSRF and audits only viewed pupil IDs',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),row=await newPupil(a,schoolClass.id,{firstName:'PrivateSearchName',middleName:'PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION'}),before=await db.auditEvent.count();
   const query={scope:'ALL',q:'PrivateSearchName PrivateSearchPatronymic',birthDate:'2014-03-14',status:'PROBATION',page:1};
   const found=await a.send('/students/directory/search','POST',query);expect(found.status).toBe(200);expect(found.data.items.map((v:any)=>v.id)).toEqual([row.id]);expect(found.data.summary).toMatchObject({total:1,active:0,trial:1,trialBoys:1,trialGirls:0});
   expect((await a.send('/students/directory/search','POST',query,{'x-csrf-token':''})).status).toBe(403);expect((await a.send('/students/directory/search','POST',query,{origin:'https://evil.invalid'})).status).toBe(403);
   const invalid=await a.send('/students/directory/search','POST',{...query,schoolId:'other'});expect(invalid.status).toBe(400);expect(JSON.stringify(invalid.data)).not.toMatch(/PrivateSearchName|PrivateSearchPatronymic|2014-03-14|SELECT|Prisma/);
   const anonymous=new Agent();await anonymous.prepare();expect((await anonymous.send('/students/directory/search','POST',query)).status).toBe(401);
-  expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count()).toBe(before);
+  expect(await db.student.count()).toBe(1);expect(await db.auditEvent.count()).toBe(before+1);
+  const view=await db.auditEvent.findFirstOrThrow({where:{action:'STUDENT_DATA_VIEWED',entityId:'/api/students/directory/search'},orderBy:{sequence:'desc'}});
+  expect(view.after).toMatchObject({studentIds:[row.id],area:'students',viewerRole:'DIRECTOR'});
+  expect(JSON.stringify(view.after)).not.toMatch(/PrivateSearchName|PrivateSearchPatronymic|2014-03-14/);
  });
  it('counts active and trial pupils together and separates trial genders independently of filters',async()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a,30);
