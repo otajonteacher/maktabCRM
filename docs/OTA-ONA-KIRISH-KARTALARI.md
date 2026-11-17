@@ -1,6 +1,13 @@
 # Ota-onalarga login-parol kartalarini tarqatish
 
-Direktor: **O‘quvchilar → Ota-onalar → Login-parollar**. Tanlov bo‘lmasa barcha ota-onalar, tanlov bo‘lsa faqat tanlanganlar tekshiriladi. Bitta tugma mos hisoblarni 25 tadan yaratadi va yakunda bitta kesish chiziqli PDF beradi. Kartalar o‘qituvchilarnikidek maktab brendi va kirish QR kodi bilan shakllanadi. Jadvalda ota-ona yoki kodi bo‘yicha qidirish va alohida **Parolni tiklash** mavjud. Ota-ona profilidan ham shu oynaga kiriladi.
+Direktorning **O‘quvchilar → Ota-onalar** sahifasi xodimlar bilan bir xil oqimdan foydalanadi:
+
+1. **Ro‘yxat**da ota-onalarni tanlang va tanlov panelidagi **Login yaratish**ni bosing. Yuqoridagi **Login yaratish** tugmasi barcha mos ota-onalar uchun ishlaydi.
+2. Oynada tanlov va o‘tkazib yuboriladigan yozuvlarni ko‘rib, yaratishni boshlang. Hisoblar 25 tadan atomar yaratiladi; tarmoq xatosidan so‘ng **Davom ettirish** ayni so‘rovni takrorlamasdan davom etadi.
+3. **Login kartalari** oynasida maktab brendli namunalar va **PDF yuklab olish** bor. PDF A4ga 6 tadan, QR kod va kesish chiziqlari bilan chiqadi. Oynadagi namunada parol niqoblangan; haqiqiy vaqtinchalik parol faqat himoyalangan PDFga beriladi.
+4. **Hisoblar (login)** tabida login va kabinetning **Yo‘q / Kutilmoqda / Faol / Bloklangan** holatini ko‘ring. Bitta ota-onaning **Parolni tiklash** tugmasi shu yaratish va karta oqimidan foydalanadi.
+
+**Karta chop etish**ni tanlov panelidan, hisob satridan yoki yuqoridagi umumiy tugmadan ochish mumkin. Profil sahifasi ham shu komponentlardan foydalanadi. Telefon, shartnoma va boshqa ota-ona funksiyalari o‘z joyida qoladi.
 
 - Yangi hisob logini ota-ona kodi (`par…`); to‘qnashuv bo‘lsa raqamli qo‘shimcha qo‘yiladi. Ishlatilmagan eski `parent_…` taklif hisobining logini saqlanadi.
 - Har bir hisobga alohida 14 belgili tasodifiy vaqtinchalik parol beriladi. Birinchi kirishda ota-ona yangi parol o‘rnatadi.
@@ -14,7 +21,7 @@ Hisobdagi doimiy parol faqat Argon2id xeshi sifatida saqlanadi. Chop etiladigan 
 
 Eksport va tiklash sessiyaga hamda aynan so‘rovga bog‘langan qayta tasdiqdan o‘tadi. Foydalanuvchi talab qilgan ommaviy tarqatish uchun faqat `POST /parent-access/packages/export` va `PARENT_CARDS_EXPORTED` amali 10 000 tagacha kartani bitta direktor tasdig‘i bilan beradi. Boshqa eksportlarning 500 satrdan keyingi ikkinchi shaxs tasdig‘i, kunlik eksport limiti va audit saqlangan.
 
-Har bir 25 talik qism, farzand kirish tasdig‘i, hisob va majburiy audit atomar. So‘rov kaliti bir xil bo‘lgan qayta urinish parolni yana almashtirmaydi. Tarmoq uzilganda **Davom ettirish** ishlatiladi; qayta kirilganda 24 soatlik **Tayyor kartalar PDF** orqali yaratilgan kartalarni olish mumkin.
+Har bir 25 talik qism, farzand kirish tasdig‘i, hisob va majburiy audit atomar. So‘rov kaliti bir xil bo‘lgan qayta urinish parolni yana almashtirmaydi. Tarmoq uzilganda **Davom ettirish** ishlatiladi; qayta kirilganda 24 soat ichida **Karta chop etish** orqali yaratilgan kartalarni olish mumkin.
 
 ## Yangilash
 
