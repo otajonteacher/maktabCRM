@@ -137,7 +137,6 @@ export function ParentFinancePage({ meta }: { meta: ParentMeta }) {
     [receipt, setReceipt] = useState<ParentFinance["funding"][number] | null>(
       null,
     ),
-    [pay, setPay] = useState(false),
     [contractId, setContractId] = useState(""),
     d = useData<ParentFinance>(
       "/parent-portal/finance?studentId=" + child.id + "&page=" + page,
@@ -201,13 +200,14 @@ export function ParentFinancePage({ meta }: { meta: ParentMeta }) {
           tab === "account" ? (
             <>
               <Button onClick={() => setTab("contract")}>Shartnoma</Button>
-              <Button
-                primary
-                disabled={!invoice || cents(invoice.balance) <= BigInt(0)}
-                onClick={() => setPay(true)}
+              <button
+                type="button"
+                className={`${v.button} ${v.payButton}`}
+                disabled
+                title="Onlayn to‘lov hozircha ulanmagan"
               >
                 To‘lash
-              </Button>
+              </button>
             </>
           ) : tab === "contract" ? (
             <Button
@@ -428,36 +428,6 @@ export function ParentFinancePage({ meta }: { meta: ParentMeta }) {
           child={child}
           onClose={() => setReceipt(null)}
         />
-      )}
-      {pay && invoice && (
-        <Modal
-          title="To‘lash"
-          subtitle={monthName(invoice.period)}
-          onClose={() => setPay(false)}
-        >
-          <div className={v.amount}>
-            <p>To‘lanadigan summa</p>
-            <strong>{money(invoice.balance)}</strong>
-          </div>
-          <div className={v.fact}>
-            <span>Hisob</span>
-            <strong>{invoice.number}</strong>
-          </div>
-          <div className={v.fact}>
-            <span>O‘quvchi</span>
-            <strong>{child.name}</strong>
-          </div>
-          <Notice>
-            To‘lovni maktab kassasi yoki maktab ko‘rsatgan to‘lov usuli orqali
-            amalga oshiring. Maktab to‘lovni qabul qilgach, kvitansiya shu
-            sahifada chiqadi.
-          </Notice>
-          <footer>
-            <Button primary onClick={() => setPay(false)}>
-              Tushunarli
-            </Button>
-          </footer>
-        </Modal>
       )}
     </div>
   );

@@ -1772,38 +1772,53 @@ describe("parent portal: fresh child scope and private projections", () => {
     ).toBe(201);
     expect(await fixtures.session.count({ where: { id: other.id } })).toBe(0);
   });
-  it("requires financialAccess independently and prevents cross-child document escalation", async () => {
+  it("shows cabinet payments by default without granting legacy payer rights and obeys the director hide setting", async () => {
     const f = fixture;
-    await fixtures.studentGuardian.updateMany({
-      where: { guardianId: f.guardian.id },
-      data: { validTo: new Date() },
-    });
-    await fixtures.studentGuardian.create({
-      data: {
-        schoolId: "school",
-        guardianId: f.guardian.id,
-        studentId: f.students[0].id,
-        relationship: "FATHER",
-        cabinetAccess: true,
-        financialAccess: false,
-        confirmedById: f.users.DIRECTOR.id,
-      },
-    });
-    f.parent = await agent(f.users.PARENT.id);
-    expect((await f.parent.send(url("finance"))).status).toBe(403);
-    for (const kind of ["receipt", "contract"])
-      expect(
-        (
-          await f.parent.send("/parent-portal/" + kind, "POST", {
-            studentId: f.students[0].id,
-            kind,
-            id: randomUUID(),
-            reason: "Synthetic personal document",
-          })
-        ).status,
-      ).toBe(403);
-    const r = await f.parent.send("/parent-portal/meta");
-    expect(r.data.children[0].financialAccess).toBe(false);
+    const old = await fixtures.studentGuardian.findFirstOrThrow({where:{guardianId:f.guardian.id,studentId:f.students[0].id,validTo:null}});
+    await fixtures.studentGuardian.update({where:{id:old.id},data:{validTo:new Date()}});
+    const {id,...copy}=old;
+    await fixtures.studentGuardian.create({data:{...copy,financialAccess:false,validFrom:new Date(),validTo:null}});
+    f.parent=await agent(f.users.PARENT.id);
+    expect((await f.parent.send(url("finance"))).status).toBe(200);
+    expect((await f.parent.send('/parent-portal/meta')).data.children[0].financialAccess).toBe(true);
+    expect((await f.parent.send('/finance/accounts/'+f.students[0].id)).status).toBe(404);
+    expect((await f.parent.send(url('finance',f.students[2].id))).status).toBe(404);
+    const body={key:randomUUID(),reason:'Synthetic director cabinet payment visibility',dueDay:5,parentPaymentsVisible:false,version:0};
+    const hidden=await f.a.send('/finance/policy','POST',body);expect(hidden.status,JSON.stringify(hidden.data)).toBe(201);
+    expect(hidden.data.parentPaymentsVisible).toBe(false);
+    expect((await f.parent.send(url('finance'))).status).toBe(403);
+    expect((await f.parent.send('/parent-portal/finance/export','POST',{studentId:f.students[0].id,kind:'finance',reason:'Synthetic hidden payment history'})).status).toBe(403);
+    for(const kind of ['receipt','contract'])expect((await f.parent.send('/parent-portal/'+kind,'POST',{studentId:f.students[0].id,kind,id:randomUUID(),reason:'Synthetic hidden personal document'})).status).toBe(403);
+    const meta=await f.parent.send('/parent-portal/meta');expect(meta.data.children[0].financialAccess).toBe(false);expect(meta.data.permissions.finance).toBe(false);
+    expect((await f.a.send('/finance/policy','POST',{...body,key:randomUUID(),parentPaymentsVisible:true,version:1})).status).toBe(201);
+    expect((await f.parent.send(url('finance'))).status).toBe(200);
+    expect((await fixtures.studentGuardian.findFirstOrThrow({where:{guardianId:f.guardian.id,studentId:f.students[0].id,validTo:null}})).financialAccess).toBe(false);
+  });
+  it('lets only the director change cabinet payment visibility with version, CSRF and idempotency checks',async()=>{
+    const f=fixture,body={key:randomUUID(),reason:'Synthetic director payment policy',dueDay:7,version:0,parentPaymentsVisible:false};
+    for(const actor of [f.parent,f.student,f.teacherAgent,f.assistant,f.accountant])expect((await actor.send('/finance/policy','POST',body)).status).toBe(403);
+    expect((await f.a.send('/finance/policy','POST',body,{'x-csrf-token':''})).status).toBe(403);
+    expect((await f.a.send('/finance/policy','POST',{...body,userId:f.users.PARENT.id})).status).toBe(400);
+    expect((await f.a.send('/finance/policy','POST',{...body,parentPaymentsVisible:'false'})).status).toBe(400);
+    const r=await f.a.send('/finance/policy','POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);
+    const replay=await f.a.send('/finance/policy','POST',body);expect(replay.status).toBe(201);expect(replay.data.version).toBe(1);
+    expect((await f.a.send('/finance/policy','POST',{...body,key:randomUUID(),parentPaymentsVisible:true})).status).toBe(409);
+    const keep=await f.a.send('/finance/policy','POST',{key:randomUUID(),reason:'Synthetic due date only update',dueDay:9,version:1});expect(keep.status).toBe(201);expect(keep.data.parentPaymentsVisible).toBe(false);
+    expect((await f.a.send('/finance/catalog')).data.policy.parentPaymentsVisible).toBe(false);
+    const audits=await fixtures.auditEvent.findMany({where:{action:'FINANCE_POLICY_CHANGED',actorId:f.users.DIRECTOR.id}});expect(audits.filter(a=>typeof a.after?.parentPaymentsVisible==='boolean')).toHaveLength(2);
+  });
+  it('rolls cabinet visibility back when the mandatory financial policy audit fails',async()=>{
+    const f=fixture;
+    await migration.query(`CREATE FUNCTION parent_payment_policy_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='FINANCE_POLICY_CHANGED' THEN RAISE EXCEPTION 'Synthetic audit failure';END IF;RETURN NEW;END $$;CREATE TRIGGER parent_payment_policy_fail BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION parent_payment_policy_fail()`);
+    try{const r=await f.a.send('/finance/policy','POST',{key:randomUUID(),reason:'Synthetic required policy audit',dueDay:5,version:0,parentPaymentsVisible:false});expect(r.status).toBe(500);expect(await fixtures.financePolicy.count()).toBe(0);expect((await f.parent.send('/parent-portal/meta')).data.children[0].financialAccess).toBe(true);}finally{await migration.query('DROP TRIGGER parent_payment_policy_fail ON "AuditEvent";DROP FUNCTION parent_payment_policy_fail()')}
+  });
+  it('retains explicit financial field restrictions when cabinet payment visibility is enabled',async()=>{
+    const f=fixture;expect((await f.parent.send(url('finance'))).status).toBe(200);
+    const role=await fixtures.securityRole.findUniqueOrThrow({where:{schoolId_key:{schoolId:'school',key:'PARENT'}}}),grant=await fixtures.securityGrant.findUniqueOrThrow({where:{roleId_module:{roleId:role.id,module:'finance'}}});
+    await fixtures.securityGrant.update({where:{id:grant.id},data:{fields:{...grant.fields,debt:'HIDDEN'}}});
+    const headers={cookie:[...f.parent.cookies].map(([k,v])=>k+'='+v).join('; ')};
+    expect((await fetch(base+'/api'+url('finance'),{headers})).status).toBe(403);
+    const meta=await fetch(base+'/api/parent-portal/meta',{headers});expect(meta.status).toBe(200);const d=await meta.json();expect(d.permissions.finance).toBe(false);expect(d.children[0].financialAccess).toBe(false);
   });
   it("serves exact discounted finance and sanitized receipts/contracts behind financial proof", async () => {
     const f = fixture,
@@ -1879,6 +1894,10 @@ describe("parent portal: fresh child scope and private projections", () => {
     expect(JSON.stringify(r.data)).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
     expect(JSON.stringify(r.data.contracts)).not.toContain("payerId");
     const legacy=await f.parent.send('/finance/receipts/'+payment.id);expect(legacy.status).toBe(200);expect(parentPdfText(legacy.data)).not.toContain('8600000000000000');
+    const ownLink=await fixtures.studentGuardian.findFirstOrThrow({where:{guardianId:f.guardian.id,studentId:f.students[0].id,validTo:null}});
+    await fixtures.studentGuardian.update({where:{id:ownLink.id},data:{validTo:new Date()}});const {id:oldLinkId,...ownCopy}=ownLink;
+    await fixtures.studentGuardian.create({data:{...ownCopy,financialAccess:false,validFrom:new Date(),validTo:null}});f.parent=await agent(f.users.PARENT.id);
+    expect((await f.parent.send(url('finance'))).data.invoices[0].balance).toBe('1300000.01');
     for (const [kind, id] of [
       ["receipt", payment.id],
       ["contract", contract.contract.id],

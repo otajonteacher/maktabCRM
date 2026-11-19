@@ -829,3 +829,9 @@
     gap: 7px;
   }
 }
+
+.payButton {
+  background: #176b47;
+  border-color: #176b47;
+  color: white;
+}

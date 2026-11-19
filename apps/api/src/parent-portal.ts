@@ -165,6 +165,10 @@ export class ParentPortalService {
     });
     bounded(links, 100);
     const rights = await securityAccess(tx, r.actor);
+    const paymentPolicy = await tx.financePolicy.findUnique({
+      where: { schoolId: sid },
+      select: { parentPaymentsVisible: true },
+    });
     const children = links.map((l) => ({
       id: l.student.id,
       name: name(l.student),
@@ -172,7 +176,7 @@ export class ParentPortalService {
       relationship: l.relationship,
       confirmed: true,
       financialAccess:
-        l.financialAccess &&
+        paymentPolicy?.parentPaymentsVisible !== false &&
         !!rights.grants.find(
           (g) =>
             g.module === "finance" && g.read && g.fields.debt === "VISIBLE",
@@ -262,7 +266,9 @@ export class ParentPortalService {
         permissions: Object.fromEntries(
           c.rights.grants.map((g) => [
             g.module,
-            g.read && (g.module !== "grades" || g.fields.grade === "VISIBLE"),
+            g.read &&
+              (g.module !== "grades" || g.fields.grade === "VISIBLE") &&
+              (g.module !== "finance" || !!c.child?.financialAccess),
           ]),
         ),
       };
@@ -625,7 +631,7 @@ export class ParentPortalService {
   async financeDataIn(tx: Tx, r: AuthRequest, q: ParentQuery) {
     const { child } = await this.allow(tx, r, q, "finance");
     if (!child.financialAccess) throw new ForbiddenException();
-    const d = await this.finance.detailsWithin(
+    const d = await this.finance.parentPortalDetailsWithin(
       tx,
       r,
       child.id,

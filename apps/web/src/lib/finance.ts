@@ -50,6 +50,7 @@ export type FinanceCatalog = {
     }[];
     policy: {
         dueDay: number;
+        parentPaymentsVisible?: boolean;
         version: number;
     };
     assistants: {

@@ -2900,9 +2900,17 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                       + Xizmat yaratish
                     </button>
                     {catalog.access.approve && (
-                      <button onClick={() => openLegacy({ kind: "policy" })}>
-                        To‘lov kuni sozlamasi
-                      </button>
+                      <>
+                        <button onClick={() => openLegacy({ kind: "policy" })}>
+                          To‘lov kuni va ota-ona kabineti
+                        </button>
+                        <small>
+                          Ota-ona to‘lovlari:{" "}
+                          {catalog.policy.parentPaymentsVisible === false
+                            ? "yashirilgan"
+                            : "ko‘rinadi"}
+                        </small>
+                      </>
                     )}
                   </div>
                 </>

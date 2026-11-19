@@ -41,7 +41,9 @@ export function ParentReferencePages({
       (!meta.permissions[module] ||
         (section === "finance" && !child.financialAccess)) ? (
         <div className={v.page}>
-          <Header title="Shaxsiy kabinet" />
+          <Header
+            title={section === "finance" ? "To‘lovlar" : "Shaxsiy kabinet"}
+          />
           <Card>
             <Empty>
               Bu bo‘limni ko‘rish huquqi berilmagan. Maktab ma’muriyatiga
