@@ -23,6 +23,12 @@ export type ParentMeta = {
     class: { id: string; code: string; academicYearId: string } | null;
   }[];
   childId: string | null;
+  profile?: {
+    firstName: string;
+    lastName: string;
+    middleName: string;
+    phone: string;
+  } | null;
   homeroom: string | null;
   today: string;
   terms: { id: string; name: string; startDate: string; endDate: string }[];
@@ -51,6 +57,11 @@ export type ParentGrades = {
     subjectName: string;
     date: string;
     comment: string;
+    teacherName?: string;
+    ordinal?: number;
+    kind?: string | null;
+    assessment?: string | null;
+    topic?: string;
   }[];
   homework: {
     id: string;
@@ -111,6 +122,8 @@ export type ParentDiscipline = {
     id: string;
     code: string;
     criterionName: string;
+    teacherName?: string;
+    lesson?: { subjectName: string; ordinal: number } | null;
     eventDate: string;
     kind: string;
     points: number;
@@ -120,6 +133,7 @@ export type ParentDiscipline = {
     appealUntil: string | null;
     version: number;
     appeal: boolean;
+    appealDocument?: boolean;
   }[];
   page: number;
   pages: number;
@@ -147,6 +161,7 @@ export type ParentFinance = {
   invoices: {
     id: string;
     number: string;
+    contractId?: string;
     period: string;
     status: string;
     dueDate: string;
@@ -162,6 +177,8 @@ export type ParentFinance = {
     amount: string;
     date: string;
     method: string;
+    paidAt?: string | null;
+    periods?: string[];
     reversed: boolean;
     returned: string;
   }[];
@@ -169,7 +186,8 @@ export type ParentFinance = {
     id: string;
     number: string;
     status: string;
-    terms: { billMonths: number[]; dueDay: number } | null;
+    academicYear?: string | null;
+    terms: { billMonths: string[]; dueDay: number } | null;
   }[];
   operations: {
     id: string;
@@ -190,6 +208,7 @@ export type ParentExams = {
     endsAt: string;
     status: string;
     kind: string;
+    room?: string | null;
     results: { percent: number | null; state: string }[];
   }[];
   page: number;

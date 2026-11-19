@@ -711,6 +711,19 @@ describe("student discipline catalog, scoped workflow and immutable history", ()
       }),
     ).toBe(1);
   });
+  it('accepts a parent owned sanitized appeal attachment and refuses peers, staff uploads and unrelated evidence IDs',async()=>{
+    const f=fixture,c=await criterion(),id=(await record(c)).ids[0],image=await require('sharp')({create:{width:16,height:16,channels:3,background:'#336699'}}).png().toBuffer();
+    const denied=await upload('records/'+id+'/appeal/document',image,'synthetic.png',f.teacherAgent);expect(denied.status).toBe(404);
+    const wrong=await upload('records/'+randomUUID()+'/appeal/document',image,'synthetic.png',f.parent);expect(wrong.status).toBe(404);
+    expect((await upload('records/'+id+'/appeal/document',Buffer.from('<svg onload="alert(1)"/>'),'bad.svg',f.parent)).status).toBe(400);
+    const document=await upload('records/'+id+'/appeal/document',image,'synthetic.png',f.parent);expect(document.status,JSON.stringify(document.data)).toBe(201);
+    const stored=await fixtures.disciplineEvidence.findUnique({where:{id:document.data.id}});expect(stored.document).not.toContain(image.toString('base64'));
+    expect((await f.parent.send('/discipline/records/'+id+'/appeal','POST',{version:0,reason,evidenceId:randomUUID()})).status).toBe(404);
+    await post('records/'+id+'/appeal',{version:0,reason,evidenceId:document.data.id},f.parent);
+    expect((await f.parent.send('/discipline/records/'+id+'/appeal/document')).status).toBe(200);
+    expect((await f.teacherAgent.send('/discipline/records/'+id+'/appeal/document')).status).toBe(404);
+    expect((await f.a.send('/discipline/records/'+id+'/appeal/document')).status).toBe(200);
+  });
   it("rejects late appeals, closed-quarter edits and archived criteria", async () => {
     const f = fixture,
       c = await criterion(),

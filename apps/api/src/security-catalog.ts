@@ -261,7 +261,7 @@ export function requestModule(path: string): SecurityModule | null {
   if (path.startsWith("/parent-portal/"))
     return path.includes("/finance") || path.includes("/receipt") || path.includes("/contract")
       ? "finance"
-      : path.includes("/grades") ? "grades"
+      : (path.includes("/grades")||path.includes("/schedule")) ? "grades"
       : path.includes("/attendance") ? "attendance"
       : path.includes("/discipline") ? "points"
       : path.includes("/exams") ? "exams"

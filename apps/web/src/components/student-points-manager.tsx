@@ -990,6 +990,7 @@ export function StudentPointsManager({
                                 {row.appeal && (
                                   <p className={s.notice + " " + s.info}>
                                     E’tiroz: {row.appeal.body}
+                                    {row.appeal.documentId&&<button className={s.textButton} onClick={()=>void disciplineDownload('/discipline/records/'+row.id+'/appeal/document','etiroz-hujjati').catch(e=>setError(e.message))}>Hujjatni ko‘rish</button>}
                                     {row.appeal.decisionReason && (
                                       <>
                                         <br />
@@ -1425,6 +1426,7 @@ export function StudentPointsManager({
                                     {row.appeal && (
                                       <p className={s.red}>
                                         E’tiroz: {row.appeal.body}
+                                    {row.appeal.documentId&&<button className={s.textButton} onClick={()=>void disciplineDownload('/discipline/records/'+row.id+'/appeal/document','etiroz-hujjati').catch(e=>setError(e.message))}>Hujjatni ko‘rish</button>}
                                       </p>
                                     )}
                                   </td>

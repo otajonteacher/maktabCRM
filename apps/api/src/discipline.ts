@@ -705,7 +705,8 @@ export class DisciplineService {
             kind,
             threshold: step.threshold,
             title: step.name + (step.reward ? " · " + step.reward : ""),
-            dueAt: kind === "ACTION" ? new Date(Date.now()+7*86400000) : null,
+            dueAt:
+              kind === "ACTION" ? new Date(Date.now() + 7 * 86400000) : null,
             status,
           },
           update: { status, version: { increment: 1 } },
@@ -1522,7 +1523,7 @@ export class DisciplineService {
       return { id, version: saved.version };
     });
   }
-  appeal(r: AuthRequest, id: string, b: D.DisciplineVersion) {
+  appeal(r: AuthRequest, id: string, b: D.DisciplineAppeal) {
     return this.run(r, async (tx) => {
       const a = await this.access(tx, r),
         row = await this.record(tx, r, id);
@@ -1539,6 +1540,26 @@ export class DisciplineService {
         fail("E’tiroz muddati yoki holati mos emas.", 409);
       if (!row.termId || !row.classId) fail("Yozuv davri topilmadi.");
       await this.term(tx, r, row.termId, undefined, true);
+      if (b.evidenceId) {
+        const document = await tx.disciplineEvidence.findFirst({
+          where: {
+            id: b.evidenceId,
+            schoolId: r.actor.schoolId,
+            ownerId: r.actor.id,
+          },
+          select: { id: true },
+        });
+        const receipt = await tx.auditEvent.findFirst({
+          where: {
+            entityId: b.evidenceId,
+            actorId: r.actor.id,
+            action: "DISCIPLINE_APPEAL_DOCUMENT_UPLOADED",
+            after: { path: ["pointId"], equals: id },
+          },
+          select: { id: true },
+        });
+        if (!document || !receipt) throw new NotFoundException();
+      }
       await tx.studentPoint.update({
         where: { id, version: b.version },
         data: {
@@ -1547,6 +1568,7 @@ export class DisciplineService {
             body: b.reason,
             at: new Date().toISOString(),
             actor: r.actor.name,
+            ...(b.evidenceId ? { documentId: b.evidenceId } : {}),
           }),
           version: { increment: 1 },
         },
@@ -1555,6 +1577,92 @@ export class DisciplineService {
       await this.sync(tx, r, row.studentId, row.termId, row.classId);
       return { id };
     });
+  }
+  async appealDocument(
+    r: AuthRequest,
+    id: string,
+    file?: { buffer: Buffer; size: number; originalname: string },
+  ) {
+    const check = async (tx: CommunityTx) => {
+      const a = await this.access(tx, r),
+        row = await this.record(tx, r, id);
+      if (!a.personal || r.actor.role !== "PARENT")
+        throw new ForbiddenException();
+      if (
+        row.kind !== "PENALTY" ||
+        row.status !== "APPROVED" ||
+        row.voidedAt ||
+        row.appeal ||
+        !row.approvedAt ||
+        Date.now() > row.approvedAt.getTime() + 3 * 86400000
+      )
+        fail("E’tiroz muddati yoki holati mos emas.", 409);
+      if (!row.termId) throw new ForbiddenException();
+      await this.term(tx, r, row.termId, undefined, true);
+      return row;
+    };
+    await this.run(r, check, true).catch((e) => {
+      file?.buffer.fill(0);
+      throw e;
+    });
+    const clean = await sanitizeExcuseDocument(r.actor.id, file);
+    try {
+      return await this.run(r, async (tx) => {
+        await check(tx);
+        if (
+          (await tx.disciplineEvidence.count({
+            where: {
+              schoolId: r.actor.schoolId,
+              ownerId: r.actor.id,
+              createdAt: { gte: new Date(Date.now() - 86400000) },
+            },
+          })) >= 30
+        )
+          fail("Kunlik fayl chegarasi.", 429);
+        const document = await tx.disciplineEvidence.create({
+          data: {
+            schoolId: r.actor.schoolId,
+            ownerId: r.actor.id,
+            document: encrypt(clean.bytes.toString("base64")),
+            mime: clean.mime,
+          },
+        });
+        await this.audit(tx, r, "APPEAL_DOCUMENT_UPLOADED", document.id, {
+          pointId: id,
+          mime: clean.mime,
+        });
+        return { id: document.id };
+      });
+    } finally {
+      clean.bytes.fill(0);
+    }
+  }
+  appealDocumentFile(r: AuthRequest, id: string) {
+    return this.run(
+      r,
+      async (tx) => {
+        const a = await this.access(tx, r),
+          row = await this.record(tx, r, id);
+        if (
+          !a.personal &&
+          !a.manage &&
+          !a.homerooms.includes(row.classId ?? "")
+        )
+          throw new ForbiddenException();
+        const documentId = (row.appeal as any)?.documentId;
+        if (typeof documentId !== "string") throw new NotFoundException();
+        const document = await tx.disciplineEvidence.findFirst({
+          where: { schoolId: r.actor.schoolId, id: documentId },
+        });
+        if (!document) throw new NotFoundException();
+        await this.audit(tx, r, "APPEAL_DOCUMENT_DOWNLOADED", id, {});
+        return {
+          bytes: Buffer.from(decrypt(document.document), "base64"),
+          mime: document.mime,
+        };
+      },
+      true,
+    );
   }
   async taskIn(
     tx: CommunityTx,

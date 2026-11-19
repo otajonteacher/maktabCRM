@@ -77,6 +77,9 @@ export class DisciplineReason {
 export class DisciplineVersion extends DisciplineReason {
   @IsInt() @Min(0) version!: number;
 }
+export class DisciplineAppeal extends DisciplineVersion {
+  @IsOptional() @IsUUID() evidenceId?: string;
+}
 export class DisciplineCriterion extends DisciplineVersion {
   @IsOptional() @IsUUID() id?: string;
   @IsIn(["PENALTY", "REWARD"]) kind!: string;

@@ -2,6 +2,20 @@
 
 Mavjud `PARENT` roli `/dashboard`dan ixcham ota-ona kabinetiga kiradi. Asosiy yo‘llar `/dashboard/parent/{section}`: `home`, `grades`, `attendance`, `discipline`, `schedule`, `exams`, `finance`, `messages`, `notifications`, `profile`, `security`. Yon menyu mustaqil, ko‘rinmas skrollga ega; yuqori panel va farzand tanlash barcha sahifalarda saqlanadi. Brend `/branding`dan keladi.
 
+## Sahifalar ko‘rinishi
+
+Ichki sahifalar ota-ona dizayn namunalari bo‘yicha ixcham komponentlarga ajratilgan (`parent-reference-*`). Mavjud vertikal navigatsiya va gorizontal navbar saqlangan; farzand tanlagich shu joyida qolib, bog‘langan farzandlar oynasini ochadi. Sahifa sarlavhasi 22px, kartalar sarlavhasi 13px, tugmalar 30px, jadval matni 11px. Tor ekranda kartalar ustma-ust joylashadi, keng jadvallar va haftalik jadval o‘z ichida suriladi.
+
+- Baholar: fanlar va choraklik natijalar, bazadagi choraklar filtri, fan diagrammasidan tafsilotga o‘tish, dinamika va uy vazifalari. Yopilmagan chorak yakuniy natija sifatida ko‘rsatilmaydi.
+- Davomat: oylik kalendar, kun tafsiloti, tarix va sabab bildirish oynasi; shaxsiy Excel eksporti. Jadvalning alohida hafta/uy vazifalari tablari va PDF eksporti bor. “Chop etish” himoyalangan PDFni brauzer ko‘ruvchisida ochadi; uning chop etish tugmasidan sahifa va printer tanlanadi.
+- Intizom: yozuvlar va taqdirlash tablari, amaldagi chegaralar bo‘yicha progress, uch kunlik e’tiroz oynasi. Ixtiyoriy PDF/JPG/PNG hujjat 2 MiBgacha tekshirilib, shifrlanadi; faqat shu yozuvga, yuklagan ota-onaga va ko‘rib chiqishga vakolatli xodimga bog‘lanadi.
+- To‘lovlar: hisob, tarix va shartnoma tablari; kvitansiya oynasi va shaxsiy PDF. “Ulashish” qurilma fayl ulashishni qo‘llasa tizim oynasini ochadi, aks holda PDF yuklanadi. Onlayn to‘lov provayderi ulanmagan: “To‘lash” mavjud hisob tafsiloti va maktab orqali to‘lash ma’lumotini ochadi, moliyaviy yozuv yaratmaydi.
+- Xabarlar: ro‘yxat/tafsilot, o‘qilgan deb belgilash, zarur “O‘qidim” tasdig‘i; sozlamalar tabida kanallar va majburiy kategoriyalar qulfi. “Hammasini o‘qilgan deb belgilash” faqat tanlangan farzand xabarlariga taalluqli, majburiy tasdiq o‘rniga o‘tmaydi.
+- Profil: shaxsiy ma’lumot, bog‘langan farzandlar, maktabga yangi bog‘lanish so‘rovi. So‘rov ota-ona faoliyat tarixiga tushadi, avtomatik vasiylik yoki kirish huquqi bermaydi; takroriy yuborish bir marta qayd qilinadi.
+- Xavfsizlik: o‘z qurilmalari/sessiyalari, oxirgi kirishlar va oxirgi 30 kunlik ko‘rishlar soni faqat rol bo‘yicha. Hamma qurilmadan chiqish o‘z sessiyalari va eslab qolingan qurilmalarini bir tranzaksiyada bekor qiladi.
+
+Ism, fan, sana, baho, pul, chegirma va brendlar API/bazadan olinadi. Bazada yo‘q uy vazifasi muddati/bajarilganlik holati, qurilma shahri yoki o‘tgan ko‘rishlar to‘qilmaydi.
+
 ## Ma’lumotlar va amallar
 
 - Baholar mavjud jurnal/hisobot hisoblash qoidasidan olinadi. Joriy o‘rtacha va yopilgan chorak natijasi ajratiladi; bahosiz yozuv nolga aylantirilmaydi. Fan tafsiloti, baholar dinamikasi, uy vazifalari va shaxsiy qaydnoma PDF mavjud.

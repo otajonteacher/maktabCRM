@@ -1477,6 +1477,7 @@ describe("parent portal: fresh child scope and private projections", () => {
       "exams",
       "security",
       "security/sessions",
+      "security/logins",
     ]) {
       expect((await n.send("/parent-portal/" + part)).status).toBe(401);
       for (const a of [
@@ -1872,6 +1873,8 @@ describe("parent portal: fresh child scope and private projections", () => {
     expect(r.data.invoices[0].balance).toBe("1300000.01");
     expect(r.data.balance.debt).toBe("1300000.01");
     expect(r.data.funding[0].amount).toBe("500000.00");
+    expect(r.data.funding[0].periods).toEqual([f.d.slice(0,7)]);expect(r.data.funding[0].paidAt).toBeTruthy();
+    const history=await f.parent.send('/parent-portal/finance/export','POST',{studentId:f.students[0].id,kind:'finance',reason:'Synthetic own payment history'});expect(history.status,JSON.stringify(Buffer.isBuffer(history.data)?{bytes:history.data.length}:history.data)).toBe(201);expect(parentPdfText(history.data)).not.toContain('8600000000000000');
     expect(JSON.stringify(r.data)).not.toContain("8600000000000000");
     expect(JSON.stringify(r.data)).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
     expect(JSON.stringify(r.data.contracts)).not.toContain("payerId");
@@ -1973,4 +1976,53 @@ describe("parent portal: fresh child scope and private projections", () => {
       );
     }
   });
+  it('exports the selected child schedule, attendance and exams without foreign IDs or private lesson fields',async()=>{
+    const f=fixture;await seedJournal();const n=new Agent();await n.prepare();
+    for(const kind of ['schedule','attendance','exams']){
+      const body={kind,studentId:f.students[0].id,date:f.d,month:f.d.slice(0,7),reason:'Synthetic private parent design export'};
+      expect((await n.send('/parent-portal/'+kind+'/export','POST',body)).status).toBe(401);
+      expect((await f.teacherAgent.send('/parent-portal/'+kind+'/export','POST',body)).status).toBe(403);
+      const r=await f.parent.send('/parent-portal/'+kind+'/export','POST',body);expect(r.status,JSON.stringify(Buffer.isBuffer(r.data)?{bytes:r.data.length}:r.data)).toBe(201);expect(r.headers.get('cache-control')).toContain('no-store');
+      if(kind==='attendance'){expect(r.data.subarray(0,2).toString()).toBe('PK');expect(Object.values(await readXlsx(r.data)).join(' ')).not.toContain(f.students[2].studentNo);}
+      else {expect(r.data.subarray(0,5).toString()).toBe('%PDF-');expect(parentPdfText(r.data)).not.toContain('SYN_PRIVATE');}
+      expect((await f.parent.send('/parent-portal/'+kind+'/export','POST',{...body,studentId:f.students[2].id})).status).toBe(404);
+      expect((await f.parent.send('/parent-portal/'+kind+'/export','POST',{...body,kind:'finance'})).status).toBe(403);
+    }
+  });
+  it('keeps child-link requests separate from access grants and handles replay, CSRF and actor injection',async()=>{
+    const f=fixture,b={requestKey:randomUUID(),childLabel:'Synthetic requested child',note:'Synthetic school confirmation required'},before=await fixtures.studentGuardian.count();
+    expect((await f.teacherAgent.send('/parent-portal/profile/link-request','POST',b)).status).toBe(403);
+    expect((await f.parent.send('/parent-portal/profile/link-request','POST',b,{'x-csrf-token':''})).status).toBe(403);
+    expect((await f.parent.send('/parent-portal/profile/link-request','POST',{...b,userId:f.users.DIRECTOR.id})).status).toBe(400);
+    const r=await f.parent.send('/parent-portal/profile/link-request','POST',b);expect(r.status,JSON.stringify(r.data)).toBe(201);
+    expect((await f.parent.send('/parent-portal/profile/link-request','POST',b)).status).toBe(201);
+    expect((await f.parent.send('/parent-portal/profile/link-request','POST',{...b,childLabel:'Changed request'})).status).toBe(409);
+    expect(await fixtures.studentGuardian.count()).toBe(before);
+    expect(await fixtures.parentActivity.count({where:{guardianId:f.guardian.id,action:{startsWith:'Farzand ulash so‘rovi:'}}})).toBe(1);
+  });
+  it('marks only selected-child messages as read and leaves another linked child unread',async()=>{
+    const f=fixture;await fixtures.studentGuardian.updateMany({where:{guardianId:f.guardian.id,validTo:null},data:{validTo:new Date()}});
+    for(const child of f.students.slice(0,2))await fixtures.studentGuardian.create({data:{schoolId:'school',guardianId:f.guardian.id,studentId:child.id,relationship:'FATHER',cabinetAccess:true,notifications:true,confirmedById:f.users.DIRECTOR.id,validFrom:new Date(Date.now()-60000)}});
+    const receipts=[];for(const child of f.students.slice(0,2)){
+      const c=await fixtures.communication.create({data:{schoolId:'school',requestKey:randomUUID(),kind:'MESSAGE',channel:'PLATFORM',title:'Synthetic child message',body:'Synthetic child-only text',audience:{type:'GUARDIAN',ids:[f.guardian.id]},status:'PUBLISHED',publishAt:new Date(Date.now()-60000),createdById:f.users.DIRECTOR.id}});
+      receipts.push(await fixtures.communicationRecipient.create({data:{schoolId:'school',communicationId:c.id,recipientKey:'GUARDIAN:'+f.guardian.id,profileKind:'GUARDIAN',profileId:f.guardian.id,userId:f.users.PARENT.id,studentIds:[child.id],renderedBody:'Synthetic child-only text'}}));
+    }
+    f.parent=await agent(f.users.PARENT.id);
+    const r=await f.parent.send('/parent-portal/messages/read-all','POST',{studentId:f.students[0].id});expect(r.status,JSON.stringify(r.data)).toBe(201);expect(r.data.marked).toBe(1);
+    expect((await fixtures.communicationRecipient.findUnique({where:{id:receipts[0].id}})).readAt).not.toBeNull();
+    expect((await fixtures.communicationRecipient.findUnique({where:{id:receipts[1].id}})).readAt).toBeNull();
+    expect((await f.parent.send('/parent-portal/messages/read-all','POST',{studentId:f.students[2].id})).status).toBe(404);
+  });
+  it('returns role-only view counts and own login history, then logs out only the parent own devices',async()=>{
+    const f=fixture,teacherSession=await fixtures.session.findFirst({where:{userId:f.users.TEACHER.id}});
+    const own=await f.parent.send('/parent-portal/security/logins');expect(own.status,JSON.stringify(own.data)).toBe(200);expect(JSON.stringify(own.data)).not.toMatch(/passwordHash|tokenHash|actorName|ipHash/);
+    expect((await f.teacherAgent.send('/parent-portal/security/logins')).status).toBe(403);
+    const device=await fixtures.securityDevice.create({data:{schoolId:'school',userId:f.users.PARENT.id,tokenHash:digest(token()),label:'Synthetic own parent device',lastUsedAt:new Date(),expiresAt:new Date(Date.now()+3600000)}});
+    f.parent=await agent(f.users.PARENT.id);
+    expect((await f.parent.send('/parent-portal/meta')).status).toBe(200);
+    const r=await f.parent.send('/parent-portal/security/logout-all','POST',{});expect(r.status,JSON.stringify(r.data)).toBe(201);
+    expect(await fixtures.session.count({where:{userId:f.users.PARENT.id}})).toBe(0);expect(await fixtures.session.count({where:{id:teacherSession.id}})).toBe(1);
+    expect((await fixtures.securityDevice.findUnique({where:{id:device.id}})).revokedAt).not.toBeNull();expect((await f.parent.send('/parent-portal/meta')).status).toBe(401);
+  });
+
 });
