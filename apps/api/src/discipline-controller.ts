@@ -82,9 +82,36 @@ export class DisciplineController {
   @Post("records/:id/appeal") appeal(
     @Req() r: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
-    @Body() b: D.DisciplineVersion,
+    @Body() b: D.DisciplineAppeal,
   ) {
     return this.s.appeal(r, id, b);
+  }
+  @Post("records/:id/appeal/document")
+  @UseInterceptors(upload())
+  appealDocument(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @UploadedFile()
+    file: { buffer: Buffer; size: number; originalname: string },
+  ) {
+    return this.s.appealDocument(r, id, file);
+  }
+  @Get("records/:id/appeal/document") async appealFile(
+    @Req() r: AuthRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+  ) {
+    const d = await this.s.appealDocumentFile(r, id);
+    res
+      .set({
+        "Content-Type": d.mime,
+        "Content-Disposition":
+          'attachment; filename="etiroz-hujjati.' +
+          (d.mime === "application/pdf" ? "pdf" : "png") +
+          '"',
+        "Cache-Control": "private, no-store",
+      })
+      .send(d.bytes);
   }
   @Post("tasks/bulk") taskBatch(
     @Req() r: AuthRequest,

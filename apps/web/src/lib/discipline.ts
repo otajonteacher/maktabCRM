@@ -86,6 +86,7 @@ export type DisciplineRecord = {
   lesson: { subjectName: string; ordinal: number } | null;
   appeal: {
     body: string;
+    documentId?:string;
     at: string;
     decision?: string;
     decisionReason?: string;

@@ -62,6 +62,8 @@ import {
 import { TeacherCard as Card, TeacherStats as Stats } from "./teacher-parts";
 import s from "./teacher.module.css";
 import p from "./parent-portal.module.css";
+import { ParentReferencePages } from "./parent-reference-pages";
+import { ParentChildPicker } from "./parent-reference-account";
 const icons = [
   Home,
   BookOpen,
@@ -295,7 +297,8 @@ export function ParentPortalWorkspace({
   const selected = search.get("studentId");
   const [brand, setBrand] = useState<SchoolBrand | null>(null),
     [brandError, setBrandError] = useState(""),
-    [open, setOpen] = useState(false);
+    [open, setOpen] = useState(false),
+    [chooseChild, setChooseChild] = useState(false);
   const meta = useData<ParentMeta>(
     "/parent-portal/meta" +
       (selected ? "?studentId=" + encodeURIComponent(selected) : ""),
@@ -478,6 +481,19 @@ export function ParentPortalWorkspace({
             </label>
             <select
               id="parent-child"
+              aria-haspopup="dialog"
+              onPointerDown={(e) => {
+                if (e.button === 0) {
+                  e.preventDefault();
+                  setChooseChild(true);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (["Enter", " "].includes(e.key)) {
+                  e.preventDefault();
+                  setChooseChild(true);
+                }
+              }}
               className={p.topSelect}
               value={child?.id ?? ""}
               disabled={!meta.data?.children.length}
@@ -513,8 +529,15 @@ export function ParentPortalWorkspace({
                   ma’muriyatiga murojaat qiling.
                 </Empty>
               </Card>
-            ) : (
+            ) : current === "home" ? (
               <ParentContent
+                key={child.id + ":" + current}
+                section={current}
+                meta={meta.data}
+                name={name}
+              />
+            ) : (
+              <ParentReferencePages
                 key={child.id + ":" + current}
                 section={current}
                 meta={meta.data}
@@ -523,6 +546,19 @@ export function ParentPortalWorkspace({
             ))}
         </main>
       </div>
+      {chooseChild && meta.data && (
+        <ParentChildPicker
+          meta={meta.data}
+          onClose={() => {
+            setChooseChild(false);
+            document.getElementById("parent-child")?.focus();
+          }}
+          onSelect={(id) => {
+            setChooseChild(false);
+            router.push(parentLink(current, id));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -139,7 +139,7 @@ export async function enforceSecurity(
       ["PARENT", "STUDENT"].includes(a.key) &&
       ((/^\/exams\/[a-f0-9-]+\/export$/.test(path) &&
         ["RESULTS_XLSX", "RESULTS_PDF"].includes(r.body?.kind)) ||
-        path === "/discipline/export/records" || (a.key === "PARENT" && path === "/parent-portal/grades/export")),
+        path === "/discipline/export/records" || (a.key === "PARENT" && /^\/parent-portal\/(?:grades|attendance|schedule|exams|finance)\/export$/.test(path))),
     personalWrite =
       (a.key === "STUDENT" &&
         (/^\/(?:exams|exam-studio)\/attempts\/[a-f0-9-]+\/(?:answers|submit|focus)$/.test(
@@ -148,7 +148,9 @@ export async function enforceSecurity(
           /^\/exams\/[a-f0-9-]+\/start$/.test(path))) ||
       (a.key === "PARENT" &&
         (/^\/student-excuses\/[a-f0-9-]+\/document$/.test(path) ||
-          path === "/student-excuses/create")) ||
+          path === "/student-excuses/create" ||
+          /^\/discipline\/records\/[a-f0-9-]+\/appeal\/document$/.test(path) ||
+          path === '/parent-portal/messages/read-all' )) ||
       (["PARENT", "STUDENT"].includes(a.key) &&
         (/^\/discipline\/records\/[a-f0-9-]+\/appeal$/.test(path) ||
           path === "/discipline/preference")),
