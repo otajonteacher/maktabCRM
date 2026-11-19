@@ -24,6 +24,7 @@ import {
   useAction,
   downloadPersonal,
   printSchedule,
+  schoolDate,
   number,
   shortDate,
   fullDate,
@@ -704,7 +705,7 @@ export function ParentExamPage({ meta }: { meta: ParentMeta }) {
     ),
     action = useAction(),
     upcoming =
-      d.data?.items.filter((e) => e.endsAt.slice(0, 10) >= meta.today) ?? [],
+      d.data?.items.filter((e) => schoolDate(e.endsAt) >= meta.today) ?? [],
     results = d.data?.items.filter((e) => e.results.length) ?? [],
     next = [...upcoming].sort((a, b) =>
       a.startsAt.localeCompare(b.startsAt),
@@ -713,7 +714,7 @@ export function ParentExamPage({ meta }: { meta: ParentMeta }) {
       Math.max(
         0,
         Math.ceil(
-          (Date.parse(date.slice(0, 10) + "T00:00:00Z") -
+          (Date.parse(schoolDate(date) + "T00:00:00Z") -
             Date.parse(meta.today + "T00:00:00Z")) /
             86400000,
         ),

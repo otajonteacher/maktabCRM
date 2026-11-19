@@ -3,8 +3,10 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/finance";
+import { parentSchoolDate } from "@/lib/parent-portal";
 import v from "./parent-reference.module.css";
 export { v };
+export const schoolDate = parentSchoolDate;
 export const number = (n: number | null | undefined, suffix = "") =>
   n == null
     ? "—"
@@ -13,9 +15,9 @@ export const number = (n: number | null | undefined, suffix = "") =>
 export const money = (n: string | null | undefined) =>
   n == null ? "—" : formatMoney(n) + " so‘m";
 export const shortDate = (date: string) =>
-  date.slice(0, 10).split("-").reverse().slice(0, 2).join(".");
+  schoolDate(date).split("-").reverse().slice(0, 2).join(".");
 export const fullDate = (date: string) =>
-  date.slice(0, 10).split("-").reverse().join(".");
+  schoolDate(date).split("-").reverse().join(".");
 export const months = [
   "Yanvar",
   "Fevral",

@@ -218,6 +218,15 @@ export const parentPost = (body: unknown): RequestInit => ({
   method: "POST",
   body: JSON.stringify(body),
 });
+export const parentSchoolDate = (value: string) =>
+  value.includes("T")
+    ? new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Asia/Tashkent",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(value))
+    : value.slice(0, 10);
 export const parentLink = (section: ParentSection, studentId?: string | null) =>
   "/dashboard/parent/" +
   section +

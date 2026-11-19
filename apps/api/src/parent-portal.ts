@@ -1107,7 +1107,9 @@ export class ParentPortalService {
             ...d.items.map((e) =>
               [
                 e.name,
-                stamp(e.startsAt),
+                e.startsAt.toLocaleString("uz-UZ", {
+                  timeZone: "Asia/Tashkent",
+                }),
                 e.room ?? "",
                 e.results
                   .map((r: any) => (r.percent === null ? "—" : r.percent + "%"))
