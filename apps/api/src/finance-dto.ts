@@ -39,6 +39,7 @@ export class FinanceCommand {
     reason!: string;
 }
 export class FinancePolicyBody extends FinanceCommand {
+    @IsOptional() @IsBoolean() parentPaymentsVisible?: boolean;
     @IsInt()
     @Min(1)
     @Max(31)

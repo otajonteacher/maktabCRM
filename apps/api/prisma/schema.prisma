@@ -1456,6 +1456,8 @@ model ScheduleImport {
 // Finance records use compound, school-scoped foreign keys and deferred
 // reconciliation/audit guards in the additive SQL migration.
 model FinancePolicy {
+  dueDayVersion Int @default(0)
+  parentPaymentsVisible Boolean @default(true)
   schoolId String @id
   dueDay Int @default(5)
   version Int @default(0)

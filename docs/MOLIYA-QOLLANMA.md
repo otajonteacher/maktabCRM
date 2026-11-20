@@ -8,7 +8,7 @@
 2. **Tariflar va chegirmalar → Xizmat yaratish**, keyin **Yangi tarif**: xizmat, sinf bosqichlari, oylik narx, boshlanish va ixtiyoriy tugash oyi. Yangi narx yangi versiya bo‘ladi. Chiqarilgan hisoblar saqlangan narxida qoladi; eskirgan qoralama qayta tayyorlanadi.
 3. To‘lov muddati umumiy sozlanadi, standart 5-kun. Qarz keyingi kun 00:00 dan Asia/Tashkent bo‘yicha muddati o‘tgan hisoblanadi. Muddati hali kelmagan majburiyat bundan alohida.
 4. Kassir — faol CASHIER xodim profili va ASSISTANT akkaunti. Direktor unga aniq kassa/bank hisoblarini biriktiradi yoki huquqini qaytaradi. Umumiy eski yordamchi moliya huquqi kassir qamrovini kengaytirmaydi.
-5. To‘lovchi faol va tasdiqlangan `financialAccess` vasiylik bog‘lanishiga ega bo‘lishi kerak. Vasiylikning o‘zi moliyaviy kirish bermaydi. Direktor va buxgalterning TOTP himoyasi saqlanadi.
+5. Billing amallaridagi to‘lovchi faol va tasdiqlangan `financialAccess` vasiylik bog‘lanishiga ega bo‘lishi kerak. Vasiylikning o‘zi moliyaviy kirish bermaydi. Direktor va buxgalterning TOTP himoyasi saqlanadi.
 
 ## Shartnoma → hisob → to‘lov
 
@@ -67,3 +67,7 @@ Muhim yozuvlar audit bilan bir tranzaksiyada saqlanadi; takroriy kalit va parall
 Bank/Click/Payme orqali avtomatik pul yuborish, fiskal chek, imzolangan shartnoma fayli va ko‘p valyutali/filialli konsolidatsiya bu versiyada yo‘q. Haqiqiy tashqi to‘lovlar hujjati tekshirilib tizimga qayd etiladi.
 
 Excel importi va doimiy stavkalar: [MOLIYA-IMPORT.md](MOLIYA-IMPORT.md).
+
+## Ota-ona kabinetidagi to‘lovlar ko‘rinishi
+
+2026-11-20 dagi ota-ona dizayni talabi bo‘yicha direktor **Tariflar va chegirmalar → Tariflar → To‘lov kuni va ota-ona kabineti** orqali barcha ota-onalarga To‘lovlar bo‘limini ko‘rsatish/yashirishni boshqaradi. Standart yoqilgan; har bir ota-ona faqat amaldagi kabinet huquqi bor o‘z farzandining hisob, tarix, kvitansiya va shartnomasini ko‘radi. Yashirish API va eksportga ham qo‘llanadi. Bu shaxsiy kabinetning o‘qish qamrovi; eski moliya yo‘llari va shartnoma uchun to‘lovchi tanlashdagi `financialAccess` talabi saqlanadi. Onlayn to‘lov ulanmagan.

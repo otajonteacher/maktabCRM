@@ -193,6 +193,14 @@ describe('finance: real API, immutable money and authorization', () => {
         expect((await f.b.send('/finance/invoices/issue', 'POST', command({ invoices: drafts.items.map((i: any) => ({ id: i.id, version: i.version })) }))).status).toBe(409);
         expect(await db.financeOperation.count()).toBe(0);
     });
+    it('keeps draft pricing and financial balances unchanged when the director hides parent cabinet payments', async () => {
+        const {f,contract}=await billing(),drafts=await ok(f.b,'/invoices/generate',command({contractIds:[contract.id],month:f.month})),invoice=await db.financeInvoice.findUniqueOrThrow({where:{id:drafts.items[0].id}}),policy=(await ok(f.a,'/catalog')).policy,before=await db.financeOperation.count();
+        await ok(f.a,'/policy',command({dueDay:policy.dueDay,version:policy.version,parentPaymentsVisible:false}));
+        expect(await db.financeOperation.count()).toBe(before);
+        expect((await db.financeInvoice.findUniqueOrThrow({where:{id:invoice.id}})).pricingHash).toBe(invoice.pricingHash);
+        expect((await db.financePolicy.findUniqueOrThrow({where:{schoolId:'school'}})).dueDayVersion).toBe(0);
+        const issued=await ok(f.b,'/invoices/issue',command({invoices:[{id:invoice.id,version:invoice.version}]}));expect(issued.items[0].id).toBe(invoice.id);
+    });
     it('does not book drafts until confirmation, and enforces unique external payment references', async () => {
         const f = fixture, body = { ...payment(f.students[0].id, '100'), confirmed: false, method: 'BANK', reference: 'synthetic-bank-001' }, draft = await ok(f.b, '/payments', body);
         expect(await db.financeOperation.count()).toBe(0);

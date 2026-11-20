@@ -62,7 +62,7 @@ const titles: Record<string, string> = {
   opening: "Boshlang‘ich qoldiq",
   generate: "Oylik hisoblar qoralamasi",
   issue: "Hisoblarni chiqarish",
-  policy: "To‘lov muddati",
+  policy: "To‘lov sozlamalari",
   permission: "Yordamchi moliya huquqlari",
   account: "Buxgalter akkaunti",
   "account-state": "Buxgalter kirish holati",
@@ -110,6 +110,9 @@ export function FinanceEditor({
   onClose: () => void;
   inline?: boolean;
 }) {
+  const [parentPaymentsVisible, setParentPaymentsVisible] = useState(
+    catalog.policy.parentPaymentsVisible ?? true,
+  );
   const [values, setValues] = useState<Record<string, string>>({
     reason: "",
     studentId: action.studentId || action.contract?.studentId || "",
@@ -561,6 +564,7 @@ export function FinanceEditor({
           ...body,
           dueDay: Number(values.dueDay),
           version: catalog.policy.version,
+          parentPaymentsVisible,
         };
       }
       if (action.kind === "permission") {
@@ -1168,6 +1172,19 @@ export function FinanceEditor({
                   min: "1",
                   max: "31",
                 })}
+                <label className="finance-toggle">
+                  <input
+                    type="checkbox"
+                    checked={parentPaymentsVisible}
+                    onChange={(e) => setParentPaymentsVisible(e.target.checked)}
+                  />
+                  Ota-ona kabinetida to‘lovlarni ko‘rsatish
+                </label>
+                <p className="finance-note">
+                  Hisob, to‘lov tarixi, kvitansiya va shartnoma barcha
+                  ota-onalarda faqat o‘z farzandi uchun ko‘rinadi. O‘chirilsa,
+                  bo‘lim va hujjatlar ham yopiladi. Onlayn to‘lov ulanmagan.
+                </p>
                 <p className="finance-note">
                   Yangi hisoblar uchun ishlaydi. Chiqarilgan hisoblarning
                   muddati o‘zgarmaydi.

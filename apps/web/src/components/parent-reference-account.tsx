@@ -487,28 +487,21 @@ export function ParentProfilePage({
   security?: boolean;
 }) {
   const child = meta.children.find((c) => c.id === meta.childId)!,
-    [tab, setTab] = useState(security ? "security" : "profile"),
     [request, setRequest] = useState(false),
     [rev, refresh] = useState(0),
     [page, setPage] = useState(1),
     [loginPage, setLoginPage] = useState(1),
     action = useAction(),
     sessions = useData<Sessions>(
-      tab === "security"
-        ? "/parent-portal/security/sessions?page=" + page
-        : null,
+      security ? "/parent-portal/security/sessions?page=" + page : null,
       rev,
     ),
     views = useData<Views>(
-      tab === "security"
-        ? "/parent-portal/security?studentId=" + child.id
-        : null,
+      security ? "/parent-portal/security?studentId=" + child.id : null,
       rev,
     ),
     logins = useData<Logins>(
-      tab === "security"
-        ? "/parent-portal/security/logins?page=" + loginPage
-        : null,
+      security ? "/parent-portal/security/logins?page=" + loginPage : null,
       rev,
     );
   async function logoutAll() {
@@ -519,9 +512,9 @@ export function ParentProfilePage({
   return (
     <div className={v.page}>
       <Header
-        title="Profil"
+        title={security ? "Xavfsizlik" : "Profil"}
         subtitle={
-          tab === "profile"
+          !security
             ? (meta.profile
                 ? [
                     meta.profile.lastName,
@@ -534,7 +527,7 @@ export function ParentProfilePage({
             : "Xavfsizlik va maxfiylik"
         }
         actions={
-          tab === "profile" ? (
+          !security ? (
             <Button
               onClick={() =>
                 void action.run(async () => {
@@ -555,16 +548,8 @@ export function ParentProfilePage({
           )
         }
       />
-      <Tabs
-        items={[
-          ["profile", "Profil"],
-          ["security", "Xavfsizlik"],
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
       {action.error && <Notice tone="red">{action.error}</Notice>}
-      {tab === "profile" ? (
+      {!security ? (
         <div className={v.two}>
           <Card title="Mening ma’lumotlarim">
             <div className={v.fact}>

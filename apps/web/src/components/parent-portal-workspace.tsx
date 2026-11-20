@@ -229,7 +229,7 @@ function Pager({
     </div>
   );
 }
-function useData<T>(path: string | null, revision = 0) {
+function useData<T>(path: string | null, revision: number | string = 0) {
   const [state, setState] = useState<{
     path: string | null;
     data: T | null;
@@ -302,6 +302,7 @@ export function ParentPortalWorkspace({
   const meta = useData<ParentMeta>(
     "/parent-portal/meta" +
       (selected ? "?studentId=" + encodeURIComponent(selected) : ""),
+    page + ":" + section,
   );
   const current = (
     page === "parent" && parentSections.some(([k]) => k === section)
@@ -425,6 +426,9 @@ export function ParentPortalWorkspace({
               <h2>{title}</h2>
               {parentSections
                 .slice(Number(start), Number(end))
+                .filter(
+                  ([key]) => key !== "finance" || !!child?.financialAccess,
+                )
                 .map(([key, label]) => {
                   const Icon =
                     icons[parentSections.findIndex(([k]) => k === key)];
@@ -725,22 +729,26 @@ function ParentContent({ meta, section, name }: Context) {
               fmt(discipline.data.summary.penalty)
             : undefined,
         },
-        {
-          label: "Oylik to‘lov",
-          value: finance.data
-            ? fmt(
-                finance.data.invoices.find(
+        ...(child.financialAccess
+          ? [
+              {
+                label: "Oylik to‘lov",
+                value: finance.data
+                  ? fmt(
+                      finance.data.invoices.find(
+                        (i) => i.period === meta.today.slice(0, 7),
+                      )?.net,
+                      " so‘m",
+                    )
+                  : child.financialAccess
+                    ? "Ko‘rish"
+                    : "Ruxsat berilmagan",
+                note: finance.data?.invoices.find(
                   (i) => i.period === meta.today.slice(0, 7),
-                )?.net,
-                " so‘m",
-              )
-            : child.financialAccess
-              ? "Ko‘rish"
-              : "Ruxsat berilmagan",
-          note: finance.data?.invoices.find(
-            (i) => i.period === meta.today.slice(0, 7),
-          )?.dueDate,
-        },
+                )?.dueDate,
+              },
+            ]
+          : []),
       ]}
     />
   );

@@ -146,14 +146,14 @@ export class FinanceService {
                 tx.academicYear.findMany({ where: { schoolId: sid }, select: { id: true, name: true, status: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 30 }),
                 tx.financeService.findMany({ where: { schoolId: sid }, select: { id: true, code: true, name: true, active: true, version: true }, orderBy: { name: 'asc' }, take: 101 }),
                 tx.financeTariff.findMany({ where: { schoolId: sid }, select: { id: true, serviceId: true, amount: true, startMonth: true, endMonth:true, grades:true, revision: true, reason: true }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }, { id: 'asc' }], take: 1001 }),
-                tx.financePolicy.findUnique({ where: { schoolId: sid }, select: { dueDay: true, version: true } }),
+                tx.financePolicy.findUnique({ where: { schoolId: sid }, select: { dueDay: true, parentPaymentsVisible: true, version: true } }),
                 a.approve ? tx.user.findMany({ where: { schoolId: sid, role: 'ASSISTANT', active: true }, select: { id: true, name: true }, take: 100 }) : [],
                 a.approve ? tx.financePermission.findMany({ where: { schoolId: sid }, select: { userId: true, canRead: true, canWrite: true, canExport: true, version: true }, take: 100 }) : [], tx.schoolClass.findMany({ where: { schoolId: sid }, select: { id: true, code: true, academicYearId: true, grade:true }, orderBy: { code: 'asc' }, take: 501 })
             ]);
             cap(classes, 500);
             cap(services, 100);
             cap(tariffs, 1000);
-            return { years, classes, services, tariffs: tariffs.map(t => ({ ...t, amount: textMoney(t.amount), startMonth: monthOf(t.startMonth),endMonth:t.endMonth?monthOf(new Date(t.endMonth.getTime()-86400000)):null })), policy: policy || { dueDay: 5, version: 0 }, assistants, permissions, access: a, today: schoolToday() };
+            return { years, classes, services, tariffs: tariffs.map(t => ({ ...t, amount: textMoney(t.amount), startMonth: monthOf(t.startMonth),endMonth:t.endMonth?monthOf(new Date(t.endMonth.getTime()-86400000)):null })), policy: policy || { dueDay: 5, parentPaymentsVisible: true, version: 0 }, assistants, permissions, access: a, today: schoolToday() };
         });
     }
     async policy(r: AuthRequest, b: D.FinancePolicyBody) {
@@ -161,7 +161,8 @@ export class FinanceService {
             const old = await tx.financePolicy.findUnique({ where: { schoolId: r.actor.schoolId } });
             if ((old?.version ?? 0) !== b.version)
                 throw new FinanceError('FINANCE_STALE');
-            const next = await tx.financePolicy.upsert({ where: { schoolId: r.actor.schoolId }, create: { schoolId: r.actor.schoolId, dueDay: b.dueDay, version: 1 }, update: { dueDay: b.dueDay, version: { increment: 1 } } });
+            const data = { dueDay: b.dueDay, parentPaymentsVisible: b.parentPaymentsVisible ?? old?.parentPaymentsVisible ?? true, dueDayVersion: (old?.dueDayVersion ?? 0) + (b.dueDay !== (old?.dueDay ?? 5) ? 1 : 0) };
+            const next = await tx.financePolicy.upsert({ where: { schoolId: r.actor.schoolId }, create: { schoolId: r.actor.schoolId, ...data, version: 1 }, update: { ...data, version: { increment: 1 } } });
             await this.record(tx, r, 'FINANCE_POLICY_CHANGED', r.actor.schoolId, next, old, b.reason);
             return policyView(next);
         });
@@ -306,7 +307,7 @@ export class FinanceService {
             const values = discounted(t.amount, d?.kind, d?.value);
             return { serviceId: s.id, name: s.name, tariffId: t.id, discountId: d?.id || null, discountVersion: d?.version ?? null, base: textMoney(values.base), discount: textMoney(values.discount), total: textMoney(values.total) };
         });
-        return { contract: c, version: v, lines, total: sum(lines.map(x => x.total)), dueDate: dueDate(month, v.dueDay ?? policy?.dueDay ?? 5), hash: fingerprint({ contractVersion: v.id, lines, dueDay: v.dueDay ?? policy?.dueDay ?? 5, policyVersion: policy?.version ?? 0 }) };
+        return { contract: c, version: v, lines, total: sum(lines.map(x => x.total)), dueDate: dueDate(month, v.dueDay ?? policy?.dueDay ?? 5), hash: fingerprint({ contractVersion: v.id, lines, dueDay: v.dueDay ?? policy?.dueDay ?? 5, policyVersion: policy?.dueDayVersion ?? 0 }) };
     }
     async post(tx: Tx, r: AuthRequest, input: {
         studentId: string;
@@ -763,7 +764,25 @@ export class FinanceService {
     }
     async accounts(r: AuthRequest, q: D.FinanceQuery) { return this.transaction(r, (tx, a) => this.accountRows(tx, r, q, a)); }
     async detailsWithin(tx: Tx, r: AuthRequest, id: string, q: D.FinanceQuery, a: Access) {
-        const pupil = await this.pupil(tx, r, id, a), sid = r.actor.schoolId;
+        return this.detailsForPupil(tx, r, await this.pupil(tx, r, id, a), q, a);
+    }
+    async parentPortalDetailsWithin(tx: Tx, r: AuthRequest, id: string, q: D.FinanceQuery, a: Access) {
+        if (r.actor.role !== 'PARENT' || !a.parent || !a.read) throw new ForbiddenException();
+        const policy = await tx.financePolicy.findUnique({where:{schoolId:r.actor.schoolId},select:{parentPaymentsVisible:true}});
+        if (policy?.parentPaymentsVisible === false) throw new ForbiddenException();
+        // Cabinet read access is intentionally distinct from billing/payer rights.
+        // Recheck the live school-confirmed child scope before sharing any finance rows.
+        const now = new Date(), link = await tx.studentGuardian.findFirst({where:{
+            schoolId:r.actor.schoolId, studentId:id, cabinetAccess:true,
+            validFrom:{lte:now}, OR:[{validTo:null},{validTo:{gt:now}}],
+            guardian:{schoolId:r.actor.schoolId,userId:r.actor.id,active:true,cabinetBlocked:false,deletedAt:null,mergedIntoId:null},
+            student:{schoolId:r.actor.schoolId,status:{in:['ACTIVE','PROBATION']}},
+        },select:{student:{select:{...person,status:true}}}});
+        if (!link) throw new NotFoundException();
+        return this.detailsForPupil(tx, r, link.student, q, a);
+    }
+    private async detailsForPupil(tx: Tx, r: AuthRequest, pupil: Prisma.StudentGetPayload<{select:typeof person & {status:true}}>, q: D.FinanceQuery, a: Access) {
+        const id = pupil.id, sid = r.actor.schoolId;
         const [balance, contracts, invoiceTotal, invoices, operations, payerLinks] = await Promise.all([
             tx.financeOperation.aggregate({ where: { schoolId: sid, studentId: id }, _sum: { debtDelta: true, advanceDelta: true } }),
             tx.financeContract.findMany({ where: { schoolId: sid, studentId: id, ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}) }, orderBy: { createdAt: 'desc' }, take: 101 }),

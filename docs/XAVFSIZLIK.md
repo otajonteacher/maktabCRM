@@ -127,3 +127,7 @@ Foydalanuvchining yangi talabi bo‘yicha, tasdiqlangan sababli yo‘qlik arizas
 ### Moliya importidagi cheklangan arifmetika — 2026-11-07
 
 Foydalanuvchi tasdiqlagan [moliya importi rejasi](MOLIYA-IMPORT.md) bo‘yicha faqat moliya shablonining Ma’lumotlar varag‘idagi ruxsatli son ustunlarida cheklangan arifmetik ifoda qabul qilinadi. Sonlar, + - * /, qavs va shu qatordagi oddiy son kataklari alohida cheklangan parserda Decimal bilan hisoblanadi; Excel bajarilmaydi va keshlangan natija ishlatilmaydi. Funksiya, makros, tashqi manba, boshqa qator/varaq, formulalar zanjiri va xavfli tuzilmalar taqiqi saqlanadi. O‘quvchi, xodim, jadval va boshqa importlarning katak formulasi taqiqi o‘zgarmaydi. Moliyaviy tasdiq, KPI, audit muallifi/vaqti va vakolatlar fayldan olinmaydi.
+
+### Ota-ona kabinetida To‘lovlarni ko‘rsatish — 2026-11-20
+
+Foydalanuvchining yangi talabi bo‘yicha ota-ona kabinetidagi hisob, to‘lov tarixi, kvitansiya va shartnoma uchun direktor boshqaradigan `FinancePolicy.parentPaymentsVisible` qo‘llanadi (standart yoqilgan). Faol maktab tasdiqlagan kabinet bog‘lanishi va moliya moduli/qarz maydonining ko‘rish ruxsati saqlanadi; boshqa farzand yoki maktabga kirish berilmaydi. Ko‘rinish o‘chirilganda API va eksport ham rad etiladi. Bu qoida billing/to‘lovchi huquqini bermaydi: eski moliya endpointlari va to‘lovchi tanlashdagi `financialAccess` o‘zgarmaydi. Sozlama faqat direktor tomonidan versiya, sabab, CSRF, qayta tasdiq va atomar audit bilan o‘zgartiriladi. Onlayn to‘lov tizimi ulanmaydi.
