@@ -257,6 +257,12 @@ export function securityCategory(action: string) {
             : "system";
 }
 export function requestModule(path: string): SecurityModule | null {
+  if (/^\/deputy\/(?:students|risks)/.test(path)) return "students";
+  if (path === "/deputy/attendance") return "attendance";
+  if (path === "/deputy/journal") return "grades";
+  if (["/deputy/teachers/export","/deputy/timetable/pdf","/deputy/exams/export","/deputy/attendance/export","/deputy/risks/export"].includes(path)) return "reports";
+  if (path === "/deputy/exams") return "exams";
+  if (path.startsWith("/deputy/teachers") || path.startsWith("/deputy/journal")) return "grades";
   if(path.startsWith("/parent-access"))return "accounts";
   if (path.startsWith("/parent-portal/"))
     return path.includes("/finance") || path.includes("/receipt") || path.includes("/contract")

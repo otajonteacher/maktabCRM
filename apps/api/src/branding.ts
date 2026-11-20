@@ -8,7 +8,7 @@ import {Response} from 'express';
 import {finalize} from 'rxjs';
 import {Database} from './database';
 import {AcademicService} from './academic';
-import {AuthRequest,Director,Public} from './security';
+import {AuthRequest,Director,Public,Authenticated} from './security';
 import {SettingsError} from './settings-rules';
 type Upload={buffer:Buffer};
 type Images={square?:Upload[];wide?:Upload[]};
@@ -72,8 +72,18 @@ export class PublicBrandController{
  constructor(private readonly db:Database){}
  // Intentionally public identity for the login screen; no arbitrary school selector or private DTO.
  @Get() async get(@Query()_q:EmptyBrandQuery){return schoolBrand(this.db,'school')}
- @Get('logo') async logo(@Query()q:LogoQuery,@Res()res:Response){
-  const s=await this.db.school.findUniqueOrThrow({where:{id:'school'},select:{logoSquare:true,logoWide:true,favicon:true}}),bytes=q.kind==='wide'?s.logoWide:q.kind==='favicon'?s.favicon:s.logoSquare;
-  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');if(!bytes){if(q.kind==='favicon'){const b=await this.db.school.findUniqueOrThrow({where:{id:'school'},select:{shortName:true,name:true,logoBackground:true}}),mark=(b.shortName||b.name).trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').replace(/[^\p{L}\p{N}]/gu,'').toUpperCase()||'M',color=/^#[0-9a-f]{6}$/i.test(b.logoBackground)?b.logoBackground:'#14213d',l=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((v,n,i)=>v+n*[.2126,.7152,.0722][i],0),ink=l>.179?'black':'white';res.type('svg').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/><text x="32" y="41" text-anchor="middle" font-size="27" font-family="sans-serif" fill="${ink}">${mark}</text></svg>`);return}res.status(404).end();return}res.type('png').send(Buffer.from(bytes));
- }
+ @Get('logo') logo(@Query()q:LogoQuery,@Res()res:Response){return sendSchoolLogo(this.db,'school',q,res)}
+}
+
+async function sendSchoolLogo(db:Database,schoolId:string,q:LogoQuery,res:Response){
+  const s=await db.school.findUniqueOrThrow({where:{id:schoolId},select:{logoSquare:true,logoWide:true,favicon:true}}),bytes=q.kind==='wide'?s.logoWide:q.kind==='favicon'?s.favicon:s.logoSquare;
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');if(!bytes){if(q.kind==='favicon'){const b=await db.school.findUniqueOrThrow({where:{id:schoolId},select:{shortName:true,name:true,logoBackground:true}}),mark=(b.shortName||b.name).trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').replace(/[^\p{L}\p{N}]/gu,'').toUpperCase()||'M',color=/^#[0-9a-f]{6}$/i.test(b.logoBackground)?b.logoBackground:'#14213d',l=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((v,n,i)=>v+n*[.2126,.7152,.0722][i],0),ink=l>.179?'black':'white';res.type('svg').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/><text x="32" y="41" text-anchor="middle" font-size="27" font-family="sans-serif" fill="${ink}">${mark}</text></svg>`);return}res.status(404).end();return}res.type('png').send(Buffer.from(bytes));
+}
+// Authenticated workspaces never choose an arbitrary school or use another
+// school's public login identity. Only the current actor's school is served.
+@Controller('school/identity') @Authenticated()
+export class SchoolIdentityController {
+ constructor(readonly db:Database){}
+ @Get() identity(@Req()r:AuthRequest,@Query()_q:EmptyBrandQuery){return schoolBrand(this.db,r.actor.schoolId)}
+ @Get('logo') logo(@Req()r:AuthRequest,@Query()q:LogoQuery,@Res()res:Response){return sendSchoolLogo(this.db,r.actor.schoolId,q,res)}
 }

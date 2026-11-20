@@ -72,6 +72,8 @@ export function securityExportPath(
   path: string,
   query?: Record<string, unknown>,
 ) {
+  // This endpoint returns the scoped monthly view; only /export creates a file.
+  if (path === "/substitutions/report") return false;
   if (path === "/exam-studio/bank/export" && query?.template === "true")
     return false;
   if (/^\/reports\/studio\/exports(?:\/[a-f0-9-]+)?$/.test(path)) return false;
@@ -104,9 +106,10 @@ export async function enforceSecurity(
         employment: (
           await tx.staffProfile.findFirst({
             where: { userId: r.actor.id, schoolId: r.actor.schoolId },
-            select: { employmentStatus: true },
+            select: { employmentStatus: true,staffType:true },
           })
         )?.employmentStatus,
+        academicDeputy: !!(await tx.staffProfile.count({where:{schoolId:r.actor.schoolId,userId:r.actor.id,staffType:'OIBDO'}})),
         enrolled: !!(
           await tx.user.findUnique({
             where: { id: r.actor.id },
@@ -212,6 +215,14 @@ export async function enforceSecurity(
       "Bu rolga faqat hisob va xavfsizlik bo‘limi ochiq.",
       403,
     );
+  // The academic deputy oversees education; delegated legacy finance rights do
+  // not make this role a cashier or personnel/account administrator.
+  if (a.deputy && bundle.academicDeputy && (
+    financialContext ||
+    /^\/(?:finance|finance-desk|finance-import)(?:\/|$)/.test(path) ||
+    (module === 'finance') ||
+    /^\/staff\/(?:hub|office)(?:\/|$)/.test(path) && !/^\/staff\/office\/own(?:\/|$)/.test(path)
+  )) throw new SecurityError('Bu bo‘lim o‘quv ishlari bo‘yicha o‘rinbosar vakolatiga kirmaydi.',403);
   if (financialContext && !a.grants.find((g) => g.module === "finance")?.read)
     throw new SecurityError("Moliya ma’lumotlari uchun ruxsat yo‘q.", 403);
   if (

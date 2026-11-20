@@ -9,7 +9,7 @@ export function brandPalette(color:string,theme:string,menuBackground?:string,me
  return {color:valid,ink,button,buttonInk,logo,logoInk,menu,menuInk,active,activeInk,muted:menuInk,line:luminance(menu)>.4?'#dfe7f2':'#384960',contrast:((Math.max(l,il)+.05)/(Math.min(l,il)+.05)).toFixed(1)};
 }
 export function monogram(name:string){return name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase()||'M'}
-export function brandLogo(s:SchoolBrand,kind='square'){return '/api/branding/logo?'+new URLSearchParams({kind,v:String(s.version)})}
+export function brandLogo(s:SchoolBrand,kind='square',publicIdentity=false){return (publicIdentity?'/api/branding/logo?':'/api/school/identity/logo?')+new URLSearchParams({kind,v:String(s.version)})}
 
 export function brandControls(s:{color:string;buttonColor?:string;logoBackground?:string}){
  const p=brandPalette(s.color,'DARK',undefined,undefined,s.buttonColor,s.logoBackground);

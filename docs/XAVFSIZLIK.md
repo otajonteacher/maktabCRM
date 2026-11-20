@@ -131,3 +131,7 @@ Foydalanuvchi tasdiqlagan [moliya importi rejasi](MOLIYA-IMPORT.md) bo‘yicha f
 ### Ota-ona kabinetida To‘lovlarni ko‘rsatish — 2026-11-20
 
 Foydalanuvchining yangi talabi bo‘yicha ota-ona kabinetidagi hisob, to‘lov tarixi, kvitansiya va shartnoma uchun direktor boshqaradigan `FinancePolicy.parentPaymentsVisible` qo‘llanadi (standart yoqilgan). Faol maktab tasdiqlagan kabinet bog‘lanishi va moliya moduli/qarz maydonining ko‘rish ruxsati saqlanadi; boshqa farzand yoki maktabga kirish berilmaydi. Ko‘rinish o‘chirilganda API va eksport ham rad etiladi. Bu qoida billing/to‘lovchi huquqini bermaydi: eski moliya endpointlari va to‘lovchi tanlashdagi `financialAccess` o‘zgarmaydi. Sozlama faqat direktor tomonidan versiya, sabab, CSRF, qayta tasdiq va atomar audit bilan o‘zgartiriladi. Onlayn to‘lov tizimi ulanmaydi.
+
+### O‘IBDO‘ning akademik nazorat kabineti — 2026-11-20
+
+Foydalanuvchi aniqlashtirishiga ko‘ra yangi kabinet O‘IBDO‘ uchun; MMIBDO‘ning mavjud cheklovlari va eski domen vakolatlari o‘zgarmaydi. Akademik nazorat o‘quvchi/ota-ona yoki xodim hisobini yaratish, moliyani yuritish va KPI yakuniy tasdig‘ini bermaydi. O‘IBDO‘ uchun eski qo‘shimcha ruxsat moliya yoki xodim hisoblari bo‘limini ochmaydi. Kompozit statistika va tasdiqlash ro‘yxatlarida ham modul/maydon ruxsati serverda qayta tekshiriladi. O‘qituvchining jurnal tuzatish so‘rovi faqat o‘z darsi uchun; O‘IBDO‘ qarori vaqtli grant va majburiy audit bilan atomar saqlanadi, yopilgan chorak himoyasini chetlab o‘tmaydi. Batafsil: [O‘rinbosar kabineti](ORINBOSAR-KABINETI.md).
