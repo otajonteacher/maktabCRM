@@ -93,6 +93,17 @@ export function securityRiskPath(path: string, method: string) {
       /^\/security-studio\/(?:roles|invites|changes|assignments)/.test(path))
   );
 }
+// User-approved one-click distribution. Authentication, director/record scope,
+// CSRF, export permissions, quotas and audit still run; only reproof/reason UI is omitted.
+export function credentialCardAction(r: Pick<AuthRequest, 'path' | 'method' | 'actor' | 'body'>) {
+  if (r.actor.role !== 'DIRECTOR') return false;
+  const path = r.path.replace(/^\/api/, '');
+  return (r.method === 'POST' && (
+    path === '/staff-logins/create' || path === '/staff-logins/cards/pdf' ||
+    (path === '/parent-access/issue' && (r.body?.mode ?? 'ISSUE') === 'ISSUE') ||
+    path === '/parent-access/packages/export'
+  )) || (r.method === 'GET' && /^\/staff-logins\/packages\/[a-f0-9-]{36}\/pdf$/.test(path));
+}
 export async function enforceSecurity(
   db: Database,
   r: AuthRequest,
@@ -122,6 +133,7 @@ export async function enforceSecurity(
     a = bundle.a,
     policy = bundle.policy,
     exporting = securityExportPath(path, r.query),
+    cardAction = credentialCardAction(r),
     module = requestModule(path),
     ownExpense =
       !a.grants.find((g) => g.module === "finance")?.read &&
@@ -254,7 +266,7 @@ export async function enforceSecurity(
       throw new SecurityError("Bu amal uchun ruxsat yo‘q.", 403);
   }
   if (exporting && !path.startsWith("/security-studio")) {
-    const reason = securityExportReason(r);
+    const reason = cardAction ? 'Login/parol kartalarini shaxsan tarqatish' : securityExportReason(r);
     if (
       typeof reason !== "string" ||
       reason.trim().length < 5 ||
@@ -287,13 +299,13 @@ export async function enforceSecurity(
         )),
     importGroup = path === "/security-studio/imports/confirm";
   const sensitive =
-    financeRead ||
+    !cardAction && (financeRead ||
     force ||
     exporting ||
     (securityRiskPath(path, r.method) &&
       !/^\/(?:student-points|discipline|journal|attendance|exams|bulletin|finance\/payments)/.test(
         path,
-      ));
+      )));
   if (!sensitive) return;
   const hash = financeRead
       ? digest("finance-read:" + r.sessionId + ":" + r.actor.securityVersion)

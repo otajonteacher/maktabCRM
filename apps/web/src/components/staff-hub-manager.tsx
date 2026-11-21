@@ -76,6 +76,7 @@ export function StaffHubManager({
     [importBusy, setImportBusy] = useState(false),
     [exportOpen, setExportOpen] = useState(false),
     [exportBusy, setExportBusy] = useState(false),
+    [cardsBusy, setCardsBusy] = useState(false),
     [create, setCreate] = useState<{ scope: string; ids: string[] } | null>(
       null,
     ),
@@ -449,6 +450,11 @@ export function StaffHubManager({
               <button onClick={() => setIdsOpen(selected)}>
                 ID karta chop etish
               </button>
+              <button disabled={cardsBusy} onClick={async()=>{
+                setCardsBusy(true);setError('');
+                try{await staffDownload('/staff-logins/cards/pdf','xodim-login-kartalari.pdf',{ids:selected})}
+                catch(e){setError(errorMessage(e))}finally{setCardsBusy(false)}
+              }}>{cardsBusy?'Tayyorlanmoqda…':'Login kartalari PDF'}</button>
               <button onClick={() => setSms(selected)}>SMS yuborish</button>
               <button
                 onClick={() => {

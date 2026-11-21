@@ -35,7 +35,7 @@ const tabs = [
   ["pending", "Birinchi kirishni kutayotganlar"],
 ];
 export function InviteDialog(props:{profileId?:string;type?:string;onClose:()=>void;onChanged:()=>void}){
-  if((props.type??'STAFF')==='STAFF')return <StaffLoginDialog initialIds={props.profileId?[props.profileId]:[]} onClose={props.onClose} onChanged={props.onChanged}/>;
+  if((props.type??'STAFF')==='STAFF')return <StaffLoginDialog initialIds={props.profileId?[props.profileId]:[]} autoCreate={!!props.profileId} onClose={props.onClose} onChanged={props.onChanged}/>;
   return <CabinetInviteDialog {...props}/>;
 }
 function CabinetInviteDialog({

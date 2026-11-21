@@ -40,6 +40,7 @@ export function ParentAccountDialog({
     [progress, setProgress] = useState({ done: 0, count: 0 }),
     [retry, setRetry] = useState(false);
   const held = useRef(false),
+    autoStarted = useRef(false),
     live = useRef(true),
     queue = useRef<
       { requestKey: string; parents: { id: string; version: number }[] }[]
@@ -75,6 +76,9 @@ export function ParentAccountDialog({
   }, [scope]);
   const eligible =
     rows?.filter((r) => (mode === "RESET" ? r.resetAllowed : r.eligible)) ?? [];
+  useEffect(()=>{
+    if(mode==='ISSUE'&&rows&&!autoStarted.current){autoStarted.current=true;void submit()}
+  },[rows,mode]);
   async function submit() {
     if (held.current) return;
     held.current = true;
@@ -100,7 +104,7 @@ export function ParentAccountDialog({
             mode === "RESET"
               ? "/parent-access/password/reset"
               : "/parent-access/issue",
-            parentPost({ ...b, mode, reason }),
+            parentPost({ ...b, mode, ...(mode==='RESET'?{reason}:{}) }),
           );
         if (d.count) {
           result.current.packageIds!.push(d.packageId);
@@ -130,6 +134,9 @@ export function ParentAccountDialog({
       if (live.current) setBusy(false);
     }
   }
+  if(mode==='ISSUE')return <HubDialog title="Login yaratish" busy={busy} onClose={onClose}>
+    {error?<><p className={h.error} role="alert">{error}</p><button disabled={busy||!eligible.length} onClick={()=>void submit()}>Qayta urinish</button></>:<p role="status">Ota-onalar uchun login/parol yaratilmoqda… {progress.done>0?`${progress.done} / ${eligible.length}`:''}</p>}
+  </HubDialog>;
   return (
     <HubDialog
       title={mode === "RESET" ? "Parolni tiklash" : "Login yaratish"}
@@ -252,7 +259,7 @@ export function ParentCardsDialog({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const scope = choice.ids.join(",");
-  const held = useRef(false);
+  const held = useRef(false), autoStarted = useRef(false);
   useEffect(() => {
     const c = new AbortController(),
       body = parentPost({ ids: scope ? scope.split(",") : [] });
@@ -311,6 +318,9 @@ export function ParentCardsDialog({
       setBusy(false);
     }
   }
+  useEffect(()=>{
+    if(choice.count===undefined&&packages?.length&&!autoStarted.current){autoStarted.current=true;void download()}
+  },[packages,choice.count]);
   const palette = school
     ? brandPalette(
         school.color,

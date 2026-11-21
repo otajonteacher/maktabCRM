@@ -75,7 +75,7 @@ export function CreateAccounts({
   onCreated: (id: string) => void;
 }) {
   return (
-    <StaffLoginDialog initialIds={ids} onClose={onClose} onCreated={onCreated}/>
+    <StaffLoginDialog initialIds={ids} autoCreate={ids.length>0} onClose={onClose} onCreated={onCreated}/>
   );
 }
 
