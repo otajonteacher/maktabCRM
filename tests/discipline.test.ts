@@ -1503,3 +1503,58 @@ describe("discipline lesson picker scope", () => {
     expect(hidden.data.items).toHaveLength(0);
   });
 });
+
+describe("director approval center discipline decisions", () => {
+  const center = "/director-approvals";
+  it("approves proposed awards through the original workflow and returns proposals for correction", async () => {
+    const c = await criterion("REWARD", {
+      points: 20,
+      rules: rules({ maximum: 20 }),
+    });
+    await record(c);
+    const task = (await list()).tasks.find(
+      (x: any) => x.key === "AWARD:bronze",
+    );
+    await post("tasks/" + task.id, { version: 0, status: "PROPOSED", reason });
+    let response = await fixture.a.send(center);
+    expect(
+      response.data.items.some(
+        (x: any) => x.id === task.id && x.kind === "AWARD",
+      ),
+    ).toBe(true);
+    const body = {
+      kind: "AWARD",
+      version: 1,
+      key: randomUUID(),
+      action: "REJECT",
+      reason,
+    };
+    response = await fixture.a.send(
+      center + "/" + task.id + "/decide",
+      "POST",
+      body,
+    );
+    expect(response.status, JSON.stringify(response.data)).toBe(201);
+    expect(
+      (
+        await fixtures.disciplineTask.findUniqueOrThrow({
+          where: { id: task.id },
+        })
+      ).status,
+    ).toBe("OPEN");
+    await post("tasks/" + task.id, { version: 2, status: "PROPOSED", reason });
+    response = await fixture.a.send(
+      center + "/" + task.id + "/decide",
+      "POST",
+      { ...body, version: 3, key: randomUUID(), action: "APPROVE" },
+    );
+    expect(response.status, JSON.stringify(response.data)).toBe(201);
+    expect(
+      (
+        await fixtures.disciplineTask.findUniqueOrThrow({
+          where: { id: task.id },
+        })
+      ).status,
+    ).toBe("APPROVED");
+  });
+});

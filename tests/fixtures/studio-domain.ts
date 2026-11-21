@@ -248,7 +248,7 @@ export async function domainFixtureFetch(
         },
       });
   }
-  if (exporting || securityRiskPath(path, method)) {
+  if (exporting || securityRiskPath(path, method, body)) {
     const requestHash = digest(
         "security-request:" +
           canonical({

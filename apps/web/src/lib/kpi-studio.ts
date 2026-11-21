@@ -195,6 +195,7 @@ export type KpiOverview = {
   cycle: KpiCycle & {
     term: KpiTerm & { academicYear: { name: string } };
     autoDay: string;
+    returnReason?: string | null;
   };
   template: { id: string; name: string; revision: number };
   summary: {

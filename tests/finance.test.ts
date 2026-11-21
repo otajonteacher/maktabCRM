@@ -1516,3 +1516,87 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
     ).toBe(400);
   });
 });
+
+describe("director approval center legacy finance", () => {
+  it("executes an approved discount exactly once and leaves rejected requests unapplied", async () => {
+    const { f, service, contract } = await billing(),
+      request = await ok(
+        f.b,
+        "/requests",
+        command({
+          kind: "DISCOUNT",
+          data: {
+            contractId: contract.id,
+            serviceId: service.id,
+            kind: "PERCENT",
+            value: "30",
+            fromMonth: f.month,
+            toMonth: f.month,
+          },
+        }),
+      ),
+      row = request.approval,
+      body = command({ kind: "FINANCE", version: 0, action: "APPROVE" });
+    const read = await f.a.send("/director-approvals?category=finance");
+    expect(read.status).toBe(200);
+    expect(read.data.items.some((x: any) => x.id === row.id)).toBe(true);
+    const detail = await f.a.send("/director-approvals/FINANCE/" + row.id);
+    expect(detail.status).toBe(200);
+    expect(detail.data.facts.some((x: any) => x.value === "30 %")).toBe(true);
+    expect(detail.data.facts.some((x: any) => x.label === "Xizmat")).toBe(true);
+    expect(await db.financeDiscount.count()).toBe(0);
+    const decision = await f.a.send(
+      "/director-approvals/" + row.id + "/decide",
+      "POST",
+      body,
+    );
+    expect(decision.status, JSON.stringify(decision.data)).toBe(201);
+    expect(await db.financeDiscount.count()).toBe(1);
+    expect(
+      (await db.financeApproval.findUniqueOrThrow({ where: { id: row.id } }))
+        .status,
+    ).toBe("EXECUTED");
+    expect([404, 409]).toContain(
+      (
+        await f.a.send(
+          "/director-approvals/" + row.id + "/decide",
+          "POST",
+          body,
+        )
+      ).status,
+    );
+    expect(await db.financeDiscount.count()).toBe(1);
+    const rejected = await ok(
+      f.b,
+      "/requests",
+      command({
+        kind: "DISCOUNT",
+        data: {
+          contractId: contract.id,
+          serviceId: service.id,
+          kind: "PERCENT",
+          value: "25",
+          fromMonth: f.month,
+          toMonth: f.month,
+        },
+      }),
+    );
+    expect(
+      (
+        await f.a.send(
+          "/director-approvals/" + rejected.approval.id + "/decide",
+          "POST",
+          command({ kind: "FINANCE", version: 0, action: "REJECT" }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await db.financeApproval.findUniqueOrThrow({
+          where: { id: rejected.approval.id },
+        })
+      ).status,
+    ).toBe("REJECTED");
+    expect(await db.financeDiscount.count()).toBe(1);
+  });
+});

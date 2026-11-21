@@ -258,6 +258,7 @@ export function KpiEvaluationStudio({ meta }: { meta: KpiMeta }) {
                 {x.daysLeft < 0 ? "Muddat tugagan" : x.daysLeft + " kun qoldi"}
               </span>
             </div>
+            {x.cycle.returnReason&&<p className={s.notice}>Direktor qaytardi: {x.cycle.returnReason}</p>}
             <KpiStages stage={x.cycle.stage} />
           </section>
           <KpiStats
@@ -427,7 +428,7 @@ export function KpiEvaluationStudio({ meta }: { meta: KpiMeta }) {
                         Ballarni ko‘rib chiqish
                       </button>
                     )}
-                    {reviewer && next && (
+                    {reviewer && next && (next !== "CLOSED" || meta.access.director) && (
                       <button
                         className={s.primary}
                         disabled={
