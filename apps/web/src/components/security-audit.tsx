@@ -100,8 +100,8 @@ export function SecurityExportDialog({
         />
       </label>
       <p className={s.note}>
-        Faylga foydalanuvchi ismi, vaqt va kuzatuv kodi qo‘yiladi. Kunlik limit:
-        5 ta. PDF: 500, Excel: 10 000 qatorgacha.
+        Faylga foydalanuvchi ismi, vaqt va kuzatuv kodi qo‘yiladi. Kunlik eksport
+        soni cheklanmagan. PDF: 500, Excel: 10 000 qatorgacha.
       </p>
       <p className={s.warning}>
         500 dan ortiq qator yoki jurnal eksporti ikkinchi shaxs tasdig‘ini talab

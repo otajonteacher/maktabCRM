@@ -30,7 +30,7 @@ Xavfli amallar qisqa muddatli qayta tasdiqni talab qiladi. Tasdiq foydalanuvchi,
 
 Moliya/eksport huquqi oshishi, 500 qatordan ortiq yoki hajmi oldindan aniqlanmagan eksport va audit eksportida direktor hamda ikkinchi tasdiqlovchi — zavuch ishtirok etadi. So‘rovchi o‘z so‘rovini tasdiqlamaydi. Tasdiqlangan eksport bir marta olinadi; audit eksporti so‘rov yaratilgan ketma-ketlik chegarasiga bog‘lanadi. Tasdiqlashning o‘zi jurnalga yangi yozuv qo‘shib, eksport tarkibini buzmaydi.
 
-Ota-ona telefoni odatda niqobli. Faqat amaldagi zavuch sabab va qayta tasdiq bilan 10 daqiqaga niqobsiz ko‘rishi mumkin. Xom telefon auditga yozilmaydi. Eksportlar sabab, kunlik limit va fayl suv belgisi bilan beriladi. Xabar SMSlarida baho va qarz summasi o‘rniga kabinetga kirish taklifi yuboriladi.
+Ota-ona telefoni odatda niqobli. Faqat amaldagi zavuch sabab va qayta tasdiq bilan 10 daqiqaga niqobsiz ko‘rishi mumkin. Xom telefon auditga yozilmaydi. Eksportlar sabab, amaldagi ruxsat va fayl suv belgisi bilan beriladi. Direktor hamda O‘IBDO‘/MMIBDO‘ uchun kunlik eksport soni cheklanmagan; boshqa rollarda 5 ta kunlik limit saqlanadi. Xabar SMSlarida baho va qarz summasi o‘rniga kabinetga kirish taklifi yuboriladi.
 
 ## XLSX importi
 

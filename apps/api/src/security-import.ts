@@ -1,3 +1,4 @@
+import { enforceDailyExportQuota } from "./security-export-control";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { SecurityCore, SecurityError } from "./security-core";
@@ -388,25 +389,7 @@ export class SecurityImports {
           },
         });
         if (!job) throw new NotFoundException();
-        const day = new Intl.DateTimeFormat("sv-SE", {
-          timeZone: "Asia/Tashkent",
-        }).format(new Date());
-        if (
-          (await tx.auditEvent.count({
-            where: {
-              actorId: r.actor.id,
-              action: {
-                in: [
-                  "SECURITY_EXPORT_CREATED",
-                  "SECURITY_FILE_DELIVERED",
-                  "SECURITY_INVITE_EXPORT_CREATED",
-                ],
-              },
-              createdAt: { gte: new Date(day + "T00:00:00+05:00") },
-            },
-          })) >= 5
-        )
-          throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
+        await enforceDailyExportQuota(tx,r.actor);
         const p=this.unpack(job,r),bytes=await this.logins.pdfInTx(tx,r,p.credentialPackages,b.reason);
         await this.core.record(tx,r,'STAFF_LOGIN_IMPORT_EXPORTED',id,{rows:job.accepted},b.reason);
         return {bytes,mime:'application/pdf',name:'xodim-login-kartalari.pdf'};

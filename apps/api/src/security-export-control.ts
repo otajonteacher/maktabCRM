@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { securityContext } from "./security-context";
-import { SecurityError } from "./security-policy";
+import { SecurityError, securityRoleOf } from "./security-policy";
 export class SecurityApprovalNeeded extends Error {
   constructor(
     readonly requestHash: string,
@@ -39,27 +39,12 @@ export async function checkSecurityExport(
       : entry.action.includes("RECEIPT")
         ? 1
         : (c.generatedRows ?? null);
-  const now = new Date(),
-    day = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Asia/Tashkent",
-    }).format(now),
-    from = new Date(day + "T00:00:00+05:00");
-  if (
-    (await tx.auditEvent.count({
-      where: {
-        actorId: c.actorId,
-        action: {
-          in: [
-            "SECURITY_EXPORT_CREATED",
-            "SECURITY_FILE_DELIVERED",
-            "SECURITY_INVITE_EXPORT_CREATED",
-          ],
-        },
-        createdAt: { gte: from },
-      },
-    })) >= 5
-  )
-    throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
+  await enforceDailyExportQuota(tx, {
+    id: c.actorId,
+    schoolId: c.schoolId,
+    role: c.actorRole ?? '',
+  });
+  const now = new Date();
   // Credential distribution is an explicit director workflow with owner-scoped,
   // expiring packages for up to 10k parents; the approved card routes need no reproof.
   // General personal/financial exports retain their two-person 500-row limit.
@@ -109,4 +94,34 @@ export async function checkSecurityExport(
     after: { rows, source: entry.action },
     reason: c.exportReason,
   });
+}
+
+// Only the server-resolved director and deputy profiles are exempt. An ordinary
+// ASSISTANT (or a client-supplied role field) must never receive this exemption.
+export async function enforceDailyExportQuota(
+  tx: Prisma.TransactionClient,
+  actor: { id: string; schoolId: string; role: string },
+) {
+  if (['DIRECTOR','DEPUTY'].includes(await securityRoleOf(tx,actor))) return;
+  const now = new Date(),
+    day = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Tashkent",
+    }).format(now),
+    from = new Date(day + "T00:00:00+05:00");
+  if (
+    (await tx.auditEvent.count({
+      where: {
+        actorId: actor.id,
+        action: {
+          in: [
+            "SECURITY_EXPORT_CREATED",
+            "SECURITY_FILE_DELIVERED",
+            "SECURITY_INVITE_EXPORT_CREATED",
+          ],
+        },
+        createdAt: { gte: from },
+      },
+    })) >= 5
+  )
+    throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
 }
