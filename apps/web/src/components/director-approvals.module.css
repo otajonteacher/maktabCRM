@@ -1,0 +1,478 @@
+.root {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #14213d;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.root *,
+.dialog * {
+  box-sizing: border-box;
+}
+.root h1 {
+  font-size: 22px;
+  line-height: 1.25;
+  margin: 3px 0 4px;
+  font-weight: 750;
+}
+.root h2 {
+  font-size: 13px;
+  margin: 0 0 14px;
+  font-weight: 700;
+}
+.root h2 small {
+  font-size: 10px;
+  font-weight: 400;
+  color: #7485a5;
+  margin-left: 5px;
+}
+.root p {
+  margin: 0;
+}
+.heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.breadcrumb,
+.muted {
+  color: #7485a5;
+  font-size: 11px;
+}
+.breadcrumb {
+  font-size: 10px;
+}
+.root button,
+.root select,
+.dialog button,
+.dialog select,
+.dialog textarea {
+  font: inherit;
+  color: inherit;
+}
+.root button,
+.dialog button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1px solid #c9d7ed;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.root button:disabled,
+.dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.root button:focus-visible,
+.root select:focus-visible,
+.dialog button:focus-visible,
+.dialog select:focus-visible,
+.dialog textarea:focus-visible {
+  outline: 2px solid var(--button-color, #fca311);
+  outline-offset: 2px;
+}
+.root select,
+.dialog select,
+.dialog textarea {
+  border: 1px solid #c9d7ed;
+  border-radius: 7px;
+  background: #fff;
+  min-height: 30px;
+  padding: 5px 9px;
+}
+.root .primary,
+.dialog .primary {
+  background: #ffa500;
+  color: #14213d;
+  border-color: #ffa500;
+}
+.dialog .danger {
+  background: #fff0f0;
+  color: #b93232;
+  border-color: #f3b6b6;
+}
+.tabs {
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid #dce4f1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.root .tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 7px 0 11px;
+  font-size: 11px;
+  min-height: 34px;
+}
+.root .tabs button[aria-current="page"] {
+  border-bottom-color: #14213d;
+  font-weight: 650;
+}
+.card {
+  border: 1px solid #dce4f1;
+  border-radius: 12px;
+  padding: 17px;
+  background: white;
+  min-width: 0;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.stats .card {
+  min-height: 98px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+.stats strong {
+  font-size: 25px;
+  line-height: 1.2;
+  display: block;
+}
+.stats strong[data-tone="green"] {
+  color: #166b4b;
+}
+.stats strong[data-tone="red"] {
+  color: #d83c35;
+}
+.stats strong[data-tone="amber"] {
+  color: #a46b00;
+}
+.stats small {
+  font-size: 10px;
+}
+.stage {
+  font-size: 17px;
+}
+.badge {
+  font-size: 9px;
+  display: inline-flex;
+  white-space: nowrap;
+  background: #eef2fa;
+  color: #27406f;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.badge[data-category="dual"] {
+  background: #fee8e8;
+  color: #bd263d;
+}
+.badge[data-category="kpi"] {
+  background: #e8eefc;
+  color: #284583;
+}
+.badge[data-category="awards"] {
+  background: #e0f3eb;
+  color: #17674d;
+}
+.badge[data-category="finance"],
+.badge[data-category="other"] {
+  background: #fff1d6;
+  color: #9b6900;
+}
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.filters select {
+  font-size: 11px;
+}
+.tableWrap {
+  overflow: auto;
+  min-width: 0;
+}
+.root table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  text-align: left;
+}
+.root th {
+  color: #657ba5;
+  text-transform: uppercase;
+  font-size: 8px;
+  letter-spacing: 0.35px;
+  font-weight: 500;
+  white-space: nowrap;
+  padding: 0 7px 9px;
+  border-bottom: 1px solid #e5ebf5;
+}
+.root td {
+  border-bottom: 1px solid #e5ebf5;
+  padding: 13px 7px;
+  vertical-align: middle;
+}
+.root td:first-child,
+.root th:first-child {
+  padding-left: 0;
+}
+.root td:last-child,
+.root th:last-child {
+  padding-right: 0;
+}
+.root td strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.root td small {
+  display: block;
+  font-size: 10px;
+  color: #7485a5;
+  margin-top: 3px;
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+.pendingTable {
+  min-width: 680px;
+}
+.pendingTable td:nth-child(2) {
+  width: 43%;
+}
+.root .pill {
+  border-radius: 15px;
+  font-size: 10px;
+  min-height: 23px;
+  padding: 2px 9px;
+}
+.rowActions {
+  display: flex;
+  gap: 5px;
+  justify-content: flex-end;
+}
+.root .approve {
+  font-size: 10px;
+  min-height: 23px;
+  border-radius: 12px;
+  background: #176b49;
+  color: #fff;
+  border-color: #176b49;
+  padding: 2px 8px;
+}
+.root .reject {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  border-radius: 4px;
+}
+.notice {
+  border: 1px solid #c8d9ff;
+  background: #eff4ff;
+  color: #416493;
+  border-radius: 8px;
+  font-size: 11px;
+  padding: 10px 12px;
+}
+.error {
+  color: #b62536;
+  border: 1px solid #f2c1c8;
+  background: #fff4f5;
+  padding: 12px;
+  border-radius: 8px;
+}
+.empty {
+  padding: 27px 12px !important;
+  text-align: center;
+  color: #7485a5;
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #7485a5;
+}
+.root .pager button {
+  width: 27px;
+  min-height: 27px;
+  padding: 3px;
+}
+.kpiGrid {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.7fr) minmax(470px, 1.05fr);
+  gap: 14px;
+  align-items: start;
+}
+.chart {
+  width: 100%;
+  height: auto;
+  max-height: 290px;
+  margin-top: 10px;
+}
+.chart text {
+  font-family: inherit;
+  font-size: 9px;
+  fill: #7485a5;
+}
+.chart text.chartValue {
+  fill: #27406f;
+  font-weight: 600;
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 100px;
+}
+.meter > span {
+  width: 65px;
+  height: 6px;
+  border-radius: 6px;
+  background: #eef1f7;
+  overflow: hidden;
+  display: block;
+}
+.meter i {
+  height: 100%;
+  display: block;
+  border-radius: 6px;
+}
+.meter b {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin: 15px 0;
+}
+.actions + .muted {
+  font-size: 10px;
+}
+.cycleLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #7485a5;
+}
+.cycleLabel select {
+  max-width: 450px;
+  width: 100%;
+}
+.historyReason {
+  max-width: 480px;
+  overflow-wrap: anywhere;
+}
+.dialog {
+  width: min(680px, calc(100vw - 24px));
+  font-size: 12px;
+  max-height: 90dvh;
+}
+.dialog h2 {
+  font-size: 18px;
+}
+.form {
+  display: grid;
+  gap: 12px;
+}
+.form label {
+  display: grid;
+  gap: 5px;
+}
+.form textarea {
+  min-height: 78px;
+  resize: vertical;
+  width: 100%;
+}
+.form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid #e4eaf4;
+  padding-top: 12px;
+}
+.facts {
+  margin: 0;
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #e5ebf5;
+  padding: 8px 0;
+}
+.facts dt {
+  color: #7485a5;
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+  max-width: 75%;
+  overflow-wrap: anywhere;
+}
+.dialog .muted {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+@media (max-width: 1100px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+  .chart {
+    max-height: 240px;
+  }
+}
+@media (max-width: 650px) {
+  .root {
+    gap: 11px;
+  }
+  .heading {
+    align-items: flex-start;
+  }
+  .root h1 {
+    font-size: 20px;
+  }
+  .heading > button {
+    font-size: 10px;
+    padding: 5px 8px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .stats .card {
+    padding: 12px;
+    min-height: 91px;
+  }
+  .tabs {
+    gap: 18px;
+  }
+  .card {
+    padding: 13px;
+  }
+  .root .tabs button {
+    font-size: 10px;
+  }
+  .kpiGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cycleLabel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .cycleLabel select {
+    max-width: 100%;
+  }
+}

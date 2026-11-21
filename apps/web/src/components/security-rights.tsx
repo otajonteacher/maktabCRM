@@ -315,6 +315,7 @@ function ChangeDialog({
         <span>Muddati</span>
         <span>{when(d.expiresAt)}</span>
       </div>
+      {d.decisionReason&&<p className={s.note}>Qaror sababi: {d.decisionReason}</p>}
       {d.proposal && (
         <Panel title="Taklif tafsiloti">
           <p>{d.proposal.summary}</p>

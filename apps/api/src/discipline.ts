@@ -1694,7 +1694,11 @@ export class DisciplineService {
         b.status === "DONE"
       )
         throw new ForbiddenException();
-    } else if (b.status !== "DONE" || (step.director && !a.director))
+    } else if (
+      row.status !== "OPEN" ||
+      b.status !== "DONE" ||
+      (step.director && !a.director)
+    )
       throw new ForbiddenException();
     const changed = await tx.disciplineTask.update({
       where: { id, version: b.version },
@@ -1710,6 +1714,44 @@ export class DisciplineService {
       b.reason,
     );
     return changed;
+  }
+  returnDirectorTask(
+    r: AuthRequest,
+    id: string,
+    b: { version: number; reason: string },
+  ) {
+    return this.run(r, async (tx) => {
+      const a = await this.access(tx, r);
+      if (!a.director) throw new ForbiddenException();
+      const row = await tx.disciplineTask.findFirst({
+        where: { id, schoolId: r.actor.schoolId },
+      });
+      if (!row) throw new NotFoundException();
+      await this.term(tx, r, row.termId);
+      if (
+        row.version !== b.version ||
+        !(
+          (row.kind === "AWARD" && row.status === "PROPOSED") ||
+          (row.kind === "ACTION" && row.status === "OPEN")
+        )
+      )
+        fail("So‘rov yangilangan.", 409);
+      const status = row.kind === "AWARD" ? "OPEN" : "REJECTED";
+      const changed = await tx.disciplineTask.update({
+        where: { id, version: b.version },
+        data: { status, reason: b.reason, version: { increment: 1 } },
+      });
+      await this.audit(
+        tx,
+        r,
+        "TASK_RETURNED",
+        id,
+        { status },
+        { status: row.status },
+        b.reason,
+      );
+      return { id: changed.id, version: changed.version };
+    });
   }
   task(r: AuthRequest, id: string, b: D.DisciplineTaskChange) {
     return this.run(r, (tx) => this.taskIn(tx, r, id, b));

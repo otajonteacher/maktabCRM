@@ -934,12 +934,14 @@ describe("KPI security, concurrency, fairness and financial recommendations", ()
   });
 });
 
-it("lets a designated deputy approve while keeping publication and reopening exclusive to the director", async () => {
+it("lets a designated deputy submit review while final approval, publication and reopening remain exclusive to the director", async () => {
   await permittedAssistant();
   const c = await cycle([f.users.ASSISTANT.id]);
   await ratings(c);
   await move(c, "REVIEW", f.ASSISTANT);
-  await move(c, "CLOSED", f.ASSISTANT);
+  const pending=await fixtures.kpiCycle.findUniqueOrThrow({where:{id:c.id}});
+  expect((await f.ASSISTANT.send(root+"/cycles/"+c.id+"/stage","POST",{version:pending.version,action:"CLOSED",reason})).status).toBe(403);
+  await move(c,"CLOSED");
   expect(
     (
       await f.ASSISTANT.send(root + "/cycles/" + c.id + "/stage", "POST", {
@@ -1355,4 +1357,115 @@ describe('deputy open lesson observation',()=>{
   const{body}=await observationFixture();for(const patch of [{points:100},{scores:[6,5,5,5,5]},{scores:[5,5]}])expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,...patch})).status).toBe(400);
   expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,assignmentId:randomUUID()})).status).toBe(404);expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,date:kpiDay(schoolClock().date,1)})).status).toBe(400);expect((await f.TEACHER.send('/deputy/kpi/observation','POST',body)).status).toBe(403);expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',body,{'x-csrf-token':''})).status).toBe(403);expect(await fixtures.kpiRating.count()).toBe(0);
  });
+});
+
+describe("director approval center KPI final approval", () => {
+  const center = "/director-approvals";
+  async function decide(c: any, action = "APPROVE") {
+    const row = await fixtures.kpiCycle.findUniqueOrThrow({
+      where: { id: c.id },
+    });
+    return f.a.send(center + "/" + c.id + "/decide", "POST", {
+      kind: "KPI",
+      version: row.version,
+      key: randomUUID(),
+      action,
+      reason,
+    });
+  }
+  it("shows real distributions, closes and publishes atomically, and exposes final scores to the employee", async () => {
+    const c = await cycle();
+    await ratings(c);
+    await move(c, "REVIEW");
+    const view = await ok(f.a, center + "/kpi/" + c.id);
+    expect(view.canApprove).toBe(true);
+    expect(view.average).toBe(80);
+    expect(view.bins.reduce((n: number, x: any) => n + x.count, 0)).toBe(
+      view.evaluated,
+    );
+    expect(view.groups.find((x: any) => x.label === "O‘qituvchi").count).toBe(
+      view.staff,
+    );
+    const response = await decide(c);
+    expect(response.status, JSON.stringify(response.data)).toBe(201);
+    const saved = await fixtures.kpiCycle.findUniqueOrThrow({
+      where: { id: c.id },
+    });
+    expect(saved.stage).toBe("CLOSED");
+    expect(saved.publishedAt).not.toBeNull();
+    const finals = await fixtures.kpiFinal.findMany({
+      where: { cycleId: c.id, revision: saved.revision },
+    });
+    expect(finals.length).toBeGreaterThan(0);
+    expect(finals.every((x: any) => x.publishedAt)).toBe(true);
+    expect((await f.TEACHER.send(root + "/mine")).status).toBe(200);
+    expect((await ok(f.a, center)).items.some((x: any) => x.id === c.id)).toBe(
+      false,
+    );
+    expect([404, 409]).toContain((await decide(c)).status);
+  });
+  it("returns review to manual evaluation with a reason and rejects stale or non-director decisions", async () => {
+    const c = await cycle();
+    await ratings(c);
+    await move(c, "REVIEW");
+    await fixtures.kpiCycle.update({
+      where: { id: c.id },
+      data: { deadline: new Date(kpiDay(schoolClock().date, -1)) },
+    });
+    const row = await fixtures.kpiCycle.findUniqueOrThrow({
+      where: { id: c.id },
+    });
+    expect(
+      (
+        await f.ASSISTANT.send(center + "/" + c.id + "/decide", "POST", {
+          kind: "KPI",
+          version: row.version,
+          key: randomUUID(),
+          action: "APPROVE",
+          reason,
+        })
+      ).status,
+    ).toBe(403);
+    expect((await decide(c, "REJECT")).status).toBe(201);
+    expect(
+      (await fixtures.kpiCycle.findUniqueOrThrow({ where: { id: c.id } }))
+        .stage,
+    ).toBe("MANUAL");
+    const corrected = await fixtures.kpiCycle.findUniqueOrThrow({
+      where: { id: c.id },
+    });
+    expect(corrected.deadline.toISOString().slice(0, 10)).toBe(
+      kpiDay(schoolClock().date, 5),
+    );
+    expect((await ok(f.a, root + "/cycles/" + c.id)).cycle.returnReason).toBe(
+      reason,
+    );
+    await ratings(c, 75);
+    expect(await fixtures.kpiFinal.count()).toBe(0);
+    expect(
+      (await ok(f.a, center + "?history=true")).history.some(
+        (x: any) => x.action === "KPI_STUDIO_RETURNED" && x.reason === reason,
+      ),
+    ).toBe(true);
+  });
+  it("rolls final creation and publication back when the required publication audit fails", async () => {
+    const c = await cycle();
+    await ratings(c);
+    await move(c, "REVIEW");
+    await migration.query(
+      `CREATE FUNCTION center_kpi_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='KPI_STUDIO_PUBLISHED' THEN RAISE EXCEPTION 'Synthetic publication audit failure';END IF;RETURN NEW;END $$;CREATE TRIGGER center_kpi_audit_failure BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION center_kpi_audit_failure()`,
+    );
+    try {
+      expect((await decide(c)).status).toBe(500);
+      expect(
+        (await fixtures.kpiCycle.findUniqueOrThrow({ where: { id: c.id } }))
+          .stage,
+      ).toBe("REVIEW");
+      expect(await fixtures.kpiFinal.count()).toBe(0);
+    } finally {
+      await migration.query(
+        'DROP TRIGGER center_kpi_audit_failure ON "AuditEvent";DROP FUNCTION center_kpi_audit_failure()',
+      );
+    }
+  });
 });

@@ -1140,3 +1140,348 @@ describe("security studio authorization and workflow", () => {
     expect(downloaded.data.subarray(0, 5).toString()).toBe("%PDF-");
   });
 });
+
+describe("director approval center", () => {
+  const queue = "/director-approvals";
+  async function pendingSecurity() {
+    return fixtures.securityChange.create({
+      data: {
+        schoolId: "school",
+        ownerId: f.users.teacher.id,
+        ownerVersion: f.users.teacher.securityVersion,
+        kind: "LEGACY_EXPORT",
+        targetId: "school",
+        payload: {
+          rows: 10,
+          label: "Synthetic export",
+          encrypted: "SYNTHETIC_PRIVATE_MARKER",
+          password: "never-distribute-this",
+        },
+        reason,
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+  }
+  it("requires director authentication, rejects unknown IDs, CSRF and injected scope", async () => {
+    const n = new Agent();
+    n.csrf = (await n.send("/auth/csrf")).data.token;
+    for (const who of [n, f.deputy, f.teacher, f.accountant]) {
+      expect((await who.send(queue)).status).toBe(who === n ? 401 : 403);
+      expect((await who.send(queue + "/kpi/" + randomUUID())).status).toBe(
+        who === n ? 401 : 403,
+      );
+      expect(
+        (await who.send(queue + "/" + randomUUID() + "/decide", "POST", {}))
+          .status,
+      ).toBe(who === n ? 401 : 403);
+    }
+    expect(
+      (await f.director.send(queue + "?ownerId=" + f.users.teacher.id)).status,
+    ).toBe(400);
+    expect(
+      (await f.director.send(queue + "/FINANCE/" + randomUUID())).status,
+    ).toBe(404);
+    expect((await f.director.send(queue + "/kpi/" + randomUUID())).status).toBe(
+      404,
+    );
+    // A database enforces one School. Client scope overrides are still rejected.
+    expect((await f.director.send(queue+"?schoolId=synthetic-other-school")).status).toBe(400);
+    const row = await pendingSecurity();
+    expect(
+      (
+        await f.director.send(
+          queue + "/" + row.id + "/decide",
+          "POST",
+          {
+            kind: "SECURITY",
+            version: 0,
+            action: "APPROVE",
+            key: randomUUID(),
+            reason,
+          },
+          { "x-csrf-token": "" },
+        )
+      ).status,
+    ).toBe(403);
+  });
+  it("lists real pending requests with exact counters and filters without serializing payload secrets", async () => {
+    const row = await pendingSecurity(),
+      read = await f.director.send(queue);
+    expect(read.status, JSON.stringify(read.data)).toBe(200);
+    expect(read.data.items).toHaveLength(1);
+    expect(read.data.counts).toMatchObject({ all: 1, other: 1 });
+    expect(read.data.items[0]).toMatchObject({
+      id: row.id,
+      kind: "SECURITY",
+      requester: f.users.teacher.name,
+      canDecide: true,
+    });
+    for (const path of [queue, queue + "/SECURITY/" + row.id]) {
+      const d = await f.director.send(path);
+      expect(d.status).toBe(200);
+      expect(JSON.stringify(d.data)).not.toContain("SYNTHETIC_PRIVATE_MARKER");
+      expect(JSON.stringify(d.data)).not.toContain("never-distribute-this");
+    }
+    expect(
+      (await f.director.send(queue + "?category=finance")).data.items,
+    ).toEqual([]);
+    expect(
+      (await f.director.send(queue + "?requesterId=" + f.users.teacher.id)).data
+        .total,
+    ).toBe(1);
+  });
+  it("applies real two-person decisions, prevents a director approving twice and records immutable history", async () => {
+    const row = await pendingSecurity(),
+      body = {
+        kind: "SECURITY",
+        version: row.version,
+        action: "APPROVE",
+        key: randomUUID(),
+        reason,
+      };
+    const decision = await f.director.send(
+      queue + "/" + row.id + "/decide",
+      "POST",
+      body,
+    );
+    expect(decision.status, JSON.stringify(decision.data)).toBe(201);
+    expect(decision.data.state).toBe("PENDING");
+    const saved = await fixtures.securityChange.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(saved.firstApproverId).toBe(f.users.director.id);
+    const read = await f.director.send(queue);
+    expect(read.data.items[0].canDecide).toBe(false);
+    expect(
+      (
+        await f.director.send(queue + "/" + row.id + "/decide", "POST", {
+          ...body,
+          version: saved.version,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await f.director.send(queue + "?history=true")).data.history.some(
+        (x: any) => x.action === "SECURITY_CHANGE_FIRST_APPROVED",
+      ),
+    ).toBe(true);
+  });
+  it("requires a fresh request-bound authenticator confirmation for director decisions", async () => {
+    const row = await pendingSecurity(),
+      response = await fetch(base + "/api" + queue + "/" + row.id + "/decide", {
+        method: "POST",
+        headers: {
+          origin: process.env.APP_ORIGIN!,
+          cookie: [...f.director.cookies]
+            .map(([k, v]) => k + "=" + v)
+            .join("; "),
+          "content-type": "application/json",
+          "x-csrf-token": f.director.csrf,
+        },
+        body: JSON.stringify({
+          kind: "SECURITY",
+          version: 0,
+          action: "REJECT",
+          key: randomUUID(),
+          reason,
+        }),
+      });
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe("SECURITY_STEP_UP_REQUIRED");
+    expect(
+      (
+        await fixtures.securityChange.findUniqueOrThrow({
+          where: { id: row.id },
+        })
+      ).state,
+    ).toBe("PENDING");
+    for (const action of ["CLOSED", "PUBLISH", "REOPEN"]) {
+      const old = await fetch(
+        base + "/api/kpi/studio/cycles/" + randomUUID() + "/stage",
+        {
+          method: "POST",
+          headers: {
+            origin: process.env.APP_ORIGIN!,
+            cookie: [...f.director.cookies]
+              .map(([k, v]) => k + "=" + v)
+              .join("; "),
+            "content-type": "application/json",
+            "x-csrf-token": f.director.csrf,
+          },
+          body: JSON.stringify({ version: 0, action, reason }),
+        },
+      );
+      expect(old.status).toBe(403);
+      expect((await old.json()).code).toBe("SECURITY_STEP_UP_REQUIRED");
+    }
+  });
+  it("approves and returns real expenses without spending money or leaking payroll rows", async () => {
+    const wallet = await fixtures.financeWallet.create({
+        data: {
+          schoolId: "school",
+          name: "Synthetic bank",
+          kind: "BANK",
+          openingDate: new Date("2026-01-01"),
+        },
+      }),
+      expense = await fixtures.financeExpense.create({
+        data: {
+          schoolId: "school",
+          number: "SYN_CENTER_1",
+          category: "Synthetic repairs",
+          recipient: "Synthetic supplier",
+          amount: "12000000",
+          walletId: wallet.id,
+          date: new Date("2026-01-01"),
+          reason,
+          authorId: f.users.accountant.id,
+          status: "PENDING",
+        },
+      });
+    await fixtures.securityPolicy.upsert({
+      where: { schoolId: "school" },
+      create: { schoolId: "school", emergency: true },
+      update: { emergency: true },
+    });
+    const blocked = await f.director.send(queue);
+    expect(blocked.status).toBe(200);
+    expect(blocked.data.counts.finance).toBe(0);
+    expect(JSON.stringify(blocked.data)).not.toContain("Synthetic repairs");
+    expect(
+      (await f.director.send(queue + "/EXPENSE/" + expense.id)).status,
+    ).toBe(423);
+    await fixtures.securityPolicy.update({
+      where: { schoolId: "school" },
+      data: { emergency: false },
+    });
+    const read = await f.director.send(queue + "?category=finance");
+    expect(read.data.items.some((x: any) => x.id === expense.id)).toBe(true);
+    const detail = await f.director.send(queue + "/EXPENSE/" + expense.id);
+    expect(
+      detail.data.facts.some((x: any) => x.value === "12000000.00 so‘m"),
+    ).toBe(true);
+    const body = {
+        kind: "EXPENSE",
+        version: 0,
+        action: "APPROVE",
+        key: randomUUID(),
+        reason,
+      },
+      approved = await f.director.send(
+        queue + "/" + expense.id + "/decide",
+        "POST",
+        body,
+      );
+    expect(approved.status, JSON.stringify(approved.data)).toBe(201);
+    expect(approved.data).toEqual({ ok: true });
+    expect(
+      (
+        await fixtures.financeExpense.findUniqueOrThrow({
+          where: { id: expense.id },
+        })
+      ).status,
+    ).toBe("APPROVED");
+    expect(await fixtures.financeCashEntry.count()).toBe(0);
+    expect([404, 409]).toContain(
+      (
+        await f.director.send(
+          queue + "/" + expense.id + "/decide",
+          "POST",
+          body,
+        )
+      ).status,
+    );
+    const second = await fixtures.financeExpense.create({
+      data: {
+        schoolId: "school",
+        number: "SYN_CENTER_2",
+        category: "Synthetic repairs",
+        recipient: "Synthetic supplier",
+        amount: "1000",
+        walletId: wallet.id,
+        date: new Date("2026-01-01"),
+        reason,
+        authorId: f.users.accountant.id,
+        status: "PENDING",
+      },
+    });
+    expect(
+      (
+        await f.director.send(queue + "/" + second.id + "/decide", "POST", {
+          ...body,
+          action: "REJECT",
+          key: randomUUID(),
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await fixtures.financeExpense.findUniqueOrThrow({
+          where: { id: second.id },
+        })
+      ).status,
+    ).toBe("RETURNED");
+    const history = await f.director.send(queue + "?history=true");
+    expect(
+      history.data.history.some(
+        (x: any) => x.entityId === expense.id && x.state === "APPROVED",
+      ),
+    ).toBe(true);
+    expect(
+      history.data.history.some(
+        (x: any) => x.entityId === second.id && x.state === "RETURNED",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(history.data)).not.toContain("payload");
+  });
+  it("omits finance requests and their counters when the director finance read grant is hidden", async () => {
+    const wallet = await fixtures.financeWallet.create({
+        data: {
+          schoolId: "school",
+          name: "Synthetic bank",
+          kind: "BANK",
+          openingDate: new Date("2026-01-01"),
+        },
+      }),
+      expense = await fixtures.financeExpense.create({
+        data: {
+          schoolId: "school",
+          number: "SYN_HIDDEN",
+          category: "PRIVATE_FINANCE_MARKER",
+          recipient: "Synthetic supplier",
+          amount: "12000000",
+          walletId: wallet.id,
+          date: new Date("2026-01-01"),
+          reason,
+          authorId: f.users.accountant.id,
+          status: "PENDING",
+        },
+      });
+    const roles = await f.director.send("/security-studio/roles"),
+      role = roles.data.items.find((r: any) => r.key === "DIRECTOR"),
+      grant = {
+        ...require("../apps/api/dist/security-catalog")
+          .baseline("DIRECTOR")
+          .find((g: any) => g.module === "finance"),
+        read: false,
+        create: false,
+        update: false,
+        archive: false,
+        approve: false,
+        export: false,
+        scope: "NONE",
+      };
+    await fixtures.securityGrant.upsert({
+      where: { roleId_module: { roleId: role.id, module: "finance" } },
+      create: { ...grant, roleId: role.id, schoolId: "school" },
+      update: grant,
+    });
+    const read = await f.director.send(queue);
+    expect(read.status).toBe(200);
+    expect(read.data.counts.finance).toBe(0);
+    expect(JSON.stringify(read.data)).not.toContain("PRIVATE_FINANCE_MARKER");
+    expect(
+      (await f.director.send(queue + "/EXPENSE/" + expense.id)).status,
+    ).toBe(403);
+  });
+});

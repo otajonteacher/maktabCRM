@@ -45,6 +45,7 @@ function entries(p: Props): Section[] {
   return [
     { id: 'main', label: 'ASOSIY', entries: [
       link('home', 'Bosh sahifa', '', p.page === 'home', ChartColumn),
+      link('director-approvals', 'Tasdiqlashlar', 'approvals', p.page === 'approvals', CheckCircle2),
     ] },
     { id: 'education', label: 'O‘QUV JARAYONI', entries: [
       { id: 'students', label: 'O‘quvchilar', icon: GraduationCap, children: [

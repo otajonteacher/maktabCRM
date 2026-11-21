@@ -988,12 +988,18 @@ export class SecurityRights {
             select: { name: true },
           }),
           p = row.payload as any;
+        const decision = await tx.auditEvent.findFirst({
+          where: { entityId: id, action: { in: ["SECURITY_CHANGE_REVIEWED", "SECURITY_CHANGE_FIRST_APPROVED"] } },
+          select: { reason: true },
+          orderBy: { sequence: "desc" },
+        });
         return {
           id: row.id,
           ownerId: row.ownerId,
           kind: row.kind,
           name: owner?.name ?? "Hisob",
           reason: row.reason,
+          decisionReason: decision?.reason ?? null,
           state: row.state,
           version: row.version,
           expiresAt: row.expiresAt,

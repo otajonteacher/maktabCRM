@@ -392,6 +392,14 @@ export class KpiStudioCycles {
           updatedAt: c.autoUpdatedAt,
         },
         access = await this.core.access(tx, r);
+      const returned =
+        review && c.stage === "MANUAL"
+          ? await tx.auditEvent.findFirst({
+              where: { entityId: id, action: "KPI_STUDIO_RETURNED" },
+              select: { reason: true },
+              orderBy: { sequence: "desc" },
+            })
+          : null;
       return {
         cycle: {
           id: c.id,
@@ -406,6 +414,7 @@ export class KpiStudioCycles {
           autoUpdatedAt: c.autoUpdatedAt,
           autoDay: c.autoDay,
           approverIds: c.approverIds,
+          returnReason: returned?.reason ?? null,
         },
         template: {
           id: c.template.id,
@@ -894,181 +903,235 @@ export class KpiStudioCycles {
     );
   }
   move(r: AuthRequest, id: string, b: D.KpiCycleMove) {
+    return this.core.run(r, (tx) => this.moveIn(tx, r, id, b), "write");
+  }
+  async moveIn(tx: CommunityTx, r: AuthRequest, id: string, b: D.KpiCycleMove) {
+    const c = await this.core.cycle(tx, r, id);
+    await this.core.approver(tx, r, c);
+    this.core.version(c, b.version);
+    const stages = ["PLANNED", "COLLECTING", "MANUAL", "REVIEW", "CLOSED"],
+      oldIndex = stages.indexOf(c.stage);
+    let stage = c.stage;
+    if (b.action === "REOPEN") {
+      if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
+      if (c.stage !== "CLOSED") fail("Faqat yopilgan sikl qayta ochiladi.");
+      stage = "MANUAL";
+      for (const final of await tx.kpiFinal.findMany({
+        where: { schoolId: r.actor.schoolId, cycleId: id, voidedAt: null },
+        select: { id: true },
+      })) {
+        await tx.kpiFinal.update({
+          where: { id: final.id },
+          data: { voidedAt: new Date(), voidReason: b.reason },
+        });
+        await this.core.record(
+          tx,
+          r,
+          "FINAL_WITHDRAWN",
+          final.id,
+          { cycleId: id },
+          b.reason,
+        );
+      }
+      await tx.kpiPayrollAdvice.updateMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          cycleId: id,
+          status: "PROPOSED",
+        },
+        data: {
+          status: "WITHDRAWN",
+          decisionReason: b.reason,
+          version: { increment: 1 },
+        },
+      });
+      for (const advice of await tx.kpiPayrollAdvice.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          cycleId: id,
+          status: "WITHDRAWN",
+        },
+        select: { id: true },
+      }))
+        await this.core.record(
+          tx,
+          r,
+          "PAYROLL_WITHDRAWN",
+          advice.id,
+          { cycleId: id },
+          b.reason,
+        );
+    } else if (b.action === "PUBLISH") {
+      if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
+      if (c.stage !== "CLOSED" || c.publishedAt)
+        fail("Yopilgan va hali e’lon qilinmagan siklni tanlang.", 409);
+      const finals = await tx.kpiFinal.findMany({
+        where: {
+          schoolId: r.actor.schoolId,
+          cycleId: id,
+          revision: c.revision,
+          voidedAt: null,
+        },
+        select: { id: true },
+      });
+      for (const f of finals) {
+        await tx.kpiFinal.update({
+          where: { id: f.id },
+          data: { publishedAt: new Date() },
+        });
+        await this.core.record(
+          tx,
+          r,
+          "FINAL_PUBLISHED",
+          f.id,
+          { cycleId: id },
+          b.reason,
+        );
+      }
+    } else {
+      if (stages.indexOf(b.action) !== oldIndex + 1)
+        fail("Sikl bosqichlari ketma-ket o‘tiladi.", 409);
+      stage = b.action;
+      if (stage === "CLOSED" && r.actor.role !== "DIRECTOR")
+        throw new ForbiddenException();
+      if (stage === "REVIEW" || stage === "CLOSED") {
+        if (!c.autoUpdatedAt || c.autoUpdatedAt < c.autoRequestedAt)
+          fail("Avtomatik ma’lumotlar yangilanishi tugashini kuting.");
+        const graph = await this.compute.graph(tx, r.actor.schoolId, id),
+          results = graph.people.map((p) =>
+            this.compute.compute(c.spec, p, graph),
+          );
+        if (
+          results.some((x) => x.eligibility.state === "WAITING") ||
+          results.some((x) => x.eligible && (!x.complete || x.conflicts))
+        )
+          fail(
+            "Barcha avtomatik ma’lumotlar, qo‘lda ballar va farqli baholar yakunlansin.",
+          );
+        if (stage === "CLOSED") {
+          if (iso(c.term.endDate) >= schoolToday())
+            fail("Chorak natijasi chorak tugagach tasdiqlanadi.");
+          const eligible = results
+            .filter((x) => x.eligible)
+            .sort(
+              (a, b) =>
+                b.score! - a.score! ||
+                a.person.name.localeCompare(b.person.name),
+            );
+          let rank = 0,
+            prior: number | null = null;
+          for (let i = 0; i < eligible.length; i++) {
+            if (prior !== eligible[i].score) rank = i + 1;
+            eligible[i].rank = rank;
+            prior = eligible[i].score;
+          }
+          await tx.kpiFinal.createMany({
+            data: results.map((snapshot) => ({
+              id: randomUUID(),
+              schoolId: r.actor.schoolId,
+              cycleId: id,
+              staffId: snapshot.person.id,
+              revision: c.revision + 1,
+              snapshot: json(snapshot),
+              score: snapshot.score,
+              approvedById: r.actor.id,
+            })),
+          });
+        }
+      }
+    }
+    const row = await tx.kpiCycle.update({
+      where: { id, version: b.version },
+      data: {
+        stage,
+        version: { increment: 1 },
+        ...(b.action === "CLOSED" ? { revision: { increment: 1 } } : {}),
+        ...(b.action === "PUBLISH"
+          ? { publishedAt: new Date() }
+          : b.action === "REOPEN"
+            ? {
+                publishedAt: null,
+                deadline: dateOnly(nextDate(schoolToday(), 5)),
+                autoRequestedAt: new Date(),
+              }
+            : {}),
+        ...(stage === "COLLECTING" ? { autoRequestedAt: new Date() } : {}),
+      },
+    });
+    await this.core.record(
+      tx,
+      r,
+      b.action === "CLOSED"
+        ? "CLOSED"
+        : b.action === "REOPEN"
+          ? "REOPENED"
+          : b.action === "PUBLISH"
+            ? "PUBLISHED"
+            : "STAGE_CHANGED",
+      id,
+      {
+        from: c.stage,
+        to: stage,
+        revision: row.revision,
+        published: !!row.publishedAt,
+      },
+      b.reason,
+    );
+    return { version: row.version, stage: row.stage };
+  }
+  finalize(r: AuthRequest, id: string, b: D.KpiVersion) {
     return this.core.run(
       r,
       async (tx) => {
         const c = await this.core.cycle(tx, r, id);
-        await this.core.approver(tx, r, c);
         this.core.version(c, b.version);
-        const stages = ["PLANNED", "COLLECTING", "MANUAL", "REVIEW", "CLOSED"],
-          oldIndex = stages.indexOf(c.stage);
-        let stage = c.stage;
-        if (b.action === "REOPEN") {
-          if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
-          if (c.stage !== "CLOSED") fail("Faqat yopilgan sikl qayta ochiladi.");
-          stage = "MANUAL";
-          for (const final of await tx.kpiFinal.findMany({
-            where: { schoolId: r.actor.schoolId, cycleId: id, voidedAt: null },
-            select: { id: true },
-          })) {
-            await tx.kpiFinal.update({
-              where: { id: final.id },
-              data: { voidedAt: new Date(), voidReason: b.reason },
-            });
-            await this.core.record(
-              tx,
-              r,
-              "FINAL_WITHDRAWN",
-              final.id,
-              { cycleId: id },
-              b.reason,
-            );
-          }
-          await tx.kpiPayrollAdvice.updateMany({
-            where: {
-              schoolId: r.actor.schoolId,
-              cycleId: id,
-              status: "PROPOSED",
-            },
-            data: {
-              status: "WITHDRAWN",
-              decisionReason: b.reason,
-              version: { increment: 1 },
-            },
-          });
-          for (const advice of await tx.kpiPayrollAdvice.findMany({
-            where: {
-              schoolId: r.actor.schoolId,
-              cycleId: id,
-              status: "WITHDRAWN",
-            },
-            select: { id: true },
-          }))
-            await this.core.record(
-              tx,
-              r,
-              "PAYROLL_WITHDRAWN",
-              advice.id,
-              { cycleId: id },
-              b.reason,
-            );
-        } else if (b.action === "PUBLISH") {
-          if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
-          if (c.stage !== "CLOSED" || c.publishedAt)
-            fail("Yopilgan va hali e’lon qilinmagan siklni tanlang.", 409);
-          const finals = await tx.kpiFinal.findMany({
-            where: {
-              schoolId: r.actor.schoolId,
-              cycleId: id,
-              revision: c.revision,
-              voidedAt: null,
-            },
-            select: { id: true },
-          });
-          for (const f of finals) {
-            await tx.kpiFinal.update({
-              where: { id: f.id },
-              data: { publishedAt: new Date() },
-            });
-            await this.core.record(
-              tx,
-              r,
-              "FINAL_PUBLISHED",
-              f.id,
-              { cycleId: id },
-              b.reason,
-            );
-          }
-        } else {
-          if (stages.indexOf(b.action) !== oldIndex + 1)
-            fail("Sikl bosqichlari ketma-ket o‘tiladi.", 409);
-          stage = b.action;
-          if (stage === "REVIEW" || stage === "CLOSED") {
-            if (!c.autoUpdatedAt || c.autoUpdatedAt < c.autoRequestedAt)
-              fail("Avtomatik ma’lumotlar yangilanishi tugashini kuting.");
-            const graph = await this.compute.graph(tx, r.actor.schoolId, id),
-              results = graph.people.map((p) =>
-                this.compute.compute(c.spec, p, graph),
-              );
-            if (
-              results.some((x) => x.eligibility.state === "WAITING") ||
-              results.some((x) => x.eligible && (!x.complete || x.conflicts))
-            )
-              fail(
-                "Barcha avtomatik ma’lumotlar, qo‘lda ballar va farqli baholar yakunlansin.",
-              );
-            if (stage === "CLOSED") {
-              if (iso(c.term.endDate) >= schoolToday())
-                fail("Chorak natijasi chorak tugagach tasdiqlanadi.");
-              const eligible = results
-                .filter((x) => x.eligible)
-                .sort(
-                  (a, b) =>
-                    b.score! - a.score! ||
-                    a.person.name.localeCompare(b.person.name),
-                );
-              let rank = 0,
-                prior: number | null = null;
-              for (let i = 0; i < eligible.length; i++) {
-                if (prior !== eligible[i].score) rank = i + 1;
-                eligible[i].rank = rank;
-                prior = eligible[i].score;
-              }
-              await tx.kpiFinal.createMany({
-                data: results.map((snapshot) => ({
-                  id: randomUUID(),
-                  schoolId: r.actor.schoolId,
-                  cycleId: id,
-                  staffId: snapshot.person.id,
-                  revision: c.revision + 1,
-                  snapshot: json(snapshot),
-                  score: snapshot.score,
-                  approvedById: r.actor.id,
-                })),
-              });
-            }
-          }
-        }
-        const row = await tx.kpiCycle.update({
+        const closed =
+          c.stage === "CLOSED"
+            ? { version: c.version }
+            : await this.moveIn(tx, r, id, { ...b, action: "CLOSED" });
+        return this.moveIn(tx, r, id, {
+          ...b,
+          version: closed.version,
+          action: "PUBLISH",
+        });
+      },
+      "director",
+    );
+  }
+  returnToEvaluation(r: AuthRequest, id: string, b: D.KpiVersion) {
+    return this.core.run(
+      r,
+      async (tx) => {
+        const c = await this.core.cycle(tx, r, id);
+        this.core.version(c, b.version);
+        if (c.stage === "CLOSED" && !c.publishedAt)
+          return this.moveIn(tx, r, id, { ...b, action: "REOPEN" });
+        if (c.stage !== "REVIEW") fail("Sikl yakuniy tasdiq kutmayapti.", 409);
+        const correctionDeadline = dateOnly(nextDate(schoolToday(), 5));
+        const next = await tx.kpiCycle.update({
           where: { id, version: b.version },
           data: {
-            stage,
+            stage: "MANUAL",
+            deadline:
+              c.deadline > correctionDeadline ? c.deadline : correctionDeadline,
             version: { increment: 1 },
-            ...(b.action === "CLOSED" ? { revision: { increment: 1 } } : {}),
-            ...(b.action === "PUBLISH"
-              ? { publishedAt: new Date() }
-              : b.action === "REOPEN"
-                ? {
-                    publishedAt: null,
-                    deadline: dateOnly(nextDate(schoolToday(), 5)),
-                    autoRequestedAt: new Date(),
-                  }
-                : {}),
-            ...(stage === "COLLECTING" ? { autoRequestedAt: new Date() } : {}),
           },
         });
         await this.core.record(
           tx,
           r,
-          b.action === "CLOSED"
-            ? "CLOSED"
-            : b.action === "REOPEN"
-              ? "REOPENED"
-              : b.action === "PUBLISH"
-                ? "PUBLISHED"
-                : "STAGE_CHANGED",
+          "RETURNED",
           id,
           {
             from: c.stage,
-            to: stage,
-            revision: row.revision,
-            published: !!row.publishedAt,
+            to: "MANUAL",
+            deadline: next.deadline.toISOString().slice(0, 10),
           },
           b.reason,
         );
-        return { version: row.version, stage: row.stage };
+        return { version: next.version, stage: next.stage };
       },
-      "write",
+      "director",
     );
   }
 }

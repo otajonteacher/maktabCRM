@@ -37,6 +37,10 @@ export function securityFinancialRequest(
   const path = r.path.replace(/^\/api/, "");
   return (
     /^\/finance(?:\/|$)/.test(path) ||
+    /^\/director-approvals\/(?:FINANCE|EXPENSE|PAYROLL|KPI_ADVICE)\//.test(path) ||
+    (path.startsWith("/director-approvals/") &&
+      r.method === "POST" &&
+      ["FINANCE", "EXPENSE", "PAYROLL", "KPI_ADVICE"].includes(String(r.body?.kind))) ||
     /^\/parent-portal\/(?:finance|receipt|contract)(?:\/|$)/.test(path) ||
     (/^\/reports(?:\/|$)/.test(path) &&
       (r.query?.section === "finance" || r.body?.section === "finance")) ||
@@ -83,8 +87,17 @@ export function securityExportPath(
     ) && !/(?:preview|template|catalog|permission|\/reports\/data)/i.test(path)
   );
 }
-export function securityRiskPath(path: string, method: string) {
+export function securityRiskPath(
+  path: string,
+  method: string,
+  body?: Record<string, unknown>,
+) {
   if(path === "/staff-logins/create" && method === "POST")return true;
+  if (
+    method === "POST" &&
+    /^\/kpi\/studio\/cycles\/[a-f0-9-]{36}\/stage$/.test(path) &&
+    ["CLOSED", "PUBLISH", "REOPEN"].includes(String(body?.action))
+  ) return true;
   return (
     method !== "GET" &&
     (/\/(?:permissions|state|role|mfa|password|revoke|block|unblock|bulk|close|confirm|emergency|policy|assign|decide|reveal|export|review)(?:\/|$)/.test(
@@ -302,7 +315,7 @@ export async function enforceSecurity(
     !cardAction && (financeRead ||
     force ||
     exporting ||
-    (securityRiskPath(path, r.method) &&
+    (securityRiskPath(path, r.method, r.body) &&
       !/^\/(?:student-points|discipline|journal|attendance|exams|bulletin|finance\/payments)/.test(
         path,
       )));
