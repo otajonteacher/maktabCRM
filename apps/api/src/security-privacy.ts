@@ -249,6 +249,8 @@ export class SecurityPrivacy implements NestInterceptor {
             typeof data?.password === "string"
           )
             return { ...projected, password: data.password };
+          if(r.method==='GET'&&r.actor.role==='DIRECTOR'&&/^\/api\/staff-logins\/packages\/[a-f0-9-]{36}$/.test(r.path)&&Array.isArray(data?.cards))
+            return {...projected,cards:data.cards.map((c:any,i:number)=>({...projected.cards[i],login:c.login,password:c.password}))};
           return projected;
         });
       }),

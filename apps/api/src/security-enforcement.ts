@@ -84,6 +84,7 @@ export function securityExportPath(
   );
 }
 export function securityRiskPath(path: string, method: string) {
+  if(path === "/staff-logins/create" && method === "POST")return true;
   return (
     method !== "GET" &&
     (/\/(?:permissions|state|role|mfa|password|revoke|block|unblock|bulk|close|confirm|emergency|policy|assign|decide|reveal|export|review)(?:\/|$)/.test(

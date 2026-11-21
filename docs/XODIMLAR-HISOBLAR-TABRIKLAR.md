@@ -1,5 +1,8 @@
 # Xodimlar: hisoblar va tug‘ilgan kunlar
 
+> 2026-11-21: xodim hisoblarini yaratish va PDFda tarqatish bo‘yicha amaldagi yangi tartib [Avtomatik login/parol kartalari](XODIM-LOGIN-PAROL-KARTALARI.md)da. Quyidagi eski yaratish/paket muddatlari tarixiy oqimga tegishli; yangi kartalarni faqat direktor, o‘sha sessiyadagi 10 daqiqalik paket orqali oladi.
+
+
 2026-11-06. `/dashboard/staff?tab=accounts` va `?tab=birthdays`. Eski `/dashboard/staff-access` manzili Hisoblar tabiga yo‘naltiriladi. Eski API boshqa integratsiyalar uchun saqlanadi; rollar matritsasi va butun tizim sessiyalari alohida qoladi.
 
 ## Vakolatlar

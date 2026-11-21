@@ -1,8 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { randomUUID, randomBytes } from "node:crypto";
-import * as argon2 from "argon2";
+import { randomUUID } from "node:crypto";
 import { SecurityCore, SecurityError } from "./security-core";
-import { SecurityAccounts } from "./security-accounts";
+import {StaffLogins} from "./staff-logins";
 import { SecurityImportConfirm, SecurityReason } from "./security-dto";
 import type { AuthRequest } from "./security";
 import { parseInWorker, zipParts } from "./teacher-xlsx";
@@ -37,7 +36,7 @@ const fingerprint = (p: any) =>
 export class SecurityImports {
   constructor(
     readonly core: SecurityCore,
-    readonly accounts: SecurityAccounts,
+    readonly logins: StaffLogins,
   ) {}
   async template(r: AuthRequest) {
     return this.core.run(
@@ -151,7 +150,7 @@ export class SecurityImports {
                 s.toLocaleLowerCase().replace(/\s+/g, " ").trim(),
               numbers = (s: string) => s.replace(/\D/g, "");
             let state: PreviewRow["state"] = "NEW",
-              message = "Yangi, bir martalik taklif yaratiladi";
+              message = "Yangi login/parol va PDF karta yaratiladi";
             if (!p || seen.has(code)) {
               state = "ERROR";
               message = p
@@ -208,13 +207,14 @@ export class SecurityImports {
           });
         const id = randomUUID(),
           payload = {
-            purpose: "security-account-import:v1",
+            purpose: "security-account-import:v2",
             id,
             schoolId: r.actor.schoolId,
             ownerId: r.actor.id,
             rows,
             index: 0,
-            links: [],
+            credentialPackages: [],
+            sessionId:r.sessionId,
           },
           job = await tx.securityImport.create({
             data: {
@@ -268,10 +268,10 @@ export class SecurityImports {
       throw new SecurityError("Import yaroqsiz.", 410);
     }
     if (
-      p.purpose !== "security-account-import:v1" ||
+      p.purpose !== "security-account-import:v2" ||
       p.id !== job.id ||
       p.schoolId !== r.actor.schoolId ||
-      p.ownerId !== r.actor.id
+      p.ownerId !== r.actor.id || p.sessionId!==r.sessionId
     )
       throw new SecurityError("Import yaroqsiz.", 410);
     return p;
@@ -304,16 +304,7 @@ export class SecurityImports {
         done: true,
         accepted: plan.job.accepted,
       };
-    const hashes = new Map<string, string>();
-    for (const row of plan.batch!.filter((x) => x.state === "NEW"))
-      hashes.set(
-        row.id!,
-        await argon2.hash(randomBytes(32), {
-          type: argon2.argon2id,
-          memoryCost: 65536,
-          timeCost: 3,
-        }),
-      );
+    const secrets=await this.logins.users.hashWork(r,()=>this.logins.prepare(plan.batch!.filter(x=>x.state==='NEW').map(x=>x.id!))),packageKey=randomUUID();
     return this.core.run(
       r,
       async (tx) => {
@@ -344,19 +335,14 @@ export class SecurityImports {
               "Kadrlar ma’lumoti o‘zgargan. Faylni qayta tekshiring.",
               409,
             );
-          const invite = await this.accounts.inviteInTx(
-            tx,
-            r,
-            { type: "STAFF", profileId: row.id!, reason: b.reason },
-            hashes.get(row.id!)!,
-          );
-          p.links.push({
-            name: row.name,
-            phone: row.phone,
-            url: invite.url,
-            expiresAt: invite.expiresAt,
-          });
           accepted++;
+        }
+        const batchIds=(p.rows.slice(p.index,p.index+5) as PreviewRow[]).filter(x=>x.state==='NEW').map(x=>x.id!);
+        if(batchIds.length){
+          const current=await this.logins.targets(tx,r,batchIds);
+          if(current.rows.some(x=>x.action!=='CREATE'))throw new SecurityError('Xodimlar holati o‘zgargan. Qayta tekshiring.',409);
+          const result=await this.logins.issueInTx(tx,r,current.rows,secrets,packageKey,digest('staff-import:'+canonical({id:b.id,version:b.version,ids:batchIds})),b.reason);
+          p.credentialPackages.push(result.id);
         }
         p.index = Math.min(p.rows.length, p.index + 5);
         const done = p.index >= p.rows.length;
@@ -421,47 +407,9 @@ export class SecurityImports {
           })) >= 5
         )
           throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
-        const p = this.unpack(job, r),
-          watermark =
-            r.actor.name +
-            " · " +
-            new Date().toISOString() +
-            " · " +
-            digest(id).slice(0, 12);
-        const bytes = await zipParts(
-          workbookParts([
-            {
-              name: "Takliflar",
-              xml: worksheet(
-                [
-                  ["Shaxsiy bir martalik takliflar"],
-                  [watermark],
-                  ["F.I.O.", "Telefon (niqobli)", "Taklif havolasi", "Muddati"],
-                  ...p.links.map((x: any) => [
-                    x.name,
-                    x.phone,
-                    x.url,
-                    new Date(x.expiresAt).toISOString(),
-                  ]),
-                ],
-                [35, 25, 100, 30],
-              ),
-            },
-          ]),
-        );
-        await this.core.record(
-          tx,
-          r,
-          "INVITE_EXPORT_CREATED",
-          id,
-          { rows: p.links.length, watermark: digest(id).slice(0, 12) },
-          b.reason,
-        );
-        return {
-          bytes,
-          mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          name: "xodim_takliflari.xlsx",
-        };
+        const p=this.unpack(job,r),bytes=await this.logins.pdfInTx(tx,r,p.credentialPackages,b.reason);
+        await this.core.record(tx,r,'STAFF_LOGIN_IMPORT_EXPORTED',id,{rows:job.accepted},b.reason);
+        return {bytes,mime:'application/pdf',name:'xodim-login-kartalari.pdf'};
       },
       "director",
     );

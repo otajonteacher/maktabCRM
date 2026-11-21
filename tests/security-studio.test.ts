@@ -424,10 +424,11 @@ describe("security studio authorization and workflow", () => {
       await fixtures.securityGrant.count({ where: { roleId: saved.data.id } }),
     ).toBe(0);
   });
-  it("creates an invitation without exposing a password, consumes it once and accepts the new password", async () => {
+  it("keeps student invitations private, consumes them once and accepts the new password", async () => {
+    const pupil=await fixtures.student.create({data:{firstName:"Synthetic",lastName:"Invited pupil",status:"ACTIVE"}});
     const made = await f.director.send("/security-studio/invites", "POST", {
-      type: "STAFF",
-      profileId: f.source.id,
+      type: "STUDENT",
+      profileId: pupil.id,
       reason,
     });
     expect(made.status, JSON.stringify(made.data)).toBe(201);
@@ -983,9 +984,12 @@ describe("security studio authorization and workflow", () => {
       "/students/directory",
     ])
       expect((await a.send(path)).status).toBe(403);
+    expect((await a.send('/security-studio/invites','POST',{type:'STAFF',profileId:f.source.id,reason})).status).toBe(410);
+    expect((await a.send('/staff-logins/preview','POST',{ids:[f.source.id]})).status).toBe(403);
+    const pupil=await fixtures.student.create({data:{firstName:'Synthetic',lastName:'Student approval',status:'ACTIVE'}});
     const proposal = await a.send("/security-studio/invites", "POST", {
-      type: "STAFF",
-      profileId: f.source.id,
+      type: "STUDENT",
+      profileId: pupil.id,
       reason,
     });
     expect(proposal.status, JSON.stringify(proposal.data)).toBe(201);
@@ -1118,13 +1122,13 @@ describe("security studio authorization and workflow", () => {
       await fixtures.securityInvite.count({
         where: { ownerId: f.users.director.id },
       }),
-    ).toBe(1);
+    ).toBe(0);
     const downloaded = await f.director.send(
       "/security-studio/imports/" + preview.data.id + "/file",
       "POST",
       { reason },
     );
     expect(downloaded.status, JSON.stringify(downloaded.data)).toBe(200);
-    expect(downloaded.data.subarray(0, 2).toString()).toBe("PK");
+    expect(downloaded.data.subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

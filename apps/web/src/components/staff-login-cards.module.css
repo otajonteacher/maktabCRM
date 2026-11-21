@@ -1,0 +1,62 @@
+.dialog {
+  width: 760px;
+}
+.dialog h2 {
+  font-size: 18px;
+}
+.dialog textarea {
+  min-height: 64px;
+}
+.choices {
+  max-height: 170px;
+  overflow: auto;
+}
+.preview {
+  padding: 10px 12px;
+  border: 1px solid #d7e3fa;
+  border-radius: 9px;
+  background: #f0f5ff;
+  color: #27436d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.previewList {
+  max-height: 75px;
+  overflow: auto;
+  margin-top: 6px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 6px 8px;
+  margin: 12px 0;
+  font-size: 11px;
+}
+.facts dt {
+  color: #7383a1;
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.compactCards {
+  max-height: 400px;
+  overflow: auto;
+  grid-template-columns: 1fr;
+}
+@media (max-width: 600px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+  .facts {
+    grid-template-columns: 98px minmax(0, 1fr);
+  }
+  .dialog h2 {
+    font-size: 17px;
+  }
+}

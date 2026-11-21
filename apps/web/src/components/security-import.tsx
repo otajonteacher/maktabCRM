@@ -28,7 +28,7 @@ async function download(path: string, reason?: string) {
     a = document.createElement("a");
   a.href = url;
   a.download = reason
-    ? "xodim_takliflari.xlsx"
+    ? "xodim-login-kartalari.pdf"
     : "xodim_hisoblari_shablon.xlsx";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -213,7 +213,7 @@ export function SecurityImport({
                     run(() => download("/imports/" + data.id + "/file", reason))
                   }
                 >
-                  Shaxsiy takliflar faylini olish
+                  Login/parol kartalari PDF
                 </button>
               ) : (
                 <button
