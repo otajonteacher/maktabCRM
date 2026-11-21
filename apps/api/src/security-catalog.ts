@@ -257,6 +257,7 @@ export function securityCategory(action: string) {
             : "system";
 }
 export function requestModule(path: string): SecurityModule | null {
+  if(path.startsWith("/staff-logins"))return "accounts";
   if (/^\/deputy\/(?:students|risks)/.test(path)) return "students";
   if (path === "/deputy/attendance") return "attendance";
   if (path === "/deputy/journal") return "grades";

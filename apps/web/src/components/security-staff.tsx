@@ -18,7 +18,7 @@ import { InviteDialog, UserProfile } from "./security-users";
 import s from "./security.module.css";
 const tabs = [
   ["none", "Hisobi yo‘q"],
-  ["pending", "Taklif yuborilgan"],
+  ["pending", "Birinchi kirishni kutayotganlar"],
   ["active", "Faol hisoblar"],
   ["leave", "Ta’tilda"],
   ["left", "Ishdan ketganlar"],
@@ -257,18 +257,14 @@ export function SecurityStaff({
                 { title: "Rol", render: (r: Row) => <Tag>{r.roleName}</Tag> },
                 {
                   title: "Muddati",
-                  render: (r: Row) => when(r.account?.inviteUntil),
+                  render: (r: Row) => when(r.account?.temporaryUntil ?? r.account?.inviteUntil),
                 },
                 {
                   title: "Amal",
                   render: (r: Row) => (
                     <>
-                      <button onClick={() => setInvite(r)}>
-                        Qayta yuborish
-                      </button>
-                      <button onClick={() => setCancel(r.account)}>
-                        Bekor qilish
-                      </button>
+                      {r.account?.inviteId&&<button onClick={() => setInvite(r)}>Login/parol yaratish</button>}
+                      <button onClick={()=>setProfile(r.account.id)}>Profil va parolni tiklash</button>
                     </>
                   ),
                 },
@@ -402,8 +398,8 @@ export function SecurityStaff({
             )}
             {tab === "pending" && (
               <p className={s.note}>
-                Bir martalik taklif 24 soat amal qiladi. Xodim parol o‘rnatadi
-                va roli talab qilsa autentifikator ulaydi. SMS xarajati yo‘q.
+                Xodim vaqtinchalik login/parol bilan kirib, shaxsiy parol o‘rnatadi.
+                Tegishli rollarda autentifikator talab qilinadi. Oldingi taklifni login/parolga o‘tkazish mumkin.
               </p>
             )}
             {tab === "left" && (

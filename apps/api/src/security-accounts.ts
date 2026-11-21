@@ -209,7 +209,7 @@ export class SecurityAccounts {
           ].includes(key),
         },
         m = security.find((s) => s.userId === u.id),
-        invite = invites.find((i) => i.userId === u.id && i.expiresAt > now),
+        invite = invites.find((i) => i.userId === u.id && i.userVersion === u.securityVersion && (u.staff && u.mustChangePassword || i.expiresAt > now)),
         s = sessions.filter(
           (s) =>
             s.userId === u.id &&
@@ -237,10 +237,11 @@ export class SecurityAccounts {
         version: u.securityVersion,
         lastLogin: login ?? null,
         sessions: s.length,
-        state: !u.active ? "BLOCKED" : invite ? "PENDING" : "ACTIVE",
+        state: !u.active ? "BLOCKED" : (invite || u.staff && u.mustChangePassword) ? "PENDING" : "ACTIVE",
         inviteId: invite?.id ?? null,
         inviteVersion: invite?.version ?? 0,
         inviteUntil: invite?.expiresAt ?? null,
+        temporaryUntil: u.staff && u.mustChangePassword ? m?.temporaryExpiresAt ?? null : null,
         createdAt: u.createdAt,
         profileId: u.staff?.id ?? u.guardian?.id ?? u.student?.id ?? null,
         employment: u.staff?.employmentStatus ?? null,
@@ -526,6 +527,7 @@ export class SecurityAccounts {
     });
   }
   async createInvite(r: AuthRequest, b: D.SecurityInviteBody) {
+    if(b.type === "STAFF")throw new SecurityError("Xodimlar uchun avtomatik login/parol va PDF kartalaridan foydalaning.",410);
     const randomHash = await argon2.hash(randomBytes(32), {
       type: argon2.argon2id,
       memoryCost: 65536,
@@ -556,6 +558,7 @@ export class SecurityAccounts {
     b: D.SecurityInviteBody,
     randomHash: string,
   ) {
+    if(b.type === "STAFF")throw new SecurityError("Xodimlar uchun login/parol kartalaridan foydalaning.",410);
     let u: any, source: any;
     if (b.type === "STAFF")
       source = await tx.staffProfile.findFirst({

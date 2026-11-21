@@ -35,7 +35,7 @@ import { workbookParts, worksheet } from "./xlsx-workbook";
 import { zipParts } from "./teacher-xlsx";
 import * as D from "./staff-hub-dto";
 type Tx = Prisma.TransactionClient;
-type Card = {
+export type StaffLoginCard = {
   id: string;
   profileId: string;
   name: string;
@@ -46,9 +46,12 @@ type Card = {
   cabinetRole: string;
   version: number;
   password: string;
+  position?: string;
 };
+type Card = StaffLoginCard;
 type Payload = {
-  purpose?: "PASSWORD_RESET";
+  purpose?: "PASSWORD_RESET" | "STAFF_LOGIN";
+  sessionId?: string;
   fingerprint: string;
   cards: Card[];
   skipped: number;
@@ -80,7 +83,7 @@ const accountSelect = {
   mustChangePassword: true,
   securityVersion: true,
 } as const;
-const personSelect = {
+export const personSelect = {
   id: true,
   employeeNo: true,
   firstName: true,
@@ -642,7 +645,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
           count: payload.cards.length,
           createdAt,
           expiresAt: new Date(
-            createdAt.getTime() + (payload.purpose === "PASSWORD_RESET" ? 600000 : 86400000),
+            createdAt.getTime() + (payload.purpose ? 600000 : 86400000),
           ),
         },
       });

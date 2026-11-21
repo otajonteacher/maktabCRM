@@ -25,15 +25,20 @@ import {
   ReasonDialog,
 } from "./security-ui";
 import s from "./security.module.css";
+import {StaffLoginDialog} from "./staff-login-cards";
 const tabs = [
   ["all", "Hammasi"],
   ["staff", "Xodimlar"],
   ["parents", "Ota-onalar"],
   ["students", "O‘quvchilar"],
   ["blocked", "Bloklanganlar"],
-  ["pending", "Taklif kutilayotganlar"],
+  ["pending", "Birinchi kirishni kutayotganlar"],
 ];
-export function InviteDialog({
+export function InviteDialog(props:{profileId?:string;type?:string;onClose:()=>void;onChanged:()=>void}){
+  if((props.type??'STAFF')==='STAFF')return <StaffLoginDialog initialIds={props.profileId?[props.profileId]:[]} onClose={props.onClose} onChanged={props.onChanged}/>;
+  return <CabinetInviteDialog {...props}/>;
+}
+function CabinetInviteDialog({
   profileId,
   type = "STAFF",
   onClose,
@@ -216,8 +221,8 @@ export function UserProfile({
                 <Tag state={u!.active ? "ACTIVE" : "BLOCKED"} />
               </div>
               <p className={s.note}>
-                Parol ko‘rsatilmaydi. Tiklash uchun bir martalik taklif
-                yaratiladi. Hisob o‘chirilmaydi, tarixi saqlanadi.
+                Shaxsiy parol ko‘rsatilmaydi. Xodim uchun profilidagi parolni tiklashdan, ota-ona/o‘quvchi uchun bir martalik taklifdan foydalaning.
+                Hisob o‘chirilmaydi, tarixi saqlanadi.
               </p>
             </>
           ) : tab === "rights" ? (
@@ -292,12 +297,8 @@ export function UserProfile({
             />
           )}
           <footer className={s.modalFoot}>
-            <button
-              disabled={!u!.profileId || u!.role === "DIRECTOR"}
-              onClick={() => setAction("invite")}
-            >
-              Kirishni tiklash
-            </button>
+            {u!.profileType==='STAFF'&&u!.profileId?<a href={'/dashboard/staff?profile='+u!.profileId}>Xodim profilida parolni tiklash</a>:<button disabled={!u!.profileId||u!.role==='DIRECTOR'} onClick={()=>setAction('invite')}>Kirishni tiklash</button>}
+
             <button
               disabled={!d.canManageState}
               onClick={() => setAction("sessions")}
@@ -393,13 +394,12 @@ export function SecurityUsers({
           { title: "Xodim", render: (r: Row) => <strong>{r.name}</strong> },
           { title: "Telefon (niqobli)", render: (r: Row) => r.phone },
           { title: "Rol", render: (r: Row) => <Tag>{r.roleName}</Tag> },
-          { title: "Muddati", render: (r: Row) => when(r.inviteUntil) },
+          { title: "Muddati", render: (r: Row) => when(r.temporaryUntil ?? r.inviteUntil) },
           {
             title: "Amal",
             render: (r: Row) => (
               <>
-                <button onClick={() => setResend(r)}>Qayta yuborish</button>
-                <button onClick={() => setCancel(r)}>Bekor qilish</button>
+                {r.type==='STAFF'?<>{r.inviteId&&<button onClick={()=>setResend(r)}>Login/parol yaratish</button>}<button onClick={()=>setProfile(r.id)}>Profil va parolni tiklash</button></>:<><button onClick={()=>setResend(r)}>Qayta yuborish</button><button onClick={()=>setCancel(r)}>Bekor qilish</button></>}
               </>
             ),
           },

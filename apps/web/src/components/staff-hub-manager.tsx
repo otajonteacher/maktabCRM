@@ -32,7 +32,7 @@ import { CreateAccounts, StaffSms } from "./staff-hub-dialogs";
 import { StaffProfileView } from "./staff-hub-profile";
 import { StaffIdCards } from "./staff-hub-print";
 import s from "./staff-hub.module.css";
-import { SecurityStudio } from "./security-studio";
+import {StaffLoginCards} from "./staff-login-cards";
 import { StaffAccountsPanel } from "./staff-accounts-panel";
 import { StaffBirthdaysPanel } from "./staff-birthdays-panel";
 import { StaffTab } from "@/lib/staff-office";
@@ -138,7 +138,7 @@ export function StaffHubManager({
   }
 
   const noAccounts = data?.summary.missing || 0;
-  if (packageId) return <SecurityStudio section="staff" />;
+  if(packageId)return <StaffLoginCards id={packageId} onBack={()=>{setPackageId(null);window.history.replaceState(null,"",window.location.pathname);refresh()}}/>;
   if (idsOpen)
     return (
       <div className={s.root}>

@@ -1,5 +1,8 @@
 # Xodimlar: profil, hisoblar va chop etish
 
+> 2026-11-21: xodim hisoblarini yaratish va PDFda tarqatish bo‘yicha amaldagi yangi tartib [Avtomatik login/parol kartalari](XODIM-LOGIN-PAROL-KARTALARI.md)da. Quyidagi eski yaratish/paket muddatlari tarixiy oqimga tegishli; yangi kartalarni faqat direktor, o‘sha sessiyadagi 10 daqiqalik paket orqali oladi.
+
+
 `/dashboard/staff` direktor uchun xodimlar ro‘yxati, kabinet holati, tug‘ilgan kunlar, ommaviy amallar va shaxsiy profillarni birlashtiradi. Yangi ekranlarning o‘lchamlari `staff-hub.module.css` bilan faqat shu bo‘limga qo‘llanadi: h1 28 px, profil sarlavhasi 24 px, karta sarlavhasi 16 px, modal 20 px, oddiy boshqaruvlar 34 px / 12 px, jadval matni 11 px, yordamchi matn 10–11 px, satrlar odatda 42 px. Ko‘p matnli satr mazmuniga qarab o‘sadi; jadvalning skroli o‘z kartasi ichida qoladi.
 
 ## Hisoblar

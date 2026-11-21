@@ -1,5 +1,8 @@
 # Xodimlarning kirish ma’lumotlari
 
+> 2026-11-21: xodim hisoblarini yaratish va PDFda tarqatish bo‘yicha amaldagi yangi tartib [Avtomatik login/parol kartalari](XODIM-LOGIN-PAROL-KARTALARI.md)da. Quyidagi eski yaratish/paket muddatlari tarixiy oqimga tegishli; yangi kartalarni faqat direktor, o‘sha sessiyadagi 10 daqiqalik paket orqali oladi.
+
+
 Direktor menyusidagi shu sahifa o‘qituvchi, yordamchi va buxgalter akkauntlarining loginini va holatini ko‘rsatadi. Akkaunt egasining shaxsiy parolini qayta ochib ko‘rsatmaydi.
 
 ## O‘qituvchilarni tanlab yaratish

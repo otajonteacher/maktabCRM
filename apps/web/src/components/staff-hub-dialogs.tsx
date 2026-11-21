@@ -9,7 +9,7 @@ import {
 } from "react";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
-import { InviteDialog } from "./security-users";
+import { StaffLoginDialog } from "./staff-login-cards";
 import { hub, errorMessage, post, roleNames, PasswordReset } from "@/lib/staff-hub";
 import s from "./staff-hub.module.css";
 export function HubDialog({
@@ -75,11 +75,7 @@ export function CreateAccounts({
   onCreated: (id: string) => void;
 }) {
   return (
-    <InviteDialog
-      profileId={ids.length === 1 ? ids[0] : undefined}
-      onClose={onClose}
-      onChanged={() => onCreated("")}
-    />
+    <StaffLoginDialog initialIds={ids} onClose={onClose} onCreated={onCreated}/>
   );
 }
 
