@@ -58,6 +58,7 @@ export class ReportsService {
         if (r.actor.role === 'ACCOUNTANT')
             return { academic: false, academicExport:false, finance: true, financeExport: true, staffId: null };
         if (r.actor.role === 'ASSISTANT') {
+            if(await tx.staffProfile.count({where:{schoolId:r.actor.schoolId,userId:r.actor.id,staffType:'OIBDO',active:true,employmentStatus:'ACTIVE',startDate:{lte:dateOnly(schoolToday())},OR:[{endDate:null},{endDate:{gte:dateOnly(schoolToday())}}]}}))return {academic:true,academicExport:true,finance:false,financeExport:false,staffId:null};
             const [j, f] = await Promise.all([tx.journalPermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true,canExport:true } }), tx.financePermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id }, select: { canRead: true, canExport: true } })]);
             if (j?.canRead || f?.canRead)
                 return { academic: !!j?.canRead, academicExport:!!j?.canRead&&!!j?.canExport, finance: !!f?.canRead, financeExport: !!f?.canRead && !!f.canExport, staffId: null };

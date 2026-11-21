@@ -179,11 +179,12 @@ export class AuthController {
   async me(@Req() req: AuthRequest) {
     const u = await this.db.user.findUniqueOrThrow({
       where: { id: req.actor.id },
-      select: { mustChangePassword: true, totpEncrypted: true },
+      select: { mustChangePassword: true, totpEncrypted: true, staff: { select: {staffType:true} } },
     });
     const policy = await loginSecurityPolicy(this.db, req.actor.id);
     return {
       securityRole: policy.role,
+      ...(req.actor.role === "ASSISTANT" ? {staffType:u.staff?.staffType??null} : {}),
       id: req.actor.id,
       name: req.actor.name,
       login: req.actor.login,

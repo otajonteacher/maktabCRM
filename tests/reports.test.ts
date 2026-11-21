@@ -2045,3 +2045,112 @@ describe("parent portal: fresh child scope and private projections", () => {
   });
 
 });
+
+describe('deputy portal: academic oversight, school scope and audited decisions',()=>{
+ async function deputy(){const f=fixture;const staff=await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'SYN_OIBDO',lastName:'Synthetic',firstName:'Deputy',kind:'STAFF',staffType:'OIBDO',position:'O‘quv ishlari bo‘yicha o‘rinbosar',startDate:f.start}});await fixtures.journalPermission.create({data:{userId:f.users.ASSISTANT.id,schoolId:'school',canRead:true,canExport:true,canReopen:true}});f.assistant=await agent(f.users.ASSISTANT.id);return {...f,deputyStaff:staff}}
+ async function correction(f:any){const lesson=await open(f),body={lessonId:lesson.lesson.id,requestKey:randomUUID(),reason:'Synthetic teacher correction request'},r=await f.teacherAgent.send('/journal/correction-requests','POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return {lesson,body,id:r.data.id}}
+ it('loads the school identity from the same database source and class-sorted pupils without financial or private staff fields',async()=>{
+  const f=await deputy();await fixtures.school.update({where:{id:'school'},data:{name:'Synthetic renamed school',shortName:'SYN School'}});await seedJournal();
+  const m=await f.assistant.send('/deputy/meta');expect(m.status,JSON.stringify(m.data)).toBe(200);expect(m.data.school.name).toBe('Synthetic renamed school');expect(m.data.profile.staffType).toBe('OIBDO');
+  const pupils=await f.assistant.send('/deputy/students');expect(pupils.status,JSON.stringify(pupils.data)).toBe(200);expect(pupils.data.items.length).toBe(3);expect(pupils.data.items.map((p:any)=>p.classCode)).toEqual([...pupils.data.items.map((p:any)=>p.classCode)].sort());expect(pupils.data.items.find((p:any)=>p.id===f.students[0].id).average).toBe(80);
+  const teachers=await f.assistant.send('/deputy/teachers');expect(teachers.status,JSON.stringify(teachers.data)).toBe(200);const encoded=JSON.stringify(teachers.data);for(const key of ['passwordHash','phone','salary','document','totp','privateNote'])expect(encoded).not.toContain(key);
+  const contacts=await f.assistant.send('/deputy/students/'+f.students[0].id+'/contacts');expect(contacts.status,JSON.stringify(contacts.data)).toBe(200);expect(contacts.data.items[0].name).toContain('Synthetic');expect(contacts.data.items[0].phone).not.toMatch(/^\+?998\d{9}$/);
+ });
+ it('rejects unauthenticated, wrong-role, ordinary assistants and MMIBDO callers on every new deputy data route',async()=>{
+  const f=fixture,paths=['meta','home','students','teachers','journal','attendance','risks','approvals','history','exams','sessions'];for(const path of paths){expect((await new Agent().send('/deputy/'+path)).status).toBe(401);for(const who of [f.a,f.teacherAgent,f.parent,f.student,f.accountant,f.assistant])expect((await who.send('/deputy/'+path)).status,'role '+path).toBe(403)}
+  await fixtures.staffProfile.updateMany({where:{userId:f.users.ASSISTANT.id},data:{staffType:'MMIBDO'}});f.assistant=await agent(f.users.ASSISTANT.id);expect((await f.assistant.send('/deputy/meta')).status).toBe(403);
+ });
+ it('returns real attendance and journal statistics and rejects inactive-year and unknown filter IDs',async()=>{
+  const f=await deputy();await seedJournal();const a=await f.assistant.send('/deputy/attendance?date='+f.d);expect(a.status,JSON.stringify(a.data)).toBe(200);expect(a.data.summary.present).toBe(1);expect(a.data.classes.find((c:any)=>c.id===f.classes[0].id).present).toBe(1);
+  const j=await f.assistant.send('/deputy/journal?month='+f.d.slice(0,7));expect(j.status,JSON.stringify(j.data)).toBe(200);expect(j.data.summary.total).toBeGreaterThan(0);
+  const h=await f.assistant.send('/deputy/home');expect(h.status,JSON.stringify(h.data)).toBe(200);expect(h.data).not.toHaveProperty('finance');expect(h.data.attendance.summary.present).toBe(1);
+  const foreignYear=await fixtures.academicYear.create({data:{schoolId:'school',name:'Synthetic historical year',startDate:new Date('2024-09-01'),endDate:new Date('2025-08-31'),status:'DRAFT'}}),foreignClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:foreignYear.id,grade:8,label:'Z',code:'8Z',shift:'MORNING',capacity:30}});expect((await f.assistant.send('/deputy/students?classId='+foreignClass.id)).status).toBe(404);
+  for(const path of ['students','teachers','attendance','journal','risks'])expect((await f.assistant.send('/deputy/'+path+'?classId='+randomUUID())).status).toBe(404);
+ });
+ it('keeps module/grade-field revocation effective inside composite home and queue reads',async()=>{
+  const f=await deputy();await seedJournal();await f.assistant.send('/deputy/journal');
+  const role=await fixtures.securityRole.findUniqueOrThrow({where:{schoolId_key:{schoolId:'school',key:'DEPUTY'}}});await fixtures.securityGrant.updateMany({where:{roleId:role.id,module:'grades'},data:{fields:{grade:'HIDDEN'}}});
+  const headers={cookie:[...f.assistant.cookies].map(([k,v])=>k+'='+v).join('; ')};
+  expect((await fetch(base+'/api/deputy/journal',{headers})).status).toBe(403);expect((await fetch(base+'/api/deputy/teachers',{headers})).status).toBe(403);
+  const h=await fetch(base+'/api/deputy/home',{headers}),data=await h.json();expect(h.status).toBe(200);expect(data.journal).toBeNull();
+ });
+ it('denies finance and personnel-account access even if old delegated finance/staff permissions exist',async()=>{
+  const f=await deputy();await fixtures.financePermission.create({data:{userId:f.users.ASSISTANT.id,schoolId:'school',canRead:true,canWrite:true,canExport:true}});await fixtures.staffAccessPermission.create({data:{userId:f.users.ASSISTANT.id,schoolId:'school',canRead:true,canManage:true}});
+  for(const path of ['/finance/catalog','/finance/desk/access','/finance/imports/catalog','/reports/data?section=finance','/staff/office/accounts','/staff/hub/meta'])expect((await f.assistant.send(path)).status,path).toBe(403);
+  expect((await f.assistant.send('/students','POST',{firstName:'Forged'})).status).not.toBe(201);
+ });
+ it('does not change MMIBDO finance permission behavior when the academic-only cabinet is added',async()=>{
+  const f=await deputy();await fixtures.staffProfile.update({where:{id:f.deputyStaff.id},data:{staffType:'MMIBDO'}});await fixtures.financePermission.create({data:{userId:f.users.ASSISTANT.id,schoolId:'school',canRead:true}});f.assistant=await agent(f.users.ASSISTANT.id);expect((await f.assistant.send('/finance/catalog')).status).toBe(200);expect((await f.assistant.send('/deputy/meta')).status).toBe(403);
+ });
+ it('creates one scoped teacher request, approves a temporary grant atomically and rejects stale decisions',async()=>{
+  const f=await deputy(),q=await correction(f),replay=await f.teacherAgent.send('/journal/correction-requests','POST',q.body);expect(replay.status).toBe(201);expect(replay.data.id).toBe(q.id);expect(await fixtures.journalCorrectionRequest.count()).toBe(1);
+  const pending=await f.assistant.send('/deputy/approvals');expect(pending.status,JSON.stringify(pending.data)).toBe(200);expect(pending.data.items.find((x:any)=>x.id===q.id).kind).toBe('journal');
+  const b={version:0,decision:'APPROVED',hours:3,reason:'Synthetic bounded correction grant'},r=await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',b);expect(r.status,JSON.stringify(r.data)).toBe(201);const saved=await fixtures.journalCorrectionRequest.findUniqueOrThrow({where:{id:q.id}});expect(saved.state).toBe('APPROVED');const grant=await fixtures.journalGrant.findUniqueOrThrow({where:{id:saved.grantId}});expect(grant.lessonId).toBe(q.lesson.lesson.id);expect(grant.userId).toBe(f.users.TEACHER.id);expect(grant.expiresAt.getTime()-Date.now()).toBe(3*3600000);
+  expect((await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',b)).status).toBe(409);expect(await fixtures.journalGrant.count()).toBe(1);expect((await f.assistant.send('/deputy/history')).data.items.some((x:any)=>x.id===q.id)).toBe(true);
+ });
+ it('rejects forged request scope, wrong actor, CSRF and overposted decision fields',async()=>{
+  const f=await deputy(),q=await correction(f),b={version:0,decision:'REJECTED',reason:'Synthetic rejected request'};
+  expect((await f.parent.send('/journal/correction-requests','POST',q.body)).status).toBe(403);expect((await f.teacherAgent.send('/journal/correction-requests','POST',{...q.body,requestKey:randomUUID(),lessonId:randomUUID()})).status).toBe(404);
+  expect((await f.teacherAgent.send('/deputy/requests/'+q.id+'/decide','POST',b)).status).toBe(403);expect((await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',b,{'x-csrf-token':''})).status).toBe(403);expect((await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',{...b,decidedById:f.users.DIRECTOR.id})).status).toBe(400);
+  const r=await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',b);expect(r.status,JSON.stringify(r.data)).toBe(201);expect(await fixtures.journalGrant.count()).toBe(0);
+ });
+ it('rolls the approval and its grant back when mandatory audit fails',async()=>{
+  const f=await deputy(),q=await correction(f);await migration.query(`CREATE FUNCTION deputy_test_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='JOURNAL_CORRECTION_DECIDED' THEN RAISE EXCEPTION 'Synthetic audit failure'; END IF;RETURN NEW;END $$;CREATE TRIGGER deputy_test_audit_failure BEFORE INSERT ON "AuditEvent" FOR EACH ROW EXECUTE FUNCTION deputy_test_audit_failure()`);
+  try{expect((await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',{version:0,decision:'APPROVED',reason:'Synthetic required audit'})).status).toBe(500);expect((await fixtures.journalCorrectionRequest.findUniqueOrThrow({where:{id:q.id}})).state).toBe('PENDING');expect(await fixtures.journalGrant.count()).toBe(0)}finally{await migration.query('DROP TRIGGER deputy_test_audit_failure ON "AuditEvent";DROP FUNCTION deputy_test_audit_failure()')}
+ });
+ it('preserves closed-quarter and revoked-employment checks for request approval',async()=>{
+  const f=await deputy(),q=await correction(f);await fixtures.term.update({where:{id:f.term.id},data:{status:'CLOSED'}});expect((await f.assistant.send('/deputy/requests/'+q.id+'/decide','POST',{version:0,decision:'APPROVED',reason:'Synthetic closed quarter'})).status).not.toBe(201);expect(await fixtures.journalGrant.count()).toBe(0);
+  await fixtures.staffProfile.update({where:{id:f.deputyStaff.id},data:{employmentStatus:'LEFT',active:false,endDate:new Date(f.d)}});expect((await f.assistant.send('/deputy/home')).status).toBe(401);
+ });
+ it('exports the actual timetable and exam schedule PDFs without financial or private notes',async()=>{
+  const f=await deputy();await seedJournal();for(const[path,body]of [['/deputy/timetable/pdf',{yearId:f.year.id,classId:f.classes[0].id}],['/deputy/exams/export',{date:f.d}]]){const r=await f.assistant.send(path as string,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);expect(r.data.subarray(0,5).toString()).toBe('%PDF-');expect(parentPdfText(r.data)).not.toContain('Private teacher note')}
+  expect((await f.assistant.send('/deputy/timetable/pdf','POST',{yearId:f.year.id,classId:randomUUID()})).status).toBe(404);
+ });
+ it('previews timetable conflicts on the server without writing a draft and rejects stale, forged and wrong-role requests',async()=>{
+  const f=await deputy();await fixtures.classTeachingPlan.update({where:{id:f.plan.id},data:{weeklyHours:1}});
+  const board=await f.assistant.send('/timetable/board','POST',{yearId:f.year.id,termId:f.term.id});expect(board.status,JSON.stringify(board.data)).toBe(201);
+  const body={yearId:f.year.id,termId:f.term.id,version:board.data.version,baseHash:board.data.baseHash,entries:board.data.entries};expect(body.entries).toHaveLength(1);
+  const cookies=[...f.assistant.cookies].map(([k,v])=>k+'='+v).join('; '),summary=await fetch(base+'/api/substitutions/report',{method:'POST',headers:{cookie:cookies,origin:process.env.APP_ORIGIN!,'content-type':'application/json','x-csrf-token':f.assistant.cookies.get('maktab_csrf')!},body:JSON.stringify({date:f.d})});expect(summary.status,await summary.clone().text()).toBe(201);
+  const before=await fixtures.timetableDraft.count(),valid=await f.assistant.send('/timetable/preview','POST',body);expect(valid.status,JSON.stringify(valid.data)).toBe(201);expect(valid.data.issues.filter((i:any)=>i.kind==='ERROR')).toHaveLength(0);
+  const duplicate={...body,entries:[...body.entries,{...body.entries[0],id:randomUUID()}]},bad=await f.assistant.send('/timetable/preview','POST',duplicate);expect(bad.status).toBe(201);expect(bad.data.issues.some((i:any)=>i.kind==='ERROR')).toBe(true);expect(await fixtures.timetableDraft.count()).toBe(before);
+  expect((await f.assistant.send('/timetable/preview','POST',{...body,version:99})).status).toBe(409);expect((await f.assistant.send('/timetable/preview','POST',{...body,schoolId:'school'})).status).toBe(400);expect((await f.teacherAgent.send('/timetable/preview','POST',body)).status).toBe(403);expect((await f.assistant.send('/timetable/preview','POST',body,{'x-csrf-token':''})).status).toBe(403);
+ });
+ it('only lists and revokes the deputy’s own device sessions',async()=>{
+  const f=await deputy(),other=await fixtures.session.create({data:{userId:f.users.ASSISTANT.id,tokenHash:digest(token()),securityVersion:f.users.ASSISTANT.securityVersion,lastSeenAt:new Date(),expiresAt:new Date(Date.now()+3600000)}}),foreign=await fixtures.session.findFirstOrThrow({where:{userId:f.users.TEACHER.id}}),sessions=await f.assistant.send('/deputy/sessions');expect(sessions.status,JSON.stringify(sessions.data)).toBe(200);expect(sessions.data.items.every((s:any)=>s.id!==foreign.id)).toBe(true);expect(JSON.stringify(sessions.data)).not.toContain('tokenHash');expect((await f.assistant.send('/deputy/sessions/'+foreign.id+'/revoke','POST',{version:f.users.ASSISTANT.securityVersion})).status).toBe(404);expect((await f.assistant.send('/deputy/sessions/'+other.id+'/revoke','POST',{version:f.users.ASSISTANT.securityVersion})).status).toBe(201);expect(await fixtures.session.count({where:{id:other.id}})).toBe(0);
+ });
+});
+
+// The deputy creates a paper exam through the existing audited exam workflow.
+describe('deputy exam scheduling',()=>{
+ it('previews and creates a real scoped paper exam, saves its grading deadline and exposes it in the weekly schedule',async()=>{
+  const f=fixture;await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'SYNEXAMDEPUTY',lastName:'Synthetic',firstName:'Deputy',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:f.start}});f.assistant=await agent(f.users.ASSISTANT.id);
+  const body={requestKey:randomUUID(),name:'Synthetic deputy control',kind:'INTERIM',purpose:'CONTROL',mode:'PAPER',academicYearId:f.year.id,termId:f.term.id,subjectId:f.subject.id,startsAt:f.d+'T16:00:00+05:00',endsAt:f.d+'T17:00:00+05:00',duration:60,roomId:f.room.id,invigilatorId:f.teacher.id,selection:'NONE',publishNow:true,visibility:'PUBLISHED',scopes:[{sourceId:f.plan.id}],reason:'Synthetic academic exam plan',gradingDeadline:f.d+'T23:59:00+05:00'};
+  const preview=await f.assistant.send('/exam-studio/preview','POST',body);expect(preview.status,JSON.stringify(preview.data)).toBe(201);expect(preview.data.maxPoints).toBe(100);
+  const r=await f.assistant.send('/exam-studio/create','POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);const e=await fixtures.exam.findUniqueOrThrow({where:{id:r.data.id}});expect(e.status).toBe('PLANNED');expect(e.settings.gradingDeadline).toBe(body.gradingDeadline);
+  const d=await f.assistant.send('/deputy/exams?date='+f.d);expect(d.status,JSON.stringify(d.data)).toBe(200);expect(d.data.items.find((x:any)=>x.id===e.id).classes).toContain(f.classes[0].code);expect(JSON.stringify(d.data)).not.toContain('answerData');
+  expect((await f.assistant.send('/exam-studio/create','POST',body)).data.id).toBe(e.id);expect(await fixtures.exam.count()).toBe(1);
+  expect((await f.assistant.send('/exam-studio/preview','POST',{...body,requestKey:randomUUID(),gradingDeadline:f.d+'T15:00:00+05:00'})).status).toBe(400);
+ });
+});
+
+describe('shared authenticated school identity',()=>{
+ it('refreshes the same database identity for every authenticated role and rejects arbitrary school selectors',async()=>{
+  const f=fixture,branding=require('../apps/api/dist/branding');const red=await branding.brandImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>'),'square'),blue=await branding.brandImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>'),'square');
+  await fixtures.school.update({where:{id:'school'},data:{name:'Synthetic shared renamed identity',shortName:'SYN',logoSquare:new Uint8Array(red.bytes)}});
+  for(const who of [f.a,f.assistant,f.teacherAgent,f.parent,f.student,f.accountant]){const r=await who.send('/school/identity');expect(r.status,JSON.stringify(r.data)).toBe(200);expect(r.data.name).toBe('Synthetic shared renamed identity');const logo=await who.send('/school/identity/logo?kind=square');expect(logo.status).toBe(200);expect(Buffer.from(logo.data).equals(red.bytes)).toBe(true);expect(Buffer.from(logo.data).equals(blue.bytes)).toBe(false)}
+  expect((await f.a.send('/school/identity/logo?kind=square&schoolId=foreign_identity')).status).toBe(400);expect((await new Agent().send('/school/identity/logo?kind=square')).status).toBe(401);
+  await fixtures.school.update({where:{id:'school'},data:{name:'Synthetic second renamed identity',logoSquare:new Uint8Array(blue.bytes),version:{increment:1}}});const changed=await f.teacherAgent.send('/school/identity'),changedLogo=await f.teacherAgent.send('/school/identity/logo?kind=square');expect(changed.data.name).toBe('Synthetic second renamed identity');expect(Buffer.from(changedLogo.data).equals(blue.bytes)).toBe(true);
+  const publicLogo=await new Agent().send('/branding/logo?kind=square');expect(publicLogo.status).toBe(200);expect(Buffer.from(publicLogo.data).equals(blue.bytes)).toBe(true);
+ });
+});
+
+describe('deputy bulletin approvals',()=>{
+ it('reads the actual pending bulletin title behind row security and approves a fresh reviewed audience',async()=>{
+  const f=fixture;await fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,employeeNo:'SYNQUEUEDEPUTY',lastName:'Synthetic',firstName:'Deputy',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:f.start}});f.assistant=await agent(f.users.ASSISTANT.id);
+  const link=await fixtures.studentGuardian.findFirstOrThrow({where:{guardianId:f.guardian.id,validTo:null}});await fixtures.studentGuardian.update({where:{id:link.id},data:{validTo:new Date()}});const{id:oldLinkId,...copy}=link;await fixtures.studentGuardian.create({data:{...copy,validFrom:new Date(),validTo:null,notifications:true}});
+  const body={key:randomUUID(),kind:'MESSAGE',category:'URGENT',title:'Synthetic deputy queue title',body:'Synthetic reviewed urgent school notice',selector:{profileKind:'GUARDIAN',classIds:[f.classes[0].id],groupIds:[],ids:[]},sms:false,telegram:false,publishAt:new Date().toISOString(),pinned:false,banner:false,requireAck:false,version:0};
+  const p=await f.teacherAgent.send('/bulletin/preview','POST',body);expect(p.status,JSON.stringify(p.data)).toBe(201);const saved=await f.teacherAgent.send('/bulletin/posts','POST',{...body,fingerprint:p.data.fingerprint});expect(saved.status,JSON.stringify(saved.data)).toBe(201);const ready=await f.teacherAgent.send('/bulletin/posts/'+saved.data.id+'/ready','POST',{});expect(ready.status).toBe(201);const sent=await f.teacherAgent.send('/bulletin/posts/'+saved.data.id+'/submit','POST',{key:randomUUID(),version:saved.data.version,reason:'Synthetic urgent notice request',fingerprint:ready.data.fingerprint});expect(sent.status,JSON.stringify(sent.data)).toBe(201);
+  const queue=await f.assistant.send('/deputy/approvals');expect(queue.status,JSON.stringify(queue.data)).toBe(200);const item=queue.data.items.find((x:any)=>x.id===saved.data.id);expect(item?.title).toBe(body.title);expect(item.kind).toBe('bulletin');
+  const review=await f.assistant.send('/bulletin/posts/'+item.id+'/ready','POST',{});expect(review.status).toBe(201);const r=await f.assistant.send('/bulletin/posts/'+item.id+'/approve','POST',{key:randomUUID(),version:item.version,reason:'Synthetic deputy reviewed audience',fingerprint:review.data.fingerprint});expect(r.status,JSON.stringify(r.data)).toBe(201);expect((await fixtures.bulletinPost.findUniqueOrThrow({where:{id:item.id}})).state).toBe('PUBLISHED');
+ });
+});

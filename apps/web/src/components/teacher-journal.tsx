@@ -5,12 +5,14 @@ import { api } from "@/lib/api";
 import type { JournalResults } from "@/lib/journal";
 import { journalName } from "@/lib/journal";
 import { teacherNumber } from "@/lib/teacher";
+import {JournalCorrectionRequestButton} from "./journal-correction-request";
 import { JournalManager } from "./journal-manager";
 import { TeacherCard, TeacherStats } from "./teacher-parts";
 import s from "./teacher.module.css";
 export function TeacherJournal() {
   return (
     <div className="teacher-embedded teacher-journal">
+      <div style={{display:"flex",justifyContent:"flex-end",marginBottom:8}}><JournalCorrectionRequestButton/></div>
       <JournalManager teacher />
     </div>
   );

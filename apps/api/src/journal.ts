@@ -712,8 +712,7 @@ export class JournalService {
             return { term: { ...t, status: state && !termLocked(t,state,schoolToday()) ? 'OPEN' : t.status }, state: state ? { version: state.version, closedAt: state.closedAt } : null, missingTopics: lessons, missingTopicCount, activeGrantCount: grants[0]?.total || 0, schoolMissingCount: allMissing.length, missingCount:missing.length,missingGrades:preview.map(x=>({...x,studentName:fullname(pupils.find(p=>p.id===x.studentId)!),subjectName:subjects.find(s=>s.id===x.subjectId)?.name||'',classCode:classes.find(c=>c.id===x.classId)?.code||''})),grants, access: a };
         });
     }
-    async grant(r: AuthRequest, id: string, b: GrantBody) {
-        return this.transaction(r, async (tx) => {
+    async grantWithin(tx: Tx, r: AuthRequest, id: string, b: GrantBody) {
             const a = await this.access(tx, r);
             if (!a.reopen)
                 throw new ForbiddenException();
@@ -728,8 +727,8 @@ export class JournalService {
             const g = await tx.journalGrant.create({ data: { schoolId: r.actor.schoolId, lessonId: id, userId: b.userId, expiresAt, reason: b.reason, createdById: r.actor.id } });
             await this.record(tx, r, 'JOURNAL_GRANT_CREATED', g.id, g, undefined, b.reason);
             return { id: g.id, expiresAt };
-        });
     }
+    async grant(r: AuthRequest, id: string, b: GrantBody) {return this.transaction(r,tx=>this.grantWithin(tx,r,id,b));}
     async revoke(r: AuthRequest, id: string, b: ReasonBody) { return this.transaction(r, async (tx) => { const a = await this.access(tx, r); if (!a.reopen)
         throw new ForbiddenException(); const old = await tx.journalGrant.findFirst({ where: { id, schoolId: r.actor.schoolId, revokedAt: null } }); if (!old)
         throw new NotFoundException(); await tx.journalGrant.update({ where: { id }, data: { revokedAt: new Date() } }); await this.record(tx, r, 'JOURNAL_GRANT_REVOKED', id, { revoked: true }, old, b.reason); return { ok: true }; }); }

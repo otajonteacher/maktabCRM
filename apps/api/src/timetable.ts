@@ -95,6 +95,7 @@ export class TimetableService {
   const d=c.draft?await tx.timetableDraft.update({where:{id:c.draft.id,version:c.draft.version},data:{...data,version:{increment:1}}}):await tx.timetableDraft.create({data:{id:randomUUID(),schoolId:r.actor.schoolId,academicYearId:c.year.id,periodKey:c.periodKey,version:1,...data}});
   await this.record(tx,r,action,d.id,{version:d.version,entries:entries.length,periodKey:c.periodKey},reason);return d;
  }
+ preview(r:AuthRequest,b:D.TimetableSave){return this.run(r,async tx=>{const c=await this.context(tx,r,b);this.checkVersion(c,b);return {issues:validateTimetable(c,b.entries)}})}
  save(r:AuthRequest,b:D.TimetableSave){return this.run(r,async tx=>{const c=await this.context(tx,r,b);this.checkEditable(c);this.checkVersion(c,b);const bad=validateTimetable(c,b.entries).find(x=>x.kind==='ERROR');if(bad)throw new SettingsError(bad.message,409);await this.writeDraft(tx,r,c,b.entries);return this.publicBoard(await this.context(tx,r,b))},true)}
  reset(r:AuthRequest,b:D.TimetableReason){return this.run(r,async tx=>{const c=await this.context(tx,r,b);this.checkEditable(c);this.checkVersion(c,b);await this.writeDraft(tx,r,c,c.seed,'TIMETABLE_RESET',true,b.reason);return this.publicBoard(await this.context(tx,r,b))},true)}
  auto(r:AuthRequest,b:D.TimetableAuto){return this.run(r,async tx=>{const c=await this.context(tx,r,b);this.checkEditable(c);this.checkVersion(c,b);if(b.classIds.some(id=>!c.classes.some(x=>x.id===id)))throw new NotFoundException();limit(c.sources.reduce((n,s)=>n+s.hours,0),2000);const result=generateTimetable(c,b.entries,b.classIds,b.onlyEmpty,b,randomUUID);return result})}
@@ -199,6 +200,7 @@ export class TimetableController {
  @Post('assignment') assignment(@Req()r:AuthRequest,@Body()b:D.TimetableAssignment){return this.service.assignment(r,b)}
  @Post('meta') meta(@Req()r:AuthRequest,@Body()b:D.TimetableMeta){return this.service.meta(r,b)}
  @Post('board') board(@Req()r:AuthRequest,@Body()b:D.TimetablePeriod){return this.service.board(r,b)}
+ @Post('preview') preview(@Req()r:AuthRequest,@Body()b:D.TimetableSave){return this.service.preview(r,b)}
  @Post('save') save(@Req()r:AuthRequest,@Body()b:D.TimetableSave){return this.service.save(r,b)}
  @Post('reset') reset(@Req()r:AuthRequest,@Body()b:D.TimetableReason){return this.service.reset(r,b)}
  @Post('auto') auto(@Req()r:AuthRequest,@Body()b:D.TimetableAuto){return this.service.auto(r,b)}

@@ -1335,3 +1335,24 @@ describe("KPI results design projections, filters and bonus estimates", () => {
     ).toBeTruthy();
   });
 });
+
+describe('deputy open lesson observation',()=>{
+ async function observationFixture(){
+  await permittedAssistant();await fixtures.staffProfile.updateMany({where:{userId:f.users.ASSISTANT.id},data:{staffType:'OIBDO'}});
+  const spec=simpleSpec();spec.groups[0].criteria[0].name='Ochiq dars';spec.groups[0].criteria[0].method='RUBRIC';
+  const{t,row}=await template(spec),c=await ok(f.a,root+'/cycles',{requestKey:randomUUID(),termId:t.id,templateVersionId:row.id,title:'Synthetic observed lessons',deadline:kpiDay(schoolClock().date,5),approverIds:[],reason});
+  await ok(f.a,root+'/cycles/'+c.id+'/assignments',{version:0,mode:'REPLACE',evaluatorId:f.users.ASSISTANT.id,staffIds:[f.teacher.id],criteria:['quality'],reason});
+  await ok(f.a,root+'/cycles/'+c.id+'/stage',{version:1,action:'COLLECTING',reason});
+  const worker=app.get(KpiStudioWorker);for(const p of await fixtures.kpiParticipant.findMany({where:{cycleId:c.id}}))await worker.calculateOne(c.id,p.staffId);await worker.tick();
+  await ok(f.a,root+'/cycles/'+c.id+'/stage',{version:2,action:'MANUAL',reason});const m=await matrix(c,f.ASSISTANT),cell=m.items.find((p:any)=>p.staffId===f.teacher.id).cells[0];
+  return {c,cell,body:{cycleId:c.id,assignmentId:cell.assignmentId,version:0,date:t.endDate.toISOString().slice(0,10),scores:[4,5,4,4,5],comment:'Synthetic observed lesson evidence'}};
+ }
+ it('calculates rubric points on the server from the approved weight and keeps the five ratings in the audit-backed record',async()=>{
+  const{body}=await observationFixture(),r=await f.ASSISTANT.send('/deputy/kpi/observation','POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);const saved=await fixtures.kpiRating.findUniqueOrThrow({where:{assignmentId:body.assignmentId}});expect(saved.points.toString()).toBe('88');expect(saved.comment).toContain('Dars maqsadi va tuzilishi: 4/5');expect(saved.comment).toContain('Xulosa va uy vazifasi: 5/5');
+  expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',body)).status).toBe(409);
+ });
+ it('rejects forged assignment IDs, supplied totals, invalid scales, future observations, wrong roles and CSRF',async()=>{
+  const{body}=await observationFixture();for(const patch of [{points:100},{scores:[6,5,5,5,5]},{scores:[5,5]}])expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,...patch})).status).toBe(400);
+  expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,assignmentId:randomUUID()})).status).toBe(404);expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',{...body,date:kpiDay(schoolClock().date,1)})).status).toBe(400);expect((await f.TEACHER.send('/deputy/kpi/observation','POST',body)).status).toBe(403);expect((await f.ASSISTANT.send('/deputy/kpi/observation','POST',body,{'x-csrf-token':''})).status).toBe(403);expect(await fixtures.kpiRating.count()).toBe(0);
+ });
+});

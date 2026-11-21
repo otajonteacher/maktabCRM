@@ -688,6 +688,7 @@ export class ExamStudio {
       createdAt: new Date(),
       version: 0,
       settings: examJson({
+        ...(b.gradingDeadline ? {gradingDeadline:b.gradingDeadline} : {}),
         purpose: b.purpose,
         selection: b.selection,
         shuffleQuestions: b.shuffleQuestions,
@@ -800,6 +801,7 @@ export class ExamStudio {
         "Savollar va rasmlar jami 3 MiBdan oshmasin. Rasmlarni kichraytiring.",
         400,
       );
+    if(b.gradingDeadline && new Date(b.gradingDeadline) < end) examFail('Natija kiritish muddati imtihondan oldin bo‘lmasin.',400);
     const maxPoints =
       b.selection === "NONE"
         ? 100

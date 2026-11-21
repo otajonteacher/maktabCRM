@@ -1,6 +1,7 @@
 import { Type } from "class-transformer";
 import {
   IsArray,
+  IsDateString,
   Matches,
   ArrayMaxSize,
   ArrayMinSize,
@@ -34,6 +35,7 @@ export class RecipeRow {
   @IsInt() @Min(0) @Max(100) hard = 0;
 }
 export class StudioDraft extends ExamBody {
+  @IsOptional() @IsDateString({strict:true}) gradingDeadline?:string;
   @IsIn(["CONTROL", "QUARTER", "FINAL", "PRACTICE", "LEVEL"]) purpose =
     "CONTROL";
   @IsIn(["AUTO", "MANUAL", "NONE"]) selection = "AUTO";
