@@ -60,8 +60,8 @@ export async function checkSecurityExport(
     })) >= 5
   )
     throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
-  // Credential distribution is an explicit director workflow: one bound MFA
-  // confirmation covers the owner-scoped, expiring packages for up to 10k parents.
+  // Credential distribution is an explicit director workflow with owner-scoped,
+  // expiring packages for up to 10k parents; the approved card routes need no reproof.
   // General personal/financial exports retain their two-person 500-row limit.
   const parentCards = c.actorRole === "DIRECTOR" && c.method === "POST" &&
     c.path === "/parent-access/packages/export" && entry.action === "PARENT_CARDS_EXPORTED" &&

@@ -4,11 +4,11 @@
 
 ## Foydalanish
 
-`Xodimlar` ro‘yxatida bitta yoki bir nechta xodimni tanlab **Login yaratish**ni bosing. Xodim profilidagi va Hisoblar tabidagi yaratish ham shu oqimdan foydalanadi. Oynada ism/familiya/kod bo‘yicha qidirish, sahifalar orasida tanlovni saqlash va bir amalda 100 tagacha xodimni tanlash mumkin. Server hisoblarni yaratishdan avval tanlov va holatni tekshiradi; sabab va direktorning so‘rovga bog‘langan qayta tasdig‘i talab qilinadi.
+`Xodimlar` ro‘yxatida bitta yoki bir nechta xodimni tanlab **Login yaratish**ni bosing. Xodim profilidagi va Hisoblar tabidagi yaratish ham shu oqimdan foydalanadi. Oynada ism/familiya/kod bo‘yicha qidirish, sahifalar orasida tanlovni saqlash va bir amalda 100 tagacha xodimni tanlash mumkin. Tanlangan xodimlar uchun **Login yaratish** bir bosishda ishlaydi: server tanlov va amaldagi holatni tekshiradi, login/parolni yaratib kartalar oynasini ochadi. Qo‘shimcha sabab yoki autentifikator oynasi chiqmaydi.
 
-Login xodim kodining raqamidan `ustoz0001` shaklida olinadi. Raqam bo‘lmasa kodning yaroqli belgilari ishlatiladi. Band loginning birinchi bo‘sh raqamli varianti tanlanadi. Har bir xodimga mustaqil tasodifiy `xxxx-xxxx` vaqtinchalik parol yaratiladi; chalkash belgilar ishlatilmaydi. Login/parolni yoki rolni mijoz erkin yubora olmaydi. Rol amaldagi kadrlar profilidan olinadi: o‘qituvchi, O‘IBDO‘, MMIBDO‘, buxgalter, kassir yoki boshqa xodim. O‘IBDO‘ga avtomatik hisob yaratish vakolati berilmaydi.
+Login ism va familiyadan `dilnoza.karimova` shaklida olinadi; o‘zbek/kirill harflari mavjud transliteratsiya qoidasi bilan moslanadi. Telefon raqami yoki xodim kodi login asosi bo‘lmaydi. Band loginning birinchi bo‘sh raqamli varianti tanlanadi. Har bir xodimga mustaqil tasodifiy `xxxx-xxxx` vaqtinchalik parol yaratiladi; chalkash belgilar ishlatilmaydi. Login/parolni yoki rolni mijoz erkin yubora olmaydi. Rol amaldagi kadrlar profilidan olinadi: o‘qituvchi, O‘IBDO‘, MMIBDO‘, buxgalter, kassir yoki boshqa xodim. O‘IBDO‘ga avtomatik hisob yaratish vakolati berilmaydi.
 
-Tayyor oynada parollar dastlab yashirin. **Parollarni ko‘rsatish**, bitta kartani **Nusxalash** va **Kartalarni PDF yuklash** mavjud. PDF A4da kesiladigan kartalar: F.I.Sh., lavozim, login, vaqtinchalik parol, maktab nomi/logosi va kirish manzili. QR faqat login manziliga olib boradi; parol yoki token QR/URLga kiritilmaydi. Fayl ochiq katalogga saqlanmaydi. PDF odatdagi qayta tasdiq, sabab, suv belgisi va eksport auditidan o‘tadi.
+Tayyor oynada parollar dastlab yashirin. **Parollarni ko‘rsatish**, bitta kartani **Nusxalash** va **Kartalarni PDF yuklash** mavjud. PDF A4da kesiladigan kartalar: F.I.Sh., lavozim, login, vaqtinchalik parol, maktab nomi/logosi va kirish manzili. QR faqat login manziliga olib boradi; parol yoki token QR/URLga kiritilmaydi. Fayl ochiq katalogga saqlanmaydi. PDF qo‘shimcha qayta tasdiq va sabab oynasisiz bir bosishda olinadi; direktor vakolati, paketga egalik, eksport ruxsati, limit, suv belgisi va audit tekshiriladi. Ro‘yxatda xodimlarni tanlab **Login kartalari PDF**ni bosish amaldagi kartalarni bitta faylga yig‘adi. Login/parol vektor shrift bilan, punktir kontursiz va kattaroq o‘lchamda chiqadi.
 
 ## Mavjud hisoblar va oldingi takliflar
 
@@ -28,6 +28,6 @@ Xavfsizlik studiyasidagi hisob importi ham mavjud kadr yozuvlarini tekshiradi va
 
 ## API va yangilash
 
-Direktor uchun yangi yo‘llar: `GET /staff-logins`, `POST /staff-logins/preview`, `POST /staff-logins/create`, `GET /staff-logins/packages/:id` va `GET /staff-logins/packages/:id/pdf`. Xodim `STAFF` taklifini eski API orqali yaratish 410 bilan yopilgan; ota-ona/o‘quvchi takliflari o‘zgarmaydi. Eski keng `/staff/hub/accounts`, `/staff/hub/packages`, `/staff-access` yo‘llari qayta ochilmagan.
+Direktor uchun yangi yo‘llar: `GET /staff-logins`, `POST /staff-logins/preview`, `POST /staff-logins/create`, `GET /staff-logins/packages/:id` va `GET /staff-logins/packages/:id/pdf` va `POST /staff-logins/cards/pdf`. Xodim `STAFF` taklifini eski API orqali yaratish 410 bilan yopilgan; ota-ona/o‘quvchi takliflari o‘zgarmaydi. Eski keng `/staff/hub/accounts`, `/staff/hub/packages`, `/staff-access` yo‘llari qayta ochilmagan.
 
 Yangi sxema yoki migratsiya kerak emas; mavjud `StaffCredentialPackage` shifrlangan paket jadvali ishlatiladi. Odatdagi API/web build va qayta ishga tushirish yetarli. Mavjud foydalanuvchi parollari deploy paytida o‘zgarmaydi.

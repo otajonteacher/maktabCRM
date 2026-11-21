@@ -34,7 +34,7 @@ export class ParentIssue {
   @ValidateNested({ each: true })
   @Type(() => ParentCredentialTarget)
   parents!: ParentCredentialTarget[];
-  @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+  @IsString() @MinLength(5) @MaxLength(300) reason = 'Ota-onalarga login va vaqtinchalik parol yaratish';
 }
 export class ParentPackageExport extends ParentAccessPreview {
   @IsArray()
@@ -43,5 +43,5 @@ export class ParentPackageExport extends ParentAccessPreview {
   @ArrayUnique()
   @IsUUID("all", { each: true })
   packageIds!: string[];
-  @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+  @IsString() @MinLength(5) @MaxLength(300) reason = 'Ota-ona login kartalarini chop etib shaxsan tarqatish';
 }

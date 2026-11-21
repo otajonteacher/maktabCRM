@@ -63,7 +63,7 @@ export class StaffLoginSelection {
 export class StaffLoginCreate extends StaffLoginSelection {
   @IsUUID() requestKey!: string;
   @Matches(/^[a-f0-9]{64}$/) snapshot!: string;
-  @trim() @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+  @trim() @IsString() @MinLength(5) @MaxLength(300) reason = 'Xodimlarga login va vaqtinchalik parol yaratish';
 }
 type Tx = Prisma.TransactionClient;
 type Person = Awaited<ReturnType<StaffLogins["targets"]>>["rows"][number];
@@ -236,7 +236,7 @@ export class StaffLogins {
         planned = await this.hub.logins(
           tx,
           d.rows.filter((p) => p.action === "CREATE"),
-          "CODE",
+          "NAME",
         );
       return {
         snapshot: d.snapshot,
@@ -353,7 +353,7 @@ export class StaffLogins {
     const planned = await this.hub.logins(
         tx,
         rows.filter((p) => p.action === "CREATE"),
-        "CODE",
+        "NAME",
       ),
       cards: StaffLoginCard[] = [];
     for (const p of rows.filter((p) => p.action !== "SKIP")) {
@@ -532,6 +532,26 @@ export class StaffLogins {
       const d = await this.read(tx, r, id);
       cards.push(...d.data.cards);
     }
+    return this.renderPdf(tx, r, cards, ids, reason);
+  }
+  selectedPdf(r: AuthRequest, b: StaffLoginSelection) {
+    return this.run(r, async tx => {
+      await this.targets(tx, r, b.ids);
+      const packages = await tx.staffCredentialPackage.findMany({
+        where: {schoolId:r.actor.schoolId,ownerId:r.actor.id,ownerVersion:r.actor.securityVersion,kind:'CREDENTIALS',expiresAt:{gt:new Date()}},
+        select:{id:true},orderBy:{createdAt:'desc'},take:40,
+      });
+      const cards:StaffLoginCard[]=[], ids:string[]=[];
+      for(const p of packages){
+        const d=await this.hub.readPackage(tx,r,p.id);
+        if(d.data.purpose!=='STAFF_LOGIN'||d.data.sessionId!==r.sessionId)continue;
+        const selected=d.data.cards.filter(c=>b.ids.includes(c.profileId)&&!cards.some(old=>old.id===c.id));
+        if(selected.length){cards.push(...selected);ids.push(p.id)}
+      }
+      return this.renderPdf(tx,r,cards,ids);
+    });
+  }
+  private async renderPdf(tx:Tx,r:AuthRequest,cards:StaffLoginCard[],ids:string[],reason?:string){
     if (!cards.length)
       throw new SecurityError(
         "Parollar almashtirilgan, hisob bloklangan yoki paket muddati tugagan.",
@@ -617,6 +637,13 @@ export class StaffLoginsController {
       "Content-Disposition",
       'attachment; filename="xodim-login-kartalari.pdf"',
     );
+    res.send(bytes);
+  }
+  @Post('cards/pdf') async selectedPdf(@Req() r:AuthRequest,@Body() b:StaffLoginSelection,@Res() res:Response){
+    const bytes=await this.s.selectedPdf(r,b),clear=()=>bytes.fill(0);
+    res.once('finish',clear);res.once('close',clear);
+    res.type('application/pdf').setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Disposition','attachment; filename="xodim-login-kartalari.pdf"');
     res.send(bytes);
   }
 }

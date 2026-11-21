@@ -249,7 +249,9 @@ async function textPdf(
       " rg " +
       color +
       " RG " +
-      (bold ? "0.19 w 2 Tr " : "0 Tr ") +
+      // Fill real vector glyphs only. Stroking glyphs inherited the card's
+      // dashed cutting line and made letters/passwords appear jagged.
+      "0 Tr " +
       "BT /F1 " +
       size +
       " Tf " +
@@ -553,22 +555,22 @@ async function textPdf(
                 [0, "Login", c.login || ""],
                 [1, "Vaqtinchalik parol", c.password || ""],
               ] as [number, string, string][]) {
-                const lineY = y + h - 118 - i * 30;
+                const lineY = y + h - 123 - i * 38;
                 content +=
                   "q " +
                   pale +
                   " rg " +
-                  roundPath(x + 12, lineY - 9, 235, 24, 5) +
+                  roundPath(x + 12, lineY - 17, 235, 34, 5) +
                   "f Q\n" +
-                  text(label, x + 18, lineY, 8, muted);
+                  text(label, x + 18, lineY + 8, 7.5, muted);
                 const size =
-                  measure(value, 10) <= 112
-                    ? 10
-                    : Math.max(6, 112 / measure(value, 1));
-                content += right(value, x + 239, lineY, size, ink, true);
+                  measure(value, 12) <= 223
+                    ? 12
+                    : Math.max(6, 223 / measure(value, 1));
+                content += text(value, x + 18, lineY - 6, size, ink);
               }
               content +=
-                qr(c.qr, x + w - 66, y + 13, 52) +
+                qr(c.qr, x + w - 60, y + 10, 46) +
                 text(
                   fit(design.website.replace(/^https?:\/\//, ""), 170, 8),
                   x + 12,

@@ -97,24 +97,26 @@ export function StaffLoginDialog({
   onClose,
   onCreated,
   onChanged,
+  autoCreate = false,
 }: {
   initialIds?: string[];
   onClose: () => void;
   onCreated?: (id: string) => void;
   onChanged?: () => void;
+  autoCreate?: boolean;
 }) {
   const [ids, setIds] = useState(initialIds),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
     [directory, setDirectory] = useState<Directory | null>(null),
     [preview, setPreview] = useState<Preview | null>(null),
-    [reason, setReason] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [packageId, setPackage] = useState(""),
     [revision, refresh] = useState(0),
     key = useRef(crypto.randomUUID()),
-    held = useRef(false);
+    held = useRef(false),
+    autoStarted = useRef(false);
   useEffect(() => {
     const c = new AbortController();
     setDirectory(null);
@@ -154,8 +156,14 @@ export function StaffLoginDialog({
           : v,
     );
   }
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if(autoCreate && preview && !autoStarted.current){
+      autoStarted.current=true;
+      void submit();
+    }
+  },[autoCreate,preview]);
+  async function submit(e?: React.FormEvent) {
+    e?.preventDefault();
     if (held.current || !preview) return;
     held.current = true;
     setBusy(true);
@@ -167,7 +175,6 @@ export function StaffLoginDialog({
           ids,
           requestKey: key.current,
           snapshot: preview.snapshot,
-          reason,
         }),
       );
       onChanged?.();
@@ -186,6 +193,9 @@ export function StaffLoginDialog({
         <StaffLoginCards id={packageId} onBack={onClose} compact />
       </Dialog>
     );
+  if(autoCreate)return <Dialog title="Login/parol yaratish" onClose={onClose} busy={busy}>
+    {error?<><p className={s.error} role="alert">{error}</p><button disabled={busy} onClick={()=>{autoStarted.current=false;refresh(v=>v+1)}}>Qayta tekshirish</button></>:<p role="status">Tanlangan xodimlar uchun login/parol tayyorlanmoqda…</p>}
+  </Dialog>;
   return (
     <Dialog
       title="Xodimlar uchun login/parol yaratish"
@@ -324,16 +334,6 @@ export function StaffLoginDialog({
               </div>
             </div>
           )}
-          <label>
-            Yaratish sababi *
-            <textarea
-              required
-              minLength={5}
-              maxLength={300}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
           <p className={s.help}>
             Mavjud faol hisoblarning paroli o‘zgarmaydi. Yangi vaqtinchalik
             parol bilan birinchi kirishda shaxsiy parol o‘rnatiladi. Tegishli
@@ -362,8 +362,7 @@ export function StaffLoginDialog({
             disabled={
               busy ||
               !preview ||
-              !(preview.create + preview.convert) ||
-              reason.trim().length < 5
+              !(preview.create + preview.convert)
             }
           >
             {busy ? "Yaratilmoqda…" : "Login/parol yaratish"}
