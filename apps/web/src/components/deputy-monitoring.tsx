@@ -674,7 +674,7 @@ export function DeputyJournalPage({ meta }: { meta: DeputyMeta }) {
                   aside={<small>%</small>}
                 >
                   {data.data.items.map((x) => (
-                    <div className={s.barRow} key={x.teacherId + x.subjectId}>
+                    <div className={s.barRow} key={x.teacherId + ":" + x.subjectId}>
                       <span title={x.teacher}>{x.teacher}</span>
                       <Meter
                         value={x.rate}
@@ -700,7 +700,7 @@ export function DeputyJournalPage({ meta }: { meta: DeputyMeta }) {
                     ]}
                   >
                     {data.data.items.map((x) => (
-                      <tr key={x.teacherId + x.subjectId}>
+                      <tr key={x.teacherId + ":" + x.subjectId}>
                         <td>
                           <strong>{x.teacher}</strong>
                         </td>

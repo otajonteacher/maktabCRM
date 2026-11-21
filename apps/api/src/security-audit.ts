@@ -1,3 +1,4 @@
+import { enforceDailyExportQuota } from "./security-export-control";
 import { schoolToday, dateOnly } from "./student-rules";
 import {
   Injectable,
@@ -335,26 +336,7 @@ export class SecurityAudit {
       r,
       async (tx, a) => {
         if (!a.director) throw new ForbiddenException();
-        const today = new Date(
-            new Intl.DateTimeFormat("sv-SE", {
-              timeZone: "Asia/Tashkent",
-            }).format(new Date()) + "T00:00:00+05:00",
-          ),
-          count = await tx.auditEvent.count({
-            where: {
-              actorId: r.actor.id,
-              action: {
-                in: [
-                  "SECURITY_EXPORT_CREATED",
-                  "SECURITY_FILE_DELIVERED",
-                  "SECURITY_INVITE_EXPORT_CREATED",
-                ],
-              },
-              createdAt: { gte: today },
-            },
-          });
-        if (count >= 5)
-          throw new SecurityError("Kunlik eksport limiti — 5 ta.", 429);
+        await enforceDailyExportQuota(tx,r.actor);
         const approved = b.approvalId
             ? await tx.securityChange.findFirst({
                 where: {

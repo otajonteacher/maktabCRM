@@ -2154,3 +2154,17 @@ describe('deputy bulletin approvals',()=>{
   const review=await f.assistant.send('/bulletin/posts/'+item.id+'/ready','POST',{});expect(review.status).toBe(201);const r=await f.assistant.send('/bulletin/posts/'+item.id+'/approve','POST',{key:randomUUID(),version:item.version,reason:'Synthetic deputy reviewed audience',fingerprint:review.data.fingerprint});expect(r.status,JSON.stringify(r.data)).toBe(201);expect((await fixtures.bulletinPost.findUniqueOrThrow({where:{id:item.id}})).state).toBe('PUBLISHED');
  });
 });
+
+describe('deputy journal teacher/subject identity',()=>{
+  it('merges cached name variations and preserves lesson totals, completion and scope',async()=>{
+    const f=fixture,opened=await open(),first=await fixtures.journalLesson.update({where:{id:opened.lesson.id},data:{topic:'Completed topic'}}),{id,createdAt,version,...copy}=first;
+    const {id:sourceId,...sourceCopy}=f.source,source=await fixtures.scheduleLesson.create({data:{...sourceCopy,id:randomUUID(),seriesId:randomUUID(),slotId:f.slots[1].id}});
+    const second=await fixtures.journalLesson.create({data:{...copy,id:randomUUID(),seriesId:source.seriesId,sourceId:source.id,ordinal:2,startMinute:f.slots[1].startMinute,endMinute:f.slots[1].endMinute,teacherName:'Different cached teacher',subjectName:'Different cached subject',scopeName:'8B',topic:''}});
+    await fixtures.journalParticipant.updateMany({where:{lessonId:first.id},data:{attendance:'PRESENT'}});
+    await tick(day(add(f.d,2))+'T10:00:00Z');
+    await fixtures.journalCompletion.create({data:{schoolId:'school',lessonId:first.id,teacherId:f.teacher.id,completedById:f.users.TEACHER.id,completedAt:new Date(add(f.d,2).getTime()+6*3600000)}});
+    const service=app.get(require('../apps/api/dist/deputy-portal').DeputyPortalService),r={actor:f.users.DIRECTOR};
+    const result=await fixtures.$transaction((tx:any)=>service.journalIn(tx,r,{month:f.d.slice(0,7),teacherId:f.teacher.id}));
+    expect(result.items).toHaveLength(1);expect(result.items[0]).toMatchObject({teacherId:f.teacher.id,subjectId:f.subject.id,teacher:'Synthetic Teacher',subject:f.subject.name,total:2,missing:1,late:1,rate:50});expect(result.items[0].scope).toContain('8B');expect(result.summary).toMatchObject({total:2,missing:1,late:1,rate:50});
+  });
+});

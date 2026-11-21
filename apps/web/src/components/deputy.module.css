@@ -59,8 +59,12 @@
 .nav {
   overflow: auto;
   flex: 1;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 6px 0;
+}
+.nav::-webkit-scrollbar {
+  display: none;
 }
 .nav section {
   margin-bottom: 13px;

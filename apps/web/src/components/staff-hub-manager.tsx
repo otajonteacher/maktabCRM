@@ -270,7 +270,7 @@ export function StaffHubManager({
           <p className={s.help}>Ro‘yxat, kirish hisoblari va xodim kartalari</p>
         </div>
         <div className={s.actions}>
-          <a className={s.primary} href="/dashboard/users/staff">
+          <a className={`${s.actionLink} ${s.primary}`} href="/dashboard/users/staff">
             Kirish hisoblari <span>{noAccounts}</span>
           </a>
           <div className={s.menuAnchor}>

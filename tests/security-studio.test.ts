@@ -766,7 +766,7 @@ describe("security studio authorization and workflow", () => {
     expect(repeat.data.code).toBe("SECURITY_APPROVAL_REQUIRED");
     expect(repeat.data.requestId).not.toBe(first.data.requestId);
   });
-  it("masks CSV contacts, adds a file trace and enforces the real daily export quota", async () => {
+  it("masks CSV contacts and preserves file traces beyond five director exports", async () => {
     const body = {
         format: "CSV",
         scope: "FILTERED",
@@ -774,7 +774,7 @@ describe("security studio authorization and workflow", () => {
         includeContact: true,
       },
       headers = { "x-security-reason": encodeURIComponent(reason) };
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const file = await f.director.send(
         "/staff/directory/export",
         "POST",
@@ -787,13 +787,14 @@ describe("security studio authorization and workflow", () => {
       expect(csv).toContain("••");
       expect(csv).toContain("WM-");
     }
-    const denied = await f.director.send(
+    const repeated = await f.director.send(
       "/staff/directory/export",
       "POST",
       body,
       headers,
     );
-    expect(denied.status).toBe(429);
+    expect(repeated.status).toBe(201);
+    const studio=await f.director.send("/security-studio/export","POST",{section:"users",format:"XLSX",reason});expect(studio.status).toBe(200);
     expect(
       await fixtures.auditEvent.count({
         where: {
@@ -801,7 +802,14 @@ describe("security studio authorization and workflow", () => {
           actorId: f.users.director.id,
         },
       }),
-    ).toBe(5);
+    ).toBe(7);
+  });
+  it('exempts both deputy types from the daily count without exempting ordinary assistants or teachers',async()=>{
+    for(let i=0;i<6;i++){const file=await f.deputy.send('/deputy/teachers/export','POST',{}, {'x-security-reason':encodeURIComponent(reason)});expect(file.status,JSON.stringify(file.data)).toBe(201)}
+    expect(await fixtures.auditEvent.count({where:{actorId:f.users.deputy.id,action:'SECURITY_FILE_DELIVERED'}})).toBe(6);
+    const {enforceDailyExportQuota}=require('../apps/api/dist/security-export-control');
+    await fixtures.staffProfile.update({where:{userId:f.users.deputy.id},data:{staffType:'MMIBDO'}});await expect(fixtures.$transaction((tx:any)=>enforceDailyExportQuota(tx,f.users.deputy))).resolves.toBeUndefined();
+    for(const type of ['OTHER','TEACHER']){await fixtures.staffProfile.update({where:{userId:f.users.deputy.id},data:{staffType:type,kind:type==='TEACHER'?'TEACHER':'STAFF'}});await expect(fixtures.$transaction((tx:any)=>enforceDailyExportQuota(tx,f.users.deputy))).rejects.toThrow('Kunlik eksport limiti')}
   });
   it("checks handover again at closure and rejects excess import/permission fields", async () => {
     expect(

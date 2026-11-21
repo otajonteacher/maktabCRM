@@ -345,11 +345,13 @@ export class DeputyPortalService {
         late: number;
       }[]
     >(Prisma.sql`${this.reports.lessonCte(r, query, academic, { year: setup.year, from, to })}
-   SELECT l."teacherId",l."teacherName" AS teacher,l."subjectId",l."subjectName" AS subject,string_agg(DISTINCT l."scopeName",', ' ORDER BY l."scopeName") AS scope,count(*)::int AS total,
+   SELECT l."teacherId",COALESCE(NULLIF(concat_ws(' ',p."lastName",p."firstName",NULLIF(p."middleName",'')),''),max(l."teacherName")) AS teacher,l."subjectId",COALESCE(s.name,max(l."subjectName")) AS subject,string_agg(DISTINCT l."scopeName",', ' ORDER BY l."scopeName") AS scope,count(*)::int AS total,
     count(*) FILTER(WHERE jc."lessonId" IS NULL OR btrim(COALESCE(l.topic,''))='')::int AS missing,
     count(*) FILTER(WHERE jc."completedAt">l.date::timestamp + make_interval(mins=>l."startMinute") + interval '19 hours')::int AS late
    FROM lessons l LEFT JOIN "JournalCompletion" jc ON jc."lessonId"=l.id AND jc."schoolId"=${r.actor.schoolId}
-   WHERE NOT l.cancelled AND (l.date<${today}::date OR l."endMinute"<=${schoolClock().minute}) GROUP BY l."teacherId",l."teacherName",l."subjectId",l."subjectName" ORDER BY l."teacherName",l."subjectName" LIMIT 1001`);
+   LEFT JOIN "StaffProfile" p ON p.id=l."teacherId" AND p."schoolId"=${r.actor.schoolId}
+   LEFT JOIN "Subject" s ON s.id=l."subjectId" AND s."schoolId"=${r.actor.schoolId}
+   WHERE NOT l.cancelled AND (l.date<${today}::date OR l."endMinute"<=${schoolClock().minute}) GROUP BY l."teacherId",l."subjectId",p."lastName",p."firstName",p."middleName",s.name ORDER BY teacher,subject,l."teacherId",l."subjectId" LIMIT 1001`);
     cap(rows);
     const items = rows.map((x) => ({
         ...x,
