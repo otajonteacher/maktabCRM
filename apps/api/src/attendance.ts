@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import {approvedExcuses,excuseCovers} from './excuse-coverage';
 import {
   Body,
@@ -51,6 +52,7 @@ export class AttendanceService {
     private sms: SmsProvider,
   ) {}
   async access(tx: Tx, r: AuthRequest) {
+    const g=await employeeGrant(tx,r,'attendance');if(g?.scope==='ALL')return {manage:true,staffId:null as string|null,homerooms:[] as string[]};
     if (r.actor.role === "DIRECTOR")
       return {
         manage: true,

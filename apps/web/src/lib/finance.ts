@@ -253,7 +253,7 @@ export type FinanceOverview = {
     access: FinanceAccess;
 };
 export const financeNames: Record<string, string> = { PAYMENT: 'To‘lov', INVOICE: 'Hisob chiqarildi', ALLOCATE: 'Hisobga taqsimlash', ADJUSTMENT: 'Hisob tuzatishi', CANCEL_INVOICE: 'Hisob bekor qilindi', REVERSE: 'Xato to‘lov bekor qilindi', REFUND: 'Pul qaytarish', OPENING: 'Boshlang‘ich qoldiq', TARIFF: 'Tarif', DISCOUNT: 'Chegirma', CONTRACT: 'Shartnoma', DRAFT: 'Qoralama', ISSUED: 'Chiqarilgan', CANCELLED: 'Bekor qilingan', PENDING: 'Tasdiq kutilmoqda', APPROVED: 'Tasdiqlangan · bajarish kerak', REJECTED: 'Rad etilgan', EXECUTED: 'Bajarilgan', CONFIRMED: 'Tasdiqlangan', REVERSED: 'Xato yozuv bekor qilingan', REFUNDED: 'To‘liq qaytarilgan', PARTIAL_REFUND: 'Qisman qaytarilgan', ACTIVE: 'Faol', ENDED: 'Tugatilgan', MONTHLY: 'Oylik', CASH: 'Naqd', BANK: 'Bank o‘tkazmasi', TERMINAL: 'Terminal' };
-export function formatMoney(value: string) { const negative = value.startsWith('-'), [whole, fraction = '00'] = value.replace(/^-/, '').split('.'); return (negative ? '−' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (fraction === '00' ? '' : ',' + fraction.padEnd(2, '0')); }
+export function formatMoney(value: string | null | undefined) { if(value==null)return '—'; const negative = value.startsWith('-'), [whole, fraction = '00'] = value.replace(/^-/, '').split('.'); return (negative ? '−' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (fraction === '00' ? '' : ',' + fraction.padEnd(2, '0')); }
 export function moneyInput(value: string) {
     const clean = value.replace(/\s/g, '').replace(',', '.');
     if (!/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(clean))

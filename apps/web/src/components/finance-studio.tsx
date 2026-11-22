@@ -152,7 +152,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     [],
   );
   const isManager = meta?.access.mode === "MANAGER",
-    canWrite = isManager || meta?.access.mode === "CASHIER",
+    canWrite = (isManager || meta?.access.mode === "CASHIER") && meta?.access.write !== false,
     isRequestor = meta?.access.mode === "REQUESTOR";
   const section =
     view === "accounts"
@@ -665,7 +665,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       )}
     </div>
   );
-  const exportButton = isManager && (
+  const exportButton = isManager && meta?.access.export!==false && (
     <details className={s.exportMenu}>
       <summary>
         <Download size={13} />
@@ -712,7 +712,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           )}
           {!child && !legacyInline && action?.kind !== "expense" && (
             <>
-              <button
+              {canWrite&&<button
                 disabled={commands.blocked || importBlocked}
                 onClick={() => {
                   if (importOpen)
@@ -728,9 +728,9 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 }}
               >
                 ↑ Excel’dan import
-              </button>
+              </button>}
               {exportButton}
-              {view === "accounts" && isManager && (
+              {view === "accounts" && isManager && canWrite && meta?.access.create!==false && (
                 <button
                   className={s.primary}
                   onClick={() => openLegacy({ kind: "contract" })}
@@ -1829,12 +1829,12 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     </button>
                   </>
                 )}
-                <button
+                {canWrite&&<button
                   disabled={meta.wallets.length < 2}
                   onClick={() => openAction({ kind: "transfer" })}
                 >
                   Ichki o‘tkazma
-                </button>
+                </button>}
                 <Link href="/dashboard/finance/reports">
                   Qarzdorlik hisoboti →
                 </Link>

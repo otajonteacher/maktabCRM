@@ -1,4 +1,5 @@
 "use client";
+import {EmployeeModuleLinks} from "./employee-module-links";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, Plus, ShieldAlert } from "lucide-react";
@@ -213,7 +214,7 @@ export function SecurityWorkspace({
           )}
           {a?.deputy && <Link href="/dashboard/parents">Ota-onalar</Link>}
           <Link href="/dashboard/activity">Mening faoliyatim</Link>
-        </nav>
+        <EmployeeModuleLinks exclude={["accounts","audit"]}/></nav>
         <SecurityStudio section={section} />
       </main>
     </div>

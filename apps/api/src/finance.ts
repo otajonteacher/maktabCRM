@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import {sessionIdleMs} from './security-policy';
 import {financeBankReference} from './finance-bank-reference';
 import {financeTransaction} from './finance-scope';
@@ -84,6 +85,8 @@ export class FinanceService {
         }
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
+        const delegated = await employeeGrant(tx,r,'finance');
+        if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {read:true,write:delegated.create||delegated.update||delegated.approve,approve:delegated.approve,export:delegated.export,parent:false};
         if (r.actor.role === 'DIRECTOR')
             return { read: true, write: true, approve: true, export: true, parent: false };
         if (r.actor.role === 'ACCOUNTANT')
@@ -157,6 +160,7 @@ export class FinanceService {
         });
     }
     async policy(r: AuthRequest, b: D.FinancePolicyBody) {
+        if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();
         return this.command(r, 'POLICY', b, 'approve', async (tx) => {
             const old = await tx.financePolicy.findUnique({ where: { schoolId: r.actor.schoolId } });
             if ((old?.version ?? 0) !== b.version)
@@ -168,6 +172,7 @@ export class FinanceService {
         });
     }
     async permission(r: AuthRequest, id: string, b: D.FinancePermissionBody) {
+        if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();
         return this.command(r, 'PERMISSION:' + id, b, 'approve', async (tx) => {
             if (!await tx.user.count({ where: { id, schoolId: r.actor.schoolId, role: 'ASSISTANT' } }) || !b.canRead && (b.canWrite || b.canExport))
                 throw new FinanceError('FINANCE_INPUT', 400);

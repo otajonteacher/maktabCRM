@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import {securityAccess} from './security-policy';
 import {
   ForbiddenException,
@@ -136,6 +137,11 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
       scopeHash: "",
       detailIds: true,
     };
+    const delegated=await employeeGrant(tx,r,'reports');
+    if(delegated?.scope==='ALL'){
+      const financial=r.permissions?.find(g=>g.module==='finance'),canFinance=!!financial?.read&&['ALL','FINANCE'].includes(financial.scope);
+      return {...base,mode:'ACADEMIC',academic:true,academicExport:delegated.export,finance:canFinance,financeExport:canFinance&&!!financial?.export&&delegated.export,tabs:{students:all.students,attendance:all.attendance,grades:all.grades,lessons:all.lessons,...(canFinance?{finance:all.finance}: {})}};
+    }
     if (r.actor.role === "DIRECTOR")
       return {
         ...base,

@@ -84,7 +84,7 @@ export async function domainFixtureFetch(
       securityFinancialRequest,
     } = require("../../apps/api/dist/security-enforcement"),
     {
-      ceiling,
+      nativeCeiling: ceiling,
       requestModule,
     } = require("../../apps/api/dist/security-catalog");
   const url = new URL(input),

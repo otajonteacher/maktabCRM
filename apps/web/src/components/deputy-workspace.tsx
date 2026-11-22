@@ -1,4 +1,5 @@
 "use client";
+import {EmployeeModuleLinks} from "./employee-module-links";
 import { CSSProperties, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -382,7 +383,7 @@ export function DeputyWorkspace({
               page === "profile",
             )}
           </section>
-        </nav>
+        <EmployeeModuleLinks className={s.navItem} exclude={["students", "grades", "attendance", "points", "exams", "reports", "bulletin", "staff"]}/></nav>
         <footer className={s.profile}>
           <span className={s.avatar}>{initials}</span>
           <div>

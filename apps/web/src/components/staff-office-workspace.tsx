@@ -1,4 +1,5 @@
 "use client";
+import {EmployeeModuleLinks} from "./employee-module-links";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { office, OfficeAccounts, StaffTab } from "@/lib/staff-office";
@@ -51,6 +52,7 @@ export function StaffOfficeWorkspace({ name }: { name: string }) {
         <button onClick={logout}>Chiqish</button>
       </header>
       <main>
+        <EmployeeModuleLinks className="button secondary"/>
         <div className={s.root}>
           {error && <p className={s.error}>{error}</p>}
           {ids ? (

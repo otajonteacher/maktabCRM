@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import {journalSettings,defaultJournalSettings} from './journal-policy';
 import {schoolClock} from './school-clock';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, NotFoundException, Post, Query, Req, Res } from '@nestjs/common';
@@ -53,6 +54,7 @@ export class ReportsService {
         return this.journal.read(r, async (tx) => work(tx, await this.access(tx, r)));
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
+        const g=await employeeGrant(tx,r,'reports');if(g?.scope==='ALL'){const f=r.permissions?.find(x=>x.module==='finance');return {academic:true,academicExport:g.export,finance:!!f?.read,financeExport:!!f?.read&&!!f.export,staffId:null}}
         if (r.actor.role === 'DIRECTOR')
             return { academic: true, academicExport:true, finance: true, financeExport: true, staffId: null };
         if (r.actor.role === 'ACCOUNTANT')

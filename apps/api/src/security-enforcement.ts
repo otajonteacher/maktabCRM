@@ -184,6 +184,7 @@ export async function enforceSecurity(
         (/^\/discipline\/records\/[a-f0-9-]+\/appeal$/.test(path) ||
           path === "/discipline/preference")),
     financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
+  r.permissions = a.grants;
   const context = securityContext.getStore();
   if (context)
     Object.assign(context, {
@@ -232,7 +233,7 @@ export async function enforceSecurity(
       "SECURITY_EMERGENCY",
     );
   if (
-    ["ADMIN", "AUDITOR"].includes(a.key) &&
+    ["ADMIN", "AUDITOR"].includes(a.key) && !a.grants.some(g=>g.module===module&&g.delegated&&g.read) &&
     !/^\/(?:security-studio|auth|branding|community\/(?:inbox|branding|access)|bulletin\/access)/.test(
       path,
     )
@@ -241,9 +242,10 @@ export async function enforceSecurity(
       "Bu rolga faqat hisob va xavfsizlik bo‘limi ochiq.",
       403,
     );
+  if(!a.director && a.grants.some(g=>g.module==='staff'&&g.delegatedActions?.includes('read')) && /^\/staff\/(?:office\/accounts(?:\/|$)|hub\/(?:accounts-report|selected-export|password-resets|packages|[a-f0-9-]+\/(?:access|reset|role|state|sessions)(?:\/|$)))/.test(path))throw new SecurityError('Hisob va sessiya boshqaruvi alohida vakolat talab qiladi.',403);
   // The academic deputy oversees education; delegated legacy finance rights do
   // not make this role a cashier or personnel/account administrator.
-  if (a.deputy && bundle.academicDeputy && (
+  if (a.deputy && bundle.academicDeputy && !a.grants.some(g=>g.delegated&&g.read&&['finance','staff'].includes(g.module)&&g.module===(financialContext?'finance':module)) && (
     financialContext ||
     /^\/(?:finance|finance-desk|finance-import)(?:\/|$)/.test(path) ||
     (module === 'finance') ||
@@ -272,6 +274,7 @@ export async function enforceSecurity(
       !exporting &&
       permission &&
       !permission[action] &&
+      !(module==='exams'&&r.actor.role==='TEACHER'&&action==='approve'&&((/^\/(?:exams|exam-studio)\/questions(?:\/[a-f0-9-]+)?$/.test(path)||/^\/exam-studio\/bank\/[a-f0-9-]+\/status$/.test(path))&&r.body?.status==='APPROVED'||/^\/(?:exams|exam-studio)\/[a-f0-9-]+\/reopen$/.test(path))) &&
       !personalWrite &&
       module !== "accounts" &&
       !/^\/(?:staff\/(?:me|office\/own)|auth)/.test(path)

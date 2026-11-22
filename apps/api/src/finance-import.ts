@@ -137,12 +137,13 @@ export class FinanceImports {
     readonly finance: FinanceService,
   ) {}
   allowed(a: Access, r: AuthRequest) {
+    if(a.write===false)return [];
     return a.mode === "CASHIER"
       ? (["PAYMENTS"] as FinanceImportKind[])
       : a.mode === "REQUESTOR"
         ? (["EXPENSES"] as FinanceImportKind[])
         : financeKinds.filter(
-            (k) => a.approve || !["SERVICES", "WALLETS", "BUDGETS"].includes(k),
+            (k) => (a.approve || !["SERVICES", "WALLETS", "BUDGETS"].includes(k)) && (a.payroll || !["RATES","SALARIES","PAYROLL_PAY"].includes(k)),
           );
   }
   access(a: Access, r: AuthRequest, kind: FinanceImportKind) {

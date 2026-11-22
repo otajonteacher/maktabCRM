@@ -1,3 +1,4 @@
+import {employeeGrant,hasEmployeeGrant} from "./delegated-access";
 import { CanActivate, ExecutionContext } from "@nestjs/common";
 import { canonical, digest } from "./crypto";
 import { QuestionBatch } from "./exam-studio-dto";
@@ -87,7 +88,7 @@ export const examSummary = {
 export class ExamCore {
   constructor(readonly journal: JournalService) {}
   admin(r: AuthRequest) {
-    if (!["DIRECTOR", "ASSISTANT"].includes(r.actor.role))
+    if (!["DIRECTOR", "ASSISTANT"].includes(r.actor.role) && !r.permissions?.some(g=>g.module==='exams'&&g.delegated&&g.read&&g.scope==='ALL'))
       throw new ForbiddenException();
   }
   record(
@@ -102,6 +103,8 @@ export class ExamCore {
     return this.journal.record(tx, r, action, id, after, before, reason);
   }
   async access(tx: ExamTx, r: AuthRequest): Promise<ExamAccess> {
+    const granted=await employeeGrant(tx,r,'exams');
+    if(granted?.scope==='ALL')return {manage:true,staffId:null,studentIds:[],subjects:[]};
     if (r.actor.role === "DIRECTOR")
       return { manage: true, staffId: null, studentIds: [], subjects: [] };
     if (r.actor.role === "ASSISTANT") {
@@ -625,6 +628,7 @@ export class ExamCore {
       const lessons: unknown[] = [];
       return {
         manage: a.manage,
+        operations: Object.fromEntries(['create','update','archive','approve','export'].map(k=>[k,hasEmployeeGrant(r,'exams')?hasEmployeeGrant(r,'exams',k as any):!!(r.permissions?.find(g=>g.module==='exams') as any)?.[k]])),
         canCreate: true,
         bank: true,
         role: r.actor.role,
@@ -760,6 +764,8 @@ export class ExamCore {
     id?: string,
   ) {
     const image = b.image;
+    const delegated=await employeeGrant(tx,r,"exams");
+    if(delegated && (!delegated[id?"update":"create"] || b.status==="ARCHIVED"&&!delegated.archive || b.status==="APPROVED"&&!delegated.approve))throw new ForbiddenException();
     const a = await this.access(tx, r);
     if (!a.manage && (!a.staffId || !a.subjects.includes(b.subjectId)))
       throw new ForbiddenException();
@@ -783,14 +789,15 @@ export class ExamCore {
       )
         throw new ForbiddenException();
     }
-    let status = b.status ?? (old?.status || (a.manage ? "APPROVED" : "DRAFT"));
+    let status = b.status ?? (old?.status || (a.manage && (!delegated||delegated.approve) ? "APPROVED" : "DRAFT"));
+    if(delegated&&!delegated.approve&&old?.status==="APPROVED"&&status!=="ARCHIVED")status="REVIEW";
     const approvalDisabled =
       (
         await tx.examBankPolicy.findUnique({
           where: { schoolId: r.actor.schoolId },
         })
       )?.requireApproval === false;
-    if (approvalDisabled && status === "REVIEW") status = "APPROVED";
+    if (approvalDisabled && status === "REVIEW" && (!delegated||delegated.approve)) status = "APPROVED";
     const leader = a.staffId
       ? !!(await tx.staffSubject.count({
           where: {

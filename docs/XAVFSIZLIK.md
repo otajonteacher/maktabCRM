@@ -151,3 +151,9 @@ Foydalanuvchining yangi ko‘rsatmasi bo‘yicha direktor, O‘IBDO‘ va MMIBDO
 ### Direktorning tasdiqlashlar markazi — 2026-11-21
 
 Foydalanuvchi tasdiqlagan markaz direktor qarorini kutayotgan xavfsizlik, chorak KPI, taqdirlash/komissiya va moliya yozuvlarini o‘z manbalaridan ko‘rsatadi. Mavjud autentifikator bilan so‘rovga bog‘langan qayta tasdiq saqlanadi; SMSga o‘tilmaydi. Direktor roli bilan birga yangi modul/maydon ruxsatlari, maktab qamrovi, CSRF, versiya va sabab tekshiriladi; yashirilgan manbaning hisoblagichi ham berilmaydi. Xom payload, token, taklif havolasi va ish haqi satrlari javobga ko‘chirilmaydi. Chorak KPI ning CLOSED yakuniy qarori faqat direktor uchun; markazda yopish va e’lon qilish audit bilan atomar. O‘IBDO‘ning dastlabki REVIEW vakolati saqlanadi. Boshqa domenlarning ikki kishilik qarori, pul to‘lashdan alohida tasdiq va arxiv himoyalari chetlab o‘tilmaydi. [Amaldagi tartib](DIREKTOR-TASDIQLASHLARI.md).
+
+## 2026-11-22: direktor tasdiqlagan operatsion qo‘shimchalar
+
+Foydalanuvchi direktorga mavjud rol chegaralaridan tashqari operatsion modul huquqlarini rol, bitta xodim, tanlanganlar yoki filtrdagi barchaga berishni aniq topshirdi. O‘qituvchining biriktirilgan qamrovi va O‘IBDO‘ning moliya cheklovi dastlabki holat sifatida saqlanadi. Faqat direktor belgilagan, serverda tekshirilgan qo‘shimcha huquq operatsion qamrovni kengaytirishi mumkin; haqiqiy rol direktor qilib almashtirilmaydi.
+
+Shaxsiy qo‘shimcha kadr yozuviga bog‘lanadi va hisob keyin ochilsa ham ishlaydi. Moliya/eksport uchun mavjud mustaqil ikkinchi tasdiq, qayta autentifikatsiya, maydon maxfiyligi, moliyaviy yaxlitlik, majburiy audit va sessiyani bekor qilish saqlanadi. Hisob va huquq boshqaruvi shu mexanizm orqali berilmaydi. To‘liq foydalanish va cheklovlar: [Xodimga qo‘shimcha huquqlar](XODIM-QOSHIMCHA-HUQUQLARI.md).

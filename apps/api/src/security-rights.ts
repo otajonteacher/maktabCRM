@@ -1,3 +1,4 @@
+import {SecurityDelegations} from "./security-delegations";
 import {
   Injectable,
   ForbiddenException,
@@ -7,11 +8,12 @@ import { SecurityCore, SecurityError, securityAccess } from "./security-core";
 import {
   baseline,
   ceiling,
-  securityActions,
+  employeeModules,securityActions,
   securityModules,
   securityFields,
   securityRoles,
   GrantShape,
+  grantScopes,
 } from "./security-catalog";
 import { UsersService } from "./users";
 import { SecurityAccounts } from "./security-accounts";
@@ -22,6 +24,7 @@ import * as D from "./security-dto";
 @Injectable()
 export class SecurityRights {
   constructor(
+    readonly delegations: SecurityDelegations,
     readonly core: SecurityCore,
     readonly users: UsersService,
     readonly accounts: SecurityAccounts,
@@ -33,7 +36,7 @@ export class SecurityRights {
       const roles = await tx.securityRole.findMany({
         where: {
           schoolId: r.actor.schoolId,
-          base: { notIn: ["PARENT", "STUDENT", "LIMITED"] },
+          base: { notIn: ["PARENT", "STUDENT"] },
         },
         take: 101,
         orderBy: { system: "desc" },
@@ -81,6 +84,7 @@ export class SecurityRights {
           return {
             ...role,
             ceiling: ceiling(role.base),
+            defaultScopes: Object.fromEntries(baseline(role.base).map(g=>[g.module,g.scope])),
             count: users.filter(
               (u) =>
                 assigned.some(
@@ -199,7 +203,7 @@ export class SecurityRights {
       if (
         !m ||
         securityActions.some((k) => g[k] && !m[k]) ||
-        (g.read && g.scope !== m.scope) ||
+        (g.read && (g.scope === "NONE" || ![m.scope, ...grantScopes(g.module), baseline(role.base).find(x=>x.module===g.module)?.scope].includes(g.scope))) ||
         (!g.read && securityActions.some((k) => k !== "read" && g[k])) ||
         (role.readOnly &&
           ["create", "update", "archive", "approve"].some((k) => (g as any)[k]))
@@ -272,19 +276,20 @@ export class SecurityRights {
             schoolId: r.actor.schoolId,
             roleId: role.id,
             ...g,
+            operationalDelegation: employeeModules.includes(g.module as any),
             fields: baseline(role.base).find((x) => x.module === g.module)!
               .fields,
           },
-          update: { ...g, version: { increment: 1 } },
+          update: { ...g, operationalDelegation: employeeModules.includes(g.module as any), version: { increment: 1 } },
         });
       await this.core.record(
         tx,
         r,
         "GRANT_CHANGED",
         row.id,
-        { roleId: role.id, module: g.module, read: g.read, export: g.export },
+        { roleId: role.id, ...g, operationalDelegation: employeeModules.includes(g.module as any) },
         reason,
-        old ? { read: old.read, export: old.export } : undefined,
+        old ? { ...Object.fromEntries(securityActions.map(k=>[k,old[k]])), scope:old.scope, operationalDelegation:old.operationalDelegation } : undefined,
       );
     }
     await tx.securityRole.update({
@@ -589,6 +594,7 @@ export class SecurityRights {
         const risky =
           ["EXPORT", "LEGACY_EXPORT"].includes(row.kind) ||
           row.kind === "ROLE_ASSIGN" ||
+          row.kind === "USER_GRANTS" ||
           (row.kind === "GRANTS" &&
             ((row.payload as any).grants ?? []).some(
               (g: any) => g.export || (g.module === "finance" && g.read),
@@ -631,7 +637,9 @@ export class SecurityRights {
           throw new ForbiddenException();
         if (b.action === "APPROVE") {
           const p = row.payload as any;
-          if (row.kind === "GRANTS") {
+          if(row.kind === "USER_GRANTS") {
+            await this.delegations.applyIn(tx,r,p.batchId,b.reason);
+          } else if (row.kind === "GRANTS") {
             const role = await tx.securityRole.findFirst({
               where: {
                 id: row.targetId,
@@ -642,7 +650,7 @@ export class SecurityRights {
             if (!role) throw new SecurityError("Rol o‘zgargan.", 409);
             if (
               role.base === a.key &&
-              p.grants.some((g: any) => g.export || g.approve)
+              p.grants.some((g: any) => g.export || g.approve || g.module==="finance"&&g.read)
             )
               throw new SecurityError(
                 "O‘z huquqini oshirishni tasdiqlash mumkin emas.",
@@ -988,6 +996,7 @@ export class SecurityRights {
             select: { name: true },
           }),
           p = row.payload as any;
+        const employeeBatch=row.kind==='USER_GRANTS'?await tx.securityGrantBatch.findFirst({where:{id:p.batchId,schoolId:r.actor.schoolId},select:{targets:true,grants:true}}):null;
         const decision = await tx.auditEvent.findFirst({
           where: { entityId: id, action: { in: ["SECURITY_CHANGE_REVIEWED", "SECURITY_CHANGE_FIRST_APPROVED"] } },
           select: { reason: true },
@@ -1014,10 +1023,11 @@ export class SecurityRights {
                     ? `Rol ${p.roleId}, ${p.until ?? "doimiy"}`
                     : row.kind === "INVITE"
                       ? `${p.type} uchun kirish taklifi`
-                      : "Rol ruxsatlari o‘zgarishi",
-            ...(row.kind === "GRANTS"
+                      : row.kind === "USER_GRANTS" ? `Tanlangan ${(employeeBatch?.targets as any[]??[]).length} xodimga qo‘shimcha huquqlar` : "Rol ruxsatlari o‘zgarishi",
+            ...(row.kind === "GRANTS" || employeeBatch
               ? {
-                  grants: p.grants.map((g: any) => ({
+                  ...(employeeBatch?{recipients:(employeeBatch.targets as any[]).slice(0,10).map(x=>({name:x.name,roleName:x.roleName}))}:{}),
+                  grants: (employeeBatch?employeeBatch.grants as any[]:p.grants).map((g: any) => ({
                     module: g.module,
                     read: g.read,
                     create: g.create,

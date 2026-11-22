@@ -1,4 +1,5 @@
 "use client";
+import {EmployeeModuleLinks} from "./employee-module-links";
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -45,6 +46,7 @@ import { TeacherMessages, TeacherAnnouncements } from "./teacher-bulletin";
 import { TeacherProfilePage } from "./teacher-profile";
 import type { ReportSection } from "@/lib/reports";
 import s from "./teacher.module.css";
+import {EmployeeCapability,employeePageModule} from "@/lib/employee-capabilities";
 import { HomeroomWorkspace } from "./homeroom-workspace";
 import { HomeroomMeta, homeSections, homeLink } from "@/lib/homeroom";
 import p from "./teacher-pages.module.css";
@@ -231,12 +233,14 @@ export function TeacherWorkspace({
   communityView = "",
   reportSection = "overview",
   scheduleView = "main",
+  permissions,
 }: {
   name: string;
   page: string;
   communityView?: string;
   reportSection?: ReportSection;
   scheduleView?: string;
+  permissions?: EmployeeCapability[];
 }) {
   const pathname = usePathname(),
     searchParams = useSearchParams(),
@@ -279,7 +283,7 @@ export function TeacherWorkspace({
   const homeClass =
     homeroom?.classes.find((c) => c.id === searchParams.get("classId")) ||
     homeroom?.classes[0];
-  const menuGroups = homeClass
+  const baseGroups: typeof groups = homeClass
     ? [
         groups[0],
         {
@@ -307,6 +311,8 @@ export function TeacherWorkspace({
         ...groups.slice(1),
       ]
     : groups;
+  const allowedModule=(module:string)=>permissions?.find(g=>g.module===module)?.read!==false;
+  const menuGroups=baseGroups.map(g=>({...g,items:g.items.filter(e=>{const key=e.href.split('/')[2],module=key==='schedule'?'grades':key==='groups'?'students':employeePageModule[key];return !module||allowedModule(module)})})).filter(g=>g.items.length);
   useEffect(() => {
     const c = new AbortController();
     api<TeacherProfile>("/teacher/profile", { signal: c.signal })
@@ -395,7 +401,8 @@ export function TeacherWorkspace({
         (e) => e.children?.some((c) => c.href === path) || active(e.href, path),
       )?.label || "O‘qituvchi kabineti";
   let content: ReactNode;
-  if (page === "home")
+  if(employeePageModule[page]&&!allowedModule(employeePageModule[page]))content=<div className={p.page}><p role="alert" className={p.notice}>Bu bo‘limga kirish ruxsati yo‘q.</p></div>;
+  else if (page === "home")
     content = (
       <>
         {homeClass && (
@@ -563,7 +570,7 @@ export function TeacherWorkspace({
               ))}
             </section>
           ))}
-        </nav>
+        <EmployeeModuleLinks className={s.navItem} exclude={["grades", "attendance", "points", "exams", "reports", "bulletin"]}/></nav>
         <div className={s.user}>
           <span>
             {name
