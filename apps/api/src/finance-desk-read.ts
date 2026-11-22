@@ -856,6 +856,7 @@ export class FinanceDeskRead {
     }
     if (section === "payroll") {
       this.desk.manager(a);
+      if(!a.payroll)throw new ForbiddenException();
       const items = await tx.financePayroll.findMany({
         where: {
           schoolId: sid,
@@ -890,14 +891,14 @@ export class FinanceDeskRead {
           },
           take: 1001,
         }),
-        tx.financePayroll.findMany({
+        a.payroll ? tx.financePayroll.findMany({
           where: {
             schoolId: sid,
             status: { not: "DRAFT" },
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
           take: 101,
-        }),
+        }) : Promise.resolve([]),
       ]);
       check(legacy, 1000);
       check(expenses, 1000);

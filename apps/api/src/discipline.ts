@@ -1,3 +1,4 @@
+import {hasEmployeeGrant} from "./delegated-access";
 import {
   Injectable,
   ForbiddenException,
@@ -57,7 +58,8 @@ export class DisciplineService {
     );
   }
   async access(tx: CommunityTx, r: AuthRequest) {
-    const director = r.actor.role === "DIRECTOR",
+    const delegated=hasEmployeeGrant(r,'points');
+    const director = r.actor.role === "DIRECTOR" || hasEmployeeGrant(r,"points","approve"),
       personal = ["PARENT", "STUDENT"].includes(r.actor.role);
     const staff = ["TEACHER", "ASSISTANT"].includes(r.actor.role)
       ? await tx.staffProfile.findFirst({
@@ -70,7 +72,7 @@ export class DisciplineService {
         })
       : null;
     const deputy = !!staff && ["OIBDO", "MMIBDO"].includes(staff.staffType);
-    if (!director && !personal && !staff) throw new ForbiddenException();
+    if (!director && !delegated && !personal && !staff) throw new ForbiddenException();
     const homerooms = staff
       ? await tx.schoolClass.findMany({
           where: {
@@ -82,7 +84,7 @@ export class DisciplineService {
         })
       : [];
     if (
-      !director &&
+      !director && !delegated &&
       !personal &&
       (!staff || (!deputy && staff.kind !== "TEACHER" && !homerooms.length))
     )
@@ -117,7 +119,7 @@ export class DisciplineService {
     return {
       director,
       deputy,
-      manage: director || deputy,
+      manage: director || deputy || delegated,
       personal,
       staff,
       homerooms: homerooms.map((c) => c.id),

@@ -1,3 +1,5 @@
+import {ForbiddenException} from "@nestjs/common";
+import {employeeExportTable} from "./delegated-export";
 import {maskedPhone} from './security-catalog';
 import {securityWatermark} from './security-context';
 import {restoreMaskedPhone} from './masked-input';
@@ -80,6 +82,7 @@ export class StaffDirectoryService{
  async subjects(tx:Prisma.TransactionClient,r:AuthRequest,body:StaffDirectoryBody,retained:string[]=[]){await this.staff.subjects(tx,r.actor.schoolId,{kind:body.staffType==='TEACHER'?'TEACHER':'STAFF',subjectIds:body.subjectIds} as Parameters<StaffService['subjects']>[2],retained)}
  async createRows(tx:Prisma.TransactionClient,r:AuthRequest,bodies:StaffDirectoryBody[],importId?:string){
   if(!bodies.length)return [];
+  if(r.actor.role!=='DIRECTOR'&&bodies.some(b=>!['TEACHER','OTHER'].includes(b.staffType)))throw new ForbiddenException('Boshqaruv lavozimini faqat direktor belgilaydi.');
   const first=await this.numbers(tx,r.actor.schoolId,bodies.length);
   const data=bodies.map((body,i)=>{const n=first+BigInt(i);return {schoolId:r.actor.schoolId,...this.data(body),employeeNo:'ustoz'+n.toString().padStart(3,'0'),employeeSequence:n,...(importId?{importId}:{})}});
   const created=await tx.staffProfile.createManyAndReturn({data,select:{id:true,employeeNo:true}}),byCode=new Map(created.map(v=>[v.employeeNo,v.id]));
@@ -87,12 +90,13 @@ export class StaffDirectoryService{
   if(assignments.length)await tx.staffSubject.createMany({data:assignments});for(let i=0;i<bodies.length;i++){if(bodies[i].birthDate){const staffId=byCode.get(data[i].employeeNo)!;await tx.staffProfileDetails.create({data:{staffId,schoolId:r.actor.schoolId,birthDate:new Date(bodies[i].birthDate!+'T00:00:00Z')}});await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_BIRTHDATE_SET',entityId:staffId,after:{provided:true}})}}return data.map(d=>({id:byCode.get(d.employeeNo)!,employeeNo:d.employeeNo}));
  }
  create(r:AuthRequest,b:StaffDirectoryBody){return this.academic.write(r,async tx=>{
+  if(r.actor.role!=='DIRECTOR'&&!['TEACHER','OTHER'].includes(b.staffType))throw new ForbiddenException('Boshqaruv lavozimini faqat direktor belgilaydi.');
   this.validate(b);await this.phoneAvailable(tx,r.actor.schoolId,b.phone);await this.subjects(tx,r,b);
   const [created]=await this.createRows(tx,r,[b]),row=await tx.staffProfile.findUniqueOrThrow({where:{id:created.id},select:fields});
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_CREATED',entityId:row.id,after:json(snapshot(row))});return row;
  })}
  update(r:AuthRequest,id:string,b:StaffDirectoryUpdate){return this.academic.write(r,async tx=>{
-  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
+  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();if(r.actor.role!=='DIRECTOR'&&(b.staffType!==old.staffType||await tx.user.count({where:{role:'DIRECTOR',staff:{is:{id}}}})))throw new ForbiddenException('Asosiy rolni faqat direktor o‘zgartiradi.');this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
   // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
   if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
   const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};
@@ -108,7 +112,7 @@ export class StaffDirectoryService{
  remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{
   await tx.$queryRaw`SELECT id FROM "StaffProfile" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;
   const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);if(old.employeeNo.toUpperCase()!==b.confirmation)throw new AcademicError('DELETE_CONFIRMATION');
-  if(await tx.staffProfileDetails.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPrivateDocument.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPointEvent.count({where:{staffId:id,schoolId:r.actor.schoolId}}))throw new SettingsError('Xodimning profil yoki hujjat tarixi mavjud. Tarixni saqlash uchun ish holatini o‘zgartiring.',409);
+  if(await tx.securityEmployeeGrant.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffProfileDetails.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPrivateDocument.count({where:{staffId:id,schoolId:r.actor.schoolId}})||await tx.staffPointEvent.count({where:{staffId:id,schoolId:r.actor.schoolId}}))throw new SettingsError('Xodimning profil, huquq yoki hujjat tarixi mavjud. Tarixni saqlash uchun ish holatini o‘zgartiring.',409);
   const [result]=await tx.$queryRaw<{affected:number}[]>`SELECT staff_delete_unused(${id}::uuid,${r.actor.schoolId},${b.version}::integer) AS affected`;
   if(result.affected===-1)throw new SettingsError('Xodimda fan tarixi yoki sinf, reja, jadval, jurnal, imtihon, xabar, kirish akkauntiga bog‘lanish mavjud. Tarixni saqlash uchun holatini o‘zgartiring.',409);
   if(result.affected!==1)throw new AcademicError('STALE',409);
@@ -121,6 +125,7 @@ export class StaffDirectoryService{
    if(rows.length>10000)throw new SettingsError('Eksportda ko‘pi bilan 10000 xodim bo‘lishi mumkin. Filtrni aniqlashtiring.',413);
    const headers=[...(b.includeContact?['Kod']:[]),'Ism','Familiya','Otasining ismi',...(b.includeContact?['Telefon']:[]),'Turi','Ish boshlash sanasi','Fan kodlari','Holati','Ketgan sanasi'];
    const values=[headers,...rows.map(v=>[...(b.includeContact?[v.employeeNo]:[]),v.firstName,v.lastName,v.middleName||'Mavjud emas',...(b.includeContact?[v.phone?maskedPhone(v.phone):'']:[]),staffTypes[v.staffType as keyof typeof staffTypes],v.startDate.toISOString().slice(0,10),v.subjects.map(x=>x.subject.code).join('; '),staffStates[v.employmentStatus as keyof typeof staffStates],v.endDate?.toISOString().slice(0,10)||''])];
+   employeeExportTable(r,'staff',values);
    let bytes:Buffer;
    if(b.format==='CSV'){const mark=securityWatermark();if(mark)values.push(['Maxfiy ichki hujjat',mark]);bytes=Buffer.from('\ufeff'+values.map(row=>row.map(cell=>'"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(cell)?"'"+cell:cell).replace(/"/g,'""')+'"').join(',')).join('\r\n'));}
    else try{bytes=await zipParts(workbookParts([{name:'Xodimlar',xml:worksheet(values,headers.map(h=>h==='Fan kodlari'?40:24),16*1024*1024)}]))}catch(error){if(error instanceof RangeError)throw new SettingsError('Eksport hajmi katta. Filtrni aniqlashtiring.',413);throw error}

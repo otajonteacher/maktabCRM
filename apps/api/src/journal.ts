@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import {approvedExcuses,excuseAt,excuseCovers} from './excuse-coverage';
 import {sessionIdleMs} from './security-policy';
 import {notifyJournalGrade} from './journal-notice';
@@ -81,6 +82,7 @@ export class JournalService {
     }
     async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){return this.transaction(r,work,true)}
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
+        const g=await employeeGrant(tx,r,'grades');if(g?.scope==='ALL')return {read:true,export:g.export,correct:g.update,reopen:g.approve,manage:true,staffId:null};
         if (r.actor.role === 'DIRECTOR')
             return { read: true, export:true, correct: true, reopen: true, manage: true, staffId: null };
         if (r.actor.role === 'ASSISTANT') {

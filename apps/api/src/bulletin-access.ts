@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { AuthRequest } from "./security";
 import { BulletinAccess, BulletinTx } from "./bulletin-types";
@@ -22,6 +23,8 @@ export async function bulletinAccess(
     },
     sid = r.actor.schoolId,
     day = dateOnly(schoolToday());
+  const delegated=await employeeGrant(tx,r,'bulletin');
+  if(delegated?.scope==='ALL')return {...base,mode:'DEPUTY',readAll:true,send:delegated.create,approve:delegated.approve,export:delegated.export,settings:false,finance:!!r.permissions?.find(g=>g.module==='finance')?.read||!!await employeeGrant(tx,r,'finance','read')};
   if (r.actor.role === "DIRECTOR")
     return {
       ...base,
@@ -150,7 +153,7 @@ export async function bulletinAccess(
 }
 export function requireSender(a: BulletinAccess, category?: string) {
   if (
-    !a.send ||
+    (!a.send && !a.readAll) ||
     (a.mode === "ACCOUNTANT" && category && category !== "FINANCE") ||
     (!a.finance && category === "FINANCE")
   )
@@ -168,7 +171,7 @@ export function managePost(
     !["DIRECTOR", "DEPUTY", "ACCOUNTANT"].includes(a.mode)
   )
     throw new NotFoundException();
-  if (a.mode === "DEPUTY" && post.ownerId !== r.actor.id && !a.approve)
+  if (a.mode === "DEPUTY" && post.ownerId !== r.actor.id && !a.approve && !a.readAll)
     throw new NotFoundException();
   if (approve && !a.approve) throw new ForbiddenException();
 }

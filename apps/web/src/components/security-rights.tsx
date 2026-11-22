@@ -24,6 +24,7 @@ import {
   Pager,
 } from "./security-ui";
 import s from "./security.module.css";
+import {SecurityEmployeeGrants} from "./security-employee-grants";
 const tabs = [
   ["roles", "Rollar"],
   ["permissions", "Ruxsatlar"],
@@ -230,7 +231,7 @@ function AssignDialog({
     </ReasonDialog>
   );
 }
-function ChangeDialog({
+export function ChangeDialog({
   row,
   onClose,
   onChanged,
@@ -319,6 +320,7 @@ function ChangeDialog({
       {d.proposal && (
         <Panel title="Taklif tafsiloti">
           <p>{d.proposal.summary}</p>
+          {d.proposal.recipients&&<ul>{d.proposal.recipients.map((x:Row,i:number)=><li key={i}>{x.name} · {x.roleName}</li>)}</ul>}
           {d.proposal.grants && (
             <Table
               items={d.proposal.grants}
@@ -328,6 +330,10 @@ function ChangeDialog({
                   render: (r) => moduleNames[r.module] ?? r.module,
                 },
                 { title: "Ko‘rish", render: (r) => (r.read ? "ha" : "yo‘q") },
+                { title: "Yaratish", render: (r) => (r.create ? "ha" : "yo‘q") },
+                { title: "Tahrirlash", render: (r) => (r.update ? "ha" : "yo‘q") },
+                { title: "O‘chirish", render: (r) => (r.archive ? "ha" : "yo‘q") },
+                { title: "Tasdiqlash", render: (r) => (r.approve ? "ha" : "yo‘q") },
                 { title: "Eksport", render: (r) => (r.export ? "ha" : "yo‘q") },
                 { title: "Qamrov", render: (r) => scopes[r.scope] },
               ]}
@@ -362,7 +368,8 @@ export function SecurityRights({
   create: boolean;
   onCreated: () => void;
 }) {
-  const [tab, setTab] = useState("roles"),
+  const [audience,setAudience] = useState("roles"),
+    [tab, setTab] = useState("roles"),
     [selected, setSelected] = useState(""),
     [draft, setDraft] = useState<Row[]>([]),
     [save, setSave] = useState(false),
@@ -405,7 +412,7 @@ export function SecurityRights({
                 ? {
                     read: true,
                     scope:
-                      role?.ceiling?.find((x: Row) => x.module === module)
+                      r.read && r.scope!=="NONE" ? r.scope : role?.ceiling?.find((x: Row) => x.module === module)
                         ?.scope ?? "NONE",
                   }
                 : {}),
@@ -486,20 +493,7 @@ export function SecurityRights({
                     disabled={!g.read || role?.base === "DIRECTOR"}
                     onChange={(e) => update(g.module, "scope", e.target.value)}
                   >
-                    <option
-                      value={
-                        role?.ceiling?.find((x: Row) => x.module === g.module)
-                          ?.scope ?? "NONE"
-                      }
-                    >
-                      {
-                        scopes[
-                          role?.ceiling?.find((x: Row) => x.module === g.module)
-                            ?.scope ?? "NONE"
-                        ]
-                      }
-                    </option>
-                    {g.scope === "NONE" && <option value="NONE">—</option>}
+                    {[...new Set([g.scope, role?.defaultScopes?.[g.module], ...(g.module==='finance'?['ALL','FINANCE']:['ALL']), role?.ceiling?.find((x:Row)=>x.module===g.module)?.scope])].filter(v=>v&&(v!=="NONE"||!g.read)).map(v=><option key={v} value={v}>{scopes[v]??v}</option>)}
                   </select>
                 </td>
               </tr>
@@ -512,7 +506,8 @@ export function SecurityRights({
   return (
     <>
       <Tabs items={tabs} value={tab} onChange={setTab} />
-      {load.error ? (
+      {tab==='permissions'&&data?.access.director&&<Tabs items={[["roles","Rol standarti"],["people","Xodimlarga qo‘shimcha huquq"]]} value={audience} onChange={setAudience}/>}
+      {tab==='permissions'&&audience==='people'&&data?.access.director?<SecurityEmployeeGrants roles={roles} revision={revision} onChanged={onChanged}/>:load.error ? (
         <LoadError error={load.error} reload={load.reload} />
       ) : !data ? (
         <Empty>Rollar va vakolatlar yuklanmoqda…</Empty>

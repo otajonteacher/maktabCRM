@@ -10,6 +10,10 @@ export type DeskMeta = {
   cashiers?: { id: string; name: string }[];
   school: { name: string; shortName: string; color: string; slogan: string };
   access: {
+    write?: boolean;
+    create?: boolean;
+    update?: boolean;
+    export?: boolean;
     mode: "MANAGER" | "CASHIER" | "REQUESTOR";
     approve: boolean;
     payroll: boolean;

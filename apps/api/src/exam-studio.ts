@@ -1,3 +1,4 @@
+import {hasEmployeeGrant} from "./delegated-access";
 import { examListState } from "./exam-list-state";
 import { effectiveDay } from "./schedule-effective";
 import {
@@ -411,8 +412,8 @@ export class ExamStudio {
           used: new Set(used.map((v) => v.examId)).size,
           correctPercent: percent,
           reviewDifficulty: percent !== null && (percent < 30 || percent > 95),
-          canEdit: a.manage || p.createdById === r.actor.id,
-          canApprove: a.manage || leaders.includes(p.subjectId),
+          canEdit: (a.manage || p.createdById === r.actor.id) && (!hasEmployeeGrant(r,"exams")||r.permissions?.find(g=>g.module==="exams")?.update!==false),
+          canApprove: (a.manage || leaders.includes(p.subjectId)) && (!hasEmployeeGrant(r,"exams")||r.permissions?.find(g=>g.module==="exams")?.approve!==false),
         };
       });
       const leaderOptions = a.manage

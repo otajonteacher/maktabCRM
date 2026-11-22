@@ -57,6 +57,8 @@ export type GrantShape = {
   export: boolean;
   scope: string;
   fields: Record<string, string>;
+  delegated?: boolean;
+  delegatedActions?: SecurityAction[];
 };
 export function baseline(role: string): GrantShape[] {
   return Object.keys(securityModules).map((module) => {
@@ -295,7 +297,7 @@ export function requestModule(path: string): SecurityModule | null {
 // Configurable ceilings reflect capabilities already supported by the domain
 // services. Defaults above stay conservative; increasing these grants requires
 // the studio approval flow and never replaces class/child/ledger checks.
-export function ceiling(role: string): GrantShape[] {
+export function nativeCeiling(role: string): GrantShape[] {
   return baseline(role).map((row) => {
     if (role === "DEPUTY" && row.module === "staff")
       return {
@@ -362,6 +364,18 @@ export function ceiling(role: string): GrantShape[] {
   });
 }
 
+// Defaults remain unchanged. A director can explicitly add operational modules.
+export const employeeModules = ["students","parents","grades","attendance","points","exams","finance","staff","reports","bulletin"] as const;
+export const grantScopes = (module: string) => module === "finance" ? ["ALL","FINANCE"] : ["ALL","ASSIGNED","OWN"];
+export function ceiling(role: string): GrantShape[] {
+  if (["DIRECTOR","PARENT","STUDENT"].includes(role)) return nativeCeiling(role);
+  return nativeCeiling(role).map(g => employeeModules.includes(g.module as any) ? {
+    ...g, read:true, create:g.module!=="reports", update:g.module!=="reports",
+    archive:!["grades","attendance","finance","reports"].includes(g.module),
+    approve:g.module!=="reports", export:true, scope:"ALL"
+  } : g);
+}
+
 export function requestAction(
   path: string,
   method: string,
@@ -369,6 +383,15 @@ export function requestAction(
   exporting = false,
 ): SecurityAction {
   if (exporting) return "export";
+  if(method==='DELETE')return "archive";
+  if(method!=="GET"&&/^\/(?:exams|exam-studio)\//.test(path)&&body?.status==="ARCHIVED")return "archive";
+  if(method==='POST'&&(/^\/bulletin\/posts\/[a-f0-9-]+\/(?:submit|retry|remind)$/.test(path)||/^\/community\/communications\/[a-f0-9-]+\/publish$/.test(path)))return "create";
+  if(method!=="GET"&&path==="/exam-studio/bank-policy")return "approve";
+  if(method==='POST'&&['/attendance/meta','/journal/workspace/class','/journal/workspace/class-subject','/journal-workspace/class','/journal-workspace/class-subject'].includes(path))return "read";
+  if(method!=='GET' && /^\/(?:exams|exam-studio|discipline)\//.test(path) && (/\/(?:publish|approve|decision)$/.test(path) || body?.status==='APPROVED'))return "approve";
+  if(method==='POST'&&["/staff/managed","/students/managed"].includes(path))return "create";
+  if(method==='POST' && /^\/(?:exams\/questions|exam-studio\/questions\/batch|journal\/lessons|bulletin\/posts|parents|discipline\/(?:criteria|records)|students\/directory|staff\/directory)$/.test(path))return "create";
+
   if (["/parent-portal/receipt","/parent-portal/contract"].includes(path)) return "read";
   if (
     method === "GET" ||
@@ -379,6 +402,8 @@ export function requestAction(
     )
   )
     return "read";
+  if (/\/(?:reopen|decide|approve|decision)$/.test(path)) return ["SUBMIT","PAY","WITHDRAW"].includes(String(body?.action)) ? "update" : "approve";
+  if(method==='POST' && /^\/(?:finance\/(?:desk\/)?(?:expenses|payroll|wallets|budgets|services|contracts|requests)|exam-studio\/(?:exams|questions)|exams|students|staff)(?:\/directory)?$/.test(path)) return body?.id ? "update" : "create";
   if (/\/confirm$/.test(path)) return "create";
   if (/approve|decision/.test(path))
     return ["SUBMIT", "PAY", "WITHDRAW"].includes(String(body?.action))

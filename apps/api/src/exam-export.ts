@@ -19,6 +19,7 @@ export class ExamExports {
         try {
             return await this.core.journal.transaction(r, async (tx) => {
                 const a = await this.core.access(tx, r), e = await this.core.exam(tx, r, id, a), school = await tx.school.findUniqueOrThrow({ where: { id: r.actor.schoolId }, select: { name: true } });
+                const privacy=r.permissions?.find(g=>g.module==='exams');if(b.kind.startsWith('RESULTS_')&&privacy?.delegated&&privacy.fields.grade!=='VISIBLE')throw new ForbiddenException('Baho maydonini ko‘rish uchun alohida ruxsat kerak.');
                 let rows: ExamResultRow[] = [], lines = [school.name, e.name, examStamp(e.startsAt) + ' · ' + (e.mode === 'ONLINE' ? 'Onlayn' : 'Qog‘ozda')], mime = 'application/pdf', ext = 'pdf';
                 if (['QUESTIONS', 'KEY', 'ANSWER_SHEET'].includes(b.kind)) {
                     if (!a.manage && !a.staffId)

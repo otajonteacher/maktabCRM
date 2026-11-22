@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { JournalService } from "./journal";
@@ -8,6 +9,7 @@ export type OfficeTx = Prisma.TransactionClient;
 export class StaffOfficeCore {
   constructor(readonly journal: JournalService) {}
   async access(tx: OfficeTx, r: AuthRequest) {
+    const g=await employeeGrant(tx,r,"staff");if(g?.scope==="ALL")return {read:true,manage:g.create||g.update||g.archive,export:g.export,director:false};
     if (r.actor.role === "DIRECTOR")
       return { read: true, manage: true, export: true, director: true };
     if (r.actor.role !== "ASSISTANT") throw new ForbiddenException();

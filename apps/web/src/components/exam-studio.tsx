@@ -1032,9 +1032,9 @@ export function ExamStudioManager({
             <div className={s.actions}>
               {view === "questions" ? (
                 <>
-                  <StudioButton onClick={() => setForm("import")}>
+                  {catalog?.operations?.create!==false&&<StudioButton onClick={() => setForm("import")}>
                     Excel import
-                  </StudioButton>
+                  </StudioButton>}
                   <details className={s.rowMenu}>
                     <summary className={s.button}>Eksport</summary>
                     <div className={s.menu}>
@@ -1078,7 +1078,7 @@ export function ExamStudioManager({
                       </button>
                     </div>
                   </details>
-                  <StudioButton
+                  {catalog?.operations?.create!==false&&<StudioButton
                     primary
                     onClick={() => {
                       setEditing(undefined);
@@ -1086,16 +1086,16 @@ export function ExamStudioManager({
                     }}
                   >
                     + Savol qo‘shish
-                  </StudioButton>
+                  </StudioButton>}
                 </>
               ) : view === "list" ? (
                 <>
                   <StudioButton onClick={() => setCalendar((v) => !v)}>
                     Kalendar
                   </StudioButton>
-                  <StudioButton primary onClick={() => setForm("exam")}>
+                  {catalog?.operations?.create!==false&&<StudioButton primary onClick={() => setForm("exam")}>
                     + Imtihon yaratish
-                  </StudioButton>
+                  </StudioButton>}
                 </>
               ) : (
                 <StudioButton

@@ -166,7 +166,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     return this.office.run(
       r,
       async (tx) => {
-        if (!(await this.office.access(tx, r)).manage)
+        if (!read && !(await this.office.access(tx, r)).manage)
           throw new ForbiddenException();
         return work(tx);
       },
@@ -1882,6 +1882,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     }
   }
   document(r: AuthRequest, id: string, documentId: string, remove = false) {
+    const privacy=r.permissions?.find(g=>g.module==='staff');if(privacy?.delegated&&privacy.fields.document!=='VISIBLE')throw new ForbiddenException('Hujjat maydoni uchun ruxsat yo‘q.');
     return this.transaction(r, async (tx) => {
       await this.person(tx, r, id);
       const doc = await tx.staffPrivateDocument.findFirst({

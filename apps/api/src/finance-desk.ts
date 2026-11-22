@@ -1,3 +1,4 @@
+import {employeeGrant} from "./delegated-access";
 import { financeBankReference } from "./finance-bank-reference";
 import { financeTransaction } from "./finance-scope";
 import {
@@ -29,6 +30,10 @@ type DeskAccess = {
   mode: "MANAGER" | "CASHIER" | "REQUESTOR";
   approve: boolean;
   payroll: boolean;
+  write?: boolean;
+  create?: boolean;
+  update?: boolean;
+  export?: boolean;
   walletIds: string[];
 };
 const fail = (message: string, status = 400): never => {
@@ -51,6 +56,8 @@ export class FinanceDesk {
     readonly finance: FinanceService,
   ) {}
   async access(tx: Tx, r: AuthRequest): Promise<DeskAccess> {
+    const delegated = await employeeGrant(tx,r,'finance');
+    if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {mode:'MANAGER',approve:delegated.approve,payroll:delegated.fields.salary==='VISIBLE',export:delegated.export,create:delegated.create,update:delegated.update,write:delegated.create||delegated.update,walletIds:[]};
     if (["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role))
       return {
         mode: "MANAGER",
@@ -117,6 +124,7 @@ export class FinanceDesk {
     return this.run(
       r,
       async (tx, a) => {
+        if((['SALARY','SALARY_RATE','CALCULATE'].includes(kind)||kind.startsWith('PAYROLL_'))&&!a.payroll)throw new ForbiddenException();
         const managerKinds = [
           "DEBT_SEND",
           "WALLET",

@@ -1,3 +1,5 @@
+import {employeeExportTable} from "./delegated-export";
+import {employeeGrant} from "./delegated-access";
 import {SmsProvider} from './sms-provider';
 import {restoreMaskedPhone} from './masked-input';
 import {Body,Controller,Get,Post,Patch,Param,ParseUUIDPipe,Req,Res,Injectable,ForbiddenException,NotFoundException} from '@nestjs/common';
@@ -29,6 +31,7 @@ type Access={reveal?:boolean;manage:boolean;finance:boolean;contactOnly:boolean;
 export class ParentDirectoryService {
  constructor(private db:Database,private journal:JournalService,private parentAuth:ParentAuthService,private finance:FinanceService,private sms:SmsProvider){}
  async access(tx:Tx,r:AuthRequest):Promise<Access>{
+  const g=await employeeGrant(tx,r,'parents');if(g?.scope==='ALL')return {manage:true,finance:!!await employeeGrant(tx,r,'finance'),contactOnly:false,classIds:null};
   if(r.actor.role==='DIRECTOR')return {manage:true,finance:true,contactOnly:false,classIds:null};
   if(r.actor.role==='ASSISTANT'&&await tx.staffProfile.count({where:{schoolId:r.actor.schoolId,userId:r.actor.id,active:true,employmentStatus:{in:['ACTIVE','PROBATION']},staffType:{in:['OIBDO','MMIBDO']},startDate:{lte:dateOnly(schoolToday())},OR:[{endDate:null},{endDate:{gte:dateOnly(schoolToday())}}]}}))return {manage:false,finance:false,contactOnly:true,classIds:null,reveal:true};
   if(r.actor.role==='ACCOUNTANT'){await this.finance.access(tx,r);return {manage:false,finance:true,contactOnly:false,classIds:null};}
@@ -138,6 +141,7 @@ export class ParentDirectoryService {
  async resend(r:AuthRequest,b:D.ParentSelection){return this.run(r,async tx=>{if(!b.ids.length)throw new SettingsError('Ota-ona tanlang.');for(const id of b.ids)await this.target(tx,r,id);return {ids:b.ids};},true).then(async({ids})=>{let queued=0;for(const id of ids){try{await this.parentAuth.resend(r,id);queued++;}catch{}}return {queued,skipped:ids.length-queued};});}
  async export(r:AuthRequest,b:D.ParentExport){return this.run(r,async(tx,a)=>{this.checkFilters(a,b);let rows=this.filtered(await this.snapshot(tx,r,a),b,a);if(b.ids.length){if(b.ids.some(id=>!rows.some(p=>p.id===id)))throw new NotFoundException();rows=rows.filter(p=>b.ids.includes(p.id));}let cells:string[][];
   if(a.contactOnly)cells=[['Ota-ona / vasiy','Telefon'],...rows.map(p=>[fullName(p),p.phone])];else if(a.manage)cells=[['Kod','Familiya','Ism','Otasining ismi','Telefon','Farzandlari','Kabinet','Holat'],...rows.map(p=>[p.guardianNo,p.lastName,p.firstName,p.middleName,p.phone,p.children.map(c=>fullName(c)+' '+(c.class?.code??'')+' '+c.relationship).join('; '),p.cabinet,p.active?'Faol':'Faol emas'])];else {cells=[['Kod','Ota-ona','Qarz']];for(const p of rows)cells.push([p.guardianNo,fullName(p),(await this.financial(tx,r,p.children.map(c=>c.id))).debt]);}
+  employeeExportTable(r,'parents',cells);
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'PARENT_EXPORTED',entityId:r.actor.schoolId,after:{count:rows.length,scope:a.contactOnly?'CONTACTS':a.manage?'FULL':'FINANCE'}});return zipParts(workbookParts([{name:'Ota-onalar',xml:worksheet(cells,cells[0].map(()=>25),8*1024*1024)}]));
  });}
 }

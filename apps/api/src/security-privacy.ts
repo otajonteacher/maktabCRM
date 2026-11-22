@@ -22,7 +22,7 @@ export function privateProjection(
   if (depth > 30) return null;
   if (value === null || value === undefined) return value;
   if (
-    /^(password|temporaryPassword|initialPassword)$|passwordHash|totpEncrypted|totpCounter|tokenHash|codeHash|encryptedPreview|payloadEncrypted|phoneHash|requestHash|providerToken/i.test(
+    /^(password|temporaryPassword|initialPassword)$|Encrypted$|passwordHash|totpEncrypted|totpCounter|tokenHash|codeHash|encryptedPreview|payloadEncrypted|phoneHash|requestHash|providerToken/i.test(
       key,
     )
   )
@@ -46,9 +46,10 @@ export function privateProjection(
       return null;
     if (/^\+?\d[\d\s()-]{7,}$/.test(value)) return maskedPhone(value);
   }
+  if(fields.__hideContactChannels==="true"&&/^(email|telegram|emergencyName)$/.test(key))return null;
   if (
     /^(salary|salaryAmount|wage|payroll|salaryRate)$/.test(key) &&
-    fields.salary !== "VISIBLE"
+    fields.salary !== "VISIBLE" && typeof value !== "boolean"
   )
     return null;
   if (/^(debt|debtAmount|arrears)$/.test(key) && fields.debt !== "VISIBLE")
@@ -69,6 +70,7 @@ export function privateProjection(
     return fields.birthDate === "MASKED" && typeof value === "string"
       ? value.slice(0, 4) + "-••-••"
       : null;
+  if(fields.__maskAcademic==="true" && /^(score|rawScore|percent|percentage|average|averageScore|averagePercent|correctPercent|finalValue|annualValue|grading|finals|annuals)$/.test(key))return null;
   if (Prisma.Decimal.isDecimal(value)) return value.toJSON();
   if (
     value instanceof Date ||
@@ -232,6 +234,9 @@ export class SecurityPrivacy implements NestInterceptor {
               roleKey = access.roleId ?? access.key;
             await tx.$executeRaw`INSERT INTO "SecurityUsage" ("schoolId","roleKey",module,action,"lastUsedAt") VALUES (${r.actor.schoolId},${roleKey},${module},${action},${new Date()}) ON CONFLICT ("schoolId","roleKey",module,action) DO UPDATE SET "lastUsedAt"=EXCLUDED."lastUsedAt",count="SecurityUsage".count+1`;
           }
+          const moduleGrant=access.grants.find(g=>g.module===requestModule(r.path.replace(/^\/api/,"")));
+          if(moduleGrant?.delegated&&["staff","parents"].includes(moduleGrant.module)&&fields[moduleGrant.module==="staff"?"staffPhone":"guardianPhone"]!=="VISIBLE")fields.__hideContactChannels="true";
+          if(moduleGrant?.delegated && fields.grade!=="VISIBLE" && ["grades","exams","reports","students"].includes(moduleGrant.module))fields.__maskAcademic="true";
           const projected = privateProjection(
             data,
             requestModule(r.path.replace(/^\/api/, "")) === "parents"

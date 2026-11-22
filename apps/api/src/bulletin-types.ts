@@ -49,6 +49,7 @@ export const rules = [
   ["BIRTHDAY", "Tug‘ilgan kun tabrigi", "GENERAL", "O‘quvchi, xodim"],
 ] as const;
 export type BulletinAccess = {
+  readAll?: boolean;
   mode:
     | "DIRECTOR"
     | "DEPUTY"
