@@ -18,5 +18,5 @@
     "@prisma/client": "7.10.0", "@prisma/adapter-pg": "7.10.0", "pg": "8.23.1", "argon2": "0.45.1", "dotenv": "17.2.3", "@nestjs/platform-express": "12.1.2"
   },
   "devDependencies": {"prisma": "7.10.0", "typescript": "5.9.3", "ts-node": "10.9.2", "concurrently": "10.0.6", "vitest": "5.0.3", "@types/node": "24.10.1", "@types/pg": "8.15.6"},
-  "overrides": {"deepmerge-ts": "8.0.2", "mysql2": "3.24.5", "body-parser": "2.4.0", "multer": "2.5.0", "fast-uri": "3.1.9"}
+  "overrides": {"deepmerge-ts": "8.0.2", "mysql2": "3.24.5", "body-parser": "2.4.0", "multer": "2.5.0", "fast-uri": "3.1.9", "@prisma/config": {"effect": "3.22.5"}}
 }
