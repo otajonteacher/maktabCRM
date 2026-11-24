@@ -2008,12 +2008,12 @@ describe('audit fixes: login ingress, roles and isolated school settings',()=>{
 
 const scheduleToday=()=>require('../apps/api/dist/student-rules').schoolToday();
 const scheduleAdd=(d:string,n:number)=>new Date(new Date(d+'T00:00:00Z').getTime()+n*86400000).toISOString().slice(0,10);
+const nextScheduleMonday=(date:string)=>scheduleAdd(date,(8-(new Date(date+'T00:00:00Z').getUTCDay()||7))%7||7);
 const scheduleSlots=(days=5,count=2,start=510)=>Array.from({length:days},(_,d)=>Array.from({length:count},(_,i)=>({weekday:d+1,ordinal:i+1,startMinute:start+i*55,endMinute:start+i*55+45}))).flat();
 async function scheduleFixture(forceStart?:string){
  // Future-lesson tests must stay in the future after Monday's first bell too.
  // Tests of today's lessons opt in explicitly with forceStart.
- const {a}=await enrolled(),now=scheduleToday(),daysToMonday=(8-(new Date(now+'T00:00:00Z').getUTCDay()||7))%7||7,
-  start=forceStart??scheduleAdd(now,daysToMonday),end=scheduleAdd(start,50);
+ const {a}=await enrolled(),now=scheduleToday(),start=forceStart??nextScheduleMonday(now),end=scheduleAdd(start,50);
  const post=async(path:string,body:unknown)=>{const r=await a.send(path,'POST',body);expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data;};
  // Catalog/staff creation has dedicated API suites. Prepare those prerequisites
  // in one guarded fixture transaction; plan/bell creation and every schedule
@@ -4052,8 +4052,8 @@ describe('teaching assignment matrix: allocations, temporal history and private 
 describe('lesson attendance: shared journal, dated scope and daily monitoring',()=>{
  afterEach(()=>vi.useRealTimers());
  async function attendanceRole(role:string){const a=await otherRole(role);await fixtures.session.updateMany({data:{lastSeenAt:new Date(),expiresAt:new Date(Date.now()+86400000)}});await a.prepare();return a;}
- async function setup(){
-  const f=await scheduleFixture();await fixtures.academicYear.update({where:{id:f.year.id},data:{status:'ACTIVE'}});await fixtures.term.update({where:{id:f.term.id},data:{status:'OPEN'}});await fixtures.classTeachingPlan.update({where:{id:f.plan.id},data:{weeklyHours:2}});
+ async function setup(start?:string){
+  const f=await scheduleFixture(start);await fixtures.academicYear.update({where:{id:f.year.id},data:{status:'ACTIVE'}});await fixtures.term.update({where:{id:f.term.id},data:{status:'OPEN'}});await fixtures.classTeachingPlan.update({where:{id:f.plan.id},data:{weeklyHours:2}});
   const first=await f.post('/schedule/lessons',f.body),second=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===1&&s.ordinal===2).id});
   const students=await fixtures.student.createManyAndReturn({data:['One','Two','Three'].map(firstName=>({schoolId:'school',firstName,lastName:'Synthetic',birthDate:new Date('2016-01-01'),status:'ACTIVE'}))});await fixtures.classEnrollment.createMany({data:students.map((p:any)=>({schoolId:'school',studentId:p.id,classId:f.c.id,startDate:new Date(scheduleToday()),endDate:new Date(scheduleAdd(f.end,1))}))});
   const aTeacher=await attendanceRole('TEACHER');
@@ -4147,7 +4147,35 @@ describe('lesson attendance: shared journal, dated scope and daily monitoring',(
  it('deduplicates automatic reminders and excludes not-yet-started lessons',async()=>{const f=await setup(),worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);await worker.sweep();expect(await db.attendanceNotice.count({where:{event:'REMINDER'}})).toBe(2);await worker.sweep();expect(await db.attendanceNotice.count({where:{event:'REMINDER'}})).toBe(2);const remind=await send(f.a,'remind',{date:f.date});expect(remind.data.count).toBe(0);expect((await send(f.aTeacher,'remind',{date:f.date})).status).toBe(403)});
 
  it('reserves SMS budget once, rechecks current recipients and never retries unknown delivery',async()=>{const f=await setup(),sms=app.get(require('../apps/api/dist/sms-provider').SmsProvider);vi.spyOn(sms,'ready').mockReturnValue(true);const outgoing=vi.spyOn(sms,'send').mockResolvedValue({state:'UNKNOWN'}),parent=await attendanceRole('PARENT'),ps=await fixtures.session.findUnique({where:{tokenHash:digest(parent.cookies.get('maktab_session'))}}),g=await fixtures.guardian.create({data:{schoolId:'school',userId:ps.userId,firstName:'SMS',lastName:'Synthetic',phone:'+998900000088'}});await fixtures.studentGuardian.create({data:{ cabinetAccess:true,schoolId:'school',studentId:f.students[0].id,guardianId:g.id,relationship:'FATHER',confirmedById:directorId,notifications:true,validFrom:new Date(f.year.startDate)}});await fixtures.smsBudget.create({data:{schoolId:'school',month:f.date.slice(0,7),limit:100}});const b=body(f);b.rows[0].status='ABSENT';expect((await send(f.aTeacher,'save',b)).status).toBe(201);await fixtures.attendanceNotice.updateMany({where:{profileKind:'GUARDIAN'},data:{createdAt:new Date()}});const worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);await worker.once();expect(outgoing).toHaveBeenCalledTimes(1);expect((await db.attendanceNotice.findFirst({where:{profileKind:'GUARDIAN'}})).smsState).toBe('UNKNOWN');await worker.once();expect(outgoing).toHaveBeenCalledTimes(1);expect((await db.smsBudget.findFirst()).reserved).toBeGreaterThan(0)});
- it('flags three consecutive scheduled school days and keeps the dashboard on first-lesson data',async()=>{const f=await setup();await fixtures.classTeachingPlan.update({where:{id:f.plan.id},data:{weeklyHours:4}});const tue=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===2&&s.ordinal===1).id}),wed=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===3&&s.ordinal===1).id});for(const [i,source] of [f.first,tue,wed].entries()){const date=scheduleAdd(f.date,i);vi.setSystemTime(new Date(date+'T07:00:00Z'));await fixtures.session.updateMany({data:{lastSeenAt:new Date(),expiresAt:new Date(Date.now()+86400000)}});await f.aTeacher.prepare();await f.a.prepare();const b={...body(f,source),date};b.rows[0].status='ABSENT';expect((await send(f.aTeacher,'save',b)).status).toBe(201)}const date=scheduleAdd(f.date,2),worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);await worker.sweep();expect(await db.attendanceNotice.count({where:{event:'RISK',profileKind:'STAFF'}})).toBe(1);expect(await db.attendanceNotice.count({where:{event:'RISK',profileKind:'USER'}})).toBe(1);const monthly=await send(f.a,'month',{classId:f.c.id,month:date.slice(0,7)});expect(monthly.data.risks[0].days).toBe(3);const home=await f.a.send('/dashboard/summary');expect(home.status,JSON.stringify(home.data)).toBe(200);expect(home.data.attendance.today).toMatchObject({present:2,known:3,rate:66.7})});
+ it('flags three consecutive scheduled school days and keeps the dashboard on first-lesson data',async()=>{
+  const nextMonday=nextScheduleMonday(scheduleToday());
+  // The monthly report counts only attendance within the requested month.
+  const monday=nextMonday.slice(0,7)===scheduleAdd(nextMonday,2).slice(0,7)?nextMonday:scheduleAdd(nextMonday,7);
+  const f=await setup(monday);
+  await fixtures.classTeachingPlan.update({where:{id:f.plan.id},data:{weeklyHours:4}});
+  const tue=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===2&&s.ordinal===1).id});
+  const wed=await f.post('/schedule/lessons',{...f.body,slotId:f.bell.slots.find((s:any)=>s.weekday===3&&s.ordinal===1).id});
+  for(const [i,source] of [f.first,tue,wed].entries()){
+   const date=scheduleAdd(f.date,i);
+   vi.setSystemTime(new Date(date+'T07:00:00Z'));
+   await fixtures.session.updateMany({data:{lastSeenAt:new Date(),expiresAt:new Date(Date.now()+86400000)}});
+   await f.aTeacher.prepare();
+   await f.a.prepare();
+   const b={...body(f,source),date};
+   b.rows[0].status='ABSENT';
+   expect((await send(f.aTeacher,'save',b)).status).toBe(201);
+  }
+  const date=scheduleAdd(f.date,2),worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);
+  await worker.sweep();
+  expect(await db.attendanceNotice.count({where:{event:'RISK',profileKind:'STAFF'}})).toBe(1);
+  expect(await db.attendanceNotice.count({where:{event:'RISK',profileKind:'USER'}})).toBe(1);
+  const monthly=await send(f.a,'month',{classId:f.c.id,month:date.slice(0,7)});
+  expect(monthly.status).toBe(201);
+  expect(monthly.data.risks).toContainEqual(expect.objectContaining({id:f.students[0].id,days:3}));
+  const home=await f.a.send('/dashboard/summary');
+  expect(home.status,JSON.stringify(home.data)).toBe(200);
+  expect(home.data.attendance.today).toMatchObject({present:2,known:3,rate:66.7});
+ });
 
  it('closes configured holidays in attendance, journal and reminders without rewriting the weekly template',async()=>{const f=await setup();expect((await send(f.home,'closure',{date:f.date,endDate:f.date,reason:'Synthetic holiday'})).status).toBe(403);const closure=await send(f.a,'closure',{date:f.date,endDate:f.date,reason:'Synthetic holiday'});expect(closure.status,JSON.stringify(closure.data)).toBe(201);expect((await send(f.aTeacher,'day',{date:f.date})).data.lessons).toEqual([]);expect((await send(f.aTeacher,'save',body(f))).status).toBe(404);expect((await f.a.send('/journal/lessons/open','POST',{date:f.date,sourceId:f.first.id})).status).toBe(404);const worker=app.get(require('../apps/api/dist/attendance-worker').AttendanceWorker);await worker.sweep();expect(await db.attendanceNotice.count()).toBe(0);expect(await db.scheduleLesson.count()).toBe(2);expect((await send(f.a,'void-closure',{id:closure.data.id,version:0,reason:'Synthetic changed holiday'})).status).toBe(201);expect((await send(f.aTeacher,'save',body(f))).status).toBe(201);expect((await send(f.a,'closure',{date:f.date,endDate:f.date,reason:'Synthetic late holiday'})).status).toBe(409)});
  it('requires a currently employed deputy profile for school-wide attendance management',async()=>{const f=await setup(),a=await attendanceRole('ASSISTANT');expect((await send(a,'school',{date:f.date})).status).toBe(403);const session=await fixtures.session.findUnique({where:{tokenHash:digest(a.cookies.get('maktab_session'))}}),profile=await fixtures.staffProfile.upsert({where:{userId:session.userId},create:{schoolId:'school',userId:session.userId,employeeNo:'ATT_DEPUTY',firstName:'Deputy',lastName:'Synthetic',kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:new Date(f.year.startDate)},update:{kind:'STAFF',staffType:'OIBDO',position:'Deputy',startDate:new Date(f.year.startDate)}});expect((await send(a,'school',{date:f.date})).status).toBe(201);await fixtures.staffProfile.update({where:{id:profile.id},data:{employmentStatus:'PROBATION'}});expect((await send(a,'school',{date:f.date})).status).toBe(403);await fixtures.staffProfile.update({where:{id:profile.id},data:{employmentStatus:'LEFT',active:false,endDate:new Date(f.year.startDate)}});expect((await send(a,'school',{date:f.date})).status).toBe(401)});
