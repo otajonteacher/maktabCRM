@@ -1537,6 +1537,340 @@ describe("director-issued employee additions", () => {
     expect(r.status, JSON.stringify(r.data)).toBe(201);
     return r.data;
   }
+  async function matrix(selection: Record<string, unknown>) {
+    const result = await f.director.send(path + "/matrix", "POST", selection);
+    expect(result.status, JSON.stringify(result.data)).toBe(201);
+    return result.data;
+  }
+  async function matrixPreview(
+    selection: Record<string, unknown>,
+    snapshot: string,
+    changes: unknown[],
+  ) {
+    return f.director.send(path + "/matrix/preview", "POST", {
+      ...selection,
+      requestKey: randomUUID(),
+      snapshot,
+      changes,
+    });
+  }
+  const rowOf = (m: any, module: string) =>
+    m.rows.find((row: any) => row.module === module);
+  it("denies an inherited module only for the selected employee and restores the original scope", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.teacher.id },
+    });
+    const selection = { staffIds: [staff.id] };
+    const selected = await matrix(selection);
+    expect(rowOf(selected, "exams")).toMatchObject({
+      actions: { read: true },
+      scope: "ASSIGNED",
+    });
+    expect((await f.teacher.send("/exams/catalog")).status).toBe(200);
+    const denied = await matrixPreview(selection, selected.snapshot, [
+      { module: "exams", read: false },
+    ]);
+    expect(denied.status, JSON.stringify(denied.data)).toBe(201);
+    expect((await confirm(denied.data)).status).toBe("APPLIED");
+    expect((await f.teacher.send("/exams/catalog")).status).toBe(401);
+    f.teacher = await agent(f.users.teacher);
+    expect((await f.teacher.send("/exams/catalog")).status).toBe(403);
+    expect((await f.teacher.send("/Exams/catalog/")).status).toBe(403);
+    expect(
+      (
+        await f.teacher.send(
+          "/exams/00000000-0000-4000-8000-000000000001/export",
+          "POST",
+          {},
+        )
+      ).status,
+    ).toBe(403);
+    expect((await f.deputy.send("/exams/catalog")).status).toBe(200);
+    const mixed = await matrix({ staffIds: [staff.id, f.source.id] });
+    expect(rowOf(mixed, "exams").actions.read).toBeNull();
+    const restored = await matrixPreview(
+      selection,
+      (await matrix(selection)).snapshot,
+      [{ module: "exams", read: true }],
+    );
+    expect(restored.status).toBe(201);
+    await confirm(restored.data);
+    f.teacher = await agent(f.users.teacher);
+    expect(rowOf(await matrix(selection), "exams")).toMatchObject({
+      actions: { read: true },
+      scope: "ASSIGNED",
+      canReset: false,
+    });
+    expect((await f.teacher.send("/exams/catalog")).status).toBe(200);
+  });
+
+  it("patches only edited bulk cells, including employees without accounts, and rejects stale or unauthorized selection", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.teacher.id },
+    });
+    await confirm(
+      await preview([f.users.teacher.id], grant("exams", { create: true })),
+    );
+    const roles = await f.director.send("/security-studio/roles");
+    const teacherRole = roles.data.items.find(
+      (row: any) => row.key === "TEACHER",
+    );
+    const selection = { all: true, roleId: teacherRole.id };
+    const selected = await matrix(selection);
+    expect(selected.count).toBe(2);
+    expect(rowOf(selected, "exams").actions.create).toBeNull();
+    expect(
+      (await f.deputy.send(path + "/matrix", "POST", selection)).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.director.send(path + "/matrix", "POST", selection, {
+          "x-csrf-token": "",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.director.send(path + "/matrix", "POST", {
+          staffIds: [randomUUID()],
+        })
+      ).status,
+    ).toBe(409);
+    await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+    try {
+      await fixtures.school.create({ data: { id: "matrix-other-school" } });
+      const foreign = await fixtures.staffProfile.create({
+        data: {
+          schoolId: "matrix-other-school",
+          employeeNo: "SYN_FOREIGN",
+          firstName: "Synthetic",
+          lastName: "Foreign staff",
+          kind: "TEACHER",
+          staffType: "TEACHER",
+          position: "Teacher",
+          startDate: new Date("2020-01-01"),
+        },
+      });
+      expect(
+        (
+          await f.director.send(path + "/matrix", "POST", {
+            staffIds: [foreign.id],
+          })
+        ).status,
+      ).toBe(409);
+      expect(
+        (
+          await matrixPreview({ staffIds: [foreign.id] }, selected.snapshot, [
+            { module: "exams", update: true },
+          ])
+        ).status,
+      ).toBe(409);
+    } finally {
+      await migration.query('DELETE FROM "StaffProfile" WHERE "schoolId"=$1', ["matrix-other-school"]);
+      await migration.query('DELETE FROM "School" WHERE id=$1', ["matrix-other-school"]);
+      await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK (id='school')`);
+    }
+
+    expect(
+      (
+        await matrixPreview(selection, selected.snapshot, [
+          { module: "accounts", read: true },
+        ])
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await matrixPreview(selection, selected.snapshot, [
+          { module: "exams", read: null },
+        ])
+      ).status,
+    ).toBe(400);
+    const next = await matrixPreview(selection, selected.snapshot, [
+      { module: "exams", update: false },
+    ]);
+    expect(next.status, JSON.stringify(next.data)).toBe(201);
+    await confirm(next.data);
+    const entries = await fixtures.securityEmployeeGrant.findMany({
+      where: { module: "exams" },
+    });
+    expect(entries.find((v: any) => v.staffId === staff.id)).toMatchObject({
+      create: true,
+      deniedActions: ["update"],
+    });
+    expect(entries.find((v: any) => v.staffId === f.source.id)).toMatchObject({
+      create: false,
+      deniedActions: ["update"],
+    });
+    expect(
+      (
+        await matrixPreview(selection, selected.snapshot, [
+          { module: "exams", update: true },
+        ])
+      ).status,
+    ).toBe(409);
+  });
+
+  it("makes an explicit denial override a previously delegated database capability", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.teacher.id },
+    });
+    await second(
+      await confirm(
+        await preview([f.users.teacher.id], grant("finance", { create: true })),
+      ),
+    );
+    const sql = () =>
+      migration.query(
+        "SELECT employee_capability($1::uuid, 'school','finance','create') AS allowed",
+        [f.users.teacher.id],
+      );
+    expect((await sql()).rows[0].allowed).toBe(true);
+    const selection = { staffIds: [staff.id] };
+    const reduction = await matrixPreview(
+      selection,
+      (await matrix(selection)).snapshot,
+      [{ module: "finance", create: false }],
+    );
+    expect(reduction.status).toBe(201);
+    expect((await confirm(reduction.data)).status).toBe("APPLIED");
+    expect((await sql()).rows[0].allowed).toBe(false);
+    f.teacher = await agent(f.users.teacher);
+    expect(
+      (await f.teacher.send("/finance/desk/access")).data.access,
+    ).toMatchObject({ mode: "MANAGER", create: false });
+    expect(
+      (await f.teacher.send("/finance/desk/expenses", "POST", {})).status,
+    ).toBe(403);
+  });
+
+  it("keeps guardian identity and phone matching out of a delegated student directory after personal denial", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.teacher.id },
+    });
+    const date = require("../apps/api/dist/student-rules").schoolToday();
+    const start = new Date(date + "T00:00:00Z");
+    const end = new Date(start.getTime() + 86400000 * 90);
+    const year = await fixtures.academicYear.create({
+      data: {
+        schoolId: "school",
+        name: "Synthetic contact year",
+        status: "ACTIVE",
+        startDate: start,
+        endDate: end,
+      },
+    });
+    const schoolClass = await fixtures.schoolClass.create({
+      data: {
+        schoolId: "school",
+        academicYearId: year.id,
+        grade: 6,
+        label: "A",
+        code: "SYN6A",
+        shift: "MORNING",
+        capacity: 20,
+      },
+    });
+    const student = await fixtures.student.create({
+      data: {
+        schoolId: "school",
+        firstName: "Synthetic pupil",
+        lastName: "Test",
+        status: "ACTIVE",
+        birthDate: new Date("2014-01-01"),
+      },
+    });
+    await fixtures.classEnrollment.create({
+      data: {
+        schoolId: "school",
+        studentId: student.id,
+        classId: schoolClass.id,
+        startDate: start,
+        endDate: end,
+      },
+    });
+    const phone = "+998905552233";
+    const guardian = await fixtures.guardian.create({
+      data: {
+        schoolId: "school",
+        firstName: "Synthetic hidden parent",
+        lastName: "Test",
+        phone,
+      },
+    });
+    await fixtures.studentGuardian.create({
+      data: {
+        schoolId: "school",
+        studentId: student.id,
+        guardianId: guardian.id,
+        relationship: "FATHER",
+        primaryContact: true,
+        confirmedById: f.users.director.id,
+      },
+    });
+    await confirm(await preview([f.users.teacher.id], grant("students")));
+    f.teacher = await agent(f.users.teacher);
+    const search = (q: string) =>
+      f.teacher.send("/students/directory/search", "POST", { scope: "ALL", q });
+    expect((await search(phone)).data.total).toBe(1);
+    const selection = { staffIds: [staff.id] },
+      reduced = await matrixPreview(
+        selection,
+        (await matrix(selection)).snapshot,
+        [{ module: "parents", read: false }],
+      );
+    expect(reduced.status).toBe(201);
+    await confirm(reduced.data);
+    f.teacher = await agent(f.users.teacher);
+    expect(
+      (
+        await f.teacher.send(
+          "/students/directory/contacts?phone=" + encodeURIComponent(phone),
+        )
+      ).status,
+    ).toBe(403);
+    expect((await search(phone)).data.total).toBe(0);
+    const roster = await search("Synthetic pupil");
+    expect(roster.status).toBe(200);
+    expect(roster.data.items.map((row: any) => row.guardians)).toEqual([[]]);
+    expect(JSON.stringify(roster.data)).not.toContain(guardian.id);
+  });
+
+  it("blocks finance and report entry points and requires independent approval to restore finance", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.accountant.id },
+    });
+    const selection = { staffIds: [staff.id] };
+    const deny = await matrixPreview(
+      selection,
+      (await matrix(selection)).snapshot,
+      [{ module: "finance", read: false }],
+    );
+    expect(deny.status, JSON.stringify(deny.data)).toBe(201);
+    await confirm(deny.data);
+    f.accountant = await agent(f.users.accountant);
+    for (const url of [
+      "/finance/desk/access",
+      "/finance/catalog",
+      "/reports/studio/data?section=finance&tab=income",
+    ])
+      expect((await f.accountant.send(url)).status, url).toBe(403);
+    const { bulletinAccess } = require("../apps/api/dist/bulletin-access");
+    const background = await db.$transaction((tx:any)=>bulletinAccess(tx, {actor:f.users.accountant}, "create"));
+    expect(background.finance).toBe(false);
+    const undo = await matrixPreview(
+      selection,
+      (await matrix(selection)).snapshot,
+      [{ module: "finance", reset: true }],
+    );
+    expect(undo.status, JSON.stringify(undo.data)).toBe(201);
+    const pending = await confirm(undo.data);
+    expect(pending.status).toBe("PENDING");
+    expect((await f.accountant.send("/finance/desk/access")).status).toBe(403);
+    await second(pending);
+    f.accountant = await agent(f.users.accountant);
+    expect((await f.accountant.send("/finance/desk/access")).status).toBe(200);
+  });
+
   it("preserves defaults and denies non-directors, forged targets, actions and CSRF", async () => {
     const own = await f.teacher.send("/security-studio/access");
     expect(

@@ -1,3 +1,4 @@
+import { employeeRequestDenied } from "./employee-permission-policy";
 import { Database } from "./database";
 import {
   SecurityError,
@@ -185,6 +186,14 @@ export async function enforceSecurity(
           path === "/discipline/preference")),
     financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
   r.permissions = a.grants;
+  if (employeeRequestDenied(a.grants, path, r.method, r.body, r.query, exporting)) {
+    await db.$transaction(tx => audit(tx, {
+      actorId:r.actor.id, actorName:r.actor.name, actorRole:r.actor.role,
+      action:"ACCESS_DENIED", entityId:"employee-permission",
+      after:{module,action:requestAction(path,r.method,r.body,exporting)},
+    }));
+    throw new SecurityError("Bu amal uchun shaxsiy ruxsat o‘chirilgan.", 403);
+  }
   const context = securityContext.getStore();
   if (context)
     Object.assign(context, {

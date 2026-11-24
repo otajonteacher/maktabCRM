@@ -836,3 +836,52 @@
   display: grid;
   gap: 6px;
 }
+
+.employeeMatrixLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.employeeList {
+  max-height: min(520px, 62vh);
+  overflow-y: auto;
+}
+.root .employeeListRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 2px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.root .employeeListRow:has(input:checked) {
+  background: #f1f5fc;
+}
+.employeeListRow span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.matrix .mixedCell {
+  background: #fff1d7;
+}
+.employeeReset button {
+  text-align: left;
+  justify-content: flex-start;
+  color: #42618c;
+  font-size: 10px;
+}
+.resetRow {
+  opacity: .65;
+}
+@media (max-width: 900px) {
+  .employeeMatrixLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .employeeMatrixLayout > :last-child {
+    grid-row: 1;
+  }
+}

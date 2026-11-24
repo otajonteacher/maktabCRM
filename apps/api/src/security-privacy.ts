@@ -1,3 +1,4 @@
+import { permissionDenied } from "./employee-permission-policy";
 import { securityExportPath } from "./security-enforcement";
 import { requestAction, requestModule } from "./security-catalog";
 import { Prisma } from "@prisma/client";
@@ -21,6 +22,10 @@ export function privateProjection(
 ): any {
   if (depth > 30) return null;
   if (value === null || value === undefined) return value;
+  if (fields.__hideGuardianRelations === "true") {
+    if (/^(parents|guardians|contacts)$/.test(key) && Array.isArray(value)) return [];
+    if (/^(guardian|parent|guardianPhone|parentPhone|guardianId|parentId)$/.test(key)) return null;
+  }
   if (
     /^(password|temporaryPassword|initialPassword)$|Encrypted$|passwordHash|totpEncrypted|totpCounter|tokenHash|codeHash|encryptedPreview|payloadEncrypted|phoneHash|requestHash|providerToken/i.test(
       key,
@@ -222,10 +227,10 @@ export class SecurityPrivacy implements NestInterceptor {
                 });
             }
           }
-          const module = requestModule(r.path.replace(/^\/api/, ""));
-          if (module && !r.path.includes("/security-studio")) {
-            const path = r.path.replace(/^\/api/, ""),
-              action = requestAction(
+          const path = r.path.replace(/^\/api\b/i, "").toLowerCase().replace(/\/+$/, "");
+          const module = requestModule(path);
+          if (module && !path.startsWith("/security-studio")) {
+            const action = requestAction(
                 path,
                 r.method,
                 r.body,
@@ -234,14 +239,15 @@ export class SecurityPrivacy implements NestInterceptor {
               roleKey = access.roleId ?? access.key;
             await tx.$executeRaw`INSERT INTO "SecurityUsage" ("schoolId","roleKey",module,action,"lastUsedAt") VALUES (${r.actor.schoolId},${roleKey},${module},${action},${new Date()}) ON CONFLICT ("schoolId","roleKey",module,action) DO UPDATE SET "lastUsedAt"=EXCLUDED."lastUsedAt",count="SecurityUsage".count+1`;
           }
-          const moduleGrant=access.grants.find(g=>g.module===requestModule(r.path.replace(/^\/api/,"")));
+          if (module === "students" && permissionDenied(access.grants,"parents")) fields.__hideGuardianRelations = "true";
+          const moduleGrant=access.grants.find(g=>g.module===module);
           if(moduleGrant?.delegated&&["staff","parents"].includes(moduleGrant.module)&&fields[moduleGrant.module==="staff"?"staffPhone":"guardianPhone"]!=="VISIBLE")fields.__hideContactChannels="true";
           if(moduleGrant?.delegated && fields.grade!=="VISIBLE" && ["grades","exams","reports","students"].includes(moduleGrant.module))fields.__maskAcademic="true";
           const projected = privateProjection(
             data,
-            requestModule(r.path.replace(/^\/api/, "")) === "parents"
+            module === "parents"
               ? { ...fields, __phoneKind: "guardian" }
-              : requestModule(r.path.replace(/^\/api/, "")) === "staff"
+              : module === "staff"
                 ? { ...fields, __phoneKind: "staff" }
                 : fields,
           );

@@ -9,6 +9,7 @@ export type EmployeeCapability = {
   scope: string;
   delegated?: boolean;
   delegatedActions?: string[];
+  deniedActions?: string[];
 };
 export const employeePageModule: Record<string, string> = {
   students: "students",

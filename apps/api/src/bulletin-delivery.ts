@@ -49,9 +49,10 @@ export class BulletinDelivery {
         securityVersion: owner.securityVersion,
       },
     } as AuthRequest;
-    const a = await bulletinAccess(tx, author),
-      sender = await bulletinAccess(tx, r);
+    const a = await bulletinAccess(tx, author, "create"),
+      sender = await bulletinAccess(tx, r, "create");
     try {
+      if (!a.send || !sender.send) return { phone: "", wait: false };
       requireSender(a, post.category);
       requireSender(sender, post.category);
     } catch {

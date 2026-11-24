@@ -1,3 +1,4 @@
+import { effectiveGrant, roleGrants } from "./employee-permission-policy";
 import { Prisma } from "@prisma/client";
 import { AuthRequest } from "./security";
 
@@ -25,34 +26,22 @@ export async function employeeGrant(
   >`SELECT employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},${module}) AS data`;
   const data = result?.data;
   if (!data) return null;
-  const base = baseline(data.base).find((g) => g.module === module)!,
-    maximum = ceiling(data.base).find((g) => g.module === module)!,
-    role = data.role,
-    personal = data.personal;
-  const roleExpanded =
-    role?.operationalDelegation &&
-    role.read &&
-    ["ALL", "FINANCE"].includes(role.scope);
-  const flags = Object.fromEntries(
-    securityActions.map((k) => [
-      k,
-      !!maximum[k] &&
-        !!(
-          (roleExpanded && role[k]) ||
-          (personal?.read &&
-            ["ALL", "FINANCE"].includes(personal.scope) &&
-            personal[k])
-        ),
-    ]),
-  ) as Record<SecurityAction, boolean>;
-  if (!flags.read || !flags[action]) return null;
+  const base = roleGrants(
+    data.base,
+    data.custom ? { system: false } : null,
+    data.role ? [data.role] : [],
+  ).find((grant) => grant.module === module)!;
+  const maximum = ceiling(data.base).find((grant) => grant.module === module)!;
+  const grant = effectiveGrant(base, maximum, data.personal);
+  if (!grant.delegatedActions?.includes(action)) return null;
   return {
-    ...base,
-    fields:{...base.fields,...(role?.fields??{})},
-    ...flags,
-    scope: roleExpanded ? role.scope : personal.scope,
-    delegated: true,
-    delegatedActions: securityActions.filter((k) => flags[k]),
+    ...grant,
+    ...Object.fromEntries(
+      securityActions.map((key) => [
+        key,
+        grant.delegatedActions!.includes(key),
+      ]),
+    ),
   } as GrantShape;
 }
 export function currentAction(r: AuthRequest) {

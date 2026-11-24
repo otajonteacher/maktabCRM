@@ -996,7 +996,7 @@ export class SecurityRights {
             select: { name: true },
           }),
           p = row.payload as any;
-        const employeeBatch=row.kind==='USER_GRANTS'?await tx.securityGrantBatch.findFirst({where:{id:p.batchId,schoolId:r.actor.schoolId},select:{targets:true,grants:true}}):null;
+        const employeeBatch=row.kind==='USER_GRANTS'?await tx.securityGrantBatch.findFirst({where:{id:p.batchId,schoolId:r.actor.schoolId},select:{targets:true,grants:true,mode:true}}):null;
         const decision = await tx.auditEvent.findFirst({
           where: { entityId: id, action: { in: ["SECURITY_CHANGE_REVIEWED", "SECURITY_CHANGE_FIRST_APPROVED"] } },
           select: { reason: true },
@@ -1026,7 +1026,7 @@ export class SecurityRights {
                       : row.kind === "USER_GRANTS" ? `Tanlangan ${(employeeBatch?.targets as any[]??[]).length} xodimga qo‘shimcha huquqlar` : "Rol ruxsatlari o‘zgarishi",
             ...(row.kind === "GRANTS" || employeeBatch
               ? {
-                  ...(employeeBatch?{recipients:(employeeBatch.targets as any[]).slice(0,10).map(x=>({name:x.name,roleName:x.roleName}))}:{}),
+                  ...(employeeBatch?{mode:employeeBatch.mode,recipients:(employeeBatch.targets as any[]).slice(0,10).map(x=>({name:x.name,roleName:x.roleName}))}:{}),
                   grants: (employeeBatch?employeeBatch.grants as any[]:p.grants).map((g: any) => ({
                     module: g.module,
                     read: g.read,
@@ -1036,6 +1036,7 @@ export class SecurityRights {
                     approve: g.approve,
                     export: g.export,
                     scope: g.scope,
+                    ...(employeeBatch?.mode==="PATCH" ? {reset:g.reset===true} : {}),
                   })),
                 }
               : {}),

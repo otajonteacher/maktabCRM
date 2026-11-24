@@ -1,12 +1,39 @@
+import {permissionDenied} from "./employee-permission-policy";
+import {SecurityAction} from "./security-catalog";
 import {employeeGrant} from "./delegated-access";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { AuthRequest } from "./security";
 import { BulletinAccess, BulletinTx } from "./bulletin-types";
 import { dateOnly, schoolToday } from "./student-rules";
 import { cap } from "./bulletin-policy";
-export async function bulletinAccess(
+export async function bulletinAccess(tx: BulletinTx, r: AuthRequest, action?: SecurityAction): Promise<BulletinAccess> {
+  const access = await nativeOrDelegatedBulletinAccess(tx,r,action);
+  if (["DIRECTOR","PARENT","STUDENT"].includes(r.actor.role)) return access;
+  const [row] = await tx.$queryRaw<{denied:string[] | null; financeHidden:boolean}[]>`
+    SELECT ARRAY(SELECT jsonb_array_elements_text(COALESCE(
+      employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},'bulletin')->'personal'->'deniedActions',
+      '[]'::jsonb))) AS denied,
+      CASE WHEN ${access.finance}::boolean AND ${!r.permissions}::boolean
+        THEN COALESCE(employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},'finance')->'personal'->'deniedActions' ? 'read',false)
+        ELSE false END AS "financeHidden"`;
+  const denied = row?.denied ?? [];
+  if (denied.includes("read")) return {
+    ...access, mode:"PERSONAL", readAll:false, send:false, approve:false, export:false,
+    settings:false, finance:false, classIds:[], groupIds:[], studentIds:[], homeIds:[],
+  };
+  return {
+    ...access,
+    finance:access.finance && !row?.financeHidden && !permissionDenied(r.permissions,"finance"),
+    send:access.send && !denied.includes("create"),
+    approve:access.approve && !denied.includes("approve"),
+    export:access.export && !denied.includes("export"),
+  };
+}
+
+async function nativeOrDelegatedBulletinAccess(
   tx: BulletinTx,
   r: AuthRequest,
+  action?: SecurityAction,
 ): Promise<BulletinAccess> {
   const base: BulletinAccess = {
       mode: "PERSONAL",
@@ -23,7 +50,7 @@ export async function bulletinAccess(
     },
     sid = r.actor.schoolId,
     day = dateOnly(schoolToday());
-  const delegated=await employeeGrant(tx,r,'bulletin');
+  const delegated=await employeeGrant(tx,r,'bulletin',action);
   if(delegated?.scope==='ALL')return {...base,mode:'DEPUTY',readAll:true,send:delegated.create,approve:delegated.approve,export:delegated.export,settings:false,finance:!!r.permissions?.find(g=>g.module==='finance')?.read||!!await employeeGrant(tx,r,'finance','read')};
   if (r.actor.role === "DIRECTOR")
     return {

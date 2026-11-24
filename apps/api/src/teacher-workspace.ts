@@ -1,3 +1,4 @@
+import {permissionDenied} from "./employee-permission-policy";
 import {
   Controller,
   Get,
@@ -430,7 +431,9 @@ export class TeacherWorkspaceService {
         end = dateOnly(date),
         start = new Date(end);
       start.setUTCDate(start.getUTCDate() - 6);
-      const lessons = await tx.journalLesson.findMany({
+      const hideGrades = permissionDenied(r.permissions, "grades"),
+        hideAttendance = permissionDenied(r.permissions, "attendance");
+      const lessons = hideGrades && hideAttendance ? [] : await tx.journalLesson.findMany({
         where: {
           schoolId: r.actor.schoolId,
           teacherId,
@@ -455,7 +458,7 @@ export class TeacherWorkspaceService {
         throw new ForbiddenException("Davr hajmi oshdi.");
       const ids = lessons.map((l) => l.id);
       const [marks, participants] = await Promise.all([
-        tx.journalMark.groupBy({
+        hideGrades ? [] : tx.journalMark.groupBy({
           by: ["lessonId", "studentId"],
           where: {
             schoolId: r.actor.schoolId,
@@ -464,7 +467,7 @@ export class TeacherWorkspaceService {
           },
           _count: true,
         }),
-        tx.journalParticipant.groupBy({
+        hideAttendance ? [] : tx.journalParticipant.groupBy({
           by: ["lessonId", "attendance"],
           where: { schoolId: r.actor.schoolId, lessonId: { in: ids } },
           _count: true,
@@ -479,12 +482,13 @@ export class TeacherWorkspaceService {
           marked = marks.filter((m) => m.lessonId === l.id).length;
         return {
           ...l,
+          ...(hideGrades ? {topic:"",homework:""} : {}),
           id: l.id as string | null,
           date: stamp(l.date),
           marks: marked,
           total,
           expected,
-          complete: !!l.topic && total > 0 && marked >= expected,
+          complete: !hideGrades && !hideAttendance && !!l.topic && total > 0 && marked >= expected,
         };
       });
       for (let i = 0; i < 7; i++) {
