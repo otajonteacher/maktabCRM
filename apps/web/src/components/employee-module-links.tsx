@@ -29,31 +29,26 @@ type NavigationOptions = {
 };
 
 export function EmployeeModuleLinks(options: NavigationOptions) {
-  const [grants, setGrants] = useState<EmployeeCapability[]>([]),
-    [review, setReview] = useState(false);
+  const [grants, setGrants] = useState<EmployeeCapability[]>([]);
   useEffect(() => {
     const c = new AbortController();
-    api<{ access: { key: string; grants: EmployeeCapability[] } }>(
+    api<{ access: { grants: EmployeeCapability[] } }>(
       "/security-studio/access",
       { signal: c.signal },
     )
       .then((d) => {
-        if (!c.signal.aborted) {
-          setGrants(d.access.grants);
-          setReview(d.access.key === "DEPUTY");
-        }
+        if (!c.signal.aborted) setGrants(d.access.grants);
       })
       .catch(() => {});
     return () => c.abort();
   }, []);
-  return <EmployeeModuleNavigation grants={grants} canReview={review} {...options} />;
+  return <EmployeeModuleNavigation grants={grants} {...options} />;
 }
 
 export function EmployeeModuleNavigation({
-  grants, canReview, exclude = [], inline, onNavigate, activeModule,
+  grants, exclude = [], inline, onNavigate, activeModule,
 }: NavigationOptions & {
   grants: EmployeeCapability[];
-  canReview: boolean;
   activeModule?: string;
 }) {
   const path = usePathname(), group = useRef<HTMLElement>(null);
@@ -66,25 +61,12 @@ export function EmployeeModuleNavigation({
   useEffect(() => {
     if (inline || !group.current?.closest("nav")) return;
     group.current.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
-  }, [path, activeModule, canReview, inline, visible.length]);
-  if (!visible.length && !canReview) return null;
-  const reviewPath = "/dashboard/rights-requests";
+  }, [path, activeModule, inline, visible.length]);
+  if (!visible.length) return null;
   const linkClass = inline ? "button secondary" : s.link;
   return (
     <section ref={group} className={inline ? s.inline : s.group}>
       <h2>Qo‘shimcha huquqlar</h2>
-      {canReview && (
-        <Link
-          className={linkClass}
-          prefetch={false}
-          href={reviewPath}
-          aria-current={path === reviewPath ? "page" : undefined}
-          onClick={onNavigate}
-        >
-          <ShieldCheck aria-hidden="true" size={14} />
-          Huquq so‘rovlari
-        </Link>
-      )}
       {visible.map((g) => {
         const href = "/dashboard/" + employeeRoutes[g.module];
         const Icon = moduleIcons[g.module] ?? ShieldCheck;

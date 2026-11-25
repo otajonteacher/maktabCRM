@@ -1,5 +1,6 @@
 'use client';
-import {DelegatedWorkspace,EmployeeCapability,employeePageModule} from "./delegated-workspace";
+import {DelegatedWorkspace,EmployeeModulePage} from "./delegated-workspace";
+import {EmployeeCapability,employeePageModule,expandedEmployeeGrant} from "@/lib/employee-capabilities";
 import {DirectorApprovalCenter} from './director-approvals';
 import {DeputyWorkspace} from './deputy-workspace';
 import {ParentPortalWorkspace} from './parent-portal-workspace';
@@ -49,7 +50,7 @@ import {FinanceManager,financeViews} from './finance-manager';
 import {FinanceWorkspace} from './finance-workspace';
 import type {FinanceView} from '@/lib/finance';
 type School = SchoolBrand;
-type EmployeeAccess = {grants: EmployeeCapability[]; name: string; key: string};
+type EmployeeAccess = {grants: EmployeeCapability[]; name: string};
 type User = {staffType?:string;securityRole?:string;id: string; name: string; login: string; role: string};
 function ink(hex: string) {const c = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255).map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2] > .179 ? '#111111' : '#ffffff';}
 export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeView = 'overview', reportSection = 'overview',userView='accounts',communityView='',examView='list',academicKind='years',studentStatus='',scheduleView='main'}: {page?: 'approvals' | 'parent'|'homeroom' | 'profile' | 'home' | 'settings' | 'audit' | 'academic' | 'classes' | 'staff' | 'students' | 'parents' | 'groups' | 'plans' | 'group-list' | 'schedule' | 'journal' | 'attendance' | 'grading' | 'users' | 'finance' | 'reports' | 'staff-access' | 'exams' | CommunityPage; scheduleView?:'main'|'times'|'assignments'|'substitutions'; examView?:ExamView; academicKind?:AcademicKind; studentStatus?:StudentStatus|''; communityView?:string; groupMode?: GroupMode; financeView?: FinanceView; reportSection?:ReportSection;userView?:UserView}) {
@@ -76,10 +77,24 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   useEffect(() => {if (!open) return; const close = (e: KeyboardEvent) => {if(e.key === 'Escape') {setOpen(false); document.querySelector<HTMLButtonElement>('.menu-button')?.focus();}}; document.addEventListener('keydown',close); return () => document.removeEventListener('keydown',close);},[open]);
   function go(value: string) {setOpen(false); router.push(value === 'home' ? '/dashboard' : `/dashboard/${value}`);}
   async function logout() {try {await api('/auth/logout',{method:'POST'}); window.location.assign('/login');} catch {setError('Chiqish bajarilmadi. Qayta urinib ko‘ring.');}}
-  if(user&&permissions&&permissions.grants.some(g=>g.module===employeePageModule[page]&&g.deniedActions?.includes("read")))return <DelegatedWorkspace name={user.name} roleName={permissions.name} role={user.role} grants={permissions.grants} canReview={permissions.key==='DEPUTY'} page={page}/>;
-  if(user&&permissions&&user.role!=='DIRECTOR'&&permissions.grants.some(g=>g.module===employeePageModule[page]&&g.delegated&&g.read&&['ALL','FINANCE'].includes(g.scope)))return <DelegatedWorkspace name={user.name} roleName={permissions.name} role={user.role} grants={permissions.grants} canReview={permissions.key==='DEPUTY'} page={page} financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView}/>;
-  if(user&&permissions&&page==='home'&&permissions.grants.some(g=>g.delegated&&g.read&&['ALL','FINANCE'].includes(g.scope))&&((user.role==='ACCOUNTANT'&&!permissions.grants.find(g=>g.module==='finance')?.read)||(user.role==='ASSISTANT'&&user.staffType!=='OIBDO')))return <DelegatedWorkspace name={user.name} roleName={permissions.name} role={user.role} grants={permissions.grants} canReview={permissions.key==='DEPUTY'} page="home"/>;
-  if(user?.role==='ASSISTANT'&&user.securityRole==='DEPUTY'&&user.staffType==='OIBDO')return <DeputyWorkspace name={user.name} page={page} employeeGrants={permissions?.grants ?? []} scheduleView={scheduleView} communityView={communityView} reportSection={reportSection}/>;
+  const employeeGrant = permissions?.grants.find((grant) => grant.module === employeePageModule[page]);
+  const employeePage = user && employeeGrant && (
+    employeeGrant.deniedActions?.includes("read") ||
+    (user.role !== 'DIRECTOR' && expandedEmployeeGrant(employeeGrant))
+  ) ? (
+    <EmployeeModulePage role={user.role} grant={employeeGrant} page={page}
+      financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView}/>
+  ) : null;
+  if(user?.role==='ASSISTANT'&&user.securityRole==='DEPUTY'&&user.staffType==='OIBDO')
+    return <DeputyWorkspace name={user.name} page={page} employeeGrants={permissions?.grants ?? []}
+      scheduleView={scheduleView} communityView={communityView} reportSection={reportSection}>
+      {employeePage}
+    </DeputyWorkspace>;
+  if(user&&permissions&&employeePage)
+    return <DelegatedWorkspace name={user.name} roleName={permissions.name} grants={permissions.grants} page={page}>
+      {employeePage}
+    </DelegatedWorkspace>;
+  if(user&&permissions&&page==='home'&&permissions.grants.some(expandedEmployeeGrant)&&((user.role==='ACCOUNTANT'&&!permissions.grants.find(g=>g.module==='finance')?.read)||(user.role==='ASSISTANT'&&user.staffType!=='OIBDO')))return <DelegatedWorkspace name={user.name} roleName={permissions.name} grants={permissions.grants} page="home"/>;
   if(user?.role==='PARENT')return <ParentPortalWorkspace name={user.name} page={page} section={communityView}/>;
   if(user&&page==='parent')return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user?.role==='TEACHER')return <TeacherWorkspace name={user.name} permissions={permissions?.grants} page={page} communityView={communityView} reportSection={reportSection} scheduleView={scheduleView}/>;

@@ -128,11 +128,9 @@ export function EmployeeRightsReview() {
   return (
     <DelegatedWorkspace
       name={data.me.name}
-      role={data.me.role}
       roleName={data.access.name}
       grants={data.access.grants}
       page="rights-requests"
-      canReview
     >
       {requests}
     </DelegatedWorkspace>
