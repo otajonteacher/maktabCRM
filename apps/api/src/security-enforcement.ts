@@ -93,6 +93,7 @@ export function securityRiskPath(
   method: string,
   body?: Record<string, unknown>,
 ) {
+  path = path.toLowerCase();
   if(path === "/staff-logins/create" && method === "POST")return true;
   if (
     method === "POST" &&

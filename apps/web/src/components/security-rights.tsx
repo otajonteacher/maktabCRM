@@ -245,7 +245,9 @@ export function ChangeDialog({
   const detail = useSecurity<Row>("/changes/" + row.id),
     [action, setAction] = useState("APPROVE"),
     [issued, setIssued] = useState<Row | null>(null),
-    d = detail.data ?? row;
+    d = detail.data ?? row,
+    own = d.ownerId === actorId,
+    employeeRequest = own && d.kind === "USER_GRANTS";
   if (issued)
     return (
       <Modal
@@ -276,7 +278,9 @@ export function ChangeDialog({
   return (
     <ReasonDialog
       title="Huquq berishni tasdiqlash"
-      description="Xavfli huquqlar ikkinchi shaxs tasdig‘idan keyin ishlaydi"
+      description={employeeRequest
+        ? "So‘rovdagi xodim huquqlari direktor tasdiqlagach darhol qo‘llanadi."
+        : "Xavfli huquqlar ikkinchi shaxs tasdig‘idan keyin ishlaydi"}
       label={action === "APPROVE" ? "Tasdiqlash" : "Rad etish"}
       onClose={onClose}
       onSave={async (reason) => {
@@ -296,7 +300,9 @@ export function ChangeDialog({
         <LoadError error={detail.error} reload={detail.reload} />
       )}
       <div className={s.warning}>
-        {d.ownerId === actorId
+        {employeeRequest
+          ? "Qaroringiz sababini yozing va autentifikator bilan tasdiqlang."
+          : own
           ? "O‘z so‘rovingizni tasdiqlay olmaysiz."
           : "Direktor so‘rovini zavuch tasdiqlaydi. Qolgan xavfli so‘rovlar avval direktor, keyin zavuchdan o‘tadi."}
       </div>
@@ -352,7 +358,7 @@ export function ChangeDialog({
         <select
           value={action}
           onChange={(e) => setAction(e.target.value)}
-          disabled={d.ownerId === actorId}
+          disabled={own && !employeeRequest}
         >
           <option value="APPROVE">Tasdiqlash</option>
           <option value="REJECT">Rad etish</option>
@@ -792,14 +798,19 @@ export function SecurityRights({
                         title: "Kim",
                         render: (r) => <strong>{r.name}</strong>,
                       },
-                      { title: "So‘ralgan huquq", render: (r) => r.kind },
+                      {
+                        title: "So‘ralgan huquq",
+                        render: (r) => r.kind === "USER_GRANTS" ? "Xodimlarga qo‘shimcha huquq" : r.kind,
+                      },
                       { title: "Sabab", render: (r) => r.reason },
                       { title: "Sana", render: (r) => when(r.createdAt) },
                       {
                         title: "Tasdiq turi",
                         render: (r) => (
                           <Tag tone="red">
-                            {r.firstApproverId
+                            {r.kind === "USER_GRANTS"
+                              ? "Direktor tasdig‘i"
+                              : r.firstApproverId
                               ? "Zavuch kutilmoqda"
                               : "Ikki shaxs tekshiruvi"}
                           </Tag>
@@ -814,7 +825,9 @@ export function SecurityRights({
                         render: (r) =>
                           r.state === "PENDING" && (
                             <button
-                              disabled={r.ownerId === actorId}
+                              disabled={r.kind === "USER_GRANTS"
+                                ? r.ownerId !== actorId
+                                : r.ownerId === actorId}
                               onClick={() => setDecision(r)}
                             >
                               Ko‘rib chiqish

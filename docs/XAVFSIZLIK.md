@@ -156,4 +156,9 @@ Foydalanuvchi tasdiqlagan markaz direktor qarorini kutayotgan xavfsizlik, chorak
 
 Foydalanuvchi direktorga mavjud rol chegaralaridan tashqari operatsion modul huquqlarini rol, bitta xodim, tanlanganlar yoki filtrdagi barchaga berishni aniq topshirdi. O‘qituvchining biriktirilgan qamrovi va O‘IBDO‘ning moliya cheklovi dastlabki holat sifatida saqlanadi. Faqat direktor belgilagan, serverda tekshirilgan qo‘shimcha huquq operatsion qamrovni kengaytirishi mumkin; haqiqiy rol direktor qilib almashtirilmaydi.
 
-Shaxsiy qo‘shimcha kadr yozuviga bog‘lanadi va hisob keyin ochilsa ham ishlaydi. Moliya/eksport uchun mavjud mustaqil ikkinchi tasdiq, qayta autentifikatsiya, maydon maxfiyligi, moliyaviy yaxlitlik, majburiy audit va sessiyani bekor qilish saqlanadi. Hisob va huquq boshqaruvi shu mexanizm orqali berilmaydi. To‘liq foydalanish va cheklovlar: [Xodimga qo‘shimcha huquqlar](XODIM-QOSHIMCHA-HUQUQLARI.md).
+Shaxsiy qo‘shimcha kadr yozuviga bog‘lanadi va hisob keyin ochilsa ham ishlaydi. Shaxsiy qo‘shimchalar uchun so‘rovga bog‘langan qayta autentifikatsiya, maydon maxfiyligi, moliyaviy yaxlitlik, majburiy audit va sessiyani bekor qilish qo‘llanadi. Hisob va huquq boshqaruvi shu mexanizm orqali berilmaydi. To‘liq foydalanish va cheklovlar: [Xodimga qo‘shimcha huquqlar](XODIM-QOSHIMCHA-HUQUQLARI.md).
+
+
+### Xodimning shaxsiy huquqlarini direktor tasdiqlashi — 2026-11-25
+
+Foydalanuvchi topshirig‘i bo‘yicha direktor xodimga shaxsiy huquq, shu jumladan moliya va eksport huquqi berganda, izoh va amalga bog‘langan 2FA tasdig‘i bilan huquq darhol qo‘llanadi. Oldindan ko‘rish egasi, sessiya, versiya, oluvchilar va maktab qamrovi serverda tekshiriladi. Eski navbatdagi shaxsiy so‘rovni uni yuborgan direktor yangi 2FA va izoh bilan yakunlashi mumkin. Baza faqat amaldagi direktor va o‘z so‘rovining yozuvlariga ruxsat beradi. Rol bo‘yicha umumiy yuqori xavfli o‘zgarishlar va domen qarorlari amaldagi ikki shaxs tartibiga bo‘ysunadi.

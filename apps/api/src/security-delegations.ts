@@ -254,7 +254,6 @@ export class SecurityDelegations {
             kind: {
               in: [
                 "GRANTS",
-                "USER_GRANTS",
                 "ROLE_ASSIGN",
                 "EXPORT",
                 "LEGACY_EXPORT",
@@ -278,17 +277,6 @@ export class SecurityDelegations {
             },
             select: { id: true, name: true, role: true, securityVersion: true },
           }),
-          batches = await tx.securityGrantBatch.findMany({
-            where: {
-              schoolId: r.actor.schoolId,
-              id: {
-                in: rows
-                  .filter((x) => x.kind === "USER_GRANTS")
-                  .map((x) => x.targetId),
-              },
-            },
-            select: { id: true, targets: true },
-          }),
           roles = await tx.securityRole.findMany({
             where: { schoolId: r.actor.schoolId },
             select: { id: true, base: true },
@@ -305,11 +293,6 @@ export class SecurityDelegations {
           )
             return [];
           const self =
-            (x.kind === "USER_GRANTS" &&
-              (
-                (batches.find((b) => b.id === x.targetId)?.targets as any[]) ??
-                []
-              ).some((t) => t.userId === r.actor.id)) ||
             (x.kind === "ROLE_ASSIGN" && x.targetId === r.actor.id) ||
             (x.kind === "GRANTS" &&
               roles.find((role) => role.id === x.targetId)?.base === a.key &&
@@ -644,27 +627,11 @@ export class SecurityDelegations {
         const next = this.patched(cell, change);
         const after = effectiveGrant(cell.base, cell.maximum, next);
         const before = cell.current;
-        const financeIncrease =
-          change.module === "finance" &&
-          after.read &&
-          (securityActions.some(
-            (action) =>
-              (after[action] && !before[action]) ||
-              (after.delegatedActions?.includes(action) &&
-                !before.delegatedActions?.includes(action)),
-          ) ||
-            (after.scope === "ALL" && before.scope !== "ALL"));
-        const exportIncrease =
-          after.export &&
-          (!before.export ||
-            (!!after.delegatedActions?.includes("export") &&
-              !before.delegatedActions?.includes("export")));
         return {
           target,
           next,
           before,
           after,
-          risky: financeIncrease || exportIncrease,
         };
       }),
     );
@@ -790,85 +757,16 @@ export class SecurityDelegations {
             status: row.status,
             count: (row.targets as any[]).length,
           };
-        if (row.status === "PENDING") {
-          const pending = await tx.securityChange.findFirst({
-            where: {
-              schoolId: r.actor.schoolId,
-              kind: "USER_GRANTS",
-              targetId: id,
-              state: "PENDING",
-              expiresAt: { gt: new Date() },
-            },
-            select: { id: true },
-          });
-          if (!pending)
-            throw new SecurityError(
-              "So‘rov yakunlangan yoki muddati tugagan. Yangi oldindan ko‘rish kerak.",
-              409,
-            );
-          return {
-            ok: true,
-            id: pending.id,
-            status: "PENDING",
-            message: "Ikkinchi shaxs tasdig‘i kutilmoqda.",
-          };
-        }
-        if (row.version !== b.version || row.expiresAt <= new Date())
+        if (
+          row.status !== "PREVIEW" ||
+          row.version !== b.version ||
+          row.expiresAt <= new Date()
+        )
           throw new SecurityError(
             "Oldindan ko‘rish eskirgan. Qayta tekshiring.",
             409,
           );
-        await this.fresh(tx, r, row);
-        const grants = row.grants as unknown as SecurityGrantBody[];
-        const risky =
-          row.mode === "PATCH"
-            ? (
-                await this.matrixChanges(
-                  tx,
-                  r,
-                  row.targets as unknown as Target[],
-                  grants,
-                )
-              ).some((change) => change.risky)
-            : row.mode === "ADD" &&
-              grants.some((g) => g.export || g.module === "finance");
-        if (risky) {
-          const change = await this.core.change(
-            tx,
-            r,
-            "USER_GRANTS",
-            id,
-            { batchId: id },
-            b.reason,
-          );
-          await tx.securityChange.update({
-            where: { id: change.id },
-            data: { expiresAt: new Date(Date.now() + 86400000) },
-          });
-          await tx.securityGrantBatch.update({
-            where: { id, version: b.version },
-            data: {
-              status: "PENDING",
-              reason: b.reason,
-              version: { increment: 1 },
-              expiresAt: new Date(Date.now() + 86400000),
-            },
-          });
-          await this.core.record(
-            tx,
-            r,
-            "USER_GRANTS_PENDING",
-            id,
-            { count: (row.targets as any[]).length },
-            b.reason,
-          );
-          return { ...change, status: "PENDING" };
-        }
-        await tx.securityGrantBatch.update({
-          where: { id },
-          data: { reason: b.reason },
-        });
-        return this.applyIn(tx, r, id, b.reason);
+        return this.applyIn(tx, r, id, b.reason, "PREVIEW");
       },
       "director",
     );
@@ -890,14 +788,20 @@ export class SecurityDelegations {
         409,
       );
   }
-  async applyIn(tx: SecurityTx, r: AuthRequest, id: string, reason: string) {
+  async applyIn(
+    tx: SecurityTx,
+    r: AuthRequest,
+    id: string,
+    reason: string,
+    expectedStatus: "PREVIEW" | "PENDING",
+  ) {
+    if (r.actor.role !== "DIRECTOR") throw new ForbiddenException();
     const row = await tx.securityGrantBatch.findFirst({
-      where: { id, schoolId: r.actor.schoolId },
+      where: { id, schoolId: r.actor.schoolId, ownerId: r.actor.id },
     });
     if (!row) throw new NotFoundException();
-    if (row.status === "APPLIED") return { ok: true, status: "APPLIED" };
-    if (row.expiresAt <= new Date())
-      throw new SecurityError("Tasdiq muddati tugagan.", 409);
+    if (row.status !== expectedStatus || row.expiresAt <= new Date())
+      throw new SecurityError("So‘rov yakunlangan yoki muddati tugagan.", 409);
     const targets = row.targets as unknown as Target[],
       grants = row.grants as unknown as SecurityGrantBody[];
     if (row.mode !== "PATCH") this.validate(grants);

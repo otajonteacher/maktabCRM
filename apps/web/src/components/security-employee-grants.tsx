@@ -377,8 +377,8 @@ export function SecurityEmployeeGrants({
                 </table>
               </div>
               <p className={s.muted}>
-                O‘zgargan kataklar saqlanadi. Moliya yoki eksport huquqi oshsa,
-                mustaqil ikkinchi tasdiq kerak.
+                Direktor izoh yozib, autentifikator bilan tasdiqlagach, o‘zgargan
+                kataklar darhol qo‘llanadi.
               </p>
             </>
           )}
@@ -494,16 +494,12 @@ export function SecurityEmployeeGrants({
           label="Tasdiqlash"
           onClose={() => setPreview(null)}
           onSave={async (reason) => {
-            const result = await post(
+            await post(
               "/delegations/" + preview.id + "/confirm",
               { version: preview.version, reason },
             );
             setPreview(null);
-            setNotice(
-              result.status === "PENDING"
-                ? "So‘rov saqlandi. Ikkinchi shaxs tasdig‘i kutilmoqda."
-                : "Ruxsatlar saqlandi. Xodim qayta kirganda yangi ruxsatlar ishlaydi.",
-            );
+            setNotice("Ruxsatlar saqlandi. Xodim qayta kirganda yangi ruxsatlar ishlaydi.");
             setRefresh((value) => value + 1);
           }}
         >
