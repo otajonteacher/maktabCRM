@@ -80,7 +80,8 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   const employeeGrant = permissions?.grants.find((grant) => grant.module === employeePageModule[page]);
   const employeePage = user && employeeGrant && (
     employeeGrant.deniedActions?.includes("read") ||
-    (user.role !== 'DIRECTOR' && expandedEmployeeGrant(employeeGrant))
+    (user.role !== 'DIRECTOR' && (expandedEmployeeGrant(employeeGrant) ||
+      employeeGrant.module === "finance" && employeeGrant.financePermissions != null))
   ) ? (
     <EmployeeModulePage role={user.role} grant={employeeGrant} page={page}
       financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView}/>
@@ -94,7 +95,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
     return <DelegatedWorkspace name={user.name} roleName={permissions.name} grants={permissions.grants} page={page}>
       {employeePage}
     </DelegatedWorkspace>;
-  if(user&&permissions&&page==='home'&&permissions.grants.some(expandedEmployeeGrant)&&((user.role==='ACCOUNTANT'&&!permissions.grants.find(g=>g.module==='finance')?.read)||(user.role==='ASSISTANT'&&user.staffType!=='OIBDO')))return <DelegatedWorkspace name={user.name} roleName={permissions.name} grants={permissions.grants} page="home"/>;
+  if(user&&permissions&&page==='home'&&((user.role==='ACCOUNTANT'&&permissions.grants.some(g=>g.module==='finance'&&g.financePermissions!=null))||(permissions.grants.some(expandedEmployeeGrant)&&((user.role==='ACCOUNTANT'&&!permissions.grants.find(g=>g.module==='finance')?.read)||(user.role==='ASSISTANT'&&user.staffType!=='OIBDO')))))return <DelegatedWorkspace name={user.name} roleName={permissions.name} grants={permissions.grants} page="home"/>;
   if(user?.role==='PARENT')return <ParentPortalWorkspace name={user.name} page={page} section={communityView}/>;
   if(user&&page==='parent')return <UnavailableWorkspace name={user.name} role={user.role}/>;
   if(user?.role==='TEACHER')return <TeacherWorkspace name={user.name} permissions={permissions?.grants} page={page} communityView={communityView} reportSection={reportSection} scheduleView={scheduleView}/>;

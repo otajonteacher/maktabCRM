@@ -1,4 +1,5 @@
 'use client';
+import type { EmployeeCapability } from "@/lib/employee-capabilities";
 import { useEffect, useMemo, useState } from 'react';
 import {FinanceStudio} from './finance-studio';
 import { ArrowDownToLine, ArrowUpRight, CheckCircle2, Clock, Plus, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
@@ -211,4 +212,10 @@ function FinanceLegacy({ view = 'overview', personal = false }: {
  </div>;
 }
 
-export function FinanceManager({view='overview',personal=false}:{view?:FinanceView;personal?:boolean}){return personal?<FinanceLegacy view={view} personal/>:<FinanceStudio key={view} view={view}/>;}
+export function FinanceManager({ view = 'overview', personal = false, grant }: {
+    view?: FinanceView;
+    personal?: boolean;
+    grant?: EmployeeCapability;
+}) {
+    return personal ? <FinanceLegacy view={view} personal /> : <FinanceStudio key={view} view={view} grant={grant} />;
+}

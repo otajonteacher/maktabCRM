@@ -1,3 +1,4 @@
+import { hasScopedFinance } from "./finance-page-permissions";
 import {employeeGrant} from "./delegated-access";
 import {journalSettings,defaultJournalSettings} from './journal-policy';
 import {schoolClock} from './school-clock';
@@ -51,7 +52,10 @@ export class ReportsService {
     // Reuses the existing session recheck and User/Session/School lock order.
     // No cached authorization: revocation is checked on every read and export.
     async read<T>(r: AuthRequest, work: (tx: Tx, a: Access) => Promise<T>) {
-        return this.journal.read(r, async (tx) => work(tx, await this.access(tx, r)));
+        return this.journal.read(r, async (tx) => {
+            const a = await this.access(tx, r);
+            return work(tx, hasScopedFinance(r) ? { ...a, finance: false, financeExport: false } : a);
+        });
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
         const g=await employeeGrant(tx,r,'reports');if(g?.scope==='ALL'){const f=r.permissions?.find(x=>x.module==='finance');return {academic:true,academicExport:g.export,finance:!!f?.read,financeExport:!!f?.read&&!!f.export,staffId:null}}

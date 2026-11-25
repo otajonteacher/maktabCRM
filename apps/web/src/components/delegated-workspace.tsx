@@ -42,7 +42,7 @@ export function EmployeeModulePage({
 }) {
   if (grant.module === employeePageModule[page] && expandedEmployeeGrant(grant) && !grant.deniedActions?.includes("read")) {
     switch (grant.module) {
-      case "finance": return <FinanceManager view={financeView} />;
+      case "finance": return <FinanceManager view={financeView} grant={grant} />;
       case "exams": return <ExamManager view={examView} />;
       case "students": return <StudentManager />;
       case "parents": return <ParentDirectory />;

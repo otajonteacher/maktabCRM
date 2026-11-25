@@ -1,4 +1,6 @@
 "use client";
+import { FinancePermissionEditor } from "./finance-permission-editor";
+import { financeActionNames } from "@/lib/finance-permissions";
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -32,6 +34,7 @@ type Change = Partial<Record<Action, boolean>> & {
   module: string;
   scope?: string;
   reset?: true;
+  financePermissions?: string[];
 };
 type MatrixRow = {
   module: string;
@@ -39,6 +42,7 @@ type MatrixRow = {
   allowed: Record<Action, boolean>;
   scope: string | null;
   canReset: boolean;
+  financePermissions?: string[] | null;
 };
 type Matrix = {
   name: string | null;
@@ -61,6 +65,7 @@ function describe(change: Change) {
         ? []
         : [label + " · " + (change[action] ? "yoqish" : "o‘chirish")],
     ),
+    ...(change.financePermissions ? [`Moliya bo‘limlari · ${change.financePermissions.filter(key => key.endsWith(".read")).length}`] : []),
     ...(change.scope ? ["Qamrov · " + scopes[change.scope]] : []),
   ].join(", ");
 }
@@ -155,6 +160,9 @@ export function SecurityEmployeeGrants({
           )
             delete patch[action];
         }
+        if (patch.financePermissions && saved.financePermissions &&
+            [...patch.financePermissions].sort().join(",") === [...saved.financePermissions].sort().join(","))
+          delete patch.financePermissions;
         if (patch.scope === saved.scope || patch.scope === undefined)
           delete patch.scope;
       }
@@ -259,6 +267,21 @@ export function SecurityEmployeeGrants({
                         >
                           <td>
                             {moduleNames[row.module]}
+                            {row.module === "finance" && (
+                              <FinancePermissionEditor
+                                value={patch?.financePermissions ?? row.financePermissions}
+                                disabled={busy || !!patch?.reset || !row.allowed.read}
+                                onChange={(financePermissions) => {
+                                  const required = Object.keys(financeActionNames).filter(action =>
+                                    financePermissions.some(key => key.endsWith("." + action)));
+                                  edit(row.module, {
+                                    ...Object.fromEntries(required.map(action => [action, true])),
+                                    ...(required.length && (patch?.scope ?? row.scope) === "OWN_CASH" ? { scope: "FINANCE" } : {}),
+                                    financePermissions,
+                                  });
+                                }}
+                              />
+                            )}
                             {row.canReset && (
                               <div className={s.employeeReset}>
                                 <button

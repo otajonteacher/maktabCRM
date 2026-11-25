@@ -1,3 +1,4 @@
+import { financeScopeBlocks, scopedFinanceAction } from "./finance-page-permissions";
 import { employeeRequestDenied } from "./employee-permission-policy";
 import { Database } from "./database";
 import {
@@ -186,7 +187,9 @@ export async function enforceSecurity(
           path === "/discipline/preference")),
     financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
   r.permissions = a.grants;
-  if (employeeRequestDenied(a.grants, path, r.method, r.body, r.query, exporting)) {
+  if (financeScopeBlocks(r, (financialContext && module !== "parents") || module === "finance"))
+    throw new SecurityError("Bu moliya bo‘limi yoki amali uchun ruxsat yo‘q.", 403);
+  if (!scopedFinanceAction(r) && employeeRequestDenied(a.grants, path, r.method, r.body, r.query, exporting)) {
     await db.$transaction(tx => audit(tx, {
       actorId:r.actor.id, actorName:r.actor.name, actorRole:r.actor.role,
       action:"ACCESS_DENIED", entityId:"employee-permission",
@@ -271,7 +274,7 @@ export async function enforceSecurity(
     )
   ) {
     const permission = a.grants.find((g) => g.module === module),
-      action = requestAction(path, r.method, r.body, exporting);
+      action = scopedFinanceAction(r) ?? requestAction(path, r.method, r.body, exporting);
     // Existing domain ownership checks still run. This layer can only reduce
     // access; a role matrix never grants access the domain service rejects.
     if (permission && !permission.read)

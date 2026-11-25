@@ -2126,6 +2126,116 @@ describe("director-issued employee additions", () => {
       ).data.access.grants.find((g: any) => g.module === "finance").delegated,
     ).not.toBe(true);
   });
+  it("applies only selected finance pages after director confirmation and suppresses mixed private data", async () => {
+    const month = require("../apps/api/dist/student-rules").schoolToday().slice(0, 7);
+    const date = new Date(month + "-01");
+    const selection = { staffIds: [(await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.deputy.id },
+    })).id] };
+    const wallet = await fixtures.financeWallet.create({
+      data: { schoolId: "school", name: "Synthetic wallet", kind: "BANK", openingDate: date },
+    });
+    const expense = await fixtures.financeExpense.create({
+      data: { schoolId: "school", number: "SYN_SCOPED", category: "OTHER",
+        recipient: "PRIVATE_EXPENSE_RECIPIENT", amount: "1000", walletId: wallet.id,
+        date, reason, status: "PENDING", authorId: f.users.accountant.id },
+    });
+    const payroll = await fixtures.financePayroll.create({
+      data: { schoolId: "school", month: date,
+        rows: [{ name: "PRIVATE_PAYROLL_NAME", base: "12345.67" }], adviceIds: [],
+        total: "12345.67", status: "PENDING", reason, authorId: f.users.accountant.id },
+    });
+    const service = await fixtures.financeService.create({
+      data: { schoolId: "school", code: "SYN_SCOPED", name: "Synthetic service" },
+    });
+    const tariff = await fixtures.financeTariff.create({
+      data: { schoolId: "school", serviceId: service.id, amount: "91422",
+        startMonth: date, reason, createdById: f.users.director.id },
+    });
+    await fixtures.financeApproval.create({
+      data: { schoolId: "school", kind: "TARIFF", targetId: tariff.id,
+        payload: { amount: "91422" }, reason: "PRIVATE_APPROVAL_DETAIL", createdById: f.users.director.id },
+    });
+    const before = await matrix(selection);
+    for (const invalid of [null, ["payroll.create"], ["invented.read"]]) {
+      const result = await matrixPreview(selection, before.snapshot, [
+        { module: "finance", read: true, financePermissions: invalid },
+      ]);
+      expect(result.status, JSON.stringify(result.data)).toBe(400);
+    }
+    const selected = ["overview.read", "accounts.read", "approvals.read"];
+    const preview = await matrixPreview(selection, before.snapshot, [
+      { module: "finance", read: true, financePermissions: selected },
+    ]);
+    expect(preview.status, JSON.stringify(preview.data)).toBe(201);
+    await confirm(preview.data);
+    expect((await f.deputy.send("/finance/desk/access")).status).toBe(401);
+    f.deputy = await agent(f.users.deputy);
+    expect(rowOf(await matrix(selection), "finance").financePermissions).toEqual(selected.slice().sort());
+    for (const url of ["/finance/desk/overview?month=" + month, "/finance/desk/list/contracts?month=" + month]) {
+      const result = await f.deputy.send(url);
+      expect(result.status, JSON.stringify(result.data)).toBe(200);
+    }
+    for (const url of ["/finance/desk/list/payroll", "/finance/DESK/List/payroll/",
+      "/finance/desk/list/payments", "/finance/desk/list/debt", "/finance/desk/list/discounts",
+      "/finance/desk/overview?walletId=" + wallet.id,
+      "/finance/desk/expenses/" + expense.id, "/finance/desk/export/overview",
+      "/finance/imports/catalog", "/finance/imports/template?kind=RATES",
+      "/reports/studio/data?section=finance&tab=income", "/dashboard/widgets?section=finance"]) {
+      expect((await f.deputy.send(url + (url.includes("?") ? "&" : "?") + "month=" + month)).status, url).toBe(403);
+    }
+    const meta = await f.deputy.send("/finance/desk/access");
+    expect(meta.status).toBe(200);
+    expect(meta.data.wallets).toEqual([]);
+    const catalog = await f.deputy.send("/finance/catalog");
+    expect(catalog.status).toBe(200);
+    expect(catalog.data.tariffs).toEqual([]);
+    const approvals = await f.deputy.send("/finance/desk/list/approvals?month=" + month);
+    expect(approvals.status, JSON.stringify(approvals.data)).toBe(200);
+    expect(approvals.data.items).toEqual([]);
+    expect(approvals.data.summary.count).toBe(0);
+    const legacy = await f.deputy.send("/finance/approvals");
+    expect(legacy.data.items).toEqual([]);
+    const privateWrite = await f.deputy.send("/finance/desk/payroll/" + payroll.id + "/decision", "POST", {
+      key: randomUUID(), action: "APPROVE", version: 0, reason,
+    });
+    expect(privateWrite.status).toBe(403);
+    expect((await fixtures.financePayroll.findUniqueOrThrow({ where: { id: payroll.id } })).status).toBe("PENDING");
+    const director = await f.director.send("/finance/desk/list/approvals?month=" + month);
+    expect(JSON.stringify(director.data)).toContain("PRIVATE_PAYROLL_NAME");
+    expect(JSON.stringify(director.data)).toContain("PRIVATE_EXPENSE_RECIPIENT");
+
+    const grantPayroll = await matrixPreview(selection, (await matrix(selection)).snapshot, [
+      { module: "finance", financePermissions: ["payroll.read"] },
+    ]);
+    expect(grantPayroll.status, JSON.stringify(grantPayroll.data)).toBe(201);
+    await confirm(grantPayroll.data);
+    f.deputy = await agent(f.users.deputy);
+    const permitted = await f.deputy.send("/finance/desk/list/payroll?month=" + month);
+    expect(permitted.status, JSON.stringify(permitted.data)).toBe(200);
+    expect(JSON.stringify(permitted.data)).toContain("PRIVATE_PAYROLL_NAME");
+    expect((await f.deputy.send("/finance/desk/overview?month=" + month)).status).toBe(403);
+    expect((await f.accountant.send("/finance/desk/list/payroll?month=" + month)).status).toBe(200);
+
+    const writeExpenses = await matrixPreview(selection, (await matrix(selection)).snapshot, [
+      { module: "finance", create: true, financePermissions: ["expenses.read", "expenses.create"] },
+    ]);
+    expect(writeExpenses.status, JSON.stringify(writeExpenses.data)).toBe(201);
+    await confirm(writeExpenses.data);
+    f.deputy = await agent(f.users.deputy);
+    const draft = {
+      key: randomUUID(), version: 0, category: "OTHER", recipient: "Synthetic supplier",
+      amount: "10", walletId: wallet.id, date: month + "-01", status: "DRAFT", reason,
+    };
+    const created = await f.deputy.send("/finance/desk/expenses", "POST", draft);
+    expect(created.status, JSON.stringify(created.data)).toBe(201);
+    const denied = await f.deputy.send("/finance/desk/expenses", "POST", {
+      ...draft, key: randomUUID(), id: created.data.id, amount: "20",
+    });
+    expect(denied.status).toBe(403);
+    expect((await fixtures.financeExpense.findUniqueOrThrow({ where: { id: created.data.id } })).amount.toString()).toBe("10");
+  });
+
   it("supports finance creation and update through the real SQL guards after explicit approval", async () => {
     const p = await preview(
       [f.users.teacher.id],
@@ -2257,6 +2367,7 @@ describe("director-issued employee additions", () => {
         approve: g.approve,
         export: g.export,
         scope: g.module === "finance" ? "ALL" : g.scope,
+        ...(g.module === "finance" ? { financePermissions: ["accounts.read"] } : {}),
       }));
     const changed = await f.director.send(
       "/security-studio/roles/" + role.id + "/grants",
@@ -2298,10 +2409,13 @@ describe("director-issued employee additions", () => {
       access = await fresh.send("/security-studio/access");
     expect(
       access.data.access.grants.find((g: any) => g.module === "finance"),
-    ).toMatchObject({ read: true, scope: "ALL", delegated: true });
+    ).toMatchObject({ read: true, scope: "ALL", delegated: true, financePermissions: ["accounts.read"] });
     expect((await fresh.send("/finance/desk/access")).data.access.mode).toBe(
       "MANAGER",
     );
+    const month = require("../apps/api/dist/student-rules").schoolToday().slice(0, 7);
+    expect((await fresh.send("/finance/desk/list/contracts?month=" + month)).status).toBe(200);
+    expect((await fresh.send("/finance/desk/list/payroll")).status).toBe(403);
     expect(await fixtures.securityEmployeeGrant.count()).toBe(0);
   });
   it("opens operational school views through explicit additions while preserving the employee role", async () => {

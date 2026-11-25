@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { storedFinancePermissions } from "./finance-page-permissions";
 import {
   baseline,
   ceiling,
@@ -11,11 +12,11 @@ import {
 
 type RoleRow = Pick<
   Prisma.SecurityGrantGetPayload<{}>,
-  "module" | SecurityAction | "fields" | "scope" | "operationalDelegation"
+  "module" | SecurityAction | "fields" | "scope" | "operationalDelegation" | "financePermissions"
 >;
 export type PersonalRow = Pick<
   Prisma.SecurityEmployeeGrantGetPayload<{}>,
-  "module" | SecurityAction | "scope" | "deniedActions"
+  "module" | SecurityAction | "scope" | "deniedActions" | "financePermissions"
 >;
 
 export function roleGrants(
@@ -61,6 +62,7 @@ export function roleGrants(
         override.operationalDelegation &&
         !["PARENT", "STUDENT", "DIRECTOR"].includes(actual),
       fields: { ...base.fields, ...fields },
+      financePermissions: storedFinancePermissions(override.financePermissions),
     } as GrantShape;
   });
 }
@@ -86,6 +88,8 @@ export function effectiveGrant(
     }
     if (grant.scope !== "ALL") grant.scope = extra.scope;
   }
+  if (grant.module === "finance")
+    grant.financePermissions = storedFinancePermissions(extra?.financePermissions) ?? base.financePermissions;
   grant.deniedActions = (extra?.deniedActions ?? []).filter(
     (action): action is SecurityAction =>
       securityActions.some((candidate) => candidate === action),

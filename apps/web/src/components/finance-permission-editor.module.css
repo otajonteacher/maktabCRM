@@ -1,0 +1,51 @@
+.editor {
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.editor summary,
+.editor button {
+  color: var(--brand-blue, #284b8b);
+  cursor: pointer;
+}
+
+.editor fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 7px 0 0;
+  padding: 8px;
+  min-width: 0;
+  border: 1px solid #d9e2f2;
+  border-radius: 8px;
+}
+
+.editor fieldset > p {
+  margin: 0;
+}
+
+.editor button {
+  justify-self: start;
+  font: inherit;
+  background: #f3f6fb;
+  border: 1px solid #d9e2f2;
+  border-radius: 5px;
+  padding: 4px 6px;
+}
+
+.row {
+  display: grid;
+  gap: 2px;
+}
+
+.row > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}

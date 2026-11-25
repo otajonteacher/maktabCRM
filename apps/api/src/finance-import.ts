@@ -1,3 +1,5 @@
+import { financeAreaAllowed, hasScopedFinance, type FinanceArea } from "./finance-page-permissions";
+import type { SecurityAction } from "./security-catalog";
 import {
   Injectable,
   ForbiddenException,
@@ -130,6 +132,26 @@ async function checked<T extends object>(
     );
   return obj;
 }
+// A bulk operation may only use the same submodule rights as its single-record equivalent.
+const importRequirements: Record<FinanceImportKind, [FinanceArea, SecurityAction][]> = {
+  PAYMENTS: [["payments", "create"], ["accounts", "read"]],
+  CONTRACTS: [["accounts", "create"], ["tariffs", "read"]],
+  INVOICES: [["accounts", "create"], ["tariffs", "read"]],
+  OPENINGS: [["accounts", "create"], ["accounts", "approve"]],
+  EXPENSES: [["expenses", "create"]],
+  OUTFLOW: [["expenses", "update"], ["expenses", "approve"], ["wallets", "read"]],
+  RATES: [["payroll", "create"], ["payroll", "update"]],
+  SALARIES: [["payroll", "create"], ["payroll", "update"]],
+  PAYROLL_PAY: [["payroll", "update"], ["payroll", "approve"]],
+  SERVICES: [["tariffs", "create"], ["tariffs", "approve"]],
+  TARIFFS: [["tariffs", "create"]],
+  DISCOUNTS: [["tariffs", "create"], ["accounts", "read"]],
+  WALLETS: [["wallets", "create"], ["wallets", "approve"]],
+  TRANSFERS: [["wallets", "update"]],
+  BUDGETS: [["expenses", "approve"]],
+  REFUNDS: [["refunds", "create"], ["payments", "read"]],
+};
+
 @Injectable()
 export class FinanceImports {
   constructor(
@@ -138,13 +160,18 @@ export class FinanceImports {
   ) {}
   allowed(a: Access, r: AuthRequest) {
     if(a.write===false)return [];
-    return a.mode === "CASHIER"
+    const eligible = a.mode === "CASHIER"
       ? (["PAYMENTS"] as FinanceImportKind[])
       : a.mode === "REQUESTOR"
         ? (["EXPENSES"] as FinanceImportKind[])
         : financeKinds.filter(
             (k) => (a.approve || !["SERVICES", "WALLETS", "BUDGETS"].includes(k)) && (a.payroll || !["RATES","SALARIES","PAYROLL_PAY"].includes(k)),
           );
+    if (!hasScopedFinance(r)) return eligible;
+    if (!financeAreaAllowed(r, "imports", "create")) return [];
+    return eligible.filter((kind) => importRequirements[kind]?.every(
+      ([area, action]) => financeAreaAllowed(r, area, action),
+    ));
   }
   access(a: Access, r: AuthRequest, kind: FinanceImportKind) {
     if (!this.allowed(a, r).includes(kind)) throw new ForbiddenException();
