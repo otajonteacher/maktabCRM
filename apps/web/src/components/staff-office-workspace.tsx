@@ -52,7 +52,7 @@ export function StaffOfficeWorkspace({ name }: { name: string }) {
         <button onClick={logout}>Chiqish</button>
       </header>
       <main>
-        <EmployeeModuleLinks className="button secondary"/>
+        <EmployeeModuleLinks inline/>
         <div className={s.root}>
           {error && <p className={s.error}>{error}</p>}
           {ids ? (

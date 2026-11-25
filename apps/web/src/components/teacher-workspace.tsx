@@ -570,7 +570,7 @@ export function TeacherWorkspace({
               ))}
             </section>
           ))}
-        <EmployeeModuleLinks className={s.navItem} exclude={["grades", "attendance", "points", "exams", "reports", "bulletin"]}/></nav>
+        <EmployeeModuleLinks exclude={["grades", "attendance", "points", "exams", "reports", "bulletin"]}/></nav>
         <div className={s.user}>
           <span>
             {name

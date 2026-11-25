@@ -1,10 +1,9 @@
 "use client";
-import { ReactNode, useEffect, useState } from "react";
+import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
-import { Menu, X, LogOut, ShieldCheck } from "lucide-react";
+import { Home, Menu, LogOut, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
-import { SchoolBrand, applyBrandControls, brandLogo } from "@/lib/branding";
-import { moduleNames } from "@/lib/security-studio";
+import { SchoolBrand, applyBrandControls, brandLogo, brandPalette, monogram } from "@/lib/branding";
 import { FinanceManager } from "./finance-manager";
 import { FinanceView } from "@/lib/finance";
 import { ExamManager } from "./exam-manager";
@@ -17,10 +16,11 @@ import { Attendance } from "./attendance-workspace";
 import { CommunityManager, InboxLink } from "./community-workspace";
 import { ReportsManager } from "./reports-manager";
 import { ReportSection } from "@/lib/reports";
+import { EmployeeModuleNavigation } from "./employee-module-links";
+import s from "./deputy.module.css";
 import {
   EmployeeCapability,
   employeePageModule,
-  employeeRoutes,
   expandedEmployeeGrant,
 } from "@/lib/employee-capabilities";
 export type { EmployeeCapability } from "@/lib/employee-capabilities";
@@ -55,16 +55,37 @@ export function DelegatedWorkspace({
     [error, setError] = useState("");
   useEffect(() => {
     const c = new AbortController();
-    api<SchoolBrand>("/branding", { signal: c.signal })
+    api<SchoolBrand>("/school/identity", { signal: c.signal })
       .then((d) => {
         if (!c.signal.aborted) {
           setBrand(d);
           applyBrandControls(d);
         }
       })
-      .catch(() => setError("Maktab ma’lumotlari ochilmadi."));
+      .catch(() => {
+        if (!c.signal.aborted) setError("Maktab ma’lumotlari ochilmadi.");
+      });
     return () => c.abort();
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [open]);
+  const palette = brand?.brandingConfigured
+    ? brandPalette(brand.color, brand.menuTheme, brand.menuBackground, brand.menuActiveColor, brand.buttonColor, brand.logoBackground)
+    : null;
+  const style = palette ? {
+    "--sidebar-bg": palette.menu,
+    "--sidebar-text": palette.menuInk,
+    "--sidebar-active": palette.active,
+    "--sidebar-active-ink": palette.activeInk,
+    "--sidebar-line": palette.line,
+  } as CSSProperties : undefined;
+  const schoolName = brand?.shortName || brand?.name || "Maktab";
   const module = employeePageModule[page],
     allowed = grants.some(
       (g) => g.module === module && expandedEmployeeGrant(g),
@@ -117,90 +138,70 @@ export function DelegatedWorkspace({
     }
   }
   return (
-    <div className="dashboard">
+    <div className={s.root} style={style}>
       <aside
-        className={"sidebar director-sidebar " + (open ? "open" : "")}
+        className={`${s.sidebar} ${open ? s.sidebarOpen : ""}`}
         id="delegated-sidebar"
       >
-        <button
-          className="sidebar-close"
-          onClick={() => setOpen(false)}
-          aria-label="Menyuni yopish"
-        >
-          <X />
-        </button>
-        <div className="school-brand">
-          {brand && <img src={brandLogo(brand, "square")} alt="" />}
+        <div className={s.brand}>
+          <span className={s.brandIcon}>
+            {brand?.hasSquare ? <img src={brandLogo(brand)} alt="" /> : monogram(schoolName)}
+          </span>
           <div>
-            <strong>{brand?.shortName || brand?.name || "Maktab"}</strong>
+            <strong>{schoolName}</strong>
             <small>{roleName}</small>
           </div>
         </div>
-        <nav>
-          <Link className="nav-item" href="/dashboard">
+        <nav className={s.nav} aria-label="Xodim menyusi">
+          <Link href="/dashboard" aria-current={page === "home" ? "page" : undefined} onClick={() => setOpen(false)}>
+            <Home aria-hidden="true" />
             Bosh sahifa
           </Link>
-          {canReview && (
-            <Link className="nav-item" href="/dashboard/rights-requests">
-              Huquq so‘rovlari
-            </Link>
-          )}
-          <span className="nav-label">BERILGAN HUQUQLAR</span>
-          {grants
-            .filter((g) => expandedEmployeeGrant(g) && employeeRoutes[g.module])
-            .map((g) => (
-              <Link
-                key={g.module}
-                prefetch={false}
-                href={"/dashboard/" + employeeRoutes[g.module]}
-                className={"nav-item " + (module === g.module ? "active" : "")}
-                aria-current={module === g.module ? "page" : undefined}
-              >
-                {moduleNames[g.module]}
-              </Link>
-            ))}
-          <Link className="nav-item" href="/dashboard/profile">
+          <EmployeeModuleNavigation grants={grants} canReview={canReview} activeModule={module} onNavigate={() => setOpen(false)} />
+          <Link href="/dashboard/profile" onClick={() => setOpen(false)}>
+            <ShieldCheck aria-hidden="true" />
             Profil va xavfsizlik
           </Link>
         </nav>
-        <div className="profile">
-          <span className="avatar">{name[0]}</span>
+        <footer className={s.profile}>
+          <span className={s.avatar}>{monogram(name)}</span>
           <div>
             <strong>{name}</strong>
             <small>{roleName}</small>
           </div>
-          <button onClick={logout} aria-label="Tizimdan chiqish">
-            <LogOut size={18} />
+          <button className={s.iconButton} onClick={logout} aria-label="Tizimdan chiqish">
+            <LogOut size={16} />
           </button>
-        </div>
+        </footer>
       </aside>
       {open && (
         <button
-          className="backdrop"
+          className={s.backdrop}
           aria-label="Menyuni yopish"
           onClick={() => setOpen(false)}
         />
       )}
-      <div className="workspace">
-        <header className="topbar">
+      <div className={s.workspace}>
+        <header className={s.topbar}>
           <button
-            className="menu-button"
+            className={`${s.iconButton} ${s.menu}`}
             aria-label="Menyuni ochish"
             aria-expanded={open}
+            aria-controls="delegated-sidebar"
             onClick={() => setOpen(!open)}
           >
             <Menu />
           </button>
-          <span>{brand?.name}</span>
+          <strong>{brand?.name || schoolName}</strong>
           <div>
             <InboxLink />
-            <span className="secure-label">
+            <span className={s.secure}>
               <ShieldCheck size={16} />
               Himoyalangan sessiya
             </span>
           </div>
         </header>
-        <main className="content reports-content">
+        <main className={s.content}>
           {error && (
             <p role="alert" className="alert error">
               {error}

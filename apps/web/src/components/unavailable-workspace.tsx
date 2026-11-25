@@ -18,7 +18,7 @@ export function UnavailableWorkspace({ name, role }: { name: string; role: strin
     <h1>{role === 'ACCOUNTANT' ? 'Buxgalter kabineti' : 'Shaxsiy kabinet'}</h1>
     <p>{name}, tizimga muvaffaqiyatli kirdingiz.</p>
     <p className="muted">Bu bo‘lim hozir tayyorlanmoqda. Ishga tushgach, vazifangizga mos imkoniyatlar shu yerda ochiladi.</p>
-    <EmployeeModuleLinks/>
+    <EmployeeModuleLinks inline/>
     {error && <p role="alert" className="error">{error}</p>}
     <Button disabled={busy} onClick={logout}><LogOut size={16}/>{busy ? 'Chiqilmoqda…' : 'Tizimdan chiqish'}</Button>
   </section></main>;
