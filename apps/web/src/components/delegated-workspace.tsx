@@ -13,7 +13,7 @@ import { ParentDirectory } from "./parent-directory";
 import { EmployeeStaffDirectory } from "./employee-staff-directory";
 import { JournalManager } from "./journal-manager";
 import { Attendance } from "./attendance-workspace";
-import { CommunityManager, InboxLink } from "./community-workspace";
+import { CommunityManager, InboxLink, type CommunityPage } from "./community-workspace";
 import { ReportsManager } from "./reports-manager";
 import { ReportSection } from "@/lib/reports";
 import { EmployeeModuleNavigation } from "./employee-module-links";
@@ -23,32 +23,50 @@ import {
   employeePageModule,
   expandedEmployeeGrant,
 } from "@/lib/employee-capabilities";
-export type { EmployeeCapability } from "@/lib/employee-capabilities";
-export { employeePageModule } from "@/lib/employee-capabilities";
-export function DelegatedWorkspace({
-  name,
-  roleName,
+export function EmployeeModulePage({
   role,
-  grants,
+  grant,
   page,
   financeView = "overview",
   examView = "list",
   reportSection = "overview",
   communityView = "",
-  children,
-  canReview = false,
 }: {
-  name: string;
-  roleName: string;
   role: string;
-  grants: EmployeeCapability[];
+  grant: EmployeeCapability;
   page: string;
   financeView?: FinanceView;
   examView?: ExamView;
   reportSection?: ReportSection;
   communityView?: string;
+}) {
+  if (grant.module === employeePageModule[page] && expandedEmployeeGrant(grant) && !grant.deniedActions?.includes("read")) {
+    switch (grant.module) {
+      case "finance": return <FinanceManager view={financeView} />;
+      case "exams": return <ExamManager view={examView} />;
+      case "students": return <StudentManager />;
+      case "parents": return <ParentDirectory />;
+      case "staff": return <EmployeeStaffDirectory permissions={grant} />;
+      case "grades": return <JournalManager />;
+      case "attendance": return <Attendance />;
+      case "reports": return <ReportsManager section={reportSection} />;
+      case "points":
+      case "bulletin": return <CommunityManager page={page as CommunityPage} role={role} view={communityView} />;
+    }
+  }
+  return (
+    <section className="card" role="alert">
+      Bu bo‘limga kirish ruxsati yo‘q.
+    </section>
+  );
+}
+
+export function DelegatedWorkspace({ name, roleName, grants, page, children }: {
+  name: string;
+  roleName: string;
+  grants: EmployeeCapability[];
+  page: string;
   children?: ReactNode;
-  canReview?: boolean;
 }) {
   const [brand, setBrand] = useState<SchoolBrand | null>(null),
     [open, setOpen] = useState(false),
@@ -86,49 +104,6 @@ export function DelegatedWorkspace({
     "--sidebar-line": palette.line,
   } as CSSProperties : undefined;
   const schoolName = brand?.shortName || brand?.name || "Maktab";
-  const module = employeePageModule[page],
-    allowed = grants.some(
-      (g) => g.module === module && expandedEmployeeGrant(g),
-    );
-  let content =
-    page === "home" ? (
-      <section className="card">
-        <h1>Shaxsiy kabinet</h1>
-        <p>
-          {name}, direktor bergan qo‘shimcha bo‘limlarni menyudan ochishingiz
-          mumkin.
-        </p>
-      </section>
-    ) : (
-      <section className="card" role="alert">
-        Bu bo‘limga kirish ruxsati yo‘q.
-      </section>
-    );
-  if (children) content = <>{children}</>;
-  else if (allowed) {
-    if (module === "finance") content = <FinanceManager view={financeView} />;
-    else if (module === "exams") content = <ExamManager view={examView} />;
-    else if (module === "students") content = <StudentManager />;
-    else if (module === "parents") content = <ParentDirectory />;
-    else if (module === "staff")
-      content = (
-        <EmployeeStaffDirectory
-          permissions={grants.find((g) => g.module === "staff")!}
-        />
-      );
-    else if (module === "grades") content = <JournalManager />;
-    else if (module === "attendance") content = <Attendance />;
-    else if (module === "reports")
-      content = <ReportsManager section={reportSection} />;
-    else if (module === "points" || module === "bulletin")
-      content = (
-        <CommunityManager
-          page={page as "points" | "messages" | "announcements" | "inbox"}
-          role={role}
-          view={communityView}
-        />
-      );
-  }
   async function logout() {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -157,7 +132,7 @@ export function DelegatedWorkspace({
             <Home aria-hidden="true" />
             Bosh sahifa
           </Link>
-          <EmployeeModuleNavigation grants={grants} canReview={canReview} activeModule={module} onNavigate={() => setOpen(false)} />
+          <EmployeeModuleNavigation grants={grants} activeModule={employeePageModule[page]} onNavigate={() => setOpen(false)} />
           <Link href="/dashboard/profile" onClick={() => setOpen(false)}>
             <ShieldCheck aria-hidden="true" />
             Profil va xavfsizlik
@@ -207,7 +182,12 @@ export function DelegatedWorkspace({
               {error}
             </p>
           )}
-          {content}
+          {children ?? (
+            <section className="card">
+              <h1>Shaxsiy kabinet</h1>
+              <p>{name}, direktor bergan qo‘shimcha bo‘limlarni menyudan ochishingiz mumkin.</p>
+            </section>
+          )}
         </main>
       </div>
     </div>

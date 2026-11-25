@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SchoolBrand, brandLogo, brandPalette, monogram } from "@/lib/branding";
-import { EmployeeCapability, expandedEmployeeGrant } from "@/lib/employee-capabilities";
+import { EmployeeCapability, employeePageModule, expandedEmployeeGrant } from "@/lib/employee-capabilities";
 import { DeputyMeta, DeputyHome } from "@/lib/deputy";
 import { s, useLoad, Loading, Notice } from "./deputy-ui";
 import { DeputyHomePage, DeputyApprovalsPage } from "./deputy-overview";
@@ -146,7 +146,9 @@ export function DeputyWorkspace({
       .map((x) => x[0])
       .join(""),
     can = (mod: string) => !!m.permissions[mod]?.read;
-  const staffGranted = employeeGrants.some((grant) => grant.module === "staff" && expandedEmployeeGrant(grant));
+  const grantedModules = new Set(employeeGrants.filter(expandedEmployeeGrant).map((grant) => grant.module));
+  const pageModule = employeePageModule[page];
+  const activeGrant = grantedModules.has(pageModule) ? pageModule : undefined;
   function link(
     href: string,
     label: string,
@@ -158,7 +160,7 @@ export function DeputyWorkspace({
       <Link
         key={href}
         href={href}
-        aria-current={active ? "page" : undefined}
+        aria-current={active && !activeGrant ? "page" : undefined}
         onClick={() => setOpen(false)}
       >
         <Icon />
@@ -262,7 +264,7 @@ export function DeputyWorkspace({
                     page === "schedule" && scheduleView === "substitutions",
                   )}
                 </div>
-                {link(
+                {!grantedModules.has("grades") && link(
                   "/dashboard/journal",
                   "Elektron jurnal",
                   BookOpen,
@@ -271,14 +273,14 @@ export function DeputyWorkspace({
                 )}
               </>
             )}
-            {can("attendance") &&
+            {can("attendance") && !grantedModules.has("attendance") &&
               link(
                 "/dashboard/attendance",
                 "Davomat",
                 ClipboardCheck,
                 page === "attendance",
               )}
-            {can("exams") &&
+            {can("exams") && !grantedModules.has("exams") &&
               link(
                 "/dashboard/exams",
                 "Imtihonlar",
@@ -288,7 +290,7 @@ export function DeputyWorkspace({
           </section>
           <section>
             <h2>O‘QUVCHILAR</h2>
-            {can("students") &&
+            {can("students") && !grantedModules.has("students") &&
               link(
                 "/dashboard/students",
                 "O‘quvchilar",
@@ -302,7 +304,7 @@ export function DeputyWorkspace({
                 School,
                 ["groups", "group-list", "classes"].includes(page),
               )}
-            {can("points") &&
+            {can("points") && !grantedModules.has("points") &&
               link(
                 "/dashboard/points/penalties",
                 "Jarima va rag‘bat ballari",
@@ -312,10 +314,10 @@ export function DeputyWorkspace({
           </section>
           <section>
             <h2>KADRLAR VA NAZORAT</h2>
-            {(can("grades") || staffGranted) &&
+            {can("grades") && !grantedModules.has("staff") &&
               link(
                 "/dashboard/staff",
-                staffGranted ? "Xodimlar" : "O‘qituvchilar",
+                "O‘qituvchilar",
                 Users,
                 page === "staff",
               )}
@@ -360,7 +362,7 @@ export function DeputyWorkspace({
                 <ChevronDown size={12} style={{ marginLeft: "auto" }} />
               </div>
               <div className={s.subnav}>
-                {link(
+                {!grantedModules.has("bulletin") && link(
                   "/dashboard/messages",
                   "Xabarlar",
                   MessageCircle,
@@ -392,8 +394,7 @@ export function DeputyWorkspace({
           </section>
           <EmployeeModuleNavigation
             grants={employeeGrants}
-            canReview
-            exclude={["students", "grades", "attendance", "points", "exams", "reports", "bulletin", "staff"]}
+            activeModule={activeGrant}
             onNavigate={() => setOpen(false)}
           />
         </nav>
