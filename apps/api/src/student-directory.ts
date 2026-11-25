@@ -1,3 +1,4 @@
+import {permissionDenied} from "./employee-permission-policy";
 import {employeeExportTable} from "./delegated-export";
 import {restoreMaskedPhone} from './masked-input';
 import {guardianByPhone} from './guardian-identity';
@@ -150,11 +151,12 @@ export class StudentDirectoryService {
   if(q.status&&!allowed.includes(q.status)||q.classId&&q.scope==='ALL')throw new SettingsError('Sinf va holat filtrlarini tekshiring.');
   const current:Prisma.ClassEnrollmentWhereInput={schoolId:sid,startDate:{lte:day},endDate:{gt:day},schoolClass:{active:true,academicYearId:year?.id??'00000000-0000-0000-0000-000000000000'}};
   const perClass=q.view==='CURRENT'&&!q.q&&!q.birthDate&&q.scope!=='ALL';
+  const allowGuardianSearch=!permissionDenied(r.permissions,"parents");
   const search=(q.q?.split(/\s+/).filter(Boolean)||[]).map(term=>{
    const local=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(term),iso=local?`${local[3]}-${local[2]}-${local[1]}`:term;
    const date=/^(19|20)\d{2}-\d{2}-\d{2}$/.test(iso)?dateOnly(iso):null;
    const validDate=date&&!Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===iso;
-   return {OR:[...['firstName','lastName','middleName','studentNo'].map(k=>({[k]:{contains:term,mode:'insensitive' as const}})),{guardians:{some:{validTo:null,guardian:{phone:{contains:term}}}}},...(validDate?[{birthDate:date}]:[])]} as Prisma.StudentWhereInput;
+   return {OR:[...['firstName','lastName','middleName','studentNo'].map(k=>({[k]:{contains:term,mode:'insensitive' as const}})),...(allowGuardianSearch?[{guardians:{some:{validTo:null,guardian:{phone:{contains:term}}}}}]:[]),...(validDate?[{birthDate:date}]:[])]} as Prisma.StudentWhereInput;
   });
   const enrollment=q.view==='CURRENT'?{some:{...current,...(q.classId||perClass?{classId:classId??'00000000-0000-0000-0000-000000000000'}:{})}}:q.classId?{some:{schoolId:sid,classId:q.classId}}:undefined;
   const where:Prisma.StudentWhereInput={schoolId:sid,status:q.status??{in:allowed},...(enrollment?{enrollments:enrollment}:{}),...(q.birthDate?{birthDate:dateOnly(q.birthDate)}:{}),...(search.length?{AND:search}:{})};

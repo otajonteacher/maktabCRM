@@ -717,8 +717,9 @@ export class BulletinPosts {
       },
     });
     if (!owner) throw new ForbiddenException();
-    const ownerRequest = { ...r, actor: owner } as AuthRequest;
-    const access = await bulletinAccess(tx, ownerRequest);
+    const ownerRequest = { ...r, actor: owner, permissions: undefined } as AuthRequest;
+    const access = await bulletinAccess(tx, ownerRequest, "create");
+    if (!access.send) throw new ForbiddenException();
     requireSender(access, p.category);
     return { r: ownerRequest, a: access };
   }

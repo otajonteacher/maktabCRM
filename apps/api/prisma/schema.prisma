@@ -2800,6 +2800,7 @@ model JournalCorrectionRequest {
 
 // Director-issued personal additions. Baseline role grants are independent.
 model SecurityEmployeeGrant {
+ deniedActions String[] @default([])
  id String @id @default(uuid()) @db.Uuid
  schoolId String
  staffId String @db.Uuid

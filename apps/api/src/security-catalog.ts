@@ -59,6 +59,7 @@ export type GrantShape = {
   fields: Record<string, string>;
   delegated?: boolean;
   delegatedActions?: SecurityAction[];
+  deniedActions?: SecurityAction[];
 };
 export function baseline(role: string): GrantShape[] {
   return Object.keys(securityModules).map((module) => {

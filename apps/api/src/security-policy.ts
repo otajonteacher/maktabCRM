@@ -1,14 +1,11 @@
+import { effectiveGrant, roleGrants } from "./employee-permission-policy";
 import { ForbiddenException, HttpException } from "@nestjs/common";
 import { Database } from "./database";
 import { Prisma } from "@prisma/client";
 import {
-  baseline,
   ceiling,
   defaultSecurityPolicy,
   securityRoles,
-  GrantShape,
-  securityActions,
-  grantScopes,
 } from "./security-catalog";
 type SecurityTx = Prisma.TransactionClient;
 export class SecurityError extends HttpException {
@@ -132,49 +129,10 @@ export async function securityAccess(
       : [];
   const person = ["PARENT","STUDENT","DIRECTOR"].includes(actual) ? null : await tx.staffProfile.findUnique({where:{userId:user.id},select:{id:true}});
   const personal = person ? await tx.securityEmployeeGrant.findMany({where:{schoolId:user.schoolId,staffId:person.id,revokedAt:null}}) : [];
-  const grants = baseline(actual).map((base) => {
-    const override = rows.find((r) => r.module === base.module);
-    if (!override)
-      return activeRole && !activeRole.system
-        ? {
-            ...base,
-            read: false,
-            create: false,
-            update: false,
-            archive: false,
-            approve: false,
-            export: false,
-            scope: "NONE",
-          }
-        : base;
-    const maximum = ceiling(actual).find((x) => x.module === base.module)!;
-    const fields =
-      typeof override.fields === "object" &&
-      override.fields &&
-      !Array.isArray(override.fields)
-        ? (override.fields as Record<string, string>)
-        : base.fields;
-    return {
-      ...base,
-      ...Object.fromEntries(
-        ["read", "create", "update", "archive", "approve", "export"].map(
-          (k) => [k, (maximum as any)[k] && (override as any)[k]],
-        ),
-      ),
-      scope: override.read ? (["PARENT","STUDENT"].includes(actual) ? maximum.scope : override.scope) : "NONE",
-      delegated: override.operationalDelegation && !["PARENT","STUDENT","DIRECTOR"].includes(actual),
-      fields: { ...base.fields, ...fields },
-    } as GrantShape;
-  });
-  for(const grant of grants)grant.delegatedActions=grant.delegated&&["ALL","FINANCE"].includes(grant.scope)?securityActions.filter(k=>grant[k]):[];
-  for (const extra of personal) {
-    const grant=grants.find(g=>g.module===extra.module), maximum=ceiling(actual).find(g=>g.module===extra.module);
-    if(!grant || !maximum || !extra.read || !grantScopes(extra.module).includes(extra.scope))continue;
-    for(const action of securityActions) (grant as any)[action] ||= (extra as any)[action] && (maximum as any)[action];
-    if(grant.scope!=="ALL")grant.scope=extra.scope==="ALL"?"ALL":grant.scope==="NONE"?extra.scope:grant.scope;
-    grant.delegated=true;
-    if(["ALL","FINANCE"].includes(extra.scope))grant.delegatedActions=[...new Set([...(grant.delegatedActions??[]),...securityActions.filter(k=>(extra as any)[k]&&(maximum as any)[k])])];
-  }
+  const maximum = ceiling(actual);
+  const grants = roleGrants(actual, activeRole, rows).map((base, index) =>
+    effectiveGrant(base, maximum[index], personal.find((row) => row.module === base.module)),
+  );
   return {
     key: actual,
     roleId: activeRole?.id ?? null,

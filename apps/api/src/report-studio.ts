@@ -1,3 +1,5 @@
+import {GrantShape} from "./security-catalog";
+import {permissionDenied} from "./employee-permission-policy";
 import {employeeGrant} from "./delegated-access";
 import {securityAccess} from './security-policy';
 import {
@@ -111,7 +113,25 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
       ...(reason ? { reason } : {}),
     });
   }
-  async access(
+  async access(tx: StudioTx, r: AuthRequest, q: StudioQuery): Promise<StudioAccess> {
+    const access = await this.domainAccess(tx,r,q);
+    return this.applyEmployeeRestrictions(access,r.permissions);
+  }
+
+  private applyEmployeeRestrictions(access: StudioAccess, grants?: GrantShape[]) {
+    const denied = (module:string) => permissionDenied(grants,module);
+    for (const section of Object.keys(access.tabs) as StudioSection[]) {
+      if (denied(section==="lessons"?"grades":section)) delete access.tabs[section];
+    }
+    if (denied("parents") && access.tabs.students) access.tabs.students = access.tabs.students.filter(tab=>tab!=="parents");
+    if (denied("exams") && access.tabs.grades) access.tabs.grades = access.tabs.grades.filter(tab=>tab!=="exams");
+    if (denied("finance")) {
+      access.finance = false;
+      access.financeExport = false;
+    }
+    return access;
+  }
+  private async domainAccess(
     tx: StudioTx,
     r: AuthRequest,
     q: StudioQuery,
@@ -308,6 +328,7 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
       a = await this.access(tx, r, q);
     await tx.$queryRaw`SELECT set_config('app.security_actor',${authorizationContext.actor.id},true),set_config('app.security_school',${authorizationContext.actor.schoolId},true),set_config('app.security_session',${authorizationContext.sessionId??''},true)`;
     const security=await securityAccess(tx,r.actor),reportGrant=security.grants.find(g=>g.module==='reports'),financeGrant=security.grants.find(g=>g.module==='finance');
+    this.applyEmployeeRestrictions(a,security.grants);
     a.academic=a.academic&&!!reportGrant?.read;a.academicExport=a.academicExport&&!!reportGrant?.export;a.finance=a.finance&&!!financeGrant?.read;a.financeExport=a.financeExport&&!!financeGrant?.export&&!!reportGrant?.export;
     if(!a.finance)delete a.tabs.finance;if(!a.academic)for(const key of Object.keys(a.tabs))if(key!=='finance')delete (a.tabs as any)[key];
     const section =
@@ -321,6 +342,12 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
       throw new ReportError("Tab tanlangan sahifaga tegishli emas.", 400);
     q.tab = q.tab ?? a.tabs[section]![0];
     if (!a.tabs[section]!.includes(q.tab)) throw new ForbiddenException();
+    const source = section==="lessons" ? "grades" : section;
+    const linked = q.tab==="parents" ? "parents" : q.tab==="exams" ? "exams" : null;
+    if (permissionDenied(security.grants,source,"export") || linked && permissionDenied(security.grants,linked,"export")) {
+      if (section==="finance") a.financeExport = false;
+      else a.academicExport = false;
+    }
     if (q.grade) {
       const classes = await tx.schoolClass.findMany({
         where: {

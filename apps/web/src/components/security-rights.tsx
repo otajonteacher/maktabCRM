@@ -321,7 +321,13 @@ export function ChangeDialog({
         <Panel title="Taklif tafsiloti">
           <p>{d.proposal.summary}</p>
           {d.proposal.recipients&&<ul>{d.proposal.recipients.map((x:Row,i:number)=><li key={i}>{x.name} · {x.roleName}</li>)}</ul>}
-          {d.proposal.grants && (
+          {d.proposal.mode==="PATCH" ? (
+            <ul>{(d.proposal.grants as Row[]).map(change=><li key={change.module}>
+              {moduleNames[change.module]} · {change.reset ? "Rol standartiga qaytarish" :
+                [...actions.flatMap(([key,label])=>change[key]===undefined?[]:[label+" "+(change[key]?"yoqiladi":"o‘chiriladi")]),
+                  ...(change.scope?[scopes[change.scope]]:[])].join(", ")}
+            </li>)}</ul>
+          ) : d.proposal.grants && (
             <Table
               items={d.proposal.grants}
               columns={[
@@ -507,7 +513,7 @@ export function SecurityRights({
     <>
       <Tabs items={tabs} value={tab} onChange={setTab} />
       {tab==='permissions'&&data?.access.director&&<Tabs items={[["roles","Rol standarti"],["people","Xodimlarga qo‘shimcha huquq"]]} value={audience} onChange={setAudience}/>}
-      {tab==='permissions'&&audience==='people'&&data?.access.director?<SecurityEmployeeGrants roles={roles} revision={revision} onChanged={onChanged}/>:load.error ? (
+      {tab==='permissions'&&audience==='people'&&data?.access.director?<SecurityEmployeeGrants roles={roles} revision={revision}/>:load.error ? (
         <LoadError error={load.error} reload={load.reload} />
       ) : !data ? (
         <Empty>Rollar va vakolatlar yuklanmoqda…</Empty>

@@ -1,5 +1,7 @@
 "use client";
+
 import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import {
   Row,
   moduleNames,
@@ -9,8 +11,6 @@ import {
 } from "@/lib/security-studio";
 import {
   Panel,
-  Table,
-  Tag,
   ReasonDialog,
   Empty,
   LoadError,
@@ -18,91 +18,163 @@ import {
   useSecurity,
 } from "./security-ui";
 import s from "./security.module.css";
+
 const actions = [
+  ["read", "Ko‘rish"],
   ["create", "Yaratish"],
   ["update", "Tahrirlash"],
   ["archive", "O‘chirish"],
   ["approve", "Tasdiqlash"],
   ["export", "Eksport"],
-];
-const modules = [
-  "students",
-  "parents",
-  "grades",
-  "attendance",
-  "points",
-  "exams",
-  "finance",
-  "staff",
-  "reports",
-  "bulletin",
-];
+] as const;
+type Action = (typeof actions)[number][0];
+type Change = Partial<Record<Action, boolean>> & {
+  module: string;
+  scope?: string;
+  reset?: true;
+};
+type MatrixRow = {
+  module: string;
+  actions: Record<Action, boolean | null>;
+  allowed: Record<Action, boolean>;
+  scope: string | null;
+  canReset: boolean;
+};
+type Matrix = {
+  name: string | null;
+  count: number;
+  snapshot: string;
+  rows: MatrixRow[];
+};
+type Preview = {
+  id: string;
+  version: number;
+  count: number;
+  sample: { id: string; name: string }[];
+};
+
+function describe(change: Change) {
+  if (change.reset) return "Rol standartiga qaytarish";
+  return [
+    ...actions.flatMap(([action, label]) =>
+      change[action] === undefined
+        ? []
+        : [label + " · " + (change[action] ? "yoqish" : "o‘chirish")],
+    ),
+    ...(change.scope ? ["Qamrov · " + scopes[change.scope]] : []),
+  ].join(", ");
+}
+
 export function SecurityEmployeeGrants({
   roles,
   revision,
-  onChanged,
 }: {
   roles: Row[];
   revision: number;
-  onChanged: () => void;
 }) {
-  const [roleId, setRoleId] = useState(""),
-    [search, setSearch] = useState(""),
-    [q, setQ] = useState(""),
-    [page, setPage] = useState(1),
-    [selected, setSelected] = useState<string[]>([]),
-    [all, setAll] = useState(false),
-    [module, setModule] = useState("finance"),
-    [scope, setScope] = useState("ALL"),
-    [chosen, setChosen] = useState<string[]>([]),
-    [mode, setMode] = useState("ADD"),
-    [preview, setPreview] = useState<Row | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
-  const params = new URLSearchParams({
-      page: String(page),
-      ...(roleId ? { roleId } : {}),
-      ...(q ? { q } : {}),
-    }),
-    load = useSecurity("/delegations/recipients?" + params, revision),
-    d = load.data,
-    maximum = roles
-      .find((r) => r.key === "TEACHER")
-      ?.ceiling?.find((g: Row) => g.module === module),
-    count = all ? (d?.total ?? 0) : selected.length;
+  const [roleId, setRoleId] = useState("");
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [all, setAll] = useState(false);
+  const [draft, setDraft] = useState<Change[]>([]);
+  const [matrix, setMatrix] = useState<Matrix | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const filter = {
+    ...(roleId ? { roleId } : {}),
+    ...(query ? { q: query } : {}),
+  };
+  const list = useSecurity(
+    "/delegations/recipients?" +
+      new URLSearchParams({ ...filter, page: String(page) }),
+    revision + refresh,
+  );
+  const selection = JSON.stringify({
+    ...filter,
+    all,
+    staffIds: all ? [] : selected,
+  });
+  const count = all ? (list.data?.total ?? 0) : selected.length;
+
   useEffect(() => {
-    setSelected([]);
-    setAll(false);
-    setPage(1);
-  }, [roleId, q]);
-  function grant(m = module, which = chosen, coverage = scope) {
-    return {
-      module: m,
-      read: true,
-      create: which.includes("create"),
-      update: which.includes("update"),
-      archive: which.includes("archive"),
-      approve: which.includes("approve"),
-      export: which.includes("export"),
-      scope: coverage,
-    };
+    setMatrix(null);
+    setDraft([]);
+    setLoadError("");
+    const body = JSON.parse(selection);
+    if (!body.all && !body.staffIds.length) return;
+    const controller = new AbortController();
+    api<Matrix>("/security-studio/delegations/matrix", {
+      method: "POST",
+      body: selection,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (!controller.signal.aborted) setMatrix(result);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setLoadError(errorText(e));
+      });
+    return () => controller.abort();
+  }, [selection, refresh, revision]);
+
+  function changeSelection(apply: () => void) {
+    if (
+      draft.length &&
+      !window.confirm("Saqlanmagan o‘zgarishlar bor. Tanlovni almashtirasizmi?")
+    )
+      return;
+    setMatrix(null);
+    setDraft([]);
+    setError("");
+    setNotice("");
+    apply();
   }
-  async function prepare(single?: Row, extra?: Row) {
-    if (busy) return;
+
+  function edit(module: string, change: Omit<Change, "module">) {
+    setDraft((rows) => {
+      const old = rows.find((row) => row.module === module);
+      const patch = {
+        ...(old?.reset || change.reset ? {} : old),
+        ...change,
+        module,
+      };
+      const saved = matrix?.rows.find((row) => row.module === module);
+      if (!patch.reset && saved) {
+        for (const [action] of actions) {
+          if (
+            patch[action] === saved.actions[action] ||
+            (action !== "read" &&
+              patch.read === false &&
+              patch[action] === true)
+          )
+            delete patch[action];
+        }
+        if (patch.scope === saved.scope || patch.scope === undefined)
+          delete patch.scope;
+      }
+      const other = rows.filter((row) => row.module !== module);
+      return Object.keys(patch).length > 1 ? [...other, patch] : other;
+    });
+  }
+
+  async function save() {
+    if (!matrix || !draft.length || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       setPreview(
-        await post("/delegations/preview", {
+        await post<Preview>("/delegations/matrix/preview", {
+          ...JSON.parse(selection),
           requestKey: crypto.randomUUID(),
-          mode: extra ? "REVOKE" : mode,
-          all: single ? false : all,
-          ...(!single && roleId ? { roleId } : {}),
-          ...(!single && q ? { q } : {}),
-          staffIds: single ? [single.id] : all ? [] : selected,
-          grants: [extra ? grant(extra.module, [], extra.scope) : grant()],
+          snapshot: matrix.snapshot,
+          changes: draft,
         }),
       );
     } catch (e) {
@@ -111,239 +183,314 @@ export function SecurityEmployeeGrants({
       setBusy(false);
     }
   }
+
   return (
     <div className={s.employeeGrants}>
       <p className={s.note}>
-        Rolning standart huquqlari saqlanadi. Bu yerdagi ruxsatlar aynan
-        tanlangan xodimlarga qo‘shiladi. Hisobi yo‘q xodimga berilgan qo‘shimcha
-        ruxsat hisob ochilganda ishlaydi. Keyin ishga kiradigan xodimlar
-        standart rol huquqlari bilan boshlaydi.
+        Yangi xodim rolning standart huquqlari bilan boshlaydi. Bu yerdagi
+        o‘zgarishlar tanlangan xodimlarga qo‘llanadi.
       </p>
       {notice && (
-        <p role="status" className={s.success}>
+        <p className={s.success} role="status">
           {notice}
         </p>
       )}
       {error && (
-        <p role="alert" className={s.error}>
+        <p className={s.error} role="alert">
           {error}
         </p>
       )}
-      <Panel title="Xodimlarni tanlash">
-        <form
-          className={s.filters}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQ(search.trim());
-          }}
+      <div className={s.employeeMatrixLayout}>
+        <Panel
+          title={
+            matrix?.name
+              ? "Ruxsatlar matritsasi · " + matrix.name
+              : "Ruxsatlar matritsasi"
+          }
+          action={
+            <button
+              className={s.primary}
+              disabled={!matrix || !draft.length || busy}
+              onClick={save}
+            >
+              Saqlash
+            </button>
+          }
         >
-          <select
-            aria-label="Xodim roli"
-            value={roleId}
-            onChange={(e) => setRoleId(e.target.value)}
-          >
-            <option value="">Barcha xodim rollari</option>
-            {roles
-              .filter((r) => r.base !== "DIRECTOR")
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-          </select>
-          <input
-            aria-label="Xodimni qidirish"
-            placeholder="Ism yoki xodim kodi…"
-            value={search}
-            maxLength={100}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button>Qidirish</button>
-        </form>
-        <label className={s.note}>
-          <input
-            type="checkbox"
-            checked={all}
-            onChange={(e) => {
-              setAll(e.target.checked);
-              setSelected([]);
-            }}
-          />{" "}
-          Filtrdagi barchasi — {d?.total ?? 0} xodim
-        </label>
-        {load.error ? (
-          <LoadError error={load.error} reload={load.reload} />
-        ) : !d ? (
-          <Empty>Xodimlar yuklanmoqda…</Empty>
-        ) : (
-          <>
-            <Table
-              items={d.items}
-              columns={[
-                {
-                  title: "Tanlash",
-                  render: (r) => (
-                    <input
-                      type="checkbox"
-                      aria-label={r.name + "ni tanlash"}
-                      checked={all || selected.includes(r.id)}
-                      disabled={all}
-                      onChange={(e) =>
-                        setSelected((v) =>
-                          e.target.checked
-                            ? [...v, r.id]
-                            : v.filter((id) => id !== r.id),
-                        )
-                      }
-                    />
-                  ),
-                },
-                {
-                  title: "Xodim",
-                  render: (r) => (
-                    <>
-                      <strong>{r.name}</strong>
-                      <small>
-                        {r.code} ·{" "}
-                        {r.hasAccount
-                          ? "Hisobi bor"
-                          : "Hisob ochilganda ishlaydi"}
-                      </small>
-                    </>
-                  ),
-                },
-                { title: "Rol", render: (r) => r.roleName },
-                {
-                  title: "Shaxsiy qo‘shimcha huquqlar",
-                  render: (r) =>
-                    r.extras.length ? (
-                      <div>
-                        {r.extras.map((g: Row) => (
-                          <div key={g.module}>
-                            <Tag tone="green">
-                              {moduleNames[g.module]} · {scopes[g.scope]}
-                            </Tag>{" "}
-                            <button
-                              className={s.smallButton}
-                              disabled={busy}
-                              onClick={() => prepare(r, g)}
-                              aria-label={
-                                r.name +
-                                " · " +
-                                moduleNames[g.module] +
-                                " qo‘shimcha huquqini bekor qilish"
+          {!count ? (
+            <Empty>O‘ngdagi ro‘yxatdan xodimlarni tanlang.</Empty>
+          ) : loadError ? (
+            <LoadError
+              error={loadError}
+              reload={() => setRefresh((value) => value + 1)}
+            />
+          ) : !matrix ? (
+            <Empty>Ruxsatlar yuklanmoqda…</Empty>
+          ) : (
+            <>
+              {matrix.count > 1 && (
+                <p className={s.muted}>
+                  {matrix.count} xodim tanlangan. «Aralash» holat xodimlarning
+                  huquqlari farq qilishini bildiradi.
+                </p>
+              )}
+              <div className={s.tableWrap}>
+                <table className={s.matrix}>
+                  <thead>
+                    <tr>
+                      <th>Modul</th>
+                      {actions.map(([action, label]) => (
+                        <th key={action}>{label}</th>
+                      ))}
+                      <th>Qamrov</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrix.rows.map((row) => {
+                      const patch = draft.find(
+                        (change) => change.module === row.module,
+                      );
+                      const read =
+                        patch?.read ?? (patch?.scope ? true : row.actions.read);
+                      return (
+                        <tr
+                          key={row.module}
+                          className={patch?.reset ? s.resetRow : undefined}
+                        >
+                          <td>
+                            {moduleNames[row.module]}
+                            {row.canReset && (
+                              <div className={s.employeeReset}>
+                                <button
+                                  disabled={busy}
+                                  onClick={() => {
+                                    if (patch?.reset)
+                                      setDraft((rows) =>
+                                        rows.filter(
+                                          (change) =>
+                                            change.module !== row.module,
+                                        ),
+                                      );
+                                    else edit(row.module, { reset: true });
+                                  }}
+                                >
+                                  {patch?.reset
+                                    ? "Qaytarishni bekor qilish"
+                                    : "Rol standartiga qaytarish"}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                          {actions.map(([action, label]) => {
+                            const value =
+                              action === "read"
+                                ? read
+                                : read === false
+                                  ? false
+                                  : (patch?.[action] ?? row.actions[action]);
+                            return (
+                              <td
+                                key={action}
+                                className={
+                                  value === true
+                                    ? s.allowed
+                                    : value === null
+                                      ? s.mixedCell
+                                      : undefined
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-label={
+                                    moduleNames[row.module] + " · " + label
+                                  }
+                                  aria-checked={
+                                    value === null ? "mixed" : value
+                                  }
+                                  disabled={
+                                    busy ||
+                                    !!patch?.reset ||
+                                    !row.allowed[action] ||
+                                    (action !== "read" && read !== true)
+                                  }
+                                  onClick={() =>
+                                    edit(
+                                      row.module,
+                                      action === "read" && value === true
+                                        ? { read: false, scope: undefined }
+                                        : { [action]: value !== true },
+                                    )
+                                  }
+                                >
+                                  {value === null
+                                    ? "Aralash"
+                                    : value
+                                      ? "✓"
+                                      : "—"}
+                                </button>
+                              </td>
+                            );
+                          })}
+                          <td>
+                            <select
+                              aria-label={moduleNames[row.module] + " qamrovi"}
+                              disabled={
+                                busy || !!patch?.reset || read === false
+                              }
+                              value={
+                                patch?.scope ??
+                                (read === false ? "NONE" : (row.scope ?? ""))
+                              }
+                              onChange={(e) =>
+                                edit(row.module, { scope: e.target.value })
                               }
                             >
-                              Bekor qilish
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className={s.muted}>Faqat rol huquqlari</span>
-                    ),
-                },
-              ]}
-            />
-            <Pager data={d} onPage={setPage} />
-          </>
-        )}
-      </Panel>
-      <Panel title={"Qo‘shimcha huquqlar · " + count + " xodim"}>
-        <div className={s.two}>
-          <label>
-            Amal
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="ADD">Qo‘shimcha huquq berish</option>
-              <option value="REVOKE">
-                Shu modulning shaxsiy qo‘shimcha huquqlarini bekor qilish
-              </option>
-            </select>
-          </label>
-          <label>
-            Modul
+                              {!row.scope && (
+                                <option value="" disabled>
+                                  Aralash
+                                </option>
+                              )}
+                              {row.scope &&
+                                !["ALL", "FINANCE"].includes(row.scope) && (
+                                  <option value={row.scope} disabled>
+                                    {scopes[row.scope]}
+                                  </option>
+                                )}
+                              {read === false && row.scope !== "NONE" && (
+                                <option value="NONE" disabled>
+                                  —
+                                </option>
+                              )}
+                              <option value="ALL">Hamma</option>
+                              {row.module === "finance" && (
+                                <option value="FINANCE">
+                                  Moliya doirasida
+                                </option>
+                              )}
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className={s.muted}>
+                O‘zgargan kataklar saqlanadi. Moliya yoki eksport huquqi oshsa,
+                mustaqil ikkinchi tasdiq kerak.
+              </p>
+            </>
+          )}
+        </Panel>
+        <Panel title="Xodimlarni tanlash">
+          <form
+            className={s.filters}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (query !== search.trim())
+                changeSelection(() => {
+                  setQuery(search.trim());
+                  setPage(1);
+                  setSelected([]);
+                  setAll(false);
+                });
+            }}
+          >
             <select
-              value={module}
+              aria-label="Xodim roli"
+              value={roleId}
+              disabled={busy}
               onChange={(e) => {
-                setModule(e.target.value);
-                setChosen([]);
-                setScope("ALL");
+                const value = e.target.value;
+                changeSelection(() => {
+                  setRoleId(value);
+                  setPage(1);
+                  setSelected([]);
+                  setAll(false);
+                });
               }}
             >
-              {modules.map((m) => (
-                <option key={m} value={m}>
-                  {moduleNames[m]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className={s.two}>
-          <label>
-            Qamrov
-            <select value={scope} onChange={(e) => setScope(e.target.value)}>
-              {(module === "finance" ? ["ALL", "FINANCE"] : ["ALL"]).map(
-                (v) => (
-                  <option key={v} value={v}>
-                    {scopes[v]}
+              <option value="">Barcha xodim rollari</option>
+              {roles
+                .filter((role) => role.base !== "DIRECTOR")
+                .map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
                   </option>
-                ),
-              )}
+                ))}
             </select>
+            <input
+              disabled={busy}
+              aria-label="Xodimni qidirish"
+              maxLength={100}
+              placeholder="Ism yoki xodim kodi…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <button disabled={busy}>Qidirish</button>
+          </form>
+          <label className={s.note}>
+            <input
+              type="checkbox"
+              checked={all}
+              disabled={busy || !list.data?.total}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                changeSelection(() => {
+                  setAll(checked);
+                  setSelected([]);
+                });
+              }}
+            />
+            Filtrdagi barchasi · {list.data?.total ?? 0} xodim
           </label>
-          <p className={s.note}>
-            Ko‘rish huquqi qo‘shiladi. Boshqa amallarni alohida belgilang.
-            Maxfiy maydonlarning amaldagi sozlamalari saqlanadi.
-          </p>
-        </div>
-        {mode === "ADD" && (
-          <div className={s.filters}>
-            {actions.map(([key, title]) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(key)}
-                  disabled={!maximum?.[key]}
-                  onChange={(e) =>
-                    setChosen((v) =>
-                      e.target.checked
-                        ? [...v, key]
-                        : v.filter((k) => k !== key),
-                    )
-                  }
-                />{" "}
-                {title}
-              </label>
-            ))}
-          </div>
-        )}
-        <p className={s.note}>
-          {mode === "REVOKE"
-            ? "Faqat shaxsiy qo‘shimchalar bekor qilinadi. Rolning standart huquqlari saqlanadi."
-            : "Moliya yoki eksport huquqi mavjud ikkinchi shaxs tasdig‘idan keyin kuchga kiradi."}
-        </p>
-        <button
-          className={s.primary}
-          disabled={busy || !count}
-          onClick={() => prepare()}
-        >
-          {busy ? "Tekshirilmoqda…" : count + " xodim uchun oldindan ko‘rish"}
-        </button>
-      </Panel>
+          {list.error ? (
+            <LoadError error={list.error} reload={list.reload} />
+          ) : !list.data ? (
+            <Empty>Xodimlar yuklanmoqda…</Empty>
+          ) : (
+            <>
+              <div className={s.employeeList}>
+                {list.data.items.map((person) => (
+                  <label key={person.id} className={s.employeeListRow}>
+                    <input
+                      type="checkbox"
+                      checked={all || selected.includes(person.id)}
+                      disabled={all || busy}
+                      aria-label={person.name + "ni tanlash"}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        changeSelection(() =>
+                          setSelected((ids) =>
+                            checked
+                              ? [...ids, person.id]
+                              : ids.filter((id) => id !== person.id),
+                          ),
+                        );
+                      }}
+                    />
+                    <span>
+                      <strong>{person.name}</strong>
+                      <small>
+                        {person.code} ·{" "}
+                        {person.hasAccount ? "Hisobi bor" : "Hisobi yo‘q"}
+                      </small>
+                      <small>{person.position || person.roleName}</small>
+                    </span>
+                  </label>
+                ))}
+                {!list.data.items.length && <Empty>Xodim topilmadi.</Empty>}
+              </div>
+              <Pager data={list.data} onPage={setPage} />
+            </>
+          )}
+        </Panel>
+      </div>
       {preview && (
         <ReasonDialog
-          title={
-            preview.mode === "ADD"
-              ? "Qo‘shimcha huquq berish"
-              : "Qo‘shimcha huquqni bekor qilish"
-          }
-          description={
-            preview.count +
-            " xodim · " +
-            moduleNames[preview.grants[0].module] +
-            " · " +
-            scopes[preview.grants[0].scope]
-          }
+          title="Xodim ruxsatlarini saqlash"
+          description={preview.count + " xodim"}
           label="Tasdiqlash"
           onClose={() => setPreview(null)}
           onSave={async (reason) => {
@@ -351,42 +498,31 @@ export function SecurityEmployeeGrants({
               "/delegations/" + preview.id + "/confirm",
               { version: preview.version, reason },
             );
+            setPreview(null);
             setNotice(
               result.status === "PENDING"
                 ? "So‘rov saqlandi. Ikkinchi shaxs tasdig‘i kutilmoqda."
-                : "Huquqlar saqlandi. Xodim qayta kirganda yangi ruxsatlar ishlaydi.",
+                : "Ruxsatlar saqlandi. Xodim qayta kirganda yangi ruxsatlar ishlaydi.",
             );
-            setPreview(null);
-            setSelected([]);
-            setAll(false);
-            load.reload();
+            setRefresh((value) => value + 1);
           }}
         >
-          <p className={s.warning}>
-            Aynan quyidagi tanlovga qo‘llanadi: {preview.count} xodim. Xodim
-            yoki ruxsatlar o‘zgarsa, qayta tekshirish talab qilinadi.
-          </p>
-          <p>
-            {preview.grants
-              .map(
-                (g: Row) =>
-                  moduleNames[g.module] +
-                  ": Ko‘rish" +
-                  actions
-                    .filter(([k]) => g[k])
-                    .map(([, title]) => " · " + title)
-                    .join(""),
-              )
-              .join("; ")}
-          </p>
           <ul>
-            {preview.sample.map((r: Row) => (
-              <li key={r.id}>
-                {r.name} · {r.roleName}
+            {draft.map((change) => (
+              <li key={change.module}>
+                <strong>{moduleNames[change.module]}</strong> ·{" "}
+                {describe(change)}
               </li>
             ))}
           </ul>
-          {preview.count > 10 && <p>Yana {preview.count - 10} xodim</p>}
+          <ul>
+            {preview.sample.map((person) => (
+              <li key={person.id}>{person.name}</li>
+            ))}
+          </ul>
+          {preview.count > preview.sample.length && (
+            <p>Yana {preview.count - preview.sample.length} xodim</p>
+          )}
         </ReasonDialog>
       )}
     </div>
