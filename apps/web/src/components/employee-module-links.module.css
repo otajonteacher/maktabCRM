@@ -1,0 +1,67 @@
+.group {
+  min-width: 0;
+  margin: 12px 0;
+}
+
+.group > h2,
+.inline > h2 {
+  margin: 8px 10px 5px;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.group > a.link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.group > a.link svg {
+  flex-shrink: 0;
+}
+
+.group > a.link:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.group > a.link[aria-current="page"] {
+  background: var(--sidebar-active, var(--teacher-brand, #ffa500));
+  color: var(--sidebar-active-ink, var(--teacher-active-ink, #14213d));
+}
+
+.group > a.link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.inline > h2 {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.inline > a {
+  min-height: 32px;
+  padding: 6px 9px;
+  font-size: 11px;
+}

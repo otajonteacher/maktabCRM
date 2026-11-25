@@ -1,6 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Award, BookOpen, CalendarCheck, ChartNoAxesCombined, ClipboardCheck,
+  GraduationCap, MessageCircle, ShieldCheck, Users, Wallet,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { moduleNames } from "@/lib/security-studio";
 import {
@@ -8,13 +13,22 @@ import {
   employeeRoutes,
   expandedEmployeeGrant,
 } from "@/lib/employee-capabilities";
-export function EmployeeModuleLinks({
-  className = "nav-item",
-  exclude = [],
-}: {
-  className?: string;
+import s from "./employee-module-links.module.css";
+
+const moduleIcons: Record<string, typeof ShieldCheck> = {
+  students: GraduationCap, parents: Users, grades: BookOpen,
+  attendance: CalendarCheck, points: Award, exams: ClipboardCheck,
+  finance: Wallet, staff: Users, reports: ChartNoAxesCombined,
+  bulletin: MessageCircle,
+};
+
+type NavigationOptions = {
   exclude?: string[];
-}) {
+  inline?: boolean;
+  onNavigate?: () => void;
+};
+
+export function EmployeeModuleLinks(options: NavigationOptions) {
   const [grants, setGrants] = useState<EmployeeCapability[]>([]),
     [review, setReview] = useState(false);
   useEffect(() => {
@@ -32,35 +46,57 @@ export function EmployeeModuleLinks({
       .catch(() => {});
     return () => c.abort();
   }, []);
+  return <EmployeeModuleNavigation grants={grants} canReview={review} {...options} />;
+}
+
+export function EmployeeModuleNavigation({
+  grants, canReview, exclude = [], inline, onNavigate, activeModule,
+}: NavigationOptions & {
+  grants: EmployeeCapability[];
+  canReview: boolean;
+  activeModule?: string;
+}) {
+  const path = usePathname(), group = useRef<HTMLElement>(null);
   const visible = grants.filter(
     (g) =>
       expandedEmployeeGrant(g) &&
       employeeRoutes[g.module] &&
       !exclude.includes(g.module),
   );
-  if (!visible.length && !review) return null;
+  useEffect(() => {
+    if (inline || !group.current?.closest("nav")) return;
+    group.current.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [path, activeModule, canReview, inline, visible.length]);
+  if (!visible.length && !canReview) return null;
+  const reviewPath = "/dashboard/rights-requests";
+  const linkClass = inline ? "button secondary" : s.link;
   return (
-    <div>
-      <span className="nav-label">QO‘SHIMCHA HUQUQLAR</span>
-      {review && (
+    <section ref={group} className={inline ? s.inline : s.group}>
+      <h2>Qo‘shimcha huquqlar</h2>
+      {canReview && (
         <Link
-          className={className}
+          className={linkClass}
           prefetch={false}
-          href="/dashboard/rights-requests"
+          href={reviewPath}
+          aria-current={path === reviewPath ? "page" : undefined}
+          onClick={onNavigate}
         >
+          <ShieldCheck aria-hidden="true" size={14} />
           Huquq so‘rovlari
         </Link>
       )}
-      {visible.map((g) => (
-        <Link
-          key={g.module}
-          className={className}
-          prefetch={false}
-          href={"/dashboard/" + employeeRoutes[g.module]}
-        >
-          {moduleNames[g.module]}
-        </Link>
-      ))}
-    </div>
+      {visible.map((g) => {
+        const href = "/dashboard/" + employeeRoutes[g.module];
+        const Icon = moduleIcons[g.module] ?? ShieldCheck;
+        const current = activeModule === g.module || path === href || path?.startsWith(href + "/");
+        return (
+          <Link key={g.module} className={linkClass} prefetch={false} href={href}
+            aria-current={current ? "page" : undefined} onClick={onNavigate}>
+            <Icon aria-hidden="true" size={14} />
+            {moduleNames[g.module]}
+          </Link>
+        );
+      })}
+    </section>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { EmployeeCapability } from "@/lib/employee-capabilities";
 import { DelegatedWorkspace } from "./delegated-workspace";
+import { DeputyWorkspace } from "./deputy-workspace";
 import { ChangeDialog } from "./security-rights";
 import {
   useSecurity,
@@ -83,16 +84,18 @@ function ReviewList({ actorId }: { actorId: string }) {
     </div>
   );
 }
+type Reviewer = { id: string; name: string; role: string; staffType?: string | null };
+
 export function EmployeeRightsReview() {
   const [data, setData] = useState<{
-      me: { id: string; name: string; role: string };
+      me: Reviewer;
       access: { key: string; name: string; grants: EmployeeCapability[] };
     } | null>(null),
     [error, setError] = useState("");
   useEffect(() => {
     const c = new AbortController();
     Promise.all([
-      api<{ id: string; name: string; role: string }>("/auth/me", {
+      api<Reviewer>("/auth/me", {
         signal: c.signal,
       }),
       api<{
@@ -105,9 +108,10 @@ export function EmployeeRightsReview() {
           setError("Bu bo‘limga kirish ruxsati yo‘q.");
         else setData({ me, access });
       })
-      .catch(() =>
-        setError("Ma’lumot ochilmadi. Qayta kiring yoki ulanishni tekshiring."),
-      );
+      .catch(() => {
+        if (!c.signal.aborted)
+          setError("Ma’lumot ochilmadi. Qayta kiring yoki ulanishni tekshiring.");
+      });
     return () => c.abort();
   }, []);
   if (!data)
@@ -115,6 +119,13 @@ export function EmployeeRightsReview() {
       <main className="loading" role={error ? "alert" : "status"}>
         {error || "Ruxsatlar tekshirilmoqda…"}
       </main>
+    );
+  const requests = <ReviewList actorId={data.me.id} />;
+  if (data.me.role === "ASSISTANT" && data.me.staffType === "OIBDO")
+    return (
+      <DeputyWorkspace name={data.me.name} page="rights-requests">
+        {requests}
+      </DeputyWorkspace>
     );
   return (
     <DelegatedWorkspace
@@ -125,7 +136,7 @@ export function EmployeeRightsReview() {
       page="rights-requests"
       canReview
     >
-      <ReviewList actorId={data.me.id} />
+      {requests}
     </DelegatedWorkspace>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
-import {EmployeeModuleLinks} from "./employee-module-links";
-import { CSSProperties, useEffect, useState } from "react";
+import { EmployeeModuleLinks } from "./employee-module-links";
+import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -51,12 +51,14 @@ export function DeputyWorkspace({
   scheduleView = "main",
   communityView = "",
   reportSection = "overview",
+  children,
 }: {
   name: string;
   page: string;
   scheduleView?: string;
   communityView?: string;
   reportSection?: ReportSection;
+  children?: ReactNode;
 }) {
   const path = usePathname(),
     [revision, setRevision] = useState(0),
@@ -170,7 +172,8 @@ export function DeputyWorkspace({
     }
   }
   let content;
-  if (page === "home")
+  if (children) content = children;
+  else if (page === "home")
     content = <DeputyHomePage data={home.data} error={home.error} meta={m} />;
   else if (page === "approvals") content = <DeputyApprovalsPage />;
   else if (page === "schedule")
@@ -383,7 +386,11 @@ export function DeputyWorkspace({
               page === "profile",
             )}
           </section>
-        <EmployeeModuleLinks className={s.navItem} exclude={["students", "grades", "attendance", "points", "exams", "reports", "bulletin", "staff"]}/></nav>
+          <EmployeeModuleLinks
+            exclude={["students", "grades", "attendance", "points", "exams", "reports", "bulletin", "staff"]}
+            onNavigate={() => setOpen(false)}
+          />
+        </nav>
         <footer className={s.profile}>
           <span className={s.avatar}>{initials}</span>
           <div>
