@@ -1,3 +1,4 @@
+import { financeAreaAllowed, hasScopedFinance } from "./finance-page-permissions";
 import {employeeGrant} from "./delegated-access";
 import { financeBankReference } from "./finance-bank-reference";
 import { financeTransaction } from "./finance-scope";
@@ -57,12 +58,12 @@ export class FinanceDesk {
   ) {}
   async access(tx: Tx, r: AuthRequest): Promise<DeskAccess> {
     const delegated = await employeeGrant(tx,r,'finance');
-    if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {mode:'MANAGER',approve:delegated.approve,payroll:delegated.fields.salary==='VISIBLE',export:delegated.export,create:delegated.create,update:delegated.update,write:delegated.create||delegated.update,walletIds:[]};
+    if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {mode:'MANAGER',approve:delegated.approve,payroll:hasScopedFinance(r) ? financeAreaAllowed(r, "payroll") : delegated.fields.salary==='VISIBLE',export:delegated.export,create:delegated.create,update:delegated.update,write:delegated.create||delegated.update,walletIds:[]};
     if (["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role))
       return {
         mode: "MANAGER",
         approve: r.actor.role === "DIRECTOR",
-        payroll: true,
+        payroll: financeAreaAllowed(r, "payroll"),
         walletIds: [],
       };
     const p = await tx.staffProfile.findFirst({
@@ -294,7 +295,7 @@ export class FinanceDesk {
           where: { id: r.actor.schoolId },
           select: { name: true, shortName: true, color: true, slogan: true },
         }),
-        wallets = await tx.financeWallet.findMany({
+        wallets = !(["overview", "payments", "expenses", "payroll", "refunds", "wallets"] as const).some((area) => financeAreaAllowed(r, area)) ? [] : await tx.financeWallet.findMany({
           where: {
             schoolId: r.actor.schoolId,
             active: true,
@@ -321,11 +322,11 @@ export class FinanceDesk {
           code: w.code,
           kind: w.kind,
           currency: w.currency,
-          ...(a.mode === "REQUESTOR"
+          ...(a.mode === "REQUESTOR" || !(financeAreaAllowed(r, "overview") || financeAreaAllowed(r, "wallets"))
             ? {}
             : { balance: textMoney(await this.balance(tx, r, w.id)) }),
         });
-      const cashiers = a.approve
+      const cashiers = a.approve && financeAreaAllowed(r, "wallets", "approve")
         ? await tx.staffProfile.findMany({
             where: {
               schoolId: r.actor.schoolId,
@@ -338,7 +339,7 @@ export class FinanceDesk {
             take: 101,
           })
         : [];
-      const grants = a.approve
+      const grants = a.approve && financeAreaAllowed(r, "wallets", "approve")
         ? await tx.financeWalletGrant.findMany({
             where: { schoolId: r.actor.schoolId },
             select: {
@@ -757,6 +758,7 @@ export class FinanceDesk {
         old = await tx.financeSalary.findUnique({
           where: { schoolId_staffId_month: where },
         });
+      if (!financeAreaAllowed(r, "payroll", old ? "update" : "create")) throw new ForbiddenException();
       if ((old?.version ?? 0) !== b.version) fail("Stavka yangilangan.", 409);
       if (money(b.deduction, true).gt(money(b.base, true).add(b.extra)))
         fail("Ushlanma asosiy va qo‘shimcha haqdan katta bo‘lmasin.");
@@ -822,6 +824,7 @@ export class FinanceDesk {
           },
         },
       });
+      if (!financeAreaAllowed(r, "payroll", old ? "update" : "create")) throw new ForbiddenException();
       if (
         old &&
         (!["DRAFT", "RETURNED"].includes(old.status) ||

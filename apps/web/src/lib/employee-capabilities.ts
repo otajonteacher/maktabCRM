@@ -8,6 +8,7 @@ export type EmployeeCapability = {
   export: boolean;
   scope: string;
   delegated?: boolean;
+  financePermissions?: string[] | null;
   delegatedActions?: string[];
   deniedActions?: string[];
 };
@@ -39,4 +40,5 @@ export const employeeRoutes: Record<string, string> = {
   bulletin: "messages",
 };
 export const expandedEmployeeGrant = (g: EmployeeCapability) =>
-  g.read && g.delegated && ["ALL", "FINANCE"].includes(g.scope);
+  g.read && (g.delegated || (g.module === "finance" && g.financePermissions != null)) &&
+  ["ALL", "FINANCE"].includes(g.scope);

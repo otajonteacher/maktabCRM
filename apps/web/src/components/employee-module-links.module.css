@@ -15,7 +15,7 @@
   text-transform: uppercase;
 }
 
-.group > a.link {
+.group a.link {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -29,20 +29,20 @@
   text-decoration: none;
 }
 
-.group > a.link svg {
+.group a.link svg {
   flex-shrink: 0;
 }
 
-.group > a.link:hover {
+.group a.link:hover {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
-.group > a.link[aria-current="page"] {
+.group a.link[aria-current="page"] {
   background: var(--sidebar-active, var(--teacher-brand, #ffa500));
   color: var(--sidebar-active-ink, var(--teacher-active-ink, #14213d));
 }
 
-.group > a.link:focus-visible {
+.group a.link:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
@@ -64,4 +64,40 @@
   min-height: 32px;
   padding: 6px 9px;
   font-size: 11px;
+}
+
+.financeGroup {
+  min-width: 0;
+}
+
+.financeGroup > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.financeGroup > summary:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.financeGroup > summary svg:last-child {
+  margin-left: auto;
+}
+
+.financeGroup > a.link {
+  margin-left: 17px;
+  padding-left: 9px;
+}
+
+.inline .financeGroup > a.link {
+  display: block;
+  color: inherit;
+  font-size: 11px;
+  padding: 6px 9px;
 }

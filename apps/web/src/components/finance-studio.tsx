@@ -2,7 +2,7 @@
 import { FinanceImportPanel, financeWhen } from "./finance-import-panel";
 import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Download,
@@ -46,6 +46,8 @@ import {
   DeskDialog,
 } from "./finance-studio-ui";
 import s from "./finance-studio.module.css";
+import type { EmployeeCapability } from "@/lib/employee-capabilities";
+import { financeAllowed, financeAreaFor, type FinanceActionKey, type FinanceSection } from "@/lib/finance-permissions";
 const titles: Record<string, [string, string]> = {
   overview: [
     "Moliya holati",
@@ -83,9 +85,45 @@ const defaults: Record<string, string> = {
   tariffs: "tariffs",
   approvals: "PENDING",
 };
+type FinanceRequirement = [FinanceSection, FinanceActionKey];
+const legacyRequirements: Record<string, FinanceRequirement[]> = {
+  contract: [["accounts", "create"]],
+  "contract-edit": [["accounts", "update"]],
+  "contract-state": [["accounts", "approve"]],
+  generate: [["accounts", "create"]],
+  issue: [["accounts", "approve"]],
+  opening: [["accounts", "create"]],
+  adjustment: [["accounts", "update"]],
+  cancel: [["accounts", "update"]],
+  discount: [["tariffs", "create"]],
+  "discount-edit": [["tariffs", "update"]],
+  tariff: [["tariffs", "create"]],
+  service: [["tariffs", "create"], ["tariffs", "approve"]],
+  allocate: [["payments", "update"], ["accounts", "read"]],
+  refund: [["refunds", "create"]],
+  reverse: [["refunds", "create"]],
+  execute: [["approvals", "approve"], ["refunds", "update"]],
+  close: [["wallets", "approve"]],
+  reopen: [["wallets", "approve"]],
+};
+const approvalAreas: Record<string, FinanceSection> = {
+  REFUND: "refunds", REVERSE: "refunds", TARIFF: "tariffs", DISCOUNT: "tariffs",
+  CONTRACT: "accounts", ADJUSTMENT: "accounts", CANCEL_INVOICE: "accounts", OPENING: "accounts",
+};
 const asContract = (r: DeskRow) => ({ ...r, studentName: r.name }) as any;
-export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
-  const router = useRouter(),
+export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView; grant?: EmployeeCapability }) {
+  const router = useRouter();
+  const requestedTab = useSearchParams().get("tab");
+  const permits = (area: FinanceSection, action?: FinanceActionKey) => financeAllowed(grant, area, action);
+  const allowedTabs = view === "payments"
+    ? [["payments", "Kirim"], ["outflow", "Chiqim"], ["refunds", "Qaytarishlar"]]
+    : view === "expenses" ? [["expenses", "Xarajatlar"], ["payroll", "Ish haqi"]] : null;
+  const tabs = allowedTabs?.filter(([value]) => permits(financeAreaFor(view, value)));
+  const initialTab = tabs && grant?.financePermissions != null
+    ? tabs.find(([value]) => value === requestedTab)?.[0] ?? tabs[0]?.[0] ?? ""
+    : requestedTab ?? defaults[view] ?? "";
+  const viewAllowed = permits(financeAreaFor(view, initialTab)) && (!tabs || tabs.length > 0);
+  const
     [importOpen, setImportOpen] = useState(false),
     [importBlocked, setImportBlocked] = useState(false),
     importAnchor = useRef<HTMLDivElement>(null),
@@ -102,7 +140,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     [notice, setNotice] = useState(""),
     [revision, setRevision] = useState(0),
     [tick, redraw] = useState(0),
-    [tab, setTab] = useState(defaults[view] || ""),
+    [tab, setTab] = useState(initialTab),
     [page, setPage] = useState(1),
     [month, setMonth] = useState(
       new Intl.DateTimeFormat("sv-SE", {
@@ -151,8 +189,11 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       ),
     [],
   );
+  const area = financeAreaFor(view, tab);
+  const scoped = grant?.financePermissions != null;
   const isManager = meta?.access.mode === "MANAGER",
-    canWrite = (isManager || meta?.access.mode === "CASHIER") && meta?.access.write !== false,
+    canWrite = (isManager || meta?.access.mode === "CASHIER") &&
+      meta?.access.write !== false && (permits(area, "create") || permits(area, "update")),
     isRequestor = meta?.access.mode === "REQUESTOR";
   const section =
     view === "accounts"
@@ -188,6 +229,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
   const overview =
     resource?.key === dataKey ? (resource.overview ?? null) : null;
   useEffect(() => {
+    if (!viewAllowed) return;
     const c = new AbortController();
     setDenied(false);
     setError("");
@@ -203,7 +245,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
         }
       });
     return () => c.abort();
-  }, [revision]);
+  }, [revision, viewAllowed]);
   useEffect(() => {
     if (!isManager) return;
     const c = new AbortController();
@@ -221,7 +263,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     return () => clearTimeout(t);
   }, [search]);
   useEffect(() => {
-    setTab(defaults[view] || "");
+    setTab(initialTab);
     setPage(1);
     setChild(null);
     setLegacy(null);
@@ -229,14 +271,13 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     setState("ALL");
     setCategory("");
     setChosen([]);
-  }, [view]);
+  }, [view, initialTab]);
   useEffect(() => {
     setPage(1);
     setChosen([]);
   }, [tab, month, q, year, classId, state, walletId, age, category, sort]);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get("tab")) setTab(p.get("tab")!);
     if (p.get("status")) setState(p.get("status")!);
     if (p.get("month")) setMonth(p.get("month")!);
     if (p.get("walletId")) setWallet(p.get("walletId")!);
@@ -380,7 +421,16 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       });
     return () => c.abort();
   }, [reminder]);
+  const permitsLegacy = (v: FinanceAction) => {
+    if (!scoped) return true;
+    if (v.kind === "decision") {
+      const source = approvalAreas[v.approval?.kind ?? ""];
+      return !!source && permits("approvals", "approve") && permits(source, "approve");
+    }
+    return legacyRequirements[v.kind]?.every(([section, right]) => permits(section, right)) ?? false;
+  };
   const openLegacy = (v: FinanceAction) => {
+    if (!permitsLegacy(v)) return;
     if (!commands.blocked) {
       commands.reset();
       setLegacy(v);
@@ -388,6 +438,24 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
     }
   };
   const openAction = (v: DeskAction) => {
+    if (scoped) {
+      const update = v.row ? "update" : "create";
+      const decisions = ["SUBMIT", "PAY"].includes(v.action ?? "") ? "update" : "approve";
+      const requirements: Record<string, FinanceRequirement> = {
+        payment: ["payments", "create"],
+        expense: ["expenses", update],
+        budget: ["expenses", "approve"],
+        rate: ["payroll", update],
+        salary: ["payroll", update],
+        calculate: ["payroll", update],
+        decision: [v.row?.kind === "EXPENSE" ? "expenses" : "payroll", decisions],
+        wallet: ["wallets", "create"],
+        grant: ["wallets", "approve"],
+        transfer: ["wallets", "update"],
+      };
+      const needed = requirements[v.kind];
+      if (!needed || !permits(...needed)) return;
+    }
     if (!commands.blocked) {
       commands.reset();
       setAction(v);
@@ -665,7 +733,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       )}
     </div>
   );
-  const exportButton = isManager && meta?.access.export!==false && (
+  const exportButton = isManager && meta?.access.export!==false && permits(area, "export") && (
     <details className={s.exportMenu}>
       <summary>
         <Download size={13} />
@@ -677,6 +745,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
       </div>
     </details>
   );
+  if (!viewAllowed) return <section className={s.card} role="alert">Bu moliya bo‘limiga kirish ruxsati yo‘q.</section>;
   return (
     <section
       className={s.studio}
@@ -712,7 +781,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           )}
           {!child && !legacyInline && action?.kind !== "expense" && (
             <>
-              {canWrite&&<button
+              {(isManager || meta?.access.mode === "CASHIER") && meta?.access.write !== false && permits("imports", "create") && <button
                 disabled={commands.blocked || importBlocked}
                 onClick={() => {
                   if (importOpen)
@@ -730,7 +799,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 ↑ Excel’dan import
               </button>}
               {exportButton}
-              {view === "accounts" && isManager && canWrite && meta?.access.create!==false && (
+              {view === "accounts" && isManager && canWrite && permits("accounts", "create") && meta?.access.create!==false && (
                 <button
                   className={s.primary}
                   onClick={() => openLegacy({ kind: "contract" })}
@@ -738,7 +807,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                   Yangi shartnoma
                 </button>
               )}
-              {view === "payments" && canWrite && (
+              {view === "payments" && permits("payments", "create") && (isManager || meta?.access.mode === "CASHIER") && meta?.access.write !== false && (
                 <button
                   className={s.primary}
                   onClick={() => openAction({ kind: "payment" })}
@@ -747,7 +816,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 </button>
               )}
               {view === "expenses" &&
-                tab === "expenses" &&
+                tab === "expenses" && permits("expenses", "create") &&
                 meta?.access.mode !== "CASHIER" && (
                   <button
                     className={s.primary}
@@ -756,7 +825,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     Xarajat so‘rovi
                   </button>
                 )}
-              {view === "tariffs" && isManager && (
+              {view === "tariffs" && isManager && permits("tariffs", "create") && (
                 <button
                   className={s.primary}
                   onClick={() =>
@@ -768,7 +837,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                   {tab === "discounts" ? "Yangi chegirma" : "Yangi tarif"}
                 </button>
               )}
-              {view === "reports" && isManager && (
+              {view === "reports" && isManager && permits("reports", "create") && (
                 <button
                   className={s.primary}
                   disabled={!rows.length}
@@ -779,7 +848,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
               )}
             </>
           )}
-          {child?.kind === "student" && canWrite && (
+          {child?.kind === "student" && permits("payments", "create") && meta?.access.write !== false && (
             <button
               className={s.primary}
               onClick={() =>
@@ -789,7 +858,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
               To‘lov qabul qilish
             </button>
           )}
-          {child?.kind === "payment" && (
+          {child?.kind === "payment" && permits("payments", "export") && (
             <button
               onClick={() =>
                 download("/finance/desk/receipts/" + child.id, "kvitansiya.pdf")
@@ -1337,7 +1406,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                       </section>
                     </div>
                     <div className={s.reportTools}>
-                      {isManager && !detail.reversed && (
+                      {isManager && !detail.reversed && permits("refunds", "create") && (
                         <>
                           <button
                             className={s.primary}
@@ -1527,7 +1596,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                       ))}
                     </ol>
                     <div className={s.formActions}>
-                      {["DRAFT", "RETURNED"].includes(detail.status) && (
+                      {["DRAFT", "RETURNED"].includes(detail.status) && permits("expenses", "update") && (
                         <>
                           <button
                             onClick={() =>
@@ -1550,7 +1619,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                           </button>
                         </>
                       )}
-                      {detail.status === "PENDING" && meta.access.approve && (
+                      {detail.status === "PENDING" && meta.access.approve && permits("expenses", "approve") && (
                         <>
                           <button
                             onClick={() =>
@@ -1577,7 +1646,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                           </button>
                         </>
                       )}
-                      {detail.status === "APPROVED" && isManager && (
+                      {detail.status === "APPROVED" && isManager && permits("expenses", "update") && (
                         <button
                           className={s.primary}
                           onClick={() =>
@@ -1624,8 +1693,8 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                 title: "Tushum",
                 value: <Cash value={overview.income} />,
                 tone: "green",
-                onClick: () =>
-                  router.push("/dashboard/finance/payments?month=" + month),
+                onClick: permits("payments") ? () =>
+                  router.push("/dashboard/finance/payments?month=" + month) : undefined,
               },
               {
                 title: "Xarajat",
@@ -1819,26 +1888,26 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
             )}
             {isManager && (
               <div className={s.actions}>
-                {meta.access.approve && (
-                  <>
-                    <button onClick={() => openAction({ kind: "wallet" })}>
-                      + Kassa / bank hisobi
-                    </button>
-                    <button onClick={() => openAction({ kind: "grant" })}>
-                      Kassirga hisob biriktirish
-                    </button>
-                  </>
+                {meta.access.approve && permits("wallets", "create") && (
+                  <button onClick={() => openAction({ kind: "wallet" })}>
+                    + Kassa / bank hisobi
+                  </button>
                 )}
-                {canWrite&&<button
+                {meta.access.approve && permits("wallets", "approve") && (
+                  <button onClick={() => openAction({ kind: "grant" })}>
+                    Kassirga hisob biriktirish
+                  </button>
+                )}
+                {permits("wallets", "update") && meta.access.write !== false && <button
                   disabled={meta.wallets.length < 2}
                   onClick={() => openAction({ kind: "transfer" })}
                 >
                   Ichki o‘tkazma
                 </button>}
-                <Link href="/dashboard/finance/reports">
+                {permits("reports") && <Link href="/dashboard/finance/reports">
                   Qarzdorlik hisoboti →
-                </Link>
-                {catalog && meta.access.approve && (
+                </Link>}
+                {catalog && meta.access.approve && permits("wallets", "approve") && (
                   <button
                     onClick={() =>
                       openLegacy({
@@ -2088,18 +2157,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           {view === "payments" && (
             <section className={s.card}>
               <Tabs
-                items={
-                  isManager
-                    ? [
-                        ["payments", "Kirim"],
-                        ["outflow", "Chiqim"],
-                        ["refunds", "Qaytarishlar"],
-                      ]
-                    : [
-                        ["payments", "Kirim"],
-                        ["refunds", "Qaytarishlar"],
-                      ]
-                }
+                items={(tabs ?? []).filter(([id]) => isManager || id !== "outflow") as [string, string][]}
                 value={tab}
                 onChange={setTab}
               />
@@ -2216,14 +2274,8 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
           {view === "expenses" && (
             <section className={s.card}>
               <Tabs
-                items={
-                  isRequestor
-                    ? [["expenses", "Mening xarajat so‘rovlarim"]]
-                    : [
-                        ["expenses", "Xarajatlar"],
-                        ["payroll", "Ish haqi"],
-                      ]
-                }
+                items={isRequestor ? [["expenses", "Mening xarajat so‘rovlarim"]]
+                  : (tabs ?? []).filter(([id]) => !scoped || id !== "payroll" || meta.access.payroll) as [string, string][]}
                 value={tab}
                 onChange={setTab}
               />
@@ -2281,7 +2333,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     />
                   )}{" "}
                   {filters}
-                  {isManager && meta.access.approve && (
+                  {isManager && meta.access.approve && permits(area, "approve") && (
                     <div className={s.actions} style={{ marginBottom: 14 }}>
                       <button onClick={() => openAction({ kind: "budget" })}>
                         + Budjet belgilash
@@ -2368,7 +2420,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     <h2>Ish haqi hisob-kitobi · {month}</h2>
                     <div className={s.actions}>
                       <button
-                        disabled={!list?.staff?.length}
+                        disabled={!list?.staff?.length || !canWrite}
                         onClick={() =>
                           openAction({
                             kind: "salary",
@@ -2385,15 +2437,15 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                             staff: list?.staff || [],
                           })
                         }
-                        disabled={!list?.staff?.length}
+                        disabled={!list?.staff?.length || !canWrite}
                       >
                         Doimiy stavka
                       </button>
                       <button
                         className={s.primary}
                         disabled={
-                          payroll &&
-                          !["DRAFT", "RETURNED"].includes(payroll.status)
+                          !permits("payroll", payroll ? "update" : "create") ||
+                          !!(payroll && !["DRAFT", "RETURNED"].includes(payroll.status))
                         }
                         onClick={() =>
                           openAction({
@@ -2525,7 +2577,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                         </strong>
                       </div>
                       <div className={s.formActions}>
-                        {["DRAFT", "RETURNED"].includes(payroll.status) && (
+                        {["DRAFT", "RETURNED"].includes(payroll.status) && permits("payroll", "update") && (
                           <button
                             className={s.primary}
                             onClick={() =>
@@ -2540,7 +2592,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                           </button>
                         )}
                         {payroll.status === "PENDING" &&
-                          meta.access.approve && (
+                          meta.access.approve && permits("payroll", "approve") && (
                             <>
                               <button
                                 onClick={() =>
@@ -2567,7 +2619,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                               </button>
                             </>
                           )}
-                        {payroll.status === "APPROVED" && (
+                        {payroll.status === "APPROVED" && permits("payroll", "update") && (
                           <button
                             className={s.primary}
                             onClick={() =>
@@ -2581,7 +2633,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                             Ish haqi to‘langanini qayd etish
                           </button>
                         )}
-                        {payroll.status === "PAID" && meta.access.approve && (
+                        {payroll.status === "PAID" && meta.access.approve && permits("payroll", "approve") && (
                           <button
                             className={s.primary}
                             onClick={() =>
@@ -2598,7 +2650,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                         {["PENDING", "APPROVED", "CLOSED"].includes(
                           payroll.status,
                         ) &&
-                          meta.access.approve && (
+                          meta.access.approve && permits("payroll", "approve") && (
                             <button
                               onClick={() =>
                                 openAction({
@@ -2743,6 +2795,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                         <td>
                           <button
                             className={s.primary}
+                            disabled={x.origin === "LEGACY" && !permitsLegacy({ kind: "decision", approval: x as any })}
                             onClick={() =>
                               x.origin === "EXPENSE"
                                 ? openChild("expense", x)
@@ -2760,7 +2813,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                           </button>
                           {x.origin === "LEGACY" &&
                             x.kind === "REFUND" &&
-                            x.status === "APPROVED" && (
+                            x.status === "APPROVED" && permitsLegacy({ kind: "execute" }) && (
                               <button
                                 onClick={() =>
                                   openLegacy({
@@ -2896,7 +2949,7 @@ export function FinanceStudio({ view = "overview" }: { view?: FinanceView }) {
                     setPage={setPage}
                   />
                   <div className={s.reportTools}>
-                    <button onClick={() => openLegacy({ kind: "service" })}>
+                    <button disabled={!permitsLegacy({ kind: "service" })} onClick={() => openLegacy({ kind: "service" })}>
                       + Xizmat yaratish
                     </button>
                     {catalog.access.approve && (

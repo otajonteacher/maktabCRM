@@ -1,3 +1,4 @@
+import { financePermissionSetValid } from "./finance-page-permissions";
 import {SecurityDelegations} from "./security-delegations";
 import {
   Injectable,
@@ -202,6 +203,7 @@ export class SecurityRights {
       const m = maximum.find((x) => x.module === g.module);
       if (
         !m ||
+        (g.financePermissions !== undefined && (g.module !== "finance" || !financePermissionSetValid(g.financePermissions))) ||
         securityActions.some((k) => g[k] && !m[k]) ||
         (g.read && (g.scope === "NONE" || ![m.scope, ...grantScopes(g.module), baseline(role.base).find(x=>x.module===g.module)?.scope].includes(g.scope))) ||
         (!g.read && securityActions.some((k) => k !== "read" && g[k])) ||
@@ -236,7 +238,9 @@ export class SecurityRights {
               (role.system
                 ? baseline(role.base).find((x) => x.module === g.module)
                 : null);
-            return securityActions.some((k) => g[k] && !(previous as any)?.[k]);
+            return securityActions.some((k) => g[k] && !(previous as any)?.[k]) ||
+              (g.financePermissions !== undefined && Array.isArray((previous as any)?.financePermissions) &&
+                g.financePermissions.some(key => !(previous as any).financePermissions.includes(key)));
           });
         if (
           !a.director ||
@@ -381,6 +385,7 @@ export class SecurityRights {
                 schoolId: r.actor.schoolId,
                 roleId: id,
                 ...row,
+                financePermissions: row.financePermissions ?? undefined,
                 ...(!role.system
                   ? {
                       read: false,
@@ -1040,6 +1045,7 @@ export class SecurityRights {
                     approve: g.approve,
                     export: g.export,
                     scope: g.scope,
+                    financePermissions: g.financePermissions,
                     ...(employeeBatch?.mode==="PATCH" ? {reset:g.reset===true} : {}),
                   })),
                 }

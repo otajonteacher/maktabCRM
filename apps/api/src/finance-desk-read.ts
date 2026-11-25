@@ -1,3 +1,4 @@
+import { financeAreaAllowed, financeLedgerArea, hasScopedFinance, visibleFinanceApprovalKinds } from "./finance-page-permissions";
 import { BulletinCore } from "./bulletin-core";
 import { BulletinPosts } from "./bulletin-posts";
 import { bulletinAccess, requireSender } from "./bulletin-access";
@@ -127,6 +128,16 @@ export class FinanceDeskRead {
       const all = await this.pupilScope(tx, r, q),
         items = [];
       for (const p of all.slice((q.page - 1) * 25, q.page * 25)) {
+        const pupil = {
+          id: p.id,
+          name: named(p),
+          studentNo: p.studentNo,
+          classCode: p.enrollments[0]?.schoolClass.code || "—",
+        };
+        if (!financeAreaAllowed(r, "accounts")) {
+          items.push({ ...pupil, invoices: [], invoicesHasNext: false });
+          continue;
+        }
         const b = await tx.financeOperation.aggregate({
           where: { schoolId: r.actor.schoolId, studentId: p.id },
           _sum: { debtDelta: true, advanceDelta: true },
@@ -152,10 +163,7 @@ export class FinanceDeskRead {
             });
         }
         items.push({
-          id: p.id,
-          name: named(p),
-          studentNo: p.studentNo,
-          classCode: p.enrollments[0]?.schoolClass.code || "—",
+          ...pupil,
           debt: textMoney(b._sum.debtDelta ?? 0),
           advance: textMoney(b._sum.advanceDelta ?? 0),
           invoices: open,
@@ -346,7 +354,7 @@ export class FinanceDeskRead {
         );
       await this.bulletin.context(tx, r);
       const access = await bulletinAccess(tx, r);
-      requireSender(access, "FINANCE");
+      requireSender({ ...access, finance: access.finance || !!(hasScopedFinance(r) && financeAreaAllowed(r, "reports", "create")) }, "FINANCE");
       const groups = new Map<
         string,
         { userId: string; studentIds: string[]; bodies: string[] }
@@ -678,7 +686,8 @@ export class FinanceDeskRead {
           : null;
       closing = closing.add(legacy?._sum.cashDelta ?? 0);
       opening = opening.add(legacyBefore?._sum.cashDelta ?? 0);
-      const rows = await this.ledger(tx, r, q, allowed),
+      const ledger = await this.ledger(tx, r, q, allowed),
+        rows = ledger.filter((row) => row.kind !== "PAYROLL" || a.payroll),
         income = sum(
           rows.filter((x) => x.kind === "PAYMENT").map((x) => x.delta),
         ),
@@ -706,7 +715,7 @@ export class FinanceDeskRead {
           values =
             n === 0
               ? rows
-              : await this.ledger(tx, r, { ...q, month: m }, allowed);
+              : (await this.ledger(tx, r, { ...q, month: m }, allowed)).filter((row) => row.kind !== "PAYROLL" || a.payroll);
         chart.push({
           month: m,
           income: textMoney(
@@ -770,7 +779,7 @@ export class FinanceDeskRead {
         overdueStudents: overdue[0] ? Number(overdue[0].students) : null,
         unassigned: textMoney(legacy?._sum.cashDelta ?? 0),
         chart,
-        recent: rows.slice(0, 8),
+        recent: rows.filter((row) => financeAreaAllowed(r, financeLedgerArea(row.kind))).slice(0, 8),
       };
     });
   }
@@ -794,6 +803,7 @@ export class FinanceDeskRead {
         q,
         a.mode === "CASHIER" ? a.walletIds : undefined,
       );
+      items = items.filter((row) => (row.kind !== "PAYROLL" || a.payroll) && financeAreaAllowed(r, financeLedgerArea(row.kind)));
       if (section === "payments")
         items = items.filter((x) => x.kind === "PAYMENT");
       if (section === "refunds")
@@ -878,19 +888,20 @@ export class FinanceDeskRead {
         tx.financeApproval.findMany({
           where: {
             schoolId: sid,
+            ...(hasScopedFinance(r) ? { kind: { in: visibleFinanceApprovalKinds(r) } } : {}),
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
           orderBy: { createdAt: "desc" },
           take: 1001,
         }),
-        tx.financeExpense.findMany({
+        financeAreaAllowed(r, "expenses") ? tx.financeExpense.findMany({
           where: {
             schoolId: sid,
             status: { not: "DRAFT" },
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
           take: 1001,
-        }),
+        }) : Promise.resolve([]),
         a.payroll ? tx.financePayroll.findMany({
           where: {
             schoolId: sid,
@@ -1595,10 +1606,10 @@ export class FinanceDeskRead {
           },
         }),
         state = await this.desk.finance.fundingState(tx, r, id);
-      const allocations = await tx.financeAllocation.findMany({
+      const allocations = financeAreaAllowed(r, "accounts") ? await tx.financeAllocation.findMany({
         where: { schoolId: r.actor.schoolId, operationId: id },
         take: 101,
-      });
+      }) : [];
       check(allocations, 100);
       const invoices = await tx.financeInvoice.findMany({
         where: {
@@ -1609,7 +1620,7 @@ export class FinanceDeskRead {
         take: 100,
       });
       const history = await tx.financeOperation.findMany({
-        where: { schoolId: r.actor.schoolId, OR: [{ id }, { sourceId: id }] },
+        where: { schoolId: r.actor.schoolId, ...(financeAreaAllowed(r, "refunds") ? { OR: [{ id }, { sourceId: id }] } : { id }) },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
@@ -1628,9 +1639,9 @@ export class FinanceDeskRead {
         studentId: p.id,
         studentNo: p.studentNo,
         amount: textMoney(root.amount),
-        available: textMoney(state.available),
-        returned: textMoney(state.returned),
-        reversed: state.reversed,
+        available: financeAreaAllowed(r, "refunds") ? textMoney(state.available) : undefined,
+        returned: financeAreaAllowed(r, "refunds") ? textMoney(state.returned) : undefined,
+        reversed: financeAreaAllowed(r, "refunds") ? state.reversed : undefined,
         date: iso(root.paidAt),
         method: root.method,
         reference: root.reference,
@@ -1682,7 +1693,7 @@ export class FinanceDeskRead {
       "Sana: " + data.date,
       "Usul: " + (statusNames[data.method || ""] || ""),
       "To‘lovchi: " + data.payer,
-      "Qaytarilgan: " + data.returned + " UZS",
+      ...(data.returned === undefined ? [] : ["Qaytarilgan: " + data.returned + " UZS"]),
       data.reversed ? "BEKOR QILINGAN" : "Qabul qilingan",
       "Ichki kvitansiya. Fiskal chek emas.",
     ]);

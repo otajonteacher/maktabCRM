@@ -125,7 +125,8 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
     }
     if (denied("parents") && access.tabs.students) access.tabs.students = access.tabs.students.filter(tab=>tab!=="parents");
     if (denied("exams") && access.tabs.grades) access.tabs.grades = access.tabs.grades.filter(tab=>tab!=="exams");
-    if (denied("finance")) {
+    if (denied("finance") || grants?.some(grant => grant.module === "finance" && grant.financePermissions != null)) {
+      delete access.tabs.finance;
       access.finance = false;
       access.financeExport = false;
     }
@@ -329,7 +330,7 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
     await tx.$queryRaw`SELECT set_config('app.security_actor',${authorizationContext.actor.id},true),set_config('app.security_school',${authorizationContext.actor.schoolId},true),set_config('app.security_session',${authorizationContext.sessionId??''},true)`;
     const security=await securityAccess(tx,r.actor),reportGrant=security.grants.find(g=>g.module==='reports'),financeGrant=security.grants.find(g=>g.module==='finance');
     this.applyEmployeeRestrictions(a,security.grants);
-    a.academic=a.academic&&!!reportGrant?.read;a.academicExport=a.academicExport&&!!reportGrant?.export;a.finance=a.finance&&!!financeGrant?.read;a.financeExport=a.financeExport&&!!financeGrant?.export&&!!reportGrant?.export;
+    a.academic=a.academic&&!!reportGrant?.read;a.academicExport=a.academicExport&&!!reportGrant?.export;a.finance=a.finance&&!!financeGrant?.read;a.financeExport=a.finance&&a.financeExport&&!!financeGrant?.export&&!!reportGrant?.export;
     if(!a.finance)delete a.tabs.finance;if(!a.academic)for(const key of Object.keys(a.tabs))if(key!=='finance')delete (a.tabs as any)[key];
     const section =
       q.section === "overview"

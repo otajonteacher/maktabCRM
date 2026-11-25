@@ -1,3 +1,4 @@
+import { financeAreaAllowed } from "./finance-page-permissions";
 import {
   ForbiddenException,
   Injectable,
@@ -1035,7 +1036,7 @@ export class KpiStudioResults {
     );
   }
   async financeAccess(tx: CommunityTx, r: AuthRequest, write = false) {
-    if (!["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role))
+    if (!["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role) || !financeAreaAllowed(r, "payroll", write ? "approve" : "read"))
       throw new ForbiddenException();
     const a = await this.finance.access(tx, r);
     if (!a.read || (write && !a.write)) throw new ForbiddenException();

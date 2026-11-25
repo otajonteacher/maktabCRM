@@ -12,6 +12,8 @@ import {StaffAccessLink} from './staff-access';
 import { FinanceInfo, FinanceView } from '@/lib/finance';
 import { FinanceManager, FinanceMenu, financeViews } from './finance-manager';
 import { Button } from './button';
+import type { EmployeeCapability } from '@/lib/employee-capabilities';
+import { financeLinks } from '@/lib/finance-permissions';
 export function FinanceWorkspace({ name, role, view = 'overview' }: {
     name: string;
     role: string;
@@ -38,8 +40,30 @@ export function FinanceWorkspace({ name, role, view = 'overview' }: {
 }
 
 // Entry is based on server capabilities; finance APIs still recheck every scope.
-export function FinanceEntryLink(){
- const router=useRouter(),[mode,setMode]=useState<string|null>(null);
- useEffect(()=>{const c=new AbortController();api<{access:{key:string;grants:{module:string;read:boolean;scope:string}[]}}>('/security-studio/access',{signal:c.signal}).then(async d=>{if(c.signal.aborted)return;const g=d.access.grants.find(g=>g.module==='finance');const mode=g?.read?(g.scope==='OWN_CASH'?'CASHIER':'MANAGER'):(await api<{access:{mode:string}}>('/finance/desk/access',{signal:c.signal})).access.mode;if(c.signal.aborted)return;setMode(mode);if(mode==='CASHIER'&&window.location.pathname==='/dashboard')router.replace('/dashboard/finance')}).catch(()=>{});return()=>c.abort()},[]);
- return mode?<Link className="button secondary" href={mode==='REQUESTOR'?'/dashboard/finance/expenses':'/dashboard/finance'}>{mode==='REQUESTOR'?'Xarajat so‘rovlarim':'Moliya kabineti'}</Link>:null;
+export function FinanceEntryLink() {
+    const [entry, setEntry] = useState<{ href: string; label: string } | null>(null);
+    useEffect(() => {
+        const controller = new AbortController();
+        const options = { signal: controller.signal };
+        api<{ access: { grants: EmployeeCapability[] } }>('/security-studio/access', options)
+            .then(async ({ access }) => {
+                const grant = access.grants.find(g => g.module === 'finance');
+                if (controller.signal.aborted) return;
+                if (grant?.financePermissions != null) {
+                    const first = financeLinks(grant)[0];
+                    setEntry(first ? { href: first.href, label: 'Moliya kabineti' } : null);
+                    return;
+                }
+                if (grant?.read) {
+                    setEntry({ href: '/dashboard/finance', label: 'Moliya kabineti' });
+                    return;
+                }
+                const info = await api<{ access: { mode: string } }>('/finance/desk/access', options);
+                if (!controller.signal.aborted && info.access.mode === 'REQUESTOR')
+                    setEntry({ href: '/dashboard/finance/expenses', label: 'Xarajat so‘rovlarim' });
+            })
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
+    return entry && <Link className="button secondary" href={entry.href}>{entry.label}</Link>;
 }

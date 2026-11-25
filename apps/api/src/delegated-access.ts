@@ -1,3 +1,4 @@
+import { scopedFinanceAction } from "./finance-page-permissions";
 import { effectiveGrant, roleGrants } from "./employee-permission-policy";
 import { Prisma } from "@prisma/client";
 import { AuthRequest } from "./security";
@@ -45,7 +46,7 @@ export async function employeeGrant(
   } as GrantShape;
 }
 export function currentAction(r: AuthRequest) {
-  return requestAction(
+  return scopedFinanceAction(r) ?? requestAction(
     (r.path ?? "").replace(/^\/api/, ""),
     r.method ?? "GET",
     r.body,

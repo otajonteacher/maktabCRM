@@ -384,6 +384,7 @@ model SecurityRole {
  @@unique([id,schoolId])
 }
 model SecurityGrant {
+ financePermissions Json?
  operationalDelegation Boolean @default(false)
  id String @id @default(uuid()) @db.Uuid
  schoolId String
@@ -2800,6 +2801,7 @@ model JournalCorrectionRequest {
 
 // Director-issued personal additions. Baseline role grants are independent.
 model SecurityEmployeeGrant {
+ financePermissions Json?
  deniedActions String[] @default([])
  id String @id @default(uuid()) @db.Uuid
  schoolId String

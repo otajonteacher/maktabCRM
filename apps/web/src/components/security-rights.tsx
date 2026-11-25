@@ -1,4 +1,6 @@
 "use client";
+import { FinancePermissionEditor } from "./finance-permission-editor";
+import { financeActionNames } from "@/lib/finance-permissions";
 import { useEffect, useState } from "react";
 import {
   Row,
@@ -471,7 +473,26 @@ export function SecurityRights({
           <tbody>
             {draft.map((g) => (
               <tr key={g.module}>
-                <td>{moduleNames[g.module] ?? g.module}</td>
+                <td>
+                  {moduleNames[g.module] ?? g.module}
+                  {g.module === "finance" && !["DIRECTOR", "PARENT", "STUDENT"].includes(role?.base) && (
+                    <FinancePermissionEditor
+                      value={g.financePermissions}
+                      actions={role?.readOnly ? { create: false, update: false, approve: false } : undefined}
+                      onChange={financePermissions => setDraft(draft.map(row => {
+                        if (row.module !== g.module) return row;
+                        const required = Object.keys(financeActionNames).filter(action =>
+                          financePermissions.some(key => key.endsWith("." + action)));
+                        return {
+                          ...row,
+                          ...Object.fromEntries(required.map(action => [action, true])),
+                          ...(required.length && ["NONE", "OWN_CASH"].includes(row.scope) ? { scope: "FINANCE" } : {}),
+                          financePermissions,
+                        };
+                      }))}
+                    />
+                  )}
+                </td>
                 {actions.map(([key, title]) => {
                   const max = role?.ceiling?.find(
                       (x: Row) => x.module === g.module,
@@ -911,9 +932,19 @@ export function SecurityRights({
           description="Xavfli o‘sish tasdiqqa yuboriladi. Huquq o‘zgarsa tegishli sessiyalar tugaydi."
           onClose={() => setSave(false)}
           onSave={async (reason) => {
+            const grants = draft.filter(g => {
+              const original = role.grants.find((row: Row) => row.module === g.module);
+              return !original || actions.some(([key]) => g[key] !== original[key]) ||
+                g.scope !== original.scope ||
+                JSON.stringify(g.financePermissions ?? null) !== JSON.stringify(original.financePermissions ?? null);
+            });
+            if (!grants.length) {
+              setSave(false);
+              return;
+            }
             await post("/roles/" + role.id + "/grants", {
               version: role.version,
-              grants: draft.map((g) =>
+              grants: grants.map((g) =>
                 Object.fromEntries(
                   [
                     "module",
@@ -924,6 +955,7 @@ export function SecurityRights({
                     "approve",
                     "export",
                     "scope",
+                    ...(Array.isArray(g.financePermissions) ? ["financePermissions"] : []),
                   ].map((k) => [k, g[k]]),
                 ),
               ),

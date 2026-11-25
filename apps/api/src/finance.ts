@@ -1,3 +1,4 @@
+import { financeApprovalAllowed, financeAreaAllowed, hasScopedFinance, visibleFinanceApprovalKinds } from "./finance-page-permissions";
 import {employeeGrant} from "./delegated-access";
 import {sessionIdleMs} from './security-policy';
 import {financeBankReference} from './finance-bank-reference';
@@ -105,10 +106,11 @@ export class FinanceService {
         if (a.parent)
             throw new ForbiddenException();
     }
-    async command<T>(r: AuthRequest, kind: string, b: D.FinanceCommand, required: 'write' | 'approve', work: (tx: Tx, a: Access) => Promise<T>, otherUserId?: string) {
+    async command<T>(r: AuthRequest, kind: string, b: D.FinanceCommand, required: 'write' | 'approve', work: (tx: Tx, a: Access) => Promise<T>, otherUserId?: string, authorize?: (tx: Tx) => Promise<void>) {
         return this.transaction(r, async (tx, a) => {
             if (!a[required])
                 throw new ForbiddenException();
+            await authorize?.(tx);
             const requestHash = digest('finance-request:' + canonical({ kind, body: b })), key = { schoolId: r.actor.schoolId, actorId: r.actor.id, key: b.key };
             const previous = await tx.financeRequest.findUnique({ where: { schoolId_actorId_key: key } });
             if (previous) {
@@ -147,11 +149,11 @@ export class FinanceService {
             const sid = r.actor.schoolId;
             const [years, services, tariffs, policy, assistants, permissions, classes] = await Promise.all([
                 tx.academicYear.findMany({ where: { schoolId: sid }, select: { id: true, name: true, status: true, startDate: true, endDate: true }, orderBy: { startDate: 'desc' }, take: 30 }),
-                tx.financeService.findMany({ where: { schoolId: sid }, select: { id: true, code: true, name: true, active: true, version: true }, orderBy: { name: 'asc' }, take: 101 }),
-                tx.financeTariff.findMany({ where: { schoolId: sid }, select: { id: true, serviceId: true, amount: true, startMonth: true, endMonth:true, grades:true, revision: true, reason: true }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }, { id: 'asc' }], take: 1001 }),
+                (financeAreaAllowed(r, "accounts") || financeAreaAllowed(r, "tariffs")) ? tx.financeService.findMany({ where: { schoolId: sid }, select: { id: true, code: true, name: true, active: true, version: true }, orderBy: { name: 'asc' }, take: 101 }) : [],
+                financeAreaAllowed(r, "tariffs") ? tx.financeTariff.findMany({ where: { schoolId: sid }, select: { id: true, serviceId: true, amount: true, startMonth: true, endMonth:true, grades:true, revision: true, reason: true }, orderBy: [{ startMonth: 'desc' }, { revision: 'desc' }, { id: 'asc' }], take: 1001 }) : [],
                 tx.financePolicy.findUnique({ where: { schoolId: sid }, select: { dueDay: true, parentPaymentsVisible: true, version: true } }),
-                a.approve ? tx.user.findMany({ where: { schoolId: sid, role: 'ASSISTANT', active: true }, select: { id: true, name: true }, take: 100 }) : [],
-                a.approve ? tx.financePermission.findMany({ where: { schoolId: sid }, select: { userId: true, canRead: true, canWrite: true, canExport: true, version: true }, take: 100 }) : [], tx.schoolClass.findMany({ where: { schoolId: sid }, select: { id: true, code: true, academicYearId: true, grade:true }, orderBy: { code: 'asc' }, take: 501 })
+                a.approve && !hasScopedFinance(r) ? tx.user.findMany({ where: { schoolId: sid, role: 'ASSISTANT', active: true }, select: { id: true, name: true }, take: 100 }) : [],
+                a.approve && !hasScopedFinance(r) ? tx.financePermission.findMany({ where: { schoolId: sid }, select: { userId: true, canRead: true, canWrite: true, canExport: true, version: true }, take: 100 }) : [], tx.schoolClass.findMany({ where: { schoolId: sid }, select: { id: true, code: true, academicYearId: true, grade:true }, orderBy: { code: 'asc' }, take: 501 })
             ]);
             cap(classes, 500);
             cap(services, 100);
@@ -636,7 +638,7 @@ export class FinanceService {
         if (!a.approve)
             throw new ForbiddenException();
         const old = await tx.financeApproval.findFirst({ where: { id, schoolId: r.actor.schoolId } });
-        if (!old)
+        if (!old || !financeApprovalAllowed(r, old.kind, 'approve'))
             throw new NotFoundException();
         if (old.version !== b.version || old.status !== 'PENDING')
             throw new FinanceError('FINANCE_STALE');
@@ -667,11 +669,17 @@ export class FinanceService {
         await this.record(tx, r, 'FINANCE_APPROVAL_EXECUTED', id, next, previous, b.reason);
         return { approval: approvalView(next), applied };
     }
-    async decide(r: AuthRequest, id: string, b: D.FinanceDecisionBody) { return this.command(r, 'DECIDE:' + id, b, 'approve', (tx, a) => this.decideWithin(tx, r, id, b, a)); }
+    async decide(r: AuthRequest, id: string, b: D.FinanceDecisionBody) {
+        return this.command(r, 'DECIDE:' + id, b, 'approve', (tx, a) => this.decideWithin(tx, r, id, b, a), undefined,
+            hasScopedFinance(r) ? async tx => {
+                const row = await tx.financeApproval.findFirst({ where: { id, schoolId: r.actor.schoolId }, select: { kind: true } });
+                if (!row || !financeApprovalAllowed(r, row.kind, 'approve')) throw new NotFoundException();
+            } : undefined);
+    }
     async execute(r: AuthRequest, id: string, b: D.FinanceExecuteBody) {
         return this.command(r, 'EXECUTE:' + id, b, 'write', async (tx) => {
             const approval = await tx.financeApproval.findFirst({ where: { id, schoolId: r.actor.schoolId } });
-            if (!approval)
+            if (!approval || !financeApprovalAllowed(r, approval.kind, 'update'))
                 throw new NotFoundException();
             if (approval.version !== b.version || approval.status !== 'APPROVED' || approval.kind !== 'REFUND')
                 throw new FinanceError('FINANCE_APPROVAL');
@@ -788,31 +796,34 @@ export class FinanceService {
     }
     private async detailsForPupil(tx: Tx, r: AuthRequest, pupil: Prisma.StudentGetPayload<{select:typeof person & {status:true}}>, q: D.FinanceQuery, a: Access) {
         const id = pupil.id, sid = r.actor.schoolId;
+        const payments = financeAreaAllowed(r, "payments"), refunds = financeAreaAllowed(r, "refunds");
+        const visibleKinds = ["OPENING", "ADJUSTMENT", "CANCEL_INVOICE",
+            ...(payments ? ["PAYMENT", "ALLOCATE"] : []), ...(refunds ? ["REFUND", "REVERSE"] : [])];
         const [balance, contracts, invoiceTotal, invoices, operations, payerLinks] = await Promise.all([
             tx.financeOperation.aggregate({ where: { schoolId: sid, studentId: id }, _sum: { debtDelta: true, advanceDelta: true } }),
             tx.financeContract.findMany({ where: { schoolId: sid, studentId: id, ...(q.academicYearId ? { academicYearId: q.academicYearId } : {}) }, orderBy: { createdAt: 'desc' }, take: 101 }),
             tx.financeInvoice.count({ where: { schoolId: sid, studentId: id, ...(q.month ? { period: monthDate(q.month) } : {}) } }),
             tx.financeInvoice.findMany({ where: { schoolId: sid, studentId: id, ...(q.month ? { period: monthDate(q.month) } : {}) }, orderBy: [{ period: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 }),
-            tx.financeOperation.findMany({ where: { schoolId: sid, studentId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 50, take: 51 }),
+            tx.financeOperation.findMany({ where: { schoolId: sid, studentId: id, ...(hasScopedFinance(r) ? { kind: { in: visibleKinds } } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * 50, take: 51 }),
             a.parent ? [] : tx.studentGuardian.findMany({ where: { schoolId: sid, studentId: id, financialAccess: true, validFrom: { lte: new Date() }, OR: [{ validTo: null }, { validTo: { gt: new Date() } }], guardian: { active: true } }, select: { guardian: { select: { id: true, lastName: true, firstName: true, middleName: true } } }, take: 51 })
         ]);
         cap(contracts, 100);
         cap(payerLinks, 50);
         const versions = await tx.financeContractVersion.findMany({ where: { schoolId: sid, contractId: { in: contracts.map(c => c.id) } }, orderBy: { revision: 'desc' }, take: 1001 });
         cap(versions, 1000);
-        const discounts = await tx.financeDiscount.findMany({ where: { schoolId: sid, contractId: { in: contracts.map(c => c.id) } }, orderBy: [{ startMonth: 'desc' }, { id: 'asc' }], take: 1001 });
+        const discounts = financeAreaAllowed(r, "tariffs") ? await tx.financeDiscount.findMany({ where: { schoolId: sid, contractId: { in: contracts.map(c => c.id) } }, orderBy: [{ startMonth: 'desc' }, { id: 'asc' }], take: 1001 }) : [];
         cap(discounts, 1000);
         const invoiceRows = [];
         for (const i of invoices) {
             const state = await this.invoiceState(tx, r, i.id);
             invoiceRows.push({ id: i.id, number: i.number, contractId: i.contractId, period: monthOf(i.period), kind: i.kind, status: i.status, dueDate: dateStamp(i.dueDate), total: textMoney(i.total), net: textMoney(state.net), paid: textMoney(state.allocated), balance: textMoney(state.balance), lines: i.lines, version: i.version, overdue: i.status === 'ISSUED' && i.dueDate < todayDate() && state.balance.gt(0) });
         }
-        const funding = await tx.financeOperation.findMany({ where: { schoolId: sid, studentId: id, kind: { in: ['PAYMENT', 'OPENING'] } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 51 });
+        const funding = await tx.financeOperation.findMany({ where: { schoolId: sid, studentId: id, kind: { in: payments ? ['PAYMENT', 'OPENING'] : ['OPENING'] } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 51 });
         const funds = [];
         for (const f of funding.slice(0, 50)) {
             const state = await this.fundingState(tx, r, f.id);
             if (state.available.gt(0) || f.kind === 'PAYMENT')
-                funds.push({ id: f.id, kind: f.kind, receiptNumber: f.receiptNumber, amount: textMoney(state.original), available: textMoney(state.available), returned: textMoney(state.returned), reversed: state.reversed, date: dateStamp(f.paidAt), method: f.method });
+                funds.push({ id: f.id, kind: f.kind, receiptNumber: f.receiptNumber, amount: textMoney(state.original), available: textMoney(state.available), returned: refunds ? textMoney(state.returned) : undefined, reversed: refunds ? state.reversed : undefined, date: dateStamp(f.paidAt), method: f.method });
         }
         const currentClass=await tx.classEnrollment.findFirst({where:{schoolId:sid,studentId:id,startDate:{lte:todayDate()},endDate:{gt:todayDate()}},select:{schoolClass:{select:{grade:true,code:true}}}});
         const base = { student: { id: pupil.id, studentNo: pupil.studentNo, name: name(pupil), grade:currentClass?.schoolClass.grade, classCode:currentClass?.schoolClass.code, status:pupil.status }, balance: { debt: textMoney(balance._sum.debtDelta ?? 0), advance: textMoney(balance._sum.advanceDelta ?? 0) }, contracts: contracts.map(c => { const v = versions.find(v => v.contractId === c.id); return { id: c.id, number: c.number, studentId: c.studentId, academicYearId: c.academicYearId, status: c.status, version: c.version, terms: v ? { id: v.id, payerId: v.payerId, billMonths: v.billMonths, serviceIds: v.serviceIds, dueDay: v.dueDay } : null }; }), invoices: invoiceRows, total: invoiceTotal, page: q.page, hasNext: q.page * 50 < invoiceTotal, funding: funds, fundingHasNext: funding.length > 50,
@@ -840,7 +851,7 @@ export class FinanceService {
     async payments(r: AuthRequest, q: D.FinanceQuery) {
         return this.transaction(r, async (tx, a) => {
             this.staff(a);
-            const where: Prisma.FinanceOperationWhereInput = { schoolId: r.actor.schoolId, kind: { in: ['PAYMENT', 'REFUND', 'REVERSE', 'OPENING'] }, ...(q.studentId ? { studentId: q.studentId } : {}), ...(q.month ? { paidAt: { gte: monthDate(q.month), lt: afterMonth(q.month) } } : {}) };
+            const where: Prisma.FinanceOperationWhereInput = { schoolId: r.actor.schoolId, kind: { in: hasScopedFinance(r) ? ['PAYMENT', ...(financeAreaAllowed(r, 'refunds') ? ['REFUND', 'REVERSE'] : [])] : ['PAYMENT', 'REFUND', 'REVERSE', 'OPENING'] }, ...(q.studentId ? { studentId: q.studentId } : {}), ...(q.month ? { paidAt: { gte: monthDate(q.month), lt: afterMonth(q.month) } } : {}) };
             const [total, rows, drafts] = await Promise.all([tx.financeOperation.count({ where }), tx.financeOperation.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 }), tx.financePaymentDraft.findMany({ where: { schoolId: r.actor.schoolId, status: 'DRAFT', ...(q.studentId ? { studentId: q.studentId } : {}), ...(q.month ? { paidAt: { gte: monthDate(q.month), lt: afterMonth(q.month) } } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 51 })]);
             const draftsHasNext = drafts.length > 50;
             drafts.splice(50);
@@ -856,7 +867,7 @@ export class FinanceService {
     async approvals(r: AuthRequest, q: D.FinanceQuery) {
         return this.transaction(r, async (tx, a) => {
             this.staff(a);
-            const where = { schoolId: r.actor.schoolId, ...(q.studentId ? { studentId: q.studentId } : {}) };
+            const where = { schoolId: r.actor.schoolId, ...(hasScopedFinance(r) ? { kind: { in: visibleFinanceApprovalKinds(r) } } : {}), ...(q.studentId ? { studentId: q.studentId } : {}) };
             const [total, rows] = await Promise.all([tx.financeApproval.count({ where }), tx.financeApproval.findMany({ where, select: { id: true, kind: true, targetId: true, studentId: true, payload: true, status: true, version: true, reason: true, decisionReason: true, createdAt: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (q.page - 1) * 50, take: 50 })]);
             const pupils = await tx.student.findMany({ where: { schoolId: r.actor.schoolId, id: { in: rows.flatMap(a => a.studentId ? [a.studentId] : []) } }, select: person });
             const items = [];
@@ -882,7 +893,7 @@ export class FinanceService {
             const month = q.month || schoolToday().slice(0, 7), sid = r.actor.schoolId;
             const [cash, balances, period, pending] = await Promise.all([
                 tx.financeOperation.aggregate({ where: { schoolId: sid, paidAt: { gte: monthDate(month), lt: afterMonth(month) } }, _sum: { cashDelta: true } }),
-                tx.financeOperation.aggregate({ where: { schoolId: sid }, _sum: { debtDelta: true, advanceDelta: true } }), tx.financePeriod.findUnique({ where: { schoolId_month: { schoolId: sid, month: monthDate(month) } } }), tx.financeApproval.count({ where: { schoolId: sid, status: { in: ['PENDING', 'APPROVED'] } } })
+                tx.financeOperation.aggregate({ where: { schoolId: sid }, _sum: { debtDelta: true, advanceDelta: true } }), tx.financePeriod.findUnique({ where: { schoolId_month: { schoolId: sid, month: monthDate(month) } } }), financeAreaAllowed(r, 'approvals') ? tx.financeApproval.count({ where: { schoolId: sid, status: { in: ['PENDING', 'APPROVED'] }, ...(hasScopedFinance(r) ? { kind: { in: visibleFinanceApprovalKinds(r) } } : {}) } }) : 0
             ]);
             const [issued] = await tx.$queryRaw<{
                 amount: Prisma.Decimal;
@@ -906,7 +917,8 @@ export class FinanceService {
                 const pupil = await this.pupil(tx, r, f.root.studentId, a), school = await tx.school.findUniqueOrThrow({ where: { id: r.actor.schoolId }, select: { name: true,slogan:true,color:true,logoSquare:true,logoWide:true } }), actor = await tx.user.findUniqueOrThrow({ where: { id: f.root.actorId }, select: { name: true } });
                 const { receiptPdf } = await import('./finance-pdf');
                 const methodNames: Record<string, string> = { CASH: 'Naqd', BANK: 'Bank o‘tkazmasi', TERMINAL: 'Terminal' };
-                const lines = [school.name, 'ICHKI TO‘LOV KVITANSIYASI', f.root.receiptNumber!, 'Holat: ' + (f.reversed ? 'BEKOR QILINGAN' : f.returned.eq(f.original) ? 'TO‘LIQ QAYTARILGAN' : f.returned.gt(0) ? 'QISMAN QAYTARILGAN' : 'TASDIQLANGAN'), '', 'O‘quvchi: ' + name(pupil), 'O‘quvchi raqami: ' + pupil.studentNo, 'To‘lovchi: ' + f.root.payerName, 'Qabul qilingan summa: ' + textMoney(f.root.amount) + ' UZS', 'To‘lov sanasi: ' + dateStamp(f.root.paidAt), 'Usul: ' + methodNames[f.root.method!], ...(a.parent ? [] : ['Hujjat/reference: ' + (f.root.reference || '—')]), 'Qayd etgan: ' + actor.name, 'Qaytarilgan summa: ' + textMoney(f.returned) + ' UZS', '', 'Ushbu ichki kvitansiya fiskal chek o‘rnini bosmaydi.', 'Joriy holat ruxsatli shaxsiy kabinetda tekshiriladi.'];
+                const refundsVisible = financeAreaAllowed(r, 'refunds');
+                const lines = [school.name, 'ICHKI TO‘LOV KVITANSIYASI', f.root.receiptNumber!, 'Holat: ' + (refundsVisible && f.reversed ? 'BEKOR QILINGAN' : refundsVisible && f.returned.eq(f.original) ? 'TO‘LIQ QAYTARILGAN' : refundsVisible && f.returned.gt(0) ? 'QISMAN QAYTARILGAN' : 'TASDIQLANGAN'), '', 'O‘quvchi: ' + name(pupil), 'O‘quvchi raqami: ' + pupil.studentNo, 'To‘lovchi: ' + f.root.payerName, 'Qabul qilingan summa: ' + textMoney(f.root.amount) + ' UZS', 'To‘lov sanasi: ' + dateStamp(f.root.paidAt), 'Usul: ' + methodNames[f.root.method!], ...(a.parent ? [] : ['Hujjat/reference: ' + (f.root.reference || '—')]), 'Qayd etgan: ' + actor.name, ...(refundsVisible ? ['Qaytarilgan summa: ' + textMoney(f.returned) + ' UZS'] : []), '', 'Ushbu ichki kvitansiya fiskal chek o‘rnini bosmaydi.', 'Joriy holat ruxsatli shaxsiy kabinetda tekshiriladi.'];
                 if(school.slogan)lines.push('',school.slogan);
                 const bytes = await receiptPdf(lines,undefined,{logo:school.logoWide||school.logoSquare,color:school.color});
                 await this.record(tx, r, 'FINANCE_RECEIPT_DOWNLOADED', id, { studentId: pupil.id, receiptNumber: f.root.receiptNumber });

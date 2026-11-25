@@ -16,6 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from "class-validator";
+import { financePermissionKeys } from "./finance-page-permissions";
 import { securityModules, securityFields } from "./security-catalog";
 export class SecurityQuery {
   @IsOptional() @IsString() @MaxLength(35) tab?: string;
@@ -58,6 +59,8 @@ export class SecurityRoleBody extends SecurityReason {
   @IsBoolean() mfa = true;
 }
 export class SecurityGrantBody {
+  @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(financePermissionKeys.length)
+  @IsIn(financePermissionKeys, { each: true }) financePermissions?: string[];
   @IsIn(Object.keys(securityModules)) module!: string;
   @IsBoolean() read!: boolean;
   @IsBoolean() create!: boolean;

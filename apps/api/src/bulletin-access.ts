@@ -1,3 +1,4 @@
+import { hasScopedFinance } from "./finance-page-permissions";
 import {permissionDenied} from "./employee-permission-policy";
 import {SecurityAction} from "./security-catalog";
 import {employeeGrant} from "./delegated-access";
@@ -14,7 +15,12 @@ export async function bulletinAccess(tx: BulletinTx, r: AuthRequest, action?: Se
       employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},'bulletin')->'personal'->'deniedActions',
       '[]'::jsonb))) AS denied,
       CASE WHEN ${access.finance}::boolean AND ${!r.permissions}::boolean
-        THEN COALESCE(employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},'finance')->'personal'->'deniedActions' ? 'read',false)
+        THEN EXISTS (
+          SELECT 1 FROM (SELECT employee_operational_grant(${r.actor.id}::uuid,${r.actor.schoolId},'finance') AS grants) context
+          WHERE COALESCE(grants->'personal'->'deniedActions' ? 'read', false)
+            OR jsonb_typeof(grants->'personal'->'financePermissions') = 'array'
+            OR jsonb_typeof(grants->'role'->'financePermissions') = 'array'
+        )
         ELSE false END AS "financeHidden"`;
   const denied = row?.denied ?? [];
   if (denied.includes("read")) return {
@@ -23,7 +29,7 @@ export async function bulletinAccess(tx: BulletinTx, r: AuthRequest, action?: Se
   };
   return {
     ...access,
-    finance:access.finance && !row?.financeHidden && !permissionDenied(r.permissions,"finance"),
+    finance:access.finance && !hasScopedFinance(r) && !row?.financeHidden && !permissionDenied(r.permissions,"finance"),
     send:access.send && !denied.includes("create"),
     approve:access.approve && !denied.includes("approve"),
     export:access.export && !denied.includes("export"),

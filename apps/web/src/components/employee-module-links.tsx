@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
-  Award, BookOpen, CalendarCheck, ChartNoAxesCombined, ClipboardCheck,
+  Award, ChevronDown, BookOpen, CalendarCheck, ChartNoAxesCombined, ClipboardCheck,
   GraduationCap, MessageCircle, ShieldCheck, Users, Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -13,6 +13,7 @@ import {
   employeeRoutes,
   expandedEmployeeGrant,
 } from "@/lib/employee-capabilities";
+import { financeLinks } from "@/lib/finance-permissions";
 import s from "./employee-module-links.module.css";
 
 const moduleIcons: Record<string, typeof ShieldCheck> = {
@@ -56,7 +57,8 @@ export function EmployeeModuleNavigation({
     (g) =>
       expandedEmployeeGrant(g) &&
       employeeRoutes[g.module] &&
-      !exclude.includes(g.module),
+      !exclude.includes(g.module) &&
+      (g.module !== "finance" || g.financePermissions == null || financeLinks(g).length > 0),
   );
   useEffect(() => {
     if (inline || !group.current?.closest("nav")) return;
@@ -68,6 +70,8 @@ export function EmployeeModuleNavigation({
     <section ref={group} className={inline ? s.inline : s.group}>
       <h2>Qo‘shimcha huquqlar</h2>
       {visible.map((g) => {
+        if (g.module === "finance" && g.financePermissions != null)
+          return <EmployeeFinanceLinks key={g.module} grant={g} onNavigate={onNavigate} />;
         const href = "/dashboard/" + employeeRoutes[g.module];
         const Icon = moduleIcons[g.module] ?? ShieldCheck;
         const current = activeModule === g.module || path === href || path?.startsWith(href + "/");
@@ -80,5 +84,23 @@ export function EmployeeModuleNavigation({
         );
       })}
     </section>
+  );
+}
+
+function EmployeeFinanceLinks({ grant, onNavigate }: { grant: EmployeeCapability; onNavigate?: () => void }) {
+  const path = usePathname();
+  const tab = useSearchParams().get("tab") ?? "";
+  const items = financeLinks(grant);
+  const current = items.find(item => item.path === path && item.tab === tab) ?? items.find(item => item.path === path);
+  return (
+    <details className={s.financeGroup} open={current ? true : undefined}>
+      <summary><Wallet size={14} aria-hidden /> Moliya <ChevronDown size={12} aria-hidden /></summary>
+      {items.map(item => (
+        <Link key={item.href} className={s.link} href={item.href} prefetch={false}
+          aria-current={item === current ? "page" : undefined} onClick={onNavigate}>
+          {item.label}
+        </Link>
+      ))}
+    </details>
   );
 }
