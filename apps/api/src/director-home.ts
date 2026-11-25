@@ -1,6 +1,6 @@
 import {directorApprovalCounts} from './director-finance';
 import {BulletinCore} from './bulletin-core';
-import {SecurityCore} from './security-core';
+import {SecurityCore,securityPolicy,sessionIdleMs} from './security-core';
 import {CommunicationsService} from './communications';
 import {AttendanceService} from './attendance';
 import {Controller,ForbiddenException,Get,Injectable,NotFoundException,Query,Req} from '@nestjs/common';
@@ -58,18 +58,25 @@ export class DirectorHomeService{
  ranking(r:AuthRequest,q:RankingQuery){return this.read(r,tx=>studentRanking(tx,r,q))}
  points(r:AuthRequest,q:PointsQuery){return this.read(r,tx=>classPoints(tx,r,q.period))}
  readiness(r:AuthRequest){const today=schoolClock().date;return this.read(r,tx=>this.setup(tx,r,today))}
- summary(r:AuthRequest,q:HomeQuery){const now=new Date(),{date:today,time,minute}=schoolClock(now);
-  return this.read(r,async tx=>{
-   const sid=r.actor.schoolId,setup=await this.setup(tx,r,today),{year,classes}=setup;
-   if(q.classId&&!classes.some(c=>c.id===q.classId))throw new NotFoundException();
-   const start=stamp(new Date(dateOnly(today).getTime()-6*86400000));
+ private async financeSummary(tx:Tx,r:AuthRequest,today:string){
+   const sid=r.actor.schoolId;
+   if(!r.permissions?.some(g=>g.module==='finance'&&g.read) || !r.sessionLastSeenAt ||
+      Date.now()-r.sessionLastSeenAt.getTime()>=await sessionIdleMs(tx,r.actor,true) ||
+      (await securityPolicy(tx,sid)).emergency)return null;
    const [overdue]=await tx.$queryRaw<{amount:Prisma.Decimal;students:bigint;invoices:bigint}[]>(Prisma.sql`SELECT COALESCE(sum(balance),0)::numeric AS amount,count(DISTINCT "studentId") FILTER(WHERE balance>0) AS students,count(*) FILTER(WHERE balance>0) AS invoices FROM (${overdueBalances(sid,today)}) x`);
    const [cash,debt,approvals]=await Promise.all([
     tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{gte:dateOnly(today.slice(0,7)+'-01'),lte:dateOnly(today)}},_sum:{cashDelta:true}}),
     tx.financeOperation.aggregate({where:{schoolId:sid,paidAt:{lte:dateOnly(today)}},_sum:{debtDelta:true}}),
     directorApprovalCounts(tx,r),
    ]);
-   const finance={debt:money(debt._sum.debtDelta),overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),...approvals};
+   return {debt:money(debt._sum.debtDelta),overdue:money(overdue?.amount),students:Number(overdue?.students??0),invoices:Number(overdue?.invoices??0),netCash:money(cash._sum.cashDelta),...approvals};
+ }
+ summary(r:AuthRequest,q:HomeQuery){const now=new Date(),{date:today,time,minute}=schoolClock(now);
+  return this.read(r,async tx=>{
+   const setup=await this.setup(tx,r,today),{year,classes}=setup;
+   if(q.classId&&!classes.some(c=>c.id===q.classId))throw new NotFoundException();
+   const start=stamp(new Date(dateOnly(today).getTime()-6*86400000));
+   const finance=await this.financeSummary(tx,r,today);
    let journal:{total:number;unopened:number;missingTopic:number;recorded:number}|null=null;
    let lessons:{items:HomeLesson[];total:number}={items:[],total:0};
    let ongoing:{items:HomeLesson[];total:number}={items:[],total:0};

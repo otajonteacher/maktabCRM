@@ -35,17 +35,16 @@ export function securityFinancialRequest(
   },
   role: string,
 ) {
-  const path = r.path.replace(/^\/api/, "");
+  const path = r.path.replace(/^\/api(?=\/|$)/i, "").replace(/\/+$/, "").toLowerCase();
   return (
     /^\/finance(?:\/|$)/.test(path) ||
-    /^\/director-approvals\/(?:FINANCE|EXPENSE|PAYROLL|KPI_ADVICE)\//.test(path) ||
+    /^\/director-approvals\/(?:finance|expense|payroll|kpi_advice)\//.test(path) ||
     (path.startsWith("/director-approvals/") &&
       r.method === "POST" &&
       ["FINANCE", "EXPENSE", "PAYROLL", "KPI_ADVICE"].includes(String(r.body?.kind))) ||
     /^\/parent-portal\/(?:finance|receipt|contract)(?:\/|$)/.test(path) ||
     (/^\/reports(?:\/|$)/.test(path) &&
       (r.query?.section === "finance" || r.body?.section === "finance")) ||
-    path === "/dashboard/summary" ||
     (path === "/dashboard/widgets" && r.query?.section === "finance") ||
     (/^\/parents(?:\/|$)/.test(path) &&
       ["DIRECTOR", "ACCOUNTANT"].includes(role) &&
@@ -317,7 +316,7 @@ export async function enforceSecurity(
   )
     return;
   const financeRead =
-      !exporting &&
+      !a.director && !exporting &&
       financialContext &&
       (r.method === "GET" ||
         /(?:preview|data|query|catalog|search|workspace|bootstrap|filters|summary|statistics)(?:\/|$)/.test(
@@ -334,7 +333,7 @@ export async function enforceSecurity(
       )));
   if (!sensitive) return;
   const hash = financeRead
-      ? digest("finance-read:" + r.sessionId + ":" + r.actor.securityVersion)
+    ? digest("finance-read:" + r.sessionId + ":" + r.actor.securityVersion)
       : importGroup
         ? digest(
             "security-import:" +

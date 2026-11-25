@@ -15,7 +15,7 @@ export const Director = () => SetMetadata('access', 'director');
 export const PasswordSetup = () => SetMetadata('passwordSetup',true);
 export const Authenticated = () => SetMetadata('access', 'session');
 export type Actor = {id: string; name: string; login: string; role: string; schoolId: string; securityVersion: number};
-export type AuthRequest = Request & { permissions?: GrantShape[];actor: Actor; sessionId: string};
+export type AuthRequest = Request & { permissions?: GrantShape[];actor: Actor; sessionId: string; sessionLastSeenAt?: Date};
 @Injectable()
 export class SecurityGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: Database) {}
@@ -63,6 +63,7 @@ export class SecurityGuard implements CanActivate {
     }
     req.actor = {id: session.user.id, name: session.user.name, login: session.user.login, role: session.user.role, schoolId: session.user.schoolId, securityVersion: session.user.securityVersion};
     req.sessionId = session.id;
+    req.sessionLastSeenAt = session.lastSeenAt;
     await enforceSecurity(this.db,req);
     return true;
   }

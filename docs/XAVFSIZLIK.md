@@ -20,6 +20,7 @@ Har bir o‘zgarishdan oldin [AGENTS.md](../AGENTS.md) va ushbu hujjat o‘qilad
 - Sessiyalar muddati, bekor qilish va huquq o‘zgarganda sessiyani qayta tekshirish mexanizmi bo‘ladi.
 - Sessiya cookie’lari `Secure`, `HttpOnly` va tegishli `SameSite` bilan sozlanadi. Cookie orqali bajariladigan o‘zgartirishlarda CSRF himoyasi bo‘ladi.
 - MFA yoki sessiyani tiklash odatiy himoyani chetlab o‘tish yo‘liga aylanmasligi kerak.
+- Direktorning amaldagi sessiyasida odatiy moliya ko‘rish so‘rovlari qayta 2FA talab qilmaydi. Huquq o‘zgartirish, eksport va himoyalangan amallarda amalga bog‘langan tasdiq ishlaydi. Bosh sahifaning moliyaviy ko‘rsatkichlari maktab va ko‘rish vakolati, moliya faollik muddati hamda favqulodda rejim tekshiruvidan o‘tganda qaytadi.
 
 ## 3. API va ma’lumotga kirish
 
