@@ -149,7 +149,8 @@ export class AuthService {
       if (enrolling) await tx.recoveryCode.createMany({data: codes.map(code => ({userId: user.id, hash: digest('recovery:' + code)}))});
       await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
       const issued=await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + loginPolicy.hours * 60 * 60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
-      await confirmInitialFinanceRead(tx,current,issued.id);
+      await confirmInitialFinanceRead(tx, current, issued.id,
+        loginPolicy.role === 'DEPUTY' ? issued.expiresAt : undefined);
       await tx.rateLimit.deleteMany({where: {key: digest('limit:account:' + user.login)}});
       await audit(tx, {actorId: user.id, actorName: user.name, actorRole: user.role, action: enrolling ? 'MFA_ENABLED' : isRecovery ? 'RECOVERY_LOGIN' : 'LOGIN', entityId: user.id,after:{device:sessionDevice(req)}});
     });} catch (error) {
