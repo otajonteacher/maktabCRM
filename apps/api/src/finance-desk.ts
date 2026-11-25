@@ -295,7 +295,7 @@ export class FinanceDesk {
           where: { id: r.actor.schoolId },
           select: { name: true, shortName: true, color: true, slogan: true },
         }),
-        wallets = !(["overview", "payments", "expenses", "payroll", "refunds", "wallets"] as const).some((area) => financeAreaAllowed(r, area)) ? [] : await tx.financeWallet.findMany({
+        wallets = !(["payments", "expenses", "payroll", "refunds", "wallets"] as const).some((area) => financeAreaAllowed(r, area)) ? [] : await tx.financeWallet.findMany({
           where: {
             schoolId: r.actor.schoolId,
             active: true,
@@ -322,7 +322,7 @@ export class FinanceDesk {
           code: w.code,
           kind: w.kind,
           currency: w.currency,
-          ...(a.mode === "REQUESTOR" || !(financeAreaAllowed(r, "overview") || financeAreaAllowed(r, "wallets"))
+          ...(a.mode === "REQUESTOR" || !financeAreaAllowed(r, "wallets")
             ? {}
             : { balance: textMoney(await this.balance(tx, r, w.id)) }),
         });

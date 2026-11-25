@@ -2178,11 +2178,15 @@ describe("director-issued employee additions", () => {
     }
     for (const url of ["/finance/desk/list/payroll", "/finance/DESK/List/payroll/",
       "/finance/desk/list/payments", "/finance/desk/list/debt", "/finance/desk/list/discounts",
+      "/finance/desk/overview?walletId=" + wallet.id,
       "/finance/desk/expenses/" + expense.id, "/finance/desk/export/overview",
       "/finance/imports/catalog", "/finance/imports/template?kind=RATES",
       "/reports/studio/data?section=finance&tab=income", "/dashboard/widgets?section=finance"]) {
       expect((await f.deputy.send(url + (url.includes("?") ? "&" : "?") + "month=" + month)).status, url).toBe(403);
     }
+    const meta = await f.deputy.send("/finance/desk/access");
+    expect(meta.status).toBe(200);
+    expect(meta.data.wallets).toEqual([]);
     const catalog = await f.deputy.send("/finance/catalog");
     expect(catalog.status).toBe(200);
     expect(catalog.data.tariffs).toEqual([]);

@@ -123,6 +123,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     ? tabs.find(([value]) => value === requestedTab)?.[0] ?? tabs[0]?.[0] ?? ""
     : requestedTab ?? defaults[view] ?? "";
   const viewAllowed = permits(financeAreaFor(view, initialTab)) && (!tabs || tabs.length > 0);
+  const walletFilterAllowed = view !== "overview" || permits("wallets");
   const
     [importOpen, setImportOpen] = useState(false),
     [importBlocked, setImportBlocked] = useState(false),
@@ -280,7 +281,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     const p = new URLSearchParams(window.location.search);
     if (p.get("status")) setState(p.get("status")!);
     if (p.get("month")) setMonth(p.get("month")!);
-    if (p.get("walletId")) setWallet(p.get("walletId")!);
+    if (walletFilterAllowed && p.get("walletId")) setWallet(p.get("walletId")!);
     if (p.get("student")) setChild({ kind: "student", id: p.get("student")! });
   }, []);
   useEffect(() => {
@@ -900,7 +901,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
               ))}
             </select>
           )}
-          {!isRequestor && (
+          {!isRequestor && walletFilterAllowed && (
             <select
               aria-label="Kassa yoki bank bo‘yicha filtr"
               value={walletId}
