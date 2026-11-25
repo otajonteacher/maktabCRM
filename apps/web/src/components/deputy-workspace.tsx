@@ -1,5 +1,5 @@
 "use client";
-import { EmployeeModuleLinks } from "./employee-module-links";
+import { EmployeeModuleNavigation } from "./employee-module-links";
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SchoolBrand, brandLogo, brandPalette, monogram } from "@/lib/branding";
+import { EmployeeCapability, expandedEmployeeGrant } from "@/lib/employee-capabilities";
 import { DeputyMeta, DeputyHome } from "@/lib/deputy";
 import { s, useLoad, Loading, Notice } from "./deputy-ui";
 import { DeputyHomePage, DeputyApprovalsPage } from "./deputy-overview";
@@ -48,6 +49,7 @@ import type { CommunityPage } from "./community-workspace";
 export function DeputyWorkspace({
   name,
   page,
+  employeeGrants,
   scheduleView = "main",
   communityView = "",
   reportSection = "overview",
@@ -55,6 +57,7 @@ export function DeputyWorkspace({
 }: {
   name: string;
   page: string;
+  employeeGrants: EmployeeCapability[];
   scheduleView?: string;
   communityView?: string;
   reportSection?: ReportSection;
@@ -143,6 +146,7 @@ export function DeputyWorkspace({
       .map((x) => x[0])
       .join(""),
     can = (mod: string) => !!m.permissions[mod]?.read;
+  const staffGranted = employeeGrants.some((grant) => grant.module === "staff" && expandedEmployeeGrant(grant));
   function link(
     href: string,
     label: string,
@@ -308,10 +312,10 @@ export function DeputyWorkspace({
           </section>
           <section>
             <h2>KADRLAR VA NAZORAT</h2>
-            {can("grades") &&
+            {(can("grades") || staffGranted) &&
               link(
                 "/dashboard/staff",
-                "O‘qituvchilar",
+                staffGranted ? "Xodimlar" : "O‘qituvchilar",
                 Users,
                 page === "staff",
               )}
@@ -386,7 +390,9 @@ export function DeputyWorkspace({
               page === "profile",
             )}
           </section>
-          <EmployeeModuleLinks
+          <EmployeeModuleNavigation
+            grants={employeeGrants}
+            canReview
             exclude={["students", "grades", "attendance", "points", "exams", "reports", "bulletin", "staff"]}
             onNavigate={() => setOpen(false)}
           />

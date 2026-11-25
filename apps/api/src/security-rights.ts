@@ -485,6 +485,7 @@ export class SecurityRights {
       async (tx, a) => {
         const scope = {
             schoolId: r.actor.schoolId,
+            ...(!a.director ? { kind: { not: "USER_GRANTS" } } : {}),
             ...(!a.director && !a.deputy ? { ownerId: r.actor.id } : {}),
           },
           where = {
@@ -566,7 +567,10 @@ export class SecurityRights {
             "So‘rov o‘zgargan yoki muddati tugagan.",
             409,
           );
-        if (row.ownerId === r.actor.id)
+        const employeeChange = row.kind === "USER_GRANTS";
+        if (employeeChange && (!a.director || row.ownerId !== r.actor.id))
+          throw new ForbiddenException();
+        if (!employeeChange && row.ownerId === r.actor.id)
           throw new SecurityError("So‘rovni ikkinchi shaxs tasdiqlaydi.", 403);
         const owner = await tx.user.findFirst({
           where: {
@@ -582,7 +586,7 @@ export class SecurityRights {
             "So‘rovchi huquqi o‘zgargan. Yangi so‘rov kerak.",
             409,
           );
-        if (owner.role === "DIRECTOR" && !a.deputy)
+        if (!employeeChange && owner.role === "DIRECTOR" && !a.deputy)
           throw new ForbiddenException();
         if (
           owner.role !== "DIRECTOR" &&
@@ -594,7 +598,6 @@ export class SecurityRights {
         const risky =
           ["EXPORT", "LEGACY_EXPORT"].includes(row.kind) ||
           row.kind === "ROLE_ASSIGN" ||
-          row.kind === "USER_GRANTS" ||
           (row.kind === "GRANTS" &&
             ((row.payload as any).grants ?? []).some(
               (g: any) => g.export || (g.module === "finance" && g.read),
@@ -637,8 +640,8 @@ export class SecurityRights {
           throw new ForbiddenException();
         if (b.action === "APPROVE") {
           const p = row.payload as any;
-          if(row.kind === "USER_GRANTS") {
-            await this.delegations.applyIn(tx,r,p.batchId,b.reason);
+          if (employeeChange) {
+            await this.delegations.applyIn(tx, r, row.targetId, b.reason, "PENDING");
           } else if (row.kind === "GRANTS") {
             const role = await tx.securityRole.findFirst({
               where: {
@@ -987,6 +990,7 @@ export class SecurityRights {
           where: {
             id,
             schoolId: r.actor.schoolId,
+            ...(!a.director ? { kind: { not: "USER_GRANTS" } } : {}),
             ...(!a.director && !a.deputy ? { ownerId: r.actor.id } : {}),
           },
         });

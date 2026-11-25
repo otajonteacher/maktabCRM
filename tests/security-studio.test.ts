@@ -1525,17 +1525,27 @@ describe("director-issued employee additions", () => {
       reason,
     });
     expect(r.status, JSON.stringify(r.data)).toBe(201);
+    expect(r.data.status).toBe("APPLIED");
     return r.data;
   }
-  async function second(pending: any) {
-    expect(pending.status).toBe("PENDING");
-    const r = await f.deputy.send(
-      "/security-studio/changes/" + pending.id + "/decision",
-      "POST",
-      { version: 0, action: "APPROVE", reason },
-    );
-    expect(r.status, JSON.stringify(r.data)).toBe(201);
-    return r.data;
+  async function legacyPending(preview: { id: string; version: number }) {
+    const expiresAt = new Date(clock + 86400000);
+    await fixtures.securityGrantBatch.update({
+      where: { id: preview.id },
+      data: { status: "PENDING", version: preview.version + 1, reason, expiresAt },
+    });
+    return fixtures.securityChange.create({
+      data: {
+        schoolId: "school",
+        ownerId: f.users.director.id,
+        ownerVersion: f.users.director.securityVersion,
+        kind: "USER_GRANTS",
+        targetId: preview.id,
+        payload: { batchId: preview.id },
+        reason,
+        expiresAt,
+      },
+    });
   }
   async function matrix(selection: Record<string, unknown>) {
     const result = await f.director.send(path + "/matrix", "POST", selection);
@@ -1714,10 +1724,8 @@ describe("director-issued employee additions", () => {
     const staff = await fixtures.staffProfile.findUniqueOrThrow({
       where: { userId: f.users.teacher.id },
     });
-    await second(
-      await confirm(
-        await preview([f.users.teacher.id], grant("finance", { create: true })),
-      ),
+    await confirm(
+      await preview([f.users.teacher.id], grant("finance", { create: true })),
     );
     const sql = () =>
       migration.query(
@@ -1835,7 +1843,7 @@ describe("director-issued employee additions", () => {
     expect(JSON.stringify(roster.data)).not.toContain(guardian.id);
   });
 
-  it("blocks finance and report entry points and requires independent approval to restore finance", async () => {
+  it("blocks finance and report entry points and restores finance after director confirmation", async () => {
     const staff = await fixtures.staffProfile.findUniqueOrThrow({
       where: { userId: f.users.accountant.id },
     });
@@ -1863,10 +1871,8 @@ describe("director-issued employee additions", () => {
       [{ module: "finance", reset: true }],
     );
     expect(undo.status, JSON.stringify(undo.data)).toBe(201);
-    const pending = await confirm(undo.data);
-    expect(pending.status).toBe("PENDING");
     expect((await f.accountant.send("/finance/desk/access")).status).toBe(403);
-    await second(pending);
+    await confirm(undo.data);
     f.accountant = await agent(f.users.accountant);
     expect((await f.accountant.send("/finance/desk/access")).status).toBe(200);
   });
@@ -1969,14 +1975,13 @@ describe("director-issued employee additions", () => {
       ).data.access.grants.find((g: any) => g.module === "finance").read,
     ).toBe(true);
   });
-  it("makes selected teachers finance readers only after independent approval and denies writes and payroll", async () => {
+  it("makes selected teachers finance readers immediately and denies writes and payroll", async () => {
     expect(
       (await f.teacher.send("/finance/desk/access")).data.access.mode,
     ).toBe("REQUESTOR");
-    const p = await preview([f.users.teacher.id], grant("finance")),
-      pending = await confirm(p);
+    const p = await preview([f.users.teacher.id], grant("finance"));
     expect(await fixtures.securityEmployeeGrant.count()).toBe(0);
-    await second(pending);
+    await confirm(p);
     f.teacher = await agent(f.users.teacher);
     const info = await f.teacher.send("/finance/desk/access");
     expect(info.status, JSON.stringify(info.data)).toBe(200);
@@ -2053,7 +2058,7 @@ describe("director-issued employee additions", () => {
       [f.users.teacher.id],
       grant("finance", { create: true, update: true }),
     );
-    await second(await confirm(p));
+    await confirm(p);
     f.teacher = await agent(f.users.teacher);
     const wallet = await fixtures.financeWallet.create({
         data: {
@@ -2404,7 +2409,7 @@ describe("director-issued employee additions", () => {
       grants: [grant("finance")],
     });
     expect(p.status).toBe(201);
-    await second(await confirm(p.data));
+    await confirm(p.data);
     const user = await fixtures.user.create({
       data: {
         schoolId: "school",
@@ -2429,41 +2434,81 @@ describe("director-issued employee additions", () => {
       "MANAGER",
     );
   });
-  it("shows independent reviewers only safe pending summaries and blocks recipient self approval", async () => {
-    const p = await preview([f.users.teacher.id], grant("finance")),
-      pending = await confirm(p);
-    const queue = await f.deputy.send(path + "/review");
-    expect(queue.status, JSON.stringify(queue.data)).toBe(200);
-    expect(
-      queue.data.items.find((x: any) => x.id === pending.id).canDecide,
-    ).toBe(true);
-    expect(JSON.stringify(queue.data)).not.toContain("staffIds");
-    expect((await f.teacher.send(path + "/review")).status).toBe(403);
-    expect((await f.accountant.send(path + "/review")).status).toBe(403);
-    const self = await confirm(
-        await preview([f.users.deputy.id], grant("finance")),
-      ),
-      selfQueue = await f.deputy.send(path + "/review");
-    expect(
-      selfQueue.data.items.find((x: any) => x.id === self.id).canDecide,
-    ).toBe(false);
-    expect(
-      (
-        await f.deputy.send(
-          "/security-studio/changes/" + self.id + "/decision",
-          "POST",
-          { version: 0, action: "APPROVE", reason },
-        )
-      ).status,
-    ).toBe(403);
+  it("applies selected deputy finance, export and staff rights after one director proof", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.deputy.id },
+    });
+    const selection = { staffIds: [staff.id] };
+    const p = await matrixPreview(selection, (await matrix(selection)).snapshot, [
+      { module: "finance", read: true, export: true, scope: "FINANCE" },
+      { module: "staff", read: true, scope: "ALL" },
+    ]);
+    expect(p.status, JSON.stringify(p.data)).toBe(201);
+    const url = path + "/" + p.data.id + "/confirm";
+    const body = { version: p.data.version, reason };
+    const anonymous = new Agent();
+    anonymous.csrf = (await anonymous.send("/auth/csrf")).data.token;
+    expect((await anonymous.send(url, "POST", body)).status).toBe(401);
+    expect((await f.deputy.send(url, "POST", body)).status).toBe(403);
+    expect((await f.director.send(url, "POST", body, { "x-csrf-token": "invalid" })).status).toBe(403);
+    for (const route of [url, url.replace(/confirm$/, "CONFIRM")]) {
+      const unproved = await f.director.send(route, "POST", body, {}, false);
+      expect(unproved.data.code, JSON.stringify(unproved.data)).toBe("SECURITY_STEP_UP_REQUIRED");
+    }
     expect(await fixtures.securityEmployeeGrant.count()).toBe(0);
-    await second(pending);
+    await confirm(p.data);
+    expect(await fixtures.securityChange.count({ where: { kind: "USER_GRANTS" } })).toBe(0);
+    expect(await fixtures.securityEmployeeGrant.count()).toBe(2);
+    expect((await f.deputy.send("/security-studio/access")).status).toBe(401);
+    const granted = await matrix(selection);
+    expect(rowOf(granted, "finance")).toMatchObject({
+      actions: { read: true, export: true },
+      scope: "FINANCE",
+    });
+    expect(rowOf(granted, "staff").actions.read).toBe(true);
+    const active = await agent(f.users.deputy);
+    const rights = (await active.send("/security-studio/access")).data.access.grants;
+    expect(rights.find((g: any) => g.module === "finance")).toMatchObject({ read: true, export: true, delegated: true });
+    expect(rights.find((g: any) => g.module === "staff")).toMatchObject({ read: true, delegated: true });
+    expect((await f.teacher.send("/security-studio/access")).status).toBe(200);
+    expect(await fixtures.auditEvent.count({
+      where: { entityId: p.data.id, actorId: f.users.director.id, action: "SECURITY_USER_GRANTS_APPLIED", reason },
+    })).toBe(1);
+  });
+
+  it("lets the original director finish a legacy pending employee request with fresh proof", async () => {
+    const p = await preview([f.users.teacher.id], grant("finance"));
+    const pending = await legacyPending(p);
+    const detail = "/security-studio/changes/" + pending.id;
+    const url = detail + "/decision";
+    const body = { version: pending.version, action: "APPROVE", reason };
+    const queue = await f.deputy.send(path + "/review");
+    expect(queue.status).toBe(200);
+    expect(queue.data.items.some((x: any) => x.id === pending.id)).toBe(false);
+    expect((await f.deputy.send(detail)).status).toBe(404);
+    expect((await f.deputy.send(url, "POST", body)).status).toBe(403);
+    expect((await f.teacher.send(url, "POST", body)).status).toBe(403);
+    const deputySession = await fixtures.session.findUniqueOrThrow({
+      where: { tokenHash: digest(f.deputy.cookies.get("maktab_session")) },
+    });
+    const allowed = await db.$transaction(async (tx: any) => {
+      await tx.$queryRaw`SELECT set_config('app.security_school','school',true),set_config('app.security_actor',${f.users.deputy.id},true),set_config('app.security_session',${deputySession.id},true)`;
+      return tx.$queryRaw`SELECT employee_grant_writer('school',${p.id}::uuid) AS allowed`;
+    });
+    expect(allowed[0].allowed).toBe(false);
+    const director = await agent(f.users.director);
+    expect((await director.send(detail)).status).toBe(200);
+    expect((await director.send(url, "POST", body, {}, false)).data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    expect(await fixtures.securityEmployeeGrant.count()).toBe(0);
+    const decided = await director.send(url, "POST", body);
+    expect(decided.status, JSON.stringify(decided.data)).toBe(201);
+    expect(decided.data.state).toBe("APPROVED");
+    expect(await fixtures.securityEmployeeGrant.count()).toBe(1);
+    expect((await director.send(url, "POST", body)).status).toBe(409);
   });
   it("redacts private contacts in real delegated staff CSV exports", async () => {
-    await second(
-      await confirm(
-        await preview([f.users.teacher.id], grant("staff", { export: true })),
-      ),
+    await confirm(
+      await preview([f.users.teacher.id], grant("staff", { export: true })),
     );
     f.teacher = await agent(f.users.teacher);
     const file = await f.teacher.send(
@@ -2498,9 +2543,7 @@ describe("director-issued employee additions", () => {
       },
       update: { fields: { salary: "HIDDEN" } },
     });
-    await second(
-      await confirm(await preview([f.users.accountant.id], grant("finance"))),
-    );
+    await confirm(await preview([f.users.accountant.id], grant("finance")));
     f.accountant = await agent(f.users.accountant);
     const meta = await f.accountant.send("/finance/desk/access");
     expect(meta.data.access.payroll).toBe(false);
@@ -2513,8 +2556,18 @@ describe("director-issued employee additions", () => {
       ).status,
     ).toBe(403);
   });
-  it('keeps rejected employee additions unapplied and refuses a stale confirmation replay',async()=>{
-    const p=await preview([f.users.teacher.id],grant('finance')),pending=await confirm(p),decision=await f.deputy.send('/security-studio/changes/'+pending.id+'/decision','POST',{version:0,action:'REJECT',reason});expect(decision.status).toBe(201);expect(await fixtures.securityEmployeeGrant.count()).toBe(0);expect((await f.director.send(path+'/'+p.id+'/confirm','POST',{version:p.version,reason})).status).toBe(409);
+  it("keeps rejected legacy employee additions unapplied and refuses a stale confirmation replay", async () => {
+    const p = await preview([f.users.teacher.id], grant("finance"));
+    const pending = await legacyPending(p);
+    const decision = await f.director.send("/security-studio/changes/" + pending.id + "/decision", "POST", {
+      version: pending.version,
+      action: "REJECT",
+      reason,
+    });
+    expect(decision.status, JSON.stringify(decision.data)).toBe(201);
+    expect(decision.data.state).toBe("REJECTED");
+    expect(await fixtures.securityEmployeeGrant.count()).toBe(0);
+    expect((await f.director.send(path + "/" + p.id + "/confirm", "POST", { version: p.version, reason })).status).toBe(409);
   });
 
 });

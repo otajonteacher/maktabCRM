@@ -42,9 +42,7 @@ function ReviewList({ actorId }: { actorId: string }) {
                 render: (r) => (
                   <>
                     <strong>
-                      {r.kind === "USER_GRANTS"
-                        ? "Xodimlarga qo‘shimcha huquq"
-                        : r.kind === "GRANTS"
+                      {r.kind === "GRANTS"
                           ? "Rol ruxsatlari"
                           : r.kind === "ROLE_ASSIGN"
                             ? "Rol biriktirish"
@@ -123,7 +121,7 @@ export function EmployeeRightsReview() {
   const requests = <ReviewList actorId={data.me.id} />;
   if (data.me.role === "ASSISTANT" && data.me.staffType === "OIBDO")
     return (
-      <DeputyWorkspace name={data.me.name} page="rights-requests">
+      <DeputyWorkspace name={data.me.name} page="rights-requests" employeeGrants={data.access.grants}>
         {requests}
       </DeputyWorkspace>
     );
