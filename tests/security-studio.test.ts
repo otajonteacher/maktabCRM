@@ -361,6 +361,79 @@ describe("security studio authorization and workflow", () => {
       (await fixtures.guardian.findUnique({ where: { id: g.id } })).phone,
     ).toBe(g.phone);
   });
+  it("opens ordinary director finance reads after login MFA and keeps role changes protected", async () => {
+    const director = new Agent();
+    director.csrf = (await director.send("/auth/csrf")).data.token;
+    const login = await director.send("/auth/login", "POST", {
+      login: f.users.director.login,
+      password,
+    });
+    expect(login.status, JSON.stringify(login.data)).toBe(201);
+    expect(login.data.next).toBe("verify");
+    expect((await director.send("/auth/me")).status).toBe(401);
+    const verified = await director.send("/auth/mfa", "POST", {
+      code: totp(secret).generate({ timestamp: clock }),
+    });
+    expect(verified.status, JSON.stringify(verified.data)).toBe(201);
+    clock += 31 * 60000;
+    vi.setSystemTime(new Date(clock));
+    expect((await director.send("/auth/me")).status).toBe(200);
+    const ordinary = (path: string) => director.send(path, "GET", undefined, {}, false);
+    const summary = await ordinary("/dashboard/summary");
+    expect(summary.status, JSON.stringify(summary.data)).toBe(200);
+    expect(summary.data.finance).toMatchObject({ netCash: "0.00", debt: "0.00" });
+    for (const path of ["/dashboard/widgets?section=finance", "/finance/desk/access"]) {
+      const result = await ordinary(path);
+      expect(result.status, JSON.stringify(result.data)).toBe(200);
+    }
+    expect(await fixtures.securityProof.count({ where: { userId: f.users.director.id } })).toBe(0);
+    const roles = await ordinary("/security-studio/roles");
+    const copyId = roles.data.items.find((r: any) => r.key === "TEACHER").id;
+    const protectedAction = await director.send("/security-studio/roles", "POST", {
+      name: "Synthetic director role",
+      copyId,
+      readOnly: true,
+      mfa: false,
+      reason,
+    }, {}, false);
+    expect(protectedAction.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    expect(protectedAction.data.detail.mfa).toBe(true);
+    const accountantSession = await agent(f.users.accountant);
+    const accountant = await accountantSession.send("/finance/desk/access", "GET", undefined, {}, false);
+    expect(accountant.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    expect((await f.teacher.send("/dashboard/summary")).status).toBe(403);
+    expect((await new Agent().send("/dashboard/summary")).status).toBe(401);
+  });
+
+  it("loads the director academic summary while finance is idle or emergency-blocked", async () => {
+    const session = await fixtures.session.findUniqueOrThrow({
+      where: { tokenHash: digest(f.director.cookies.get("maktab_session")) },
+    });
+    await fixtures.session.update({
+      where: { id: session.id },
+      data: { lastSeenAt: new Date(clock - 16 * 60000) },
+    });
+    const idle = await f.director.send("/dashboard/summary", "GET", undefined, { "x-background-refresh": "1" }, false);
+    expect(idle.status, JSON.stringify(idle.data)).toBe(200);
+    expect(idle.data.finance).toBeNull();
+    expect(idle.data.attendance.chart).toHaveLength(7);
+    expect((await f.director.send("/dashboard/widgets?section=finance", "GET", undefined, {}, false)).status).toBe(401);
+    await fixtures.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date(clock) } });
+    await fixtures.securityPolicy.upsert({
+      where: { schoolId: "school" },
+      create: { schoolId: "school", emergency: true },
+      update: { emergency: true },
+    });
+    const emergency = await f.director.send("/dashboard/summary", "GET", undefined, {}, false);
+    expect(emergency.status, JSON.stringify(emergency.data)).toBe(200);
+    expect(emergency.data.finance).toBeNull();
+    for (const path of ["/dashboard/widgets?section=finance", "/dashboard/Widgets/?section=finance"]) {
+      const blocked = await f.director.send(path, "GET", undefined, {}, false);
+      expect(blocked.status).toBe(423);
+      expect(blocked.data.code).toBe("SECURITY_EMERGENCY");
+    }
+  });
+
   it("returns a bound challenge and prevents using another session or changed body as its proof", async () => {
     const roles = await f.director.send("/security-studio/roles"),
       teacher = roles.data.items.find((r: any) => r.key === "TEACHER");

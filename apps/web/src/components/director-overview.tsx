@@ -21,7 +21,7 @@ export function DirectorOverview({students,staff}:{students:StudentSummary|null;
  const [tab,setTab]=useState<DashboardTab>('education'),[classId,setClassId]=useState(''),[months,setMonths]=useState(6),[revision,setRevision]=useState(0);
  const {data,error}=useHomeData<DirectorSummary>('/dashboard/summary'+(classId?'?classId='+encodeURIComponent(classId):''),revision);
  const widget=useHomeData<DashboardWidgets[DashboardTab]>('/dashboard/widgets?'+new URLSearchParams({section:tab,...(tab==='finance'?{months:String(months)}:{})}),revision);
- const tabRefs=useRef<(HTMLButtonElement|null)[]>([]),year=data?.setup.year,term=data?.setup.term;
+ const tabRefs=useRef<(HTMLButtonElement|null)[]>([]),year=data?.setup.year,term=data?.setup.term,finance=data?.finance;
  const today=data?.date||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date());
  const dateLabel=dashboardDay(today);
  const journalLink=year?'/dashboard/reports/lessons?'+new URLSearchParams({academicYearId:year.id,from:year.startDate.slice(0,10),to:today<year.endDate.slice(0,10)?today:year.endDate.slice(0,10),lessonState:'INCOMPLETE'}):'/dashboard/journal';
@@ -30,8 +30,8 @@ export function DirectorOverview({students,staff}:{students:StudentSummary|null;
   {error&&<p className="alert error" role="alert">{error} Ko‘rsatilgan qiymatlarning yangilanish vaqtini tekshiring.</p>}
   {tab==='education'&&<div className="dh-top-grid"><div className="dh-metrics">{[
    {label:'Faol o‘quvchilar',value:students?String(students.total):'—',hint:students?`${students.boys} o‘g‘il · ${students.girls} qiz`:'Yuklanmoqda…',href:'/dashboard/students?status=ACTIVE',tone:''},
-   {label:'Shu oy sof tushum',value:data?compactMoney(data.finance.netCash):'—',hint:'so‘m · qaytarish va bekor qilish ayrilgan',href:'/dashboard/finance/payments',tone:''},
-   {label:'Umumiy qarzdorlik',value:data?compactMoney(data.finance.debt):'—',hint:data?`so‘m · muddati o‘tgan: ${compactMoney(data.finance.overdue)}`:'Yuklanmoqda…',href:'/dashboard/finance/accounts',tone:'danger'},
+   {label:'Shu oy sof tushum',value:finance?compactMoney(finance.netCash):'—',hint:finance?'so‘m · qaytarish va bekor qilish ayrilgan':data?'Moliya bo‘limida ko‘rish':'Yuklanmoqda…',href:'/dashboard/finance/payments',tone:''},
+   {label:'Umumiy qarzdorlik',value:finance?compactMoney(finance.debt):'—',hint:finance?`so‘m · muddati o‘tgan: ${compactMoney(finance.overdue)}`:data?'Moliya bo‘limida ko‘rish':'Yuklanmoqda…',href:'/dashboard/finance/accounts',tone:'danger'},
    {label:'Xodimlar',value:staff?String(staff.total):'—',hint:staff?`${staff.teachers} o‘qituvchi · ${staff.others} boshqa xodim`:'Yuklanmoqda…',href:'/dashboard/staff',tone:''},
   ].map(c=><Link className={'dh-metric '+c.tone} href={c.href} prefetch={false} key={c.label}><span>{c.label}</span><strong>{c.value}</strong><small>{c.hint}</small></Link>)}</div>
   <section className="dh-card dh-attendance"><div className="dh-card-heading"><h2>7 kunlik davomat</h2><label className="dh-select"><span className="sr-only">Davomat uchun sinf</span><select aria-label="Davomat uchun sinf" value={classId} onChange={e=>setClassId(e.target.value)}><option value="">Butun maktab</option>{data?.setup.classes.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></label></div>

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { digest } from "./crypto";
 import { audit } from "./audit";
 // The password/MFA transaction has just authenticated this principal. Grant a
-// bounded read confirmation to that newly issued session, never another cookie.
+// bounded read confirmation to other eligible roles for that session.
 export async function confirmInitialFinanceRead(
   tx: Prisma.TransactionClient,
   u: {
@@ -15,6 +15,7 @@ export async function confirmInitialFinanceRead(
   sessionId: string,
 ) {
   await tx.$queryRaw`SELECT set_config('TimeZone','UTC',true),set_config('app.security_actor',${u.id},true),set_config('app.security_school',${u.schoolId},true),set_config('app.security_session',${sessionId},true)`;
+  if (u.role === "DIRECTOR") return;
   const row = await tx.securityProof.create({
     data: {
       schoolId: u.schoolId,
