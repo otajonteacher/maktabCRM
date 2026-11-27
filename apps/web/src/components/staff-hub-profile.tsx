@@ -321,7 +321,7 @@ export function StaffProfileView({
         </div>
         <div className={s.actions}>
           {director && (
-            <button onClick={() => onEdit({ ...p, birthDate: x.birthDate })}>
+            <button onClick={() => onEdit({ ...p, birthDate: x.birthDate, hasAccount: !!a })}>
               <Pencil size={14} />
               Tahrirlash
             </button>
@@ -506,7 +506,7 @@ export function StaffProfileView({
                 title="O‘qitadigan fanlar"
                 edit={
                   director
-                    ? () => onEdit({ ...p, birthDate: x.birthDate })
+                    ? () => onEdit({ ...p, birthDate: x.birthDate, hasAccount: !!a })
                     : undefined
                 }
               >

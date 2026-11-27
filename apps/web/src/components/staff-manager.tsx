@@ -3,7 +3,7 @@ import {FormEvent,useEffect,useId,useRef,useState} from 'react';
 import {ChevronDown,Download,X} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useUnsaved} from '@/lib/use-unsaved';
-import {StaffDirectoryRow,StaffFilters,StaffSubject,StaffType,StaffState,staffTypes,staffStates,isTeachingStaffType,newStaffTypes,ordinaryStaffTypes,staffToday,staffNationalPhone,staffDownload} from '@/lib/staff-directory';
+import {StaffDirectoryRow,StaffFilters,StaffSubject,StaffType,StaffState,staffTypes,staffStates,isTeachingStaffType,ordinaryStaffTypes,staffToday,staffNationalPhone,staffDownload} from '@/lib/staff-directory';
 import type { EmployeeCapability } from '@/lib/employee-capabilities';
 import {StaffHubManager} from './staff-hub-manager';
 import {StaffTeachingSummary} from './staff-teaching-summary';
@@ -22,11 +22,12 @@ export function StaffEditor({row,onClose,onSaved,delegated=false}:{row:StaffDire
  const [homeroomClassId,setClassId]=useState(''),[appointmentReason,setReason]=useState('');
  const [classes,setClasses]=useState<{id:string;code:string}[]|null>(null);
  const teaching=isTeachingStaffType(draft.staffType);
- const needsClass=!row&&draft.staffType==='HOMEROOM';
- const needsReason=!row&&!ordinaryStaffTypes.includes(draft.staffType);
- const editableTypes=Object.entries(staffTypes).filter(([key])=>row
-  ? key===row.staffType||(!newStaffTypes.includes(row.staffType)&&!newStaffTypes.includes(key))
-  : key!=='OTHER'&&(!delegated||ordinaryStaffTypes.includes(key)));
+ const canSelectType=!row||(!delegated&&row.hasAccount===false);
+ const typeChanged=draft.staffType!==row?.staffType;
+ const needsClass=typeChanged&&draft.staffType==='HOMEROOM';
+ const needsReason=typeChanged&&!ordinaryStaffTypes.includes(draft.staffType);
+ const editableTypes=Object.entries(staffTypes).filter(([key])=>
+  key===row?.staffType||canSelectType&&key!=='OTHER'&&(!delegated||ordinaryStaffTypes.includes(key)));
  const nationalPhone=!row?.phone||row.phone.startsWith('+998');
  useUnsaved(dirty);
  useEffect(()=>{dialog.current?.showModal()},[]);
@@ -46,12 +47,12 @@ export function StaffEditor({row,onClose,onSaved,delegated=false}:{row:StaffDire
  return <dialog ref={dialog} className="academic-dialog sd-editor school-settings settings-design" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();if(subjectOpen)setOpen(false);else close()}}><div className="sd-modal-heading"><div><h2 id={titleId}>{row?'Xodimni tahrirlash':'Yangi xodim'}</h2><p>Maktab xodimini tizimga qo‘shish</p></div><span className="ss-tag green">Kod avtomatik</span>{row&&<code>{row.employeeNo}</code>}<button className="ss-icon" type="button" aria-label="Xodim oynasini yopish" disabled={busy} onClick={close}><X size={20}/></button></div>
  <form onSubmit={save}><fieldset disabled={busy}><h3 className="sd-section-label personal">Shaxsiy ma’lumotlar</h3><div className="sd-form-grid"><label>Ism<input autoFocus aria-label="Xodim ismi" required maxLength={100} autoComplete="given-name" value={draft.firstName} onChange={e=>change({firstName:e.target.value})}/></label><label>Familiya<input aria-label="Xodim familiyasi" required maxLength={100} autoComplete="family-name" value={draft.lastName} onChange={e=>change({lastName:e.target.value})}/></label><div><label>Otasining ismi<input aria-label="Xodim otasining ismi" required={!draft.middleNameMissing} disabled={draft.middleNameMissing||busy} placeholder={draft.middleNameMissing?'Mavjud emas':''} maxLength={100} value={draft.middleName} onChange={e=>change({middleName:e.target.value})}/></label><label className="sd-check"><input type="checkbox" checked={draft.middleNameMissing} onChange={e=>change({middleNameMissing:e.target.checked,middleName:e.target.checked?'':draft.middleName})}/>Otasining ismi mavjud emas</label></div><label>Telefon raqam{nationalPhone?<div className="sd-phone-input"><span aria-hidden="true">+998</span><input aria-label="Xodim telefon raqami" aria-describedby={titleId+'-phone'} required type="tel" autoComplete="tel-national" inputMode="numeric" pattern={draft.phone.includes('•')?undefined:"[0-9]{9}"} maxLength={30} placeholder="90 123 45 67" value={draft.phone.slice(4)} onChange={e=>change({phone:'+998'+staffNationalPhone(e.target.value)})}/></div>:<input aria-label="Xodim telefon raqami" required type="tel" autoComplete="tel" maxLength={30} value={draft.phone} onChange={e=>change({phone:e.target.value})}/>}<em id={titleId+'-phone'}>{nationalPhone?'O‘zbekiston kodi +998 · 9 ta raqam kiriting. ':''}Takrorlanmaydi · tizimga kirish va SMS kodi uchun</em></label></div>
  <label>Tug‘ilgan sana (ixtiyoriy)<input type="date" min="1900-01-01" max={staffToday()} value={draft.birthDate} onChange={e=>change({birthDate:e.target.value})}/></label>
- <h3 className="sd-section-label work">Ish ma’lumotlari</h3><div className="sd-form-grid"><label>Xodim turi<select aria-label="Xodim turi" disabled={!!row&&(delegated||newStaffTypes.includes(row.staffType))} value={draft.staffType} onChange={e=>{
+ <h3 className="sd-section-label work">Ish ma’lumotlari</h3><div className="sd-form-grid"><label>Xodim turi<select aria-label="Xodim turi" disabled={!canSelectType} value={draft.staffType} onChange={e=>{
   setClassId('');
   setReason('');
   if(e.target.value==='HOMEROOM')setClasses(null);
   change({staffType:e.target.value as StaffType,subjectIds:isTeachingStaffType(e.target.value)?draft.subjectIds:[]});
- }}>{editableTypes.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label><label><span>Ishni boshlash sanasi {draft.startDate===staffToday()&&<b className="ss-tag green">bugun</b>}</span><input aria-label="Xodim ish boshlash sanasi" type="date" min="2000-01-01" max="2099-12-31" required value={draft.startDate} onChange={e=>change({startDate:e.target.value})}/></label></div>
+ }}>{editableTypes.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{row?.hasAccount&&!delegated&&<em>Hisob huquqlari «Huquqlar» bo‘limida boshqariladi.</em>}</label><label><span>Ishni boshlash sanasi {draft.startDate===staffToday()&&<b className="ss-tag green">bugun</b>}</span><input aria-label="Xodim ish boshlash sanasi" type="date" min="2000-01-01" max="2099-12-31" required value={draft.startDate} onChange={e=>change({startDate:e.target.value})}/></label></div>
  {needsClass&&<label>Biriktiriladigan sinf<select required value={homeroomClassId} onChange={e=>{setClassId(e.target.value);setDirty(true)}}>
   <option value="">{classes===null?'Sinflar yuklanmoqda…':classes.length?'Sinfni tanlang':'Rahbari tayinlanmagan faol sinf yo‘q'}</option>
   {classes?.map(item=><option key={item.id} value={item.id}>{item.code}</option>)}

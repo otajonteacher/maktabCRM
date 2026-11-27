@@ -354,7 +354,10 @@ export async function enforceSecurity(
     importGroup = path === "/security-studio/imports/confirm";
   const sensitive =
     !cardAction && (financeRead ||
-    (a.director && path === "/staff/managed" && r.method === "POST" && isSensitiveStaffAppointment(r.body?.staffType)) ||
+    (a.director && isSensitiveStaffAppointment(r.body?.staffType) && (
+      (path === "/staff/managed" && r.method === "POST") ||
+      (r.method === "PATCH" && /^\/staff\/[a-f0-9-]{36}\/managed$/.test(path) && typeof r.body?.appointmentReason === "string")
+    )) ||
     force ||
     exporting ||
     (securityRiskPath(path, r.method, r.body) &&

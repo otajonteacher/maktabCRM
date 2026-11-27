@@ -41,7 +41,7 @@ class StaffDirectoryCreate extends StaffDirectoryBody{
  @IsOptional() @IsUUID('4') homeroomClassId?:string;
  @IsOptional() @Trim() @IsString() @MinLength(5) @MaxLength(300) appointmentReason?:string;
 }
-class StaffDirectoryUpdate extends StaffDirectoryBody{@Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;@IsInt() @Min(0) version!:number}
+class StaffDirectoryUpdate extends StaffDirectoryCreate{@Transform(({value})=>typeof value==='string'?value.replace(/[\s()-]/g,''):value) @Matches(/^(?:\+[1-9]\d{7,14}|\+?\d{3}•{7}\d{2})$/) declare phone:string;@IsInt() @Min(0) version!:number}
 export class StaffDirectoryFilter{
  @IsOptional() @Trim() @IsString() @MaxLength(100) q?:string;
  @IsOptional() @IsIn(Object.keys(staffTypes)) staffType?:keyof typeof staffTypes;
@@ -105,41 +105,54 @@ export class StaffDirectoryService{
   });
   return {items};
  }
+ validateHomeroomAppointment(b:StaffDirectoryCreate,required:boolean){
+  if(required!==!!b.homeroomClassId)throw new SettingsError('Sinfni sinf rahbari uchun tanlang.');
+  if(required&&!['ACTIVE','PROBATION'].includes(b.employmentStatus))throw new SettingsError('Sinfga faol yoki sinovdagi xodimni biriktiring.');
+ }
+ async assignHomeroom(tx:Prisma.TransactionClient,r:AuthRequest,staffId:string,classId:string,reason?:string){
+  const today=new Date(schoolToday()+'T00:00:00Z');
+  const changed=await tx.schoolClass.updateMany({where:{id:classId,schoolId:r.actor.schoolId,active:true,homeroomTeacherId:null,academicYear:{status:'ACTIVE',startDate:{lte:today},endDate:{gte:today}}},data:{homeroomTeacherId:staffId,version:{increment:1}}});
+  if(changed.count!==1)throw new SettingsError('Sinf topilmadi yoki unga rahbar biriktirilgan. Ro‘yxatni yangilang.',409);
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'CLASS_UPDATED',entityId:classId,before:{homeroomTeacherId:null},after:{homeroomTeacherId:staffId},reason});
+ }
  create(r:AuthRequest,b:StaffDirectoryCreate){return this.academic.write(r,async tx=>{
   if(r.actor.role!=='DIRECTOR'&&!ordinaryStaffTypes.includes(b.staffType))throw new ForbiddenException('Boshqaruv lavozimini faqat direktor belgilaydi.');
   const sensitive=isSensitiveStaffAppointment(b.staffType);
   if(sensitive&&!b.appointmentReason)throw new SettingsError('Lavozim tayinlash sababini kiriting.');
-  if((b.staffType==='HOMEROOM')!==!!b.homeroomClassId)throw new SettingsError('Sinfni sinf rahbari uchun tanlang.');
-  if(b.homeroomClassId&&!['ACTIVE','PROBATION'].includes(b.employmentStatus))throw new SettingsError('Sinfga faol yoki sinovdagi xodimni biriktiring.');
+  this.validateHomeroomAppointment(b,b.staffType==='HOMEROOM');
   this.validate(b);await this.phoneAvailable(tx,r.actor.schoolId,b.phone);await this.subjects(tx,r,b);
   const [created]=await this.createRows(tx,r,[b]),row=await tx.staffProfile.findUniqueOrThrow({where:{id:created.id},select:fields});
-  if(b.homeroomClassId){
-   const today=new Date(schoolToday()+'T00:00:00Z');
-   const changed=await tx.schoolClass.updateMany({where:{id:b.homeroomClassId,schoolId:r.actor.schoolId,active:true,homeroomTeacherId:null,academicYear:{status:'ACTIVE',startDate:{lte:today},endDate:{gte:today}}},data:{homeroomTeacherId:row.id,version:{increment:1}}});
-   if(changed.count!==1)throw new SettingsError('Sinf topilmadi yoki unga rahbar biriktirilgan. Ro‘yxatni yangilang.',409);
-   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'CLASS_UPDATED',entityId:b.homeroomClassId,before:{homeroomTeacherId:null},after:{homeroomTeacherId:row.id},reason:b.appointmentReason});
-  }
+  if(b.homeroomClassId)await this.assignHomeroom(tx,r,row.id,b.homeroomClassId,b.appointmentReason);
+
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_CREATED',entityId:row.id,after:json(snapshot(row)),...(sensitive?{reason:b.appointmentReason}:{})});return row;
  })}
  update(r:AuthRequest,id:string,b:StaffDirectoryUpdate){return this.academic.write(r,async tx=>{
   const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();
-  if(b.staffType!==old.staffType&&(newStaffTypes.includes(old.staffType)||newStaffTypes.includes(b.staffType)))throw new SettingsError('Bu lavozim xodim yaratilganda belgilanadi. Hisob huquqlarini Huquqlar bo‘limidan boshqaring.',409);
-  if(r.technicalAdmin){
-   const account=await tx.user.findFirst({where:{schoolId:r.actor.schoolId,staff:{is:{id}}},select:{id:true}});
-   if(protectedStaffTypes.includes(old.staffType)||account&&!await technicalAdminAccountTarget(tx,r,account.id))throw new ForbiddenException();
+  const typeChanged=b.staffType!==old.staffType;
+  const previousAccount=await tx.user.findFirst({where:{schoolId:r.actor.schoolId,staff:{is:{id}}},select:{id:true,role:true,active:true,securityVersion:true}});
+  if(r.actor.role!=='DIRECTOR'&&(typeChanged||previousAccount?.role==='DIRECTOR'))throw new ForbiddenException('Asosiy rolni faqat direktor o‘zgartiradi.');
+  if(r.technicalAdmin&&(protectedStaffTypes.includes(old.staffType)||previousAccount&&!await technicalAdminAccountTarget(tx,r,previousAccount.id)))throw new ForbiddenException();
+  this.academic.version(old,b.version);
+  if(typeChanged&&previousAccount)throw new SettingsError('Faoliyat turi hisob bilan bog‘langan. Hisob huquqlarini Huquqlar bo‘limidan boshqaring.',409);
+  const sensitive=typeChanged&&isSensitiveStaffAppointment(b.staffType);
+  if(sensitive&&!b.appointmentReason)throw new SettingsError('Lavozim tayinlash sababini kiriting.');
+  this.validateHomeroomAppointment(b,typeChanged&&b.staffType==='HOMEROOM');
+  if(typeChanged&&(old.staffType==='HOMEROOM'||b.staffType==='HOMEROOM'||(old.kind==='TEACHER'&&!isTeachingStaffType(b.staffType)))&&
+   await tx.schoolClass.count({where:{schoolId:r.actor.schoolId,homeroomTeacherId:id,active:true}})){
+   throw new SettingsError('Xodim faol sinfga rahbar. Avval Sinflar bo‘limida biriktiruvni o‘zgartiring.',409);
   }
-  if(r.actor.role!=='DIRECTOR'&&(b.staffType!==old.staffType||await tx.user.count({where:{role:'DIRECTOR',staff:{is:{id}}}})))throw new ForbiddenException('Asosiy rolni faqat direktor o‘zgartiradi.');this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
+  b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
   // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
   if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
   const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};
   await assertTeacherSources(tx,r.actor.schoolId,id,{active:data.active,kind:data.kind,startDate:data.startDate,endDate:data.endDate,subjectIds:b.subjectIds});
   await tx.staffSubject.updateMany({where:{schoolId:r.actor.schoolId,staffId:id,active:true,subjectId:{notIn:b.subjectIds}},data:{active:false,endedAt:new Date()}});
   const added=b.subjectIds.filter(v=>!retained.includes(v));if(added.length)await tx.staffSubject.createMany({data:added.map(subjectId=>({schoolId:r.actor.schoolId,staffId:id,subjectId}))});
-  const previousAccount=await tx.user.findFirst({where:{schoolId:r.actor.schoolId,staff:{is:{id}}},select:{id:true,active:true,securityVersion:true}});
   const row=await tx.staffProfile.update({where:{id,schoolId:r.actor.schoolId,version:b.version},data:{...data,version:{increment:1}},select:fields});
+  if(b.homeroomClassId)await this.assignHomeroom(tx,r,row.id,b.homeroomClassId,b.appointmentReason);
   if(b.birthDate!==undefined){const detail=await tx.staffProfileDetails.findUnique({where:{staffId:id}});if(b.birthDate||detail?.birthDate){await tx.staffProfileDetails.upsert({where:{staffId:id},create:{staffId:id,schoolId:r.actor.schoolId,birthDate:b.birthDate?new Date(b.birthDate+'T00:00:00Z'):null},update:{birthDate:b.birthDate?new Date(b.birthDate+'T00:00:00Z'):null,version:{increment:1}}});await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_BIRTHDATE_SET',entityId:id,after:{provided:!!b.birthDate}})}}
   if(previousAccount){const current=await tx.user.findUniqueOrThrow({where:{id:previousAccount.id},select:{securityVersion:true,active:true}});if(current.securityVersion!==previousAccount.securityVersion)await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'USER_SECURITY_CHANGED',entityId:previousAccount.id,before:{active:previousAccount.active},after:{active:current.active,version:current.securityVersion,operation:'EMPLOYMENT_POLICY'},reason:'Xodimning ish holati o‘zgardi'})}
-  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:old.active&&!row.active?'STAFF_ARCHIVED':!old.active&&row.active?'STAFF_RESTORED':'STAFF_UPDATED',entityId:id,before:json(snapshot(old)),after:json({...snapshot(row),...(old.phone!==row.phone?{contactChanged:true}:{})}),...(!row.active&&old.active?{reason:'Ish holati: ishdan ketgan'}:{})});return row;
+  await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:old.active&&!row.active?'STAFF_ARCHIVED':!old.active&&row.active?'STAFF_RESTORED':'STAFF_UPDATED',entityId:id,before:json(snapshot(old)),after:json({...snapshot(row),...(old.phone!==row.phone?{contactChanged:true}:{})}),...(sensitive?{reason:b.appointmentReason}:!row.active&&old.active?{reason:'Ish holati: ishdan ketgan'}:{})});return row;
  })}
  remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{
   await tx.$queryRaw`SELECT id FROM "StaffProfile" WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} FOR UPDATE`;

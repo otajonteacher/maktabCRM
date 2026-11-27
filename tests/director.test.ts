@@ -3039,14 +3039,14 @@ describe('managed staff directory, protected export and mixed staff import',()=>
  const body=(n=1,extra:Record<string,unknown>={})=>({firstName:'Suniy',lastName:'Xodim_'+n,middleName:'',middleNameMissing:true,phone:'+'+(998900000000n+BigInt(n)).toString(),staffType:'TEACHER',startDate:groupToday(),subjectIds:[] as string[],employmentStatus:'ACTIVE',endDate:null,...extra});
  const update=(row:any,extra:Record<string,unknown>={})=>({...body(1),firstName:row.firstName,lastName:row.lastName,middleName:row.middleName,middleNameMissing:row.middleNameMissing,phone:row.phone,staffType:row.staffType,startDate:row.startDate.slice(0,10),subjectIds:row.subjects.map((s:any)=>s.subject.id),employmentStatus:row.employmentStatus,endDate:row.endDate?.slice(0,10)||null,version:row.version,...extra});
  const appointmentReason='Synthetic staff appointment';
- async function appoint(a:Agent,secret:string,data:Record<string,unknown>){
-  const body={...data,appointmentReason},path='/staff/managed';
-  const challenge=await a.send(path,'POST',body);
+ async function appoint(a:Agent,secret:string,data:Record<string,unknown>,path='/staff/managed'){
+  const body={...data,appointmentReason},method=path==='/staff/managed'?'POST':'PATCH';
+  const challenge=await a.send(path,method,body);
   expect(challenge.data.code,JSON.stringify(challenge.data)).toBe('SECURITY_STEP_UP_REQUIRED');
   vi.setSystemTime(new Date(Date.now()+31_000));
   const proof=await a.send('/security-studio/proof','POST',{challengeId:challenge.data.detail.challengeId,code:totp(secret).generate()});
   expect(proof.status,JSON.stringify(proof.data)).toBe(201);
-  return a.send(path,'POST',body,{'x-security-proof':proof.data.proofId});
+  return a.send(path,method,body,{'x-security-proof':proof.data.proofId});
  }
  async function create(a:Agent,n=1,extra:Record<string,unknown>={}){const r=await a.send('/staff/managed','POST',body(n,extra));expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data}
  async function upload(a:Agent,rows:string[][],extra:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'staff'))]),'xodimlar.xlsx');const r=await domainFixtureFetch(fixtures,base+'/api/imports/staff',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...extra},body:form});return {status:r.status,data:await r.json()}}
@@ -3137,13 +3137,52 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   const prepared=body(1,{staffType:'HOMEROOM',homeroomClassId:schoolClass.id});
   const first=await appoint(a,secret,prepared);
   expect(first.status,JSON.stringify(first.data)).toBe(201);
-  expect(first.data.kind).toBe('TEACHER');
+  expect(first.data).toMatchObject({kind:'TEACHER',staffType:'HOMEROOM'});
   expect((await fixtures.schoolClass.findUniqueOrThrow({where:{id:schoolClass.id}})).homeroomTeacherId).toBe(first.data.id);
   expect((await a.send('/staff/managed/homeroom-options')).data.items).not.toContainEqual({id:schoolClass.id,code:schoolClass.code});
   const conflicting=await appoint(a,secret,body(2,{staffType:'HOMEROOM',homeroomClassId:schoolClass.id}));
   expect(conflicting.status).toBe(409);
   expect(await fixtures.staffProfile.findFirst({where:{phone:body(2).phone}})).toBeNull();
   expect((await appoint(a,secret,body(3,{staffType:'HOMEROOM',homeroomClassId:randomUUID()}))).status).toBe(409);
+ });
+ it('lets only a verified director appoint an existing inactive staff profile before account creation',async()=>{
+  const {a,secret}=await enrolled();
+  const old=await create(a,1,{staffType:'OTHER',employmentStatus:'LEFT',endDate:groupToday()});
+  const path='/staff/'+old.id+'/managed',requested=update(old,{staffType:'ADMIN'});
+  const anon=new Agent();await anon.prepare();
+  expect((await anon.send(path,'PATCH',{...requested,appointmentReason})).status).toBe(401);
+  expect((await (await otherRole('TEACHER')).send(path,'PATCH',{...requested,appointmentReason})).status).toBe(403);
+  expect((await a.send(path,'PATCH',requested)).status).toBe(400);
+  expect((await a.send(path,'PATCH',{...requested,appointmentReason})).data.code).toBe('SECURITY_STEP_UP_REQUIRED');
+  expect((await fixtures.staffProfile.findUniqueOrThrow({where:{id:old.id}})).staffType).toBe('OTHER');
+  const saved=await appoint(a,secret,requested,path);
+  expect(saved.status,JSON.stringify(saved.data)).toBe(200);
+  expect(saved.data).toMatchObject({id:old.id,staffType:'ADMIN',employmentStatus:'LEFT',active:false});
+  expect(await fixtures.staffProfile.findUniqueOrThrow({where:{id:old.id}})).toMatchObject({userId:null,staffType:'ADMIN'});
+  expect(await fixtures.auditEvent.findFirst({where:{entityId:old.id,action:'STAFF_UPDATED'}})).toMatchObject({reason:appointmentReason,before:{staffType:'OTHER'},after:{staffType:'ADMIN'}});
+  const restored=await a.send(path,'PATCH',update(saved.data,{employmentStatus:'ACTIVE',endDate:null}));
+  expect(restored.status,JSON.stringify(restored.data)).toBe(200);
+  const ids=[old.id],preview=await a.send('/staff-logins/preview','POST',{ids});
+  const created=await a.send('/staff-logins/create','POST',{ids,snapshot:preview.data.snapshot,requestKey:randomUUID()});
+  expect(created.status,JSON.stringify(created.data)).toBe(201);
+  const linked=await fixtures.staffProfile.findUniqueOrThrow({where:{id:old.id}});
+  expect((await migration.query("SELECT security_login_profile($1::uuid) AS profile",[linked.userId])).rows[0].profile.role).toBe('ADMIN');
+  expect((await a.send(path,'PATCH',update(restored.data,{version:linked.version,staffType:'LIMITED'}))).status).toBe(409);
+  expect((await fixtures.staffProfile.findUniqueOrThrow({where:{id:old.id}})).staffType).toBe('ADMIN');
+ });
+ it('validates and attaches the homeroom class when editing a staff profile without an account',async()=>{
+  const {a,secret}=await enrolled(),{schoolClass}=await studentClass(a,24,'4-A');
+  const old=await create(a,1,{staffType:'OTHER'}),path='/staff/'+old.id+'/managed';
+  const missing=await appoint(a,secret,update(old,{staffType:'HOMEROOM'}),path);
+  expect(missing.status).toBe(400);
+  const invalid=await appoint(a,secret,update(old,{staffType:'HOMEROOM',homeroomClassId:randomUUID()}),path);
+  expect(invalid.status).toBe(409);
+  expect((await fixtures.staffProfile.findUniqueOrThrow({where:{id:old.id}})).staffType).toBe('OTHER');
+  const saved=await appoint(a,secret,update(old,{staffType:'HOMEROOM',homeroomClassId:schoolClass.id}),path);
+  expect(saved.status,JSON.stringify(saved.data)).toBe(200);
+  expect(saved.data).toMatchObject({staffType:'HOMEROOM',kind:'TEACHER'});
+  expect((await fixtures.schoolClass.findUniqueOrThrow({where:{id:schoolClass.id}})).homeroomTeacherId).toBe(old.id);
+  expect((await a.send(path,'PATCH',update(saved.data,{staffType:'TEACHER'}))).status).toBe(409);
  });
  it('validates required fields, unknown fields, conditional dates, references and CSRF/Origin',async()=>{
   const {a}=await enrolled();for(const extra of [{firstName:''},{lastName:' '},{middleNameMissing:false},{middleNameMissing:true,middleName:'Contradiction'},{phone:''},{phone:'not-a-phone'},{staffType:'DIRECTOR'},{employmentStatus:'UNKNOWN'},{employmentStatus:'LEFT'},{endDate:groupToday()},{startDate:'2026-02-30'},{subjectIds:[randomUUID()]},{employeeNo:'forged'},{employeeSequence:1},{phoneKey:'+998900000001'},{role:'DIRECTOR'},{schoolId:'other'},{userId:teacherId},{permissions:{all:true}}])expect((await a.send('/staff/managed','POST',body(1,extra))).status,JSON.stringify(extra)).toBe(400);
@@ -3160,12 +3199,12 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   saved=await a.send('/staff/'+staff.id+'/managed','PATCH',update(staff,{employmentStatus:'ACTIVE',endDate:null}));expect(saved.status).toBe(200);expect((await db.user.findUnique({where:{id:teacherId}})).active).toBe(true);
  });
  it('paginates by 25, searches phones/names/codes and filters all staff states without leaking account fields',async()=>{
-  const {a}=await enrolled(),service=app.get(require('../apps/api/dist/staff-directory').StaffDirectoryService),r:any={actor:await db.user.findUnique({where:{id:directorId}}),sessionId:(await db.session.findFirst({where:{userId:directorId}})).id};
+  const {a,secret}=await enrolled(),service=app.get(require('../apps/api/dist/staff-directory').StaffDirectoryService),r:any={actor:await db.user.findUnique({where:{id:directorId}}),sessionId:(await db.session.findFirst({where:{userId:directorId}})).id};
   await app.get(require('../apps/api/dist/academic').AcademicService).write(r,(tx:any)=>service.createRows(tx,r,Array.from({length:27},(_,i)=>Object.assign(new (require('../apps/api/dist/staff-directory').StaffDirectoryBody)(),body(i+1,{employmentStatus:i===26?'ON_LEAVE':'ACTIVE'})))));
   const first=(await a.send('/staff/directory')).data,second=(await a.send('/staff/directory?page=2')).data;expect(first.items).toHaveLength(25);expect(second.items).toHaveLength(2);expect(first.items[0].employeeNo).toBe('ustoz001');expect(second.items[0].employeeNo).toBe('ustoz026');expect(new Set([...first.items,...second.items].map(v=>v.id)).size).toBe(27);
   expect((await a.send('/staff/directory?q=ustoz027')).data.total).toBe(1);expect((await a.send('/staff/directory?q='+encodeURIComponent('+998 90 000 00 27'))).data.total).toBe(1);expect((await a.send('/staff/directory?employmentStatus=ON_LEAVE')).data.total).toBe(1);expect((await a.send('/staff/directory?staffType=ACCOUNTANT')).data.total).toBe(0);
   for(const forbidden of ['passwordHash','securityVersion','userId','schoolId','phoneKey','employeeSequence'])expect(JSON.stringify(first)).not.toContain('"'+forbidden+'"');
-  await createStaff(a,{employeeNo:'LEGACY_POSITION',kind:'STAFF',position:'Suniy maxsus lavozim'});const old=(await a.send('/staff/directory?q=LEGACY_POSITION')).data.items[0],edited=await a.send('/staff/'+old.id+'/managed','PATCH',update(old,{lastName:'Tahrirlangan'}));expect(edited.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Suniy maxsus lavozim');const changed=await a.send('/staff/'+old.id+'/managed','PATCH',update(edited.data,{staffType:'CASHIER'}));expect(changed.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Kassir');
+  await createStaff(a,{employeeNo:'LEGACY_POSITION',kind:'STAFF',position:'Suniy maxsus lavozim'});const old=(await a.send('/staff/directory?q=LEGACY_POSITION')).data.items[0],edited=await a.send('/staff/'+old.id+'/managed','PATCH',update(old,{lastName:'Tahrirlangan'}));expect(edited.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Suniy maxsus lavozim');const changed=await appoint(a,secret,update(edited.data,{staffType:'CASHIER'}),'/staff/'+old.id+'/managed');expect(changed.status).toBe(200);expect((await db.staffProfile.findUnique({where:{id:old.id}})).position).toBe('Kassir');
  });
  it('paginates all allowed staff page sizes without duplicate or omitted rows and rejects unbounded limits',async()=>{
   const {a}=await enrolled(),service=app.get(require('../apps/api/dist/staff-directory').StaffDirectoryService),r:any={actor:await db.user.findUnique({where:{id:directorId}}),sessionId:(await db.session.findFirst({where:{userId:directorId}})).id};
