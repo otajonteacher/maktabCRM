@@ -96,7 +96,7 @@ export async function securityAccess(
 ) {
   const key = await securityRoleOf(tx, user),
     now = new Date(),
-    assignments = await tx.securityAssignment.findMany({
+    assignments = key === "DIRECTOR" ? [] : await tx.securityAssignment.findMany({
       where: {
         schoolId: user.schoolId,
         userId: user.id,

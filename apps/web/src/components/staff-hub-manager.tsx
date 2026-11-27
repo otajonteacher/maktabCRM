@@ -35,11 +35,16 @@ import s from "./staff-hub.module.css";
 import {StaffLoginCards} from "./staff-login-cards";
 import { StaffAccountsPanel } from "./staff-accounts-panel";
 import { StaffBirthdaysPanel } from "./staff-birthdays-panel";
+import type { EmployeeCapability } from "@/lib/employee-capabilities";
 import { StaffTab } from "@/lib/staff-office";
 export function StaffHubManager({
   renderEditor,
   renderExport,
+  grant,
+  birthdays = false,
 }: {
+  grant?: EmployeeCapability;
+  birthdays?: boolean;
   renderEditor: (
     row: StaffDirectoryRow | null,
     close: () => void,
@@ -53,6 +58,8 @@ export function StaffHubManager({
     busy: (v: boolean) => void,
   ) => ReactNode;
 }) {
+  const can = (page: string, action: "read" | "create" | "update" | "export" = "read") =>
+    !grant || grant.read && grant[action] && !!grant.pagePermissions?.includes(`staff.${page}.${action}`);
   const [data, setData] = useState<HubPage | null>(null),
     [filters, setFilters] = useState({
       q: "",
@@ -62,7 +69,7 @@ export function StaffHubManager({
       accountState: "",
     }),
     [search, setSearch] = useState(""),
-    [tab, setTab] = useState<StaffTab>("list"),
+    [tab, setTab] = useState<StaffTab>(birthdays ? "birthdays" : "list"),
     [page, setPage] = useState(1),
     [limit, setLimit] = useState(25),
     [revision, setRevision] = useState(0),
@@ -88,6 +95,7 @@ export function StaffHubManager({
   const [deleting, setDeleting] = useState<StaffDirectoryRow | null>(null);
   const refresh = () => setRevision((v) => v + 1);
   useEffect(() => {
+    if (grant) return;
     const params = new URLSearchParams(window.location.search),
       id = params.get("profile") || params.get("edit");
     if (id && /^[a-f\d-]{36}$/i.test(id)) setProfile(id);
@@ -267,13 +275,13 @@ export function StaffHubManager({
         <div>
           <p className={s.muted}>Xodimlar</p>
           <h1>Xodimlar</h1>
-          <p className={s.help}>Ro‘yxat, kirish hisoblari va xodim kartalari</p>
+          <p className={s.help}>{grant ? "Xodimlar ro‘yxati" : "Ro‘yxat, kirish hisoblari va xodim kartalari"}</p>
         </div>
         <div className={s.actions}>
-          <a className={`${s.actionLink} ${s.primary}`} href="/dashboard/users/staff">
+          {!grant && <a className={`${s.actionLink} ${s.primary}`} href="/dashboard/users/staff">
             Kirish hisoblari <span>{noAccounts}</span>
-          </a>
-          <div className={s.menuAnchor}>
+          </a>}
+          {can("directory", "export") && <div className={s.menuAnchor}>
             <button
               disabled={exportBusy || importBusy}
               onClick={() => setExportOpen((v) => !v)}
@@ -291,18 +299,18 @@ export function StaffHubManager({
                 )}
               </div>
             )}
-          </div>
-          <button
+          </div>}
+          {can("directory", "create") && <button
             disabled={exportBusy || importBusy}
             onClick={() => setImportOpen((v) => !v)}
           >
             <Upload size={14} />
             Excel’dan import
-          </button>
-          <button className={s.primary} onClick={() => setEditing(null)}>
+          </button>}
+          {can("directory", "create") && <button className={s.primary} onClick={() => setEditing(null)}>
             <Plus size={14} />
             Yangi xodim
-          </button>
+          </button>}
         </div>
       </header>
       {error && (
@@ -352,12 +360,16 @@ export function StaffHubManager({
             ["list", "Ro‘yxat"],
             ["accounts", "Hisoblar (login)"],
             ["birthdays", "Tug‘ilgan kunlar"],
-          ].map(([v, t]) => (
+          ].filter(([v]) => !grant || (v !== "accounts" && can(v === "list" ? "directory" : "birthdays"))).map(([v, t]) => (
             <button
               key={v}
               role="tab"
               aria-selected={tab === v}
               onClick={() => {
+                if (grant) {
+                  window.location.assign("/dashboard/staff" + (v === "birthdays" ? "?tab=birthdays" : ""));
+                  return;
+                }
                 setTab(v as StaffTab);
                 setPage(1);
               }}
@@ -438,7 +450,7 @@ export function StaffHubManager({
             profilida kiritish mumkin.
           </p>
         )}
-        {selected.length > 0 && (
+        {!grant && selected.length > 0 && (
           <div className={s.bulk}>
             <strong>{selected.length} ta xodim tanlandi</strong>
             <div className={s.row}>
@@ -577,7 +589,8 @@ export function StaffHubManager({
                     <td>
                       <button
                         className={s.textButton}
-                        onClick={() => setProfile(r.id)}
+                        disabled={!!grant && !can("directory", "update")}
+                        onClick={() => grant ? setEditing(r) : setProfile(r.id)}
                       >
                         <code>{r.employeeNo}</code>
                       </button>
@@ -585,7 +598,8 @@ export function StaffHubManager({
                     <td className={s.name}>
                       <button
                         className={s.textButton}
-                        onClick={() => setProfile(r.id)}
+                        disabled={!!grant && !can("directory", "update")}
+                        onClick={() => grant ? setEditing(r) : setProfile(r.id)}
                       >
                         {r.firstName}
                       </button>
@@ -593,7 +607,8 @@ export function StaffHubManager({
                     <td>
                       <button
                         className={s.textButton}
-                        onClick={() => setProfile(r.id)}
+                        disabled={!!grant && !can("directory", "update")}
+                        onClick={() => grant ? setEditing(r) : setProfile(r.id)}
                       >
                         {r.lastName}
                       </button>
@@ -619,7 +634,7 @@ export function StaffHubManager({
                         </div>
                       ) : String(tab) === "birthdays" ? (
                         <div>
-                          {shortDate(r.birthDate)}
+                          {r.birthdayLabel ?? shortDate(r.birthDate)}
                           <p className={s.help}>
                             {r.birthdayIn === 0
                               ? "Bugun 🎂"
@@ -641,7 +656,8 @@ export function StaffHubManager({
                           {r.subjects.length > 2 && (
                             <button
                               className={s.textButton}
-                              onClick={() => setProfile(r.id)}
+                              disabled={!!grant && !can("directory", "update")}
+                        onClick={() => grant ? setEditing(r) : setProfile(r.id)}
                             >
                               +{r.subjects.length - 2}
                             </button>
@@ -741,10 +757,10 @@ export function StaffHubManager({
           </div>
         </footer>
       </section>
-      <p className={s.help}>
+      {!grant && <p className={s.help}>
         Xodimning ismi yoki kodini bossangiz, uning profili ochiladi. Otasining
         ismi va ish boshlagan sana profilda ko‘rinadi.
-      </p>
+      </p>}
       {importOpen && (
         <div ref={anchor}>
           <StaffImport

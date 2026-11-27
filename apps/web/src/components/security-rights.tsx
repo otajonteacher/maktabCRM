@@ -1,4 +1,5 @@
 "use client";
+import { OperationalPermissionEditor } from "./operational-permission-editor";
 import { FinancePermissionEditor } from "./finance-permission-editor";
 import { financeActionNames } from "@/lib/finance-permissions";
 import { useEffect, useState } from "react";
@@ -475,6 +476,26 @@ export function SecurityRights({
               <tr key={g.module}>
                 <td>
                   {moduleNames[g.module] ?? g.module}
+                  {!["DIRECTOR", "PARENT", "STUDENT"].includes(role?.base) && (
+                    <OperationalPermissionEditor module={g.module}
+                      value={g.pagePermissions}
+                      allowed={Object.fromEntries(actions.map(([key]) => [key,
+                        !!role?.ceiling?.find((row: Row) => row.module === g.module)?.[key] &&
+                          (!role?.readOnly || ["read", "export"].includes(key)),
+                      ]))}
+                      onChange={pagePermissions => setDraft(draft.map(row => {
+                        if (row.module !== g.module) return row;
+                        const required = actions.filter(([action]) =>
+                          pagePermissions.some(key => key.endsWith("." + action)));
+                        return {
+                          ...row,
+                          ...Object.fromEntries(required.map(([action]) => [action, true])),
+                          ...(required.length && row.scope === "NONE" ? { scope: "ALL" } : {}),
+                          pagePermissions,
+                        };
+                      }))}
+                    />
+                  )}
                   {g.module === "finance" && !["DIRECTOR", "PARENT", "STUDENT"].includes(role?.base) && (
                     <FinancePermissionEditor
                       value={g.financePermissions}
@@ -936,6 +957,7 @@ export function SecurityRights({
               const original = role.grants.find((row: Row) => row.module === g.module);
               return !original || actions.some(([key]) => g[key] !== original[key]) ||
                 g.scope !== original.scope ||
+                JSON.stringify(g.pagePermissions ?? null) !== JSON.stringify(original.pagePermissions ?? null) ||
                 JSON.stringify(g.financePermissions ?? null) !== JSON.stringify(original.financePermissions ?? null);
             });
             if (!grants.length) {
@@ -955,6 +977,7 @@ export function SecurityRights({
                     "approve",
                     "export",
                     "scope",
+                    ...(Array.isArray(g.pagePermissions) ? ["pagePermissions"] : []),
                     ...(Array.isArray(g.financePermissions) ? ["financePermissions"] : []),
                   ].map((k) => [k, g[k]]),
                 ),

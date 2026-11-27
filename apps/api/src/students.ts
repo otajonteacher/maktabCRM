@@ -1,3 +1,4 @@
+import { allowedOperationalPage, operationalAction, studentStatusPage } from "./operational-page-permissions";
 import {restoreMaskedPhone} from './masked-input';
 import {SettingsError} from './settings-rules';
 import {guardianByPhone} from './guardian-identity';
@@ -265,12 +266,13 @@ export class StudentService {
     private readonly db: Database,
     private readonly academic: AcademicService,
   ) {}
-  async get(tx: Prisma.TransactionClient, schoolId: string, id: string) {
+  async get(tx: Prisma.TransactionClient, schoolId: string, id: string, r?: AuthRequest) {
     const row = await tx.student.findFirst({
       where: { id, schoolId },
       select: detailSelect,
     });
-    if (!row) throw new NotFoundException();
+    if (!row || r && !allowedOperationalPage(r, "students", studentStatusPage(row.status), operationalAction(r)))
+      throw new NotFoundException();
     return row;
   }
   data(body: StudentBody) {
@@ -353,7 +355,7 @@ export class StudentService {
   }
   addContact(req: AuthRequest, id: string, body: ContactBody) {
     return this.academic.write(req, async (tx) => {
-      const student = await this.get(tx, req.actor.schoolId, id);
+      const student = await this.get(tx, req.actor.schoolId, id, req);
       this.academic.version(student, body.version);
       const guardianId = await this.attachContact(tx, req, id, body.guardian);
       await tx.student.update({
@@ -380,7 +382,7 @@ export class StudentService {
   }
   update(req: AuthRequest, id: string, body: StudentUpdate) {
     return this.academic.write(req, async (tx) => {
-      const old = await this.get(tx, req.actor.schoolId, id);
+      const old = await this.get(tx, req.actor.schoolId, id, req);
       this.academic.version(old, body.version);
       const data = this.data(body);
       const first = await tx.classEnrollment.findFirst({
@@ -459,7 +461,7 @@ export class StudentService {
     id: string,
     body: EnrollmentBody,
   ) {
-    const old = await this.get(tx, req.actor.schoolId, id);
+    const old = await this.get(tx, req.actor.schoolId, id, req);
     this.academic.version(old, body.version);
     if (["WITHDRAWN", "GRADUATED"].includes(old.status))
       throw new StudentError("STUDENT_STATE");
@@ -538,7 +540,7 @@ export class StudentService {
   }
   state(req: AuthRequest, id: string, body: StateBody) {
     return this.academic.write(req, async (tx) => {
-      const old = await this.get(tx, req.actor.schoolId, id);
+      const old = await this.get(tx, req.actor.schoolId, id, req);
       this.academic.version(old, body.version);
       if (
         body.date > schoolToday() ||
@@ -665,7 +667,7 @@ export class StudentService {
   }
   link(req: AuthRequest, id: string, body: GuardianLinkBody) {
     return this.academic.write(req, async (tx) => {
-      const student = await this.get(tx, req.actor.schoolId, id);
+      const student = await this.get(tx, req.actor.schoolId, id, req);
       this.academic.version(student, body.version);
       const guardian = await this.guardian(
         tx,
@@ -720,7 +722,7 @@ export class StudentService {
   }
   unlink(req: AuthRequest, id: string, linkId: string, body: ReasonBody) {
     return this.academic.write(req, async (tx) => {
-      const student = await this.get(tx, req.actor.schoolId, id);
+      const student = await this.get(tx, req.actor.schoolId, id, req);
       this.academic.version(student, body.version);
       const link = await tx.studentGuardian.findFirst({
         where: {
@@ -892,13 +894,13 @@ export class StudentController {
     @Req() req: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
   ) {
-    return this.service.get(this.db, req.actor.schoolId, id);
+    return this.service.get(this.db, req.actor.schoolId, id, req);
   }
   @Get(":id/similar") async similar(
     @Req() req: AuthRequest,
     @Param("id", new ParseUUIDPipe()) id: string,
   ) {
-    const row = await this.service.get(this.db, req.actor.schoolId, id);
+    const row = await this.service.get(this.db, req.actor.schoolId, id, req);
     if (!row.birthDate) return { items: [], more: false };
     const items = await this.db.student.findMany({
       where: {
@@ -940,7 +942,7 @@ export class StudentController {
     @Param("id", new ParseUUIDPipe()) id: string,
     @Query() q: EnrollmentQuery,
   ) {
-    await this.service.get(this.db, req.actor.schoolId, id);
+    await this.service.get(this.db, req.actor.schoolId, id, req);
     const where = { studentId: id, schoolId: req.actor.schoolId };
     const [rows, total] = await this.db.$transaction([
       this.db.classEnrollment.findMany({
@@ -957,7 +959,7 @@ export class StudentController {
     @Param("id", new ParseUUIDPipe()) id: string,
     @Query() q: EnrollmentQuery,
   ) {
-    await this.service.get(this.db, req.actor.schoolId, id);
+    await this.service.get(this.db, req.actor.schoolId, id, req);
     const where = { studentId: id, schoolId: req.actor.schoolId };
     const [rows, total, activeCount] = await this.db.$transaction([
       this.db.studentGuardian.findMany({

@@ -1,3 +1,4 @@
+import { allowedOperationalPage, bulletinKindPage, operationalAction } from "./operational-page-permissions";
 import {
   Injectable,
   ForbiddenException,
@@ -33,7 +34,8 @@ export class BulletinPosts {
     const p = await tx.bulletinPost.findFirst({
       where: { id, schoolId: r.actor.schoolId },
     });
-    if (!p) throw new NotFoundException();
+    if (!p || !allowedOperationalPage(r, "bulletin", bulletinKindPage(p.kind), operationalAction(r)))
+      throw new NotFoundException();
     managePost(a, r, p, approve);
     if (a.mode === "TEACHER") {
       const recipients = await tx.communicationRecipient.findMany({

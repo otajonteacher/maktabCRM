@@ -1,3 +1,4 @@
+import { allowedOperationalPage, studentStatusPage } from "./operational-page-permissions";
 import {permissionDenied} from "./employee-permission-policy";
 import {employeeExportTable} from "./delegated-export";
 import {restoreMaskedPhone} from './masked-input';
@@ -116,7 +117,7 @@ export class StudentDirectoryService {
  }
  create(r:AuthRequest,b:PupilBody){return this.academic.write(r,tx=>this.createIn(tx,r,b))}
  update(r:AuthRequest,id:string,b:PupilUpdate){return this.academic.write(r,async tx=>{
-  this.validate(b);const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:details});if(!old)throw new NotFoundException();this.academic.version(old,b.version);
+  this.validate(b);const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:details});if(!old||!allowedOperationalPage(r,"students",studentStatusPage(old.status),"update"))throw new NotFoundException();this.academic.version(old,b.version);
   if(!['ACTIVE','PROBATION'].includes(old.status))throw new SettingsError('Ketgan o‘quvchini qaytarish tugmasi orqali qabul qiling. Eski kartalar tarix oynasida tahrirlanadi.',409);
   const first=await tx.classEnrollment.findFirst({where:{studentId:id,schoolId:r.actor.schoolId},orderBy:{startDate:'asc'}});if(first&&(!b.birthDate||dateOnly(b.birthDate)>first.startDate))throw new StudentError('STUDENT_BIRTH');
   const current=old.enrollments[0];
@@ -129,7 +130,7 @@ export class StudentDirectoryService {
   return tx.student.findFirstOrThrow({where:{id,schoolId:r.actor.schoolId},select:details});
  })}
  restore(r:AuthRequest,id:string,b:ReturnBody){return this.academic.write(r,async tx=>{
-  const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:pupilFields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);if(old.status!=='WITHDRAWN')throw new StudentError('STUDENT_STATE');await this.activeClass(tx,r,b.classId);
+  const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:pupilFields});if(!old||!allowedOperationalPage(r,"students",studentStatusPage(old.status),"update"))throw new NotFoundException();this.academic.version(old,b.version);if(old.status!=='WITHDRAWN')throw new StudentError('STUDENT_STATE');await this.activeClass(tx,r,b.classId);
   if(b.date>schoolToday()||old.departureDate&&dateOnly(b.date)<old.departureDate)throw new StudentError('STUDENT_DATE');
   await tx.student.update({where:{id},data:{status:'READY'}});
   const result=await this.students.enrollIn(tx,r,id,{classId:b.classId,startDate:b.date,version:b.version,reason:'Ketgan o‘quvchi maktabga qaytdi.'});
@@ -137,7 +138,7 @@ export class StudentDirectoryService {
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STUDENT_RETURNED',entityId:id,before:{status:'WITHDRAWN'},after:{status:'ACTIVE',classId:b.classId,date:b.date}});return result.student;
  })}
  remove(r:AuthRequest,id:string,b:CatalogDelete){return this.academic.write(r,async tx=>{
-  const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:pupilFields});if(!old)throw new NotFoundException();this.academic.version(old,b.version);if(b.confirmation!==old.studentNo.toUpperCase())throw new AcademicError('DELETE_CONFIRMATION');
+  const old=await tx.student.findFirst({where:{id,schoolId:r.actor.schoolId},select:pupilFields});if(!old||!allowedOperationalPage(r,"students",studentStatusPage(old.status),"archive"))throw new NotFoundException();this.academic.version(old,b.version);if(b.confirmation!==old.studentNo.toUpperCase())throw new AcademicError('DELETE_CONFIRMATION');
   const [result]=await tx.$queryRaw<{affected:number}[]>`SELECT student_delete_unused(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.version}::int) AS affected`;
   if(result.affected===-1)throw new SettingsError('Faqat tarixsiz sinov kartasini o‘chirish mumkin. Sinfga dars, o‘quvchiga baho, davomat, to‘lov yoki boshqa yozuv biriktirilgan bo‘lsa “Ketgan” holatini tanlang.',409);if(result.affected!==1)throw new AcademicError('STALE',409);
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STUDENT_DELETED',entityId:id,before:{studentNo:old.studentNo,status:old.status},reason:b.reason});return {id,deleted:true};

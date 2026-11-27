@@ -61,6 +61,7 @@ export type GrantShape = {
   delegatedActions?: SecurityAction[];
   deniedActions?: SecurityAction[];
   financePermissions?: string[] | null;
+  pagePermissions?: string[] | null;
 };
 export function baseline(role: string): GrantShape[] {
   return Object.keys(securityModules).map((module) => {

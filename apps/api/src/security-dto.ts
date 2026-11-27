@@ -1,3 +1,4 @@
+import { pagePermissionKeys } from "./operational-page-permissions";
 import { Type, Transform } from "class-transformer";
 import {
   ArrayMaxSize,
@@ -61,6 +62,8 @@ export class SecurityRoleBody extends SecurityReason {
 export class SecurityGrantBody {
   @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(financePermissionKeys.length)
   @IsIn(financePermissionKeys, { each: true }) financePermissions?: string[];
+  @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(pagePermissionKeys.length)
+  @IsIn(pagePermissionKeys, { each: true }) pagePermissions?: string[];
   @IsIn(Object.keys(securityModules)) module!: string;
   @IsBoolean() read!: boolean;
   @IsBoolean() create!: boolean;

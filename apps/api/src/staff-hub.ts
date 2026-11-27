@@ -1,3 +1,4 @@
+import { operationalGrant } from "./operational-page-permissions";
 import {sessionIdleMs} from './security-policy';
 import {restoreMaskedPhone} from './masked-input';
 import {
@@ -1531,6 +1532,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       true,
     );
     if (!p.user) throw new NotFoundException();
+    if (p.user.role === "DIRECTOR") throw new ForbiddenException();
     if (r.actor.role !== "DIRECTOR") {
       if (!sessionId)
         return this.scopedState(

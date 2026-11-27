@@ -1,3 +1,4 @@
+import { allowedOperationalPage, operationalAction, pointKindPage, operationalGrant } from "./operational-page-permissions";
 import {hasEmployeeGrant} from "./delegated-access";
 import {
   Injectable,
@@ -352,7 +353,9 @@ export class DisciplineService {
         const criteria = a.personal
           ? []
           : await tx.studentPointCriterion.findMany({
-              where: { schoolId: sid },
+              where: { schoolId: sid, kind: { in: ["REWARD", "PENALTY"].filter(kind =>
+                allowedOperationalPage(r, "points", pointKindPage(kind, true)) ||
+                allowedOperationalPage(r, "points", pointKindPage(kind), "create")) } },
               orderBy: { code: "asc" },
               take: 501,
             });
@@ -998,6 +1001,14 @@ export class DisciplineService {
     }
   }
   async giveIn(tx: CommunityTx, r: AuthRequest, b: D.DisciplineGive) {
+    if (operationalGrant(r, "points")?.pagePermissions != null) {
+      const criterion = await tx.studentPointCriterion.findFirst({
+        where: { id: b.criterionId, schoolId: r.actor.schoolId },
+        select: { kind: true },
+      });
+      if (!criterion || !allowedOperationalPage(r, "points", pointKindPage(criterion.kind), "create"))
+        throw new NotFoundException();
+    }
     const a = await this.access(tx, r);
     if (a.personal) throw new ForbiddenException();
     const hash = auditHash(b),
@@ -1211,6 +1222,9 @@ export class DisciplineService {
     const { a, where } = await this.visible(tx, r, q),
       term = await this.term(tx, r, q.termId);
     where.termId = term.id;
+    if (operationalGrant(r, "points")?.pagePermissions != null)
+      where.kind = { in: ["REWARD", "PENALTY"].filter(kind =>
+        allowedOperationalPage(r, "points", pointKindPage(kind))) };
     const all = await tx.studentPoint.findMany({
       where,
       orderBy: [{ eventDate: "desc" }, { createdAt: "desc" }],
@@ -1434,7 +1448,8 @@ export class DisciplineService {
     const row = await tx.studentPoint.findFirst({
       where: { AND: [where, { id }] },
     });
-    if (!row) throw new NotFoundException();
+    if (!row || !allowedOperationalPage(r, "points", pointKindPage(row.kind), operationalAction(r)))
+      throw new NotFoundException();
     return row;
   }
   change(r: AuthRequest, id: string, b: D.DisciplineChange) {

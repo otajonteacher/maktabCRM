@@ -13,6 +13,7 @@ import {
   employeeRoutes,
   expandedEmployeeGrant,
 } from "@/lib/employee-capabilities";
+import { operationalPageLinks } from "@/lib/operational-pages";
 import { financeLinks } from "@/lib/finance-permissions";
 import s from "./employee-module-links.module.css";
 
@@ -55,9 +56,10 @@ export function EmployeeModuleNavigation({
   const path = usePathname(), group = useRef<HTMLElement>(null);
   const visible = grants.filter(
     (g) =>
-      expandedEmployeeGrant(g) &&
+      (expandedEmployeeGrant(g) || (g.read && g.pagePermissions != null)) &&
       employeeRoutes[g.module] &&
       !exclude.includes(g.module) &&
+      (g.pagePermissions == null || operationalPageLinks(g).length > 0) &&
       (g.module !== "finance" || g.financePermissions == null || financeLinks(g).length > 0),
   );
   useEffect(() => {
@@ -72,6 +74,8 @@ export function EmployeeModuleNavigation({
       {visible.map((g) => {
         if (g.module === "finance" && g.financePermissions != null)
           return <EmployeeFinanceLinks key={g.module} grant={g} onNavigate={onNavigate} />;
+        if (g.pagePermissions != null)
+          return <OperationalPageLinks key={g.module} grant={g} onNavigate={onNavigate} />;
         const href = "/dashboard/" + employeeRoutes[g.module];
         const Icon = moduleIcons[g.module] ?? ShieldCheck;
         const current = activeModule === g.module || path === href || path?.startsWith(href + "/");
@@ -95,6 +99,30 @@ function EmployeeFinanceLinks({ grant, onNavigate }: { grant: EmployeeCapability
   return (
     <details className={s.financeGroup} open={current ? true : undefined}>
       <summary><Wallet size={14} aria-hidden /> Moliya <ChevronDown size={12} aria-hidden /></summary>
+      {items.map(item => (
+        <Link key={item.href} className={s.link} href={item.href} prefetch={false}
+          aria-current={item === current ? "page" : undefined} onClick={onNavigate}>
+          {item.label}
+        </Link>
+      ))}
+    </details>
+  );
+}
+
+function OperationalPageLinks({ grant, onNavigate }: { grant: EmployeeCapability; onNavigate?: () => void }) {
+  const path = usePathname(), search = useSearchParams();
+  const items = operationalPageLinks(grant);
+  const current = items.find(item => {
+    const [url, params] = item.href.split("?");
+    const expected = new URLSearchParams(params);
+    return url === path &&
+      (path !== "/dashboard/students" || expected.get("status") === search.get("status")) &&
+      (path !== "/dashboard/staff" || expected.get("tab") === search.get("tab"));
+  });
+  const Icon = moduleIcons[grant.module] ?? ShieldCheck;
+  return (
+    <details className={s.financeGroup} open={current ? true : undefined}>
+      <summary><Icon size={14} aria-hidden /> {moduleNames[grant.module]} <ChevronDown size={12} aria-hidden /></summary>
       {items.map(item => (
         <Link key={item.href} className={s.link} href={item.href} prefetch={false}
           aria-current={item === current ? "page" : undefined} onClick={onNavigate}>

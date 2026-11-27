@@ -1,4 +1,5 @@
 'use client';
+import { canOpenOperationalPage, operationalPageKey } from "@/lib/operational-pages";
 import {DelegatedWorkspace,EmployeeModulePage} from "./delegated-workspace";
 import {EmployeeCapability,employeePageModule,expandedEmployeeGrant} from "@/lib/employee-capabilities";
 import {DirectorApprovalCenter} from './director-approvals';
@@ -80,11 +81,12 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   const employeeGrant = permissions?.grants.find((grant) => grant.module === employeePageModule[page]);
   const employeePage = user && employeeGrant && (
     employeeGrant.deniedActions?.includes("read") ||
+    (employeeGrant.pagePermissions != null && !canOpenOperationalPage(employeeGrant, operationalPageKey(page, examView, reportSection, communityView, studentStatus))) ||
     (user.role !== 'DIRECTOR' && (expandedEmployeeGrant(employeeGrant) ||
       employeeGrant.module === "finance" && employeeGrant.financePermissions != null))
   ) ? (
     <EmployeeModulePage role={user.role} grant={employeeGrant} page={page}
-      financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView}/>
+      financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView} studentStatus={studentStatus}/>
   ) : null;
   if(user?.role==='ASSISTANT'&&user.securityRole==='DEPUTY'&&user.staffType==='OIBDO')
     return <DeputyWorkspace name={user.name} page={page} employeeGrants={permissions?.grants ?? []}

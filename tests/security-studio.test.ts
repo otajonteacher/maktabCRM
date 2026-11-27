@@ -2236,6 +2236,86 @@ describe("director-issued employee additions", () => {
     expect((await fixtures.financeExpense.findUniqueOrThrow({ where: { id: created.data.id } })).amount.toString()).toBe("10");
   });
 
+  it("enforces individual operational pages after director approval on normal and direct routes", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({ where: { userId: f.users.deputy.id } });
+    const selection = { staffIds: [staff.id] };
+    const snapshot = (await matrix(selection)).snapshot;
+    for (const [module, pagePermissions] of [
+      ["exams", ["reports.students.read"]],
+      ["exams", ["exams.questions.update"]],
+      ["accounts", []],
+    ]) {
+      const invalid = await matrixPreview(selection, snapshot, [{ module, pagePermissions }]);
+      expect(invalid.status).toBe(400);
+    }
+    const pending = await matrixPreview(selection, snapshot, [
+      { module: "exams", pagePermissions: ["exams.list.read"] },
+      { module: "students", read: true, scope: "ALL", pagePermissions: ["students.list.read"] },
+      { module: "reports", read: true, scope: "ALL", pagePermissions: ["reports.students.read"] },
+    ]);
+    expect(pending.status, JSON.stringify(pending.data)).toBe(201);
+    await confirm(pending.data);
+    const deputy = await agent(f.users.deputy);
+    expect(rowOf(await matrix(selection), "exams").pagePermissions).toEqual(["exams.list.read"]);
+    for (const url of ["/exam-studio/list?tab=ALL", "/students/directory?view=CURRENT", "/reports/studio/catalog?section=students"]) {
+      const result = await deputy.send(url);
+      expect(result.status, JSON.stringify(result.data)).toBe(200);
+    }
+    const graduated = await fixtures.student.create({data: {firstName: "Synthetic", lastName: "Archived pupil", status: "GRADUATED"}});
+    for (const url of ["/exam-studio/list?tab=RESULTS", "/exam-studio/BANK/", "/students/directory?view=LEGACY", "/reports/studio/catalog?section=grades"]) {
+      expect((await deputy.send(url)).status, url).toBe(403);
+    }
+    expect((await deputy.send("/students/" + graduated.id)).status).toBe(404);
+    expect((await f.director.send("/exam-studio/list?tab=RESULTS")).status).toBe(200);
+  });
+
+  it("applies role page defaults and lets a personal reset recover them", async () => {
+    const roles = (await f.director.send("/security-studio/roles")).data.items;
+    const role = roles.find((row: any) => row.key === "DEPUTY");
+    const current = role.grants.find((row: any) => row.module === "reports");
+    const { module, read, create, update, archive, approve, export: canExport, scope } = current;
+    const saved = await f.director.send("/security-studio/roles/" + role.id + "/grants", "POST", {
+      version: role.version,
+      reason,
+      grants: [{ module, read, create, update, archive, approve, export: canExport, scope, pagePermissions: ["reports.students.read"] }],
+    });
+    expect(saved.status, JSON.stringify(saved.data)).toBe(201);
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({ where: { userId: f.users.deputy.id } });
+    const selection = { staffIds: [staff.id] };
+    const assigned = await matrix(selection);
+    expect(rowOf(assigned, "reports").pagePermissions).toEqual(["reports.students.read"]);
+    const personal = await matrixPreview(selection, assigned.snapshot,
+      [{ module: "reports", pagePermissions: ["reports.attendance.read"] }]);
+    expect(personal.status, JSON.stringify(personal.data)).toBe(201);
+    await confirm(personal.data);
+    const delegated = await agent(f.users.deputy);
+    expect((await delegated.send("/reports/studio/catalog?section=students")).status).toBe(403);
+    expect((await delegated.send("/reports/studio/catalog?section=attendance")).status).toBe(200);
+    const restore = await matrixPreview(selection, (await matrix(selection)).snapshot,
+      [{ module: "reports", reset: true }]);
+    await confirm(restore.data);
+    const restored = await agent(f.users.deputy);
+    expect((await restored.send("/reports/studio/catalog?section=attendance")).status).toBe(403);
+    expect((await restored.send("/reports/studio/catalog?section=students")).status).toBe(200);
+  });
+
+  it("keeps the director account, role, and security settings protected", async () => {
+    const roles = (await f.director.send("/security-studio/roles")).data.items;
+    const directorRole = roles.find((role: any) => role.key === "DIRECTOR");
+    const field = await f.deputy.send("/security-studio/roles/" + directorRole.id + "/field", "POST", {
+      version: directorRole.version, field: "salary", state: "HIDDEN", reason,
+    });
+    expect(field.status).toBe(403);
+    const copy = await f.director.send("/security-studio/roles", "POST", {
+      name: "Synthetic director copy", copyId: directorRole.id, mfa: true, readOnly: false, reason,
+    });
+    expect(copy.status).toBe(400);
+    await expect(fixtures.user.update({ where: { id: f.users.director.id }, data: { active: false } })).rejects.toThrow();
+    await expect(fixtures.user.delete({ where: { id: f.users.director.id } })).rejects.toThrow();
+    await expect(fixtures.user.update({ where: { id: f.users.teacher.id }, data: { role: "DIRECTOR" } })).rejects.toThrow();
+    expect((await f.director.send("/auth/me")).status).toBe(200);
+  });
+
   it("reuses a deputy's login MFA only for permitted finance reads during that session", async () => {
     const staff = await fixtures.staffProfile.findUniqueOrThrow({
       where: { userId: f.users.deputy.id },

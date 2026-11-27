@@ -1,3 +1,4 @@
+import { allowedOperationalPage, bulletinKindPage, operationalGrant } from "./operational-page-permissions";
 import {
   Injectable,
   NotFoundException,
@@ -88,19 +89,22 @@ export class BulletinFiles {
         },
         take: 100,
       });
-      let allowed = file.ownerId === r.actor.id && file.expiresAt > new Date();
+      const scoped = operationalGrant(r, "bulletin")?.pagePermissions != null;
+      let allowed = (!scoped || !posts.length) && file.ownerId === r.actor.id && file.expiresAt > new Date();
       for (const p of posts) {
         try {
-          await this.posts.target(tx, r, a, p.id);
-          allowed = true;
-          break;
+          if (allowedOperationalPage(r, "bulletin", bulletinKindPage(p.kind))) {
+            await this.posts.target(tx, r, a, p.id);
+            allowed = true;
+            break;
+          }
         } catch (e) {
           if (
             !(e instanceof NotFoundException || e instanceof ForbiddenException)
           )
             throw e;
         }
-        if (p.state !== "PUBLISHED") continue;
+        if (p.state !== "PUBLISHED" || !allowedOperationalPage(r, "bulletin", "inbox")) continue;
         const c = await tx.communication.findFirst({
           where: {
             id: p.currentId,
