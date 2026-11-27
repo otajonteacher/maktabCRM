@@ -1,3 +1,4 @@
+import { staffCabinetRole } from "./staff-appointment";
 import {
   Body,
   Controller,
@@ -76,16 +77,7 @@ const roleFor = (p: { kind: string; staffType: string }) =>
     : p.staffType === "ACCOUNTANT"
       ? "ACCOUNTANT"
       : "ASSISTANT";
-const cabinetFor = (p: { kind: string; staffType: string }) =>
-  p.kind === "TEACHER"
-    ? "TEACHER"
-    : ["OIBDO", "MMIBDO"].includes(p.staffType)
-      ? "DEPUTY"
-      : p.staffType === "ACCOUNTANT"
-        ? "ACCOUNTANT"
-        : p.staffType === "CASHIER"
-          ? "CASHIER"
-          : "LIMITED";
+const cabinetFor = (p: { kind: string; staffType: string }) => staffCabinetRole(p.staffType, p.kind);
 const fullName = (p: {
   lastName: string;
   firstName: string;
@@ -417,7 +409,10 @@ export class StaffLogins {
           { userId: id, cabinetRole: cabinet },
           reason,
         );
-        if (!r.technicalAdmin) await this.hub.permissions(tx, r, id, cabinet, reason);
+        if (!r.technicalAdmin) {
+          await this.hub.assignInitialRole(tx, r, id, cabinet, reason);
+          await this.hub.permissions(tx, r, id, cabinet, reason);
+        }
       } else {
         if (
           !p.user ||

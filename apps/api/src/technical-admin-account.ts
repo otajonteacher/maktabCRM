@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { AuthRequest } from "./security";
 
-export const protectedStaffTypes = ["DIRECTOR", "OIBDO", "MMIBDO", "ACCOUNTANT", "CASHIER"];
+export const protectedStaffTypes = ["DIRECTOR", "OIBDO", "MMIBDO", "ACCOUNTANT", "CASHIER", "ADMIN", "AUDITOR", "RECEPTION", "HOMEROOM"];
 
 export async function technicalAdminAccountTarget(
   tx: Prisma.TransactionClient,

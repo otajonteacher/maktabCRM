@@ -1,3 +1,5 @@
+import { SecurityCore } from "./security-core";
+import { staffCabinetRole } from "./staff-appointment";
 import { operationalGrant } from "./operational-page-permissions";
 import {sessionIdleMs} from './security-policy';
 import {restoreMaskedPhone} from './masked-input';
@@ -65,17 +67,12 @@ export const cabinetNames: Record<string, string> = {
   ACCOUNTANT: "Buxgalter",
   CASHIER: "Kassir",
   LIMITED: "Cheklangan",
+  HOMEROOM: "Sinf rahbari",
+  RECEPTION: "Qabul mas’uli",
+  ADMIN: "Texnik administrator",
+  AUDITOR: "Auditor",
 };
-const roleFor = (type: string) =>
-  type === "TEACHER"
-    ? "TEACHER"
-    : ["OIBDO", "MMIBDO"].includes(type)
-      ? "DEPUTY"
-      : type === "ACCOUNTANT"
-        ? "ACCOUNTANT"
-        : type === "CASHIER"
-          ? "CASHIER"
-          : "LIMITED";
+const roleFor = staffCabinetRole;
 const accountSelect = {
   id: true,
   login: true,
@@ -157,6 +154,7 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
     private teaching: TeachingAssignmentService,
     private sms: SmsProvider,
     private office: StaffOfficeCore,
+    private security: SecurityCore,
   ) {}
   transaction<T>(
     r: AuthRequest,
@@ -597,8 +595,10 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
             { userId: id, cabinetRole: p.cabinetRole },
             b.reason,
           );
-          if (r.actor.role === "DIRECTOR")
+          if (r.actor.role === "DIRECTOR") {
+            await this.assignInitialRole(tx, r, id, p.cabinetRole, b.reason);
             await this.permissions(tx, r, id, p.cabinetRole, b.reason);
+          }
           cards.push({
             id,
             profileId: p.id,
@@ -1399,6 +1399,25 @@ export class StaffHubService implements OnModuleInit, OnModuleDestroy {
       undefined,
       true,
     );
+  }
+  async assignInitialRole(tx: Tx, r: AuthRequest, userId: string, key: string, reason: string) {
+    if (!["ADMIN", "AUDITOR", "RECEPTION"].includes(key)) return;
+    if (r.actor.role !== "DIRECTOR" || r.actor.id === userId) throw new ForbiddenException();
+    await this.security.context(tx, r);
+    const where = { schoolId_key: { schoolId: r.actor.schoolId, key } };
+    let role = await tx.securityRole.findUnique({ where });
+    if (!role) {
+      await this.security.ensure(tx, r);
+      role = await tx.securityRole.findUnique({ where });
+    }
+    if (!role?.system || role.base !== key) throw new ForbiddenException();
+    const id = randomUUID();
+    await tx.$executeRaw`
+      INSERT INTO "SecurityAssignment" (id,"schoolId","userId","roleId","createdById","from","classIds","groupIds")
+      VALUES (${id}::uuid,${r.actor.schoolId},${userId}::uuid,${role.id}::uuid,${r.actor.id}::uuid,
+        CURRENT_TIMESTAMP AT TIME ZONE 'UTC',ARRAY[]::uuid[],ARRAY[]::uuid[])
+    `;
+    await this.security.record(tx, r, "ASSIGNMENT_CREATED", id, { userId, roleId: role.id, source: "STAFF_APPOINTMENT" }, reason);
   }
   async permissions(
     tx: Tx,

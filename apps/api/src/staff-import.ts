@@ -15,6 +15,7 @@ import {canonical} from './crypto';
 import {ImportUploadSlots} from './import-upload';
 import {STAFF_HEADERS,STAFF_TEMPLATE_VERSION,parseInWorker,templateParts,zipParts,XLSX_LIMIT} from './teacher-xlsx';
 import {StaffDirectoryBody,StaffDirectoryService,normalizeStaffPhone,staffTypes,staffStates} from './staff-directory';
+import {newStaffTypes} from './staff-appointment';
 import {SettingsError} from './settings-rules';
 import {schoolToday} from './student-rules';
 import {workbookParts,worksheet,XLSX_MIME} from './xlsx-workbook';
@@ -32,6 +33,7 @@ function date(value:string,fallback=''){const v=value.trim();if(!v)return fallba
 class ImportPage{@IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(20) page=1;@IsOptional() @IsIn(['NEW','EXISTS','ERROR']) result?:Result}
 class Confirm{@IsInt() @Min(1) @Max(1) version!:number}
 const reportFields={id:true,status:true,total:true,errors:true,accepted:true,expiresAt:true} as const;
+const importStaffTypes=Object.fromEntries(Object.entries(staffTypes).filter(([key])=>!newStaffTypes.includes(key))) as Partial<typeof staffTypes>;
 @Injectable()
 export class StaffImportService implements OnModuleDestroy{
  private timer:NodeJS.Timeout;
@@ -45,7 +47,7 @@ export class StaffImportService implements OnModuleDestroy{
   const existing=new Set((await tx.staffProfile.findMany({where:{schoolId:r.actor.schoolId,phone:{in:phones}},select:{phone:true}})).map(v=>v.phone)),seen=new Set<string>(),rows:PreviewRow[]=[];
   for(const row of input){
    const [firstName,lastName,middleName,rawPhone,type,start,codes,state,end,born]=row.values.map(v=>v.trim()),phone=normalizeStaffPhone(rawPhone) as string;
-   const missing=!middleName||['mavjudemas','yoq','-'].includes(clean(middleName)),staffType=mapped(type,staffTypes),employmentStatus=state?mapped(state,staffStates):'ACTIVE';
+   const missing=!middleName||['mavjudemas','yoq','-'].includes(clean(middleName)),staffType=mapped(type,importStaffTypes),employmentStatus=state?mapped(state,staffStates):'ACTIVE';
    const subjectCodes=codes?codes.split(/[;,]/).map(v=>v.trim().toUpperCase()):[],issues:string[]=[];
    const body=Object.assign(new StaffDirectoryBody(),{firstName,lastName,middleName:missing?'':middleName,middleNameMissing:missing,phone,staffType,employmentStatus,startDate:date(start,today),endDate:date(end)||null,birthDate:born?date(born):null,subjectIds:subjectCodes.filter(v=>byCode.has(v)).map(v=>byCode.get(v)!)});
    const errors=await validate(body,{whitelist:true,forbidNonWhitelisted:true,validationError:{target:false,value:false}});

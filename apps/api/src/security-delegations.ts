@@ -1,3 +1,4 @@
+import { staffCabinetRole } from "./staff-appointment";
 import { pagePermissionKeys, validPagePermissions } from "./operational-page-permissions";
 import { financePermissionKeys, financePermissionSetValid } from "./finance-page-permissions";
 import {
@@ -201,8 +202,9 @@ export class SecurityDelegations {
             .filter((x) => !!x)
             .sort((a, b) => a.id.localeCompare(b.id)),
           base =
-            p.user?.role === "ACCOUNTANT" ||
-            (!p.user && p.staffType === "ACCOUNTANT")
+            !p.user
+              ? staffCabinetRole(p.staffType, p.kind)
+              : p.user.role === "ACCOUNTANT"
               ? "ACCOUNTANT"
               : p.kind === "TEACHER"
                 ? p.homeroomClasses.length
@@ -213,7 +215,7 @@ export class SecurityDelegations {
                   : p.staffType === "CASHIER"
                     ? "CASHIER"
                     : "LIMITED",
-          special = linked.find((x) => ["ADMIN", "AUDITOR"].includes(x.base)),
+          special = linked.find((x) => ["ADMIN", "AUDITOR", "RECEPTION"].includes(x.base)),
           role =
             special ??
             linked.find((x) => x.base === base) ??
