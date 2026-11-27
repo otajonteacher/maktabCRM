@@ -2236,6 +2236,60 @@ describe("director-issued employee additions", () => {
     expect((await fixtures.financeExpense.findUniqueOrThrow({ where: { id: created.data.id } })).amount.toString()).toBe("10");
   });
 
+  it("reuses a deputy's login MFA only for permitted finance reads during that session", async () => {
+    const staff = await fixtures.staffProfile.findUniqueOrThrow({
+      where: { userId: f.users.deputy.id },
+    });
+    const selection = { staffIds: [staff.id] };
+    const pending = await matrixPreview(selection, (await matrix(selection)).snapshot, [
+      {
+        module: "finance", read: true, export: true, scope: "FINANCE",
+        financePermissions: ["overview.read", "overview.export"],
+      },
+    ]);
+    expect(pending.status, JSON.stringify(pending.data)).toBe(201);
+    await confirm(pending.data);
+
+    clock += 31000;
+    vi.setSystemTime(new Date(clock));
+    const deputy = new Agent();
+    deputy.csrf = (await deputy.send("/auth/csrf")).data.token;
+    const login = await deputy.send("/auth/login", "POST", {
+      login: f.users.deputy.login, password,
+    });
+    expect(login.data.next).toBe("verify");
+    expect((await deputy.send("/finance/desk/access")).status).toBe(401);
+    const verified = await deputy.send("/auth/mfa", "POST", {
+      code: totp(secret).generate({ timestamp: clock }),
+    });
+    expect(verified.status, JSON.stringify(verified.data)).toBe(201);
+
+    const ordinaryRead = (session: Agent, path: string) =>
+      session.send(path, "GET", undefined, {}, false);
+    const month = require("../apps/api/dist/student-rules").schoolToday().slice(0, 7);
+    const overview = "/finance/desk/overview?month=" + month;
+    for (const minutes of [0, 10, 10, 11]) {
+      clock += minutes * 60000;
+      vi.setSystemTime(new Date(clock));
+      const result = await ordinaryRead(deputy, overview);
+      expect(result.status, JSON.stringify(result.data)).toBe(200);
+    }
+    expect((await ordinaryRead(deputy, "/finance/desk/list/payroll?month=" + month)).status).toBe(403);
+    const anotherSession = await agent(f.users.deputy);
+    expect((await ordinaryRead(anotherSession, overview)).data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    const file = await deputy.send(
+      "/finance/desk/export/overview?month=" + month, "GET", undefined,
+      { "x-security-reason": encodeURIComponent(reason) }, false,
+    );
+    expect(file.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    await fixtures.securityPolicy.upsert({
+      where: { schoolId: "school" },
+      create: { schoolId: "school", emergency: true },
+      update: { emergency: true },
+    });
+    expect((await ordinaryRead(deputy, overview)).status).toBe(423);
+  });
+
   it("supports finance creation and update through the real SQL guards after explicit approval", async () => {
     const p = await preview(
       [f.users.teacher.id],
