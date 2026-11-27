@@ -191,7 +191,7 @@ export class SecurityAccounts {
         assigned = assignments.find((a) => a.userId === u.id),
         chosen = roles.find((x) => x.id === assigned?.roleId),
         key =
-          chosen && ["ADMIN", "AUDITOR", base].includes(chosen.base)
+          chosen && ["ADMIN", "AUDITOR", "RECEPTION", base].includes(chosen.base)
             ? chosen.base
             : base,
         access = {

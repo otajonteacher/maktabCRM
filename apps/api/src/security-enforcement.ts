@@ -1,3 +1,4 @@
+import { isSensitiveStaffAppointment } from "./staff-appointment";
 import { technicalAdminRequest } from "./technical-admin-policy";
 import { operationalAction, operationalModule, operationalRequestAllowed } from "./operational-page-permissions";
 import { financeScopeBlocks, scopedFinanceAction } from "./finance-page-permissions";
@@ -127,10 +128,12 @@ export async function enforceSecurity(
   force = false,
 ) {
   const path = r.path.replace(/^\/api(?=\/|$)/i, "").replace(/\/+$/, "").toLowerCase(),
+    ownSessionAction = (r.method === "GET" && path === "/auth/me") ||
+      (r.method === "POST" && ["/auth/password", "/auth/logout"].includes(path)),
     bundle = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.security_actor',${r.actor.id},true),set_config('app.security_school',${r.actor.schoolId},true),set_config('app.security_session',${r.sessionId},true)`;
       const a = await securityAccess(tx, r.actor);
-      const adminSession = !a.admin || (await tx.$queryRaw<{school:string|null}[]>`
+      const adminSession = !a.admin || ownSessionAction || (await tx.$queryRaw<{school:string|null}[]>`
         SELECT technical_admin_session(${r.actor.id}::uuid,${r.sessionId}::uuid) AS school
       `)[0]?.school === r.actor.schoolId;
       return {
@@ -351,6 +354,7 @@ export async function enforceSecurity(
     importGroup = path === "/security-studio/imports/confirm";
   const sensitive =
     !cardAction && (financeRead ||
+    (a.director && path === "/staff/managed" && r.method === "POST" && isSensitiveStaffAppointment(r.body?.staffType)) ||
     force ||
     exporting ||
     (securityRiskPath(path, r.method, r.body) &&

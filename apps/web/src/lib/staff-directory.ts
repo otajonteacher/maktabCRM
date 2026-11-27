@@ -1,4 +1,13 @@
-export const staffTypes={TEACHER:'O‘qituvchi',MMIBDO:'MMIBDO‘',OIBDO:'O‘IBDO‘',ACCOUNTANT:'Buxgalter',CASHIER:'Kassir',OTHER:'Boshqa'} as const;
+import { roleNames } from "./security-studio";
+
+export const staffTypes={
+ TEACHER:roleNames.TEACHER,HOMEROOM:roleNames.HOMEROOM,MMIBDO:'MMIBDO‘',OIBDO:'O‘IBDO‘',
+ ACCOUNTANT:roleNames.ACCOUNTANT,CASHIER:roleNames.CASHIER,RECEPTION:roleNames.RECEPTION,
+ ADMIN:roleNames.ADMIN,AUDITOR:roleNames.AUDITOR,LIMITED:roleNames.LIMITED,OTHER:'Boshqa',
+} as const;
+export const ordinaryStaffTypes=['TEACHER','LIMITED','OTHER'];
+export const newStaffTypes=['HOMEROOM','RECEPTION','ADMIN','AUDITOR','LIMITED'];
+export const isTeachingStaffType=(type:string)=>type==='TEACHER'||type==='HOMEROOM';
 export const staffStates={ACTIVE:'Faol',ON_LEAVE:'Ta’tilda',PROBATION:'Sinovda',LEFT:'Ishdan ketgan'} as const;
 export type StaffType=keyof typeof staffTypes;
 export type StaffState=keyof typeof staffStates;

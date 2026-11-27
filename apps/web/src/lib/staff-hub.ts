@@ -1,4 +1,5 @@
 import { StaffDirectoryRow } from "./staff-directory";
+import { roleNames as securityRoleNames } from "./security-studio";
 export const hub = "/staff/hub";
 export type PasswordReset = {
   id: string;
@@ -19,6 +20,10 @@ export const roleNames: Record<string, string> = {
   ACCOUNTANT: "Buxgalter",
   CASHIER: "Kassir",
   LIMITED: "Cheklangan",
+  HOMEROOM: securityRoleNames.HOMEROOM,
+  RECEPTION: securityRoleNames.RECEPTION,
+  ADMIN: securityRoleNames.ADMIN,
+  AUDITOR: securityRoleNames.AUDITOR,
 };
 export type Account = {
   id: string;

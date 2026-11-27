@@ -117,7 +117,7 @@ export async function securityAccess(
       })
     : [];
   const special = assignments.map(a => roles.find(role => role.id === a.roleId))
-    .find(role => role && ["ADMIN", "AUDITOR"].includes(role.base));
+    .find(role => role && ["ADMIN", "AUDITOR", "RECEPTION"].includes(role.base));
   const actual = special?.base ?? key,
     activeRole =
       special ?? roles.find((r) => r.base === actual) ??

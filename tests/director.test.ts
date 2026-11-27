@@ -3035,8 +3035,19 @@ describe('managed classes and safe Excel class import',()=>{
 });
 
 describe('managed staff directory, protected export and mixed staff import',()=>{
+ afterEach(()=>vi.useRealTimers());
  const body=(n=1,extra:Record<string,unknown>={})=>({firstName:'Suniy',lastName:'Xodim_'+n,middleName:'',middleNameMissing:true,phone:'+'+(998900000000n+BigInt(n)).toString(),staffType:'TEACHER',startDate:groupToday(),subjectIds:[] as string[],employmentStatus:'ACTIVE',endDate:null,...extra});
  const update=(row:any,extra:Record<string,unknown>={})=>({...body(1),firstName:row.firstName,lastName:row.lastName,middleName:row.middleName,middleNameMissing:row.middleNameMissing,phone:row.phone,staffType:row.staffType,startDate:row.startDate.slice(0,10),subjectIds:row.subjects.map((s:any)=>s.subject.id),employmentStatus:row.employmentStatus,endDate:row.endDate?.slice(0,10)||null,version:row.version,...extra});
+ const appointmentReason='Synthetic staff appointment';
+ async function appoint(a:Agent,secret:string,data:Record<string,unknown>){
+  const body={...data,appointmentReason},path='/staff/managed';
+  const challenge=await a.send(path,'POST',body);
+  expect(challenge.data.code,JSON.stringify(challenge.data)).toBe('SECURITY_STEP_UP_REQUIRED');
+  vi.setSystemTime(new Date(Date.now()+31_000));
+  const proof=await a.send('/security-studio/proof','POST',{challengeId:challenge.data.detail.challengeId,code:totp(secret).generate()});
+  expect(proof.status,JSON.stringify(proof.data)).toBe(201);
+  return a.send(path,'POST',body,{'x-security-proof':proof.data.proofId});
+ }
  async function create(a:Agent,n=1,extra:Record<string,unknown>={}){const r=await a.send('/staff/managed','POST',body(n,extra));expect(r.status,JSON.stringify(r.data)).toBe(201);return r.data}
  async function upload(a:Agent,rows:string[][],extra:Record<string,string>={}){const form=new FormData();form.set('file',new Blob([await xlsx.zipParts(xlsx.templateParts(rows,'staff'))]),'xodimlar.xlsx');const r=await domainFixtureFetch(fixtures,base+'/api/imports/staff',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'x-csrf-token':a.csrf,...extra},body:form});return {status:r.status,data:await r.json()}}
  async function exported(a:Agent,fields:Record<string,unknown>={},headers:Record<string,string>={}){const r=await domainFixtureFetch(fixtures,base+'/api/staff/directory/export',{method:'POST',headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'content-type':'application/json','x-csrf-token':a.csrf,...headers},body:JSON.stringify({format:'XLSX',scope:'ALL',includeContact:true,...fields})});return {status:r.status,headers:r.headers,bytes:Buffer.from(await r.arrayBuffer())}}
@@ -3056,10 +3067,83 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   expect(await db.staffProfile.count({where:{employeeNo:{not:{startsWith:"SYN"}}}})).toBe(1);
  });
  it('allocates unique codes atomically, normalizes phones and does not create login accounts or privileges',async()=>{
-  const {a}=await enrolled(),users=await db.user.count();const made=await Promise.all([a.send('/staff/managed','POST',body(1,{phone:'+998 90 123 45 67'})),a.send('/staff/managed','POST',body(2,{staffType:'ACCOUNTANT'}))]);expect(made.map(r=>r.status)).toEqual([201,201]);expect(made.map(r=>r.data.employeeNo).sort()).toEqual(['ustoz001','ustoz002']);expect(made[0].data).toMatchObject({phone:expect.stringContaining('••'),middleName:'',middleNameMissing:true,employmentStatus:'ACTIVE'});expect((await fixtures.staffProfile.findUnique({where:{id:made[0].data.id}})).phone).toBe('+998901234567');expect(made[1].data).toMatchObject({kind:'STAFF',position:'Buxgalter',staffType:'ACCOUNTANT'});expect(await db.user.count()).toBe(users);
+  const {a,secret}=await enrolled(),users=await db.user.count();const made=await Promise.all([a.send('/staff/managed','POST',body(1,{phone:'+998 90 123 45 67'})),appoint(a,secret,body(2,{staffType:'ACCOUNTANT'}))]);expect(made.map(r=>r.status)).toEqual([201,201]);expect(made.map(r=>r.data.employeeNo).sort()).toEqual(['ustoz001','ustoz002']);expect(made[0].data).toMatchObject({phone:expect.stringContaining('••'),middleName:'',middleNameMissing:true,employmentStatus:'ACTIVE'});expect((await fixtures.staffProfile.findUnique({where:{id:made[0].data.id}})).phone).toBe('+998901234567');expect(made[1].data).toMatchObject({kind:'STAFF',position:'Buxgalter',staffType:'ACCOUNTANT'});expect(await db.user.count()).toBe(users);
   expect((await a.send('/staff/managed','POST',body(3,{phone:'901234567'}))).status).toBe(409);expect((await a.send('/staff/managed','POST',body(3,{phone:'998901234567'}))).status).toBe(409);
   await expect(fixtures.staffProfile.create({data:{employeeNo:'RAW_PHONE',schoolId:'school',firstName:'Synthetic',lastName:'Duplicate',kind:'TEACHER',position:'Teacher',startDate:new Date(groupToday()),phone:'+998901234567'}})).rejects.toBeDefined();
   const next=await create(a,3);expect(next.employeeNo).toBe('ustoz003');const event=await db.auditEvent.findFirst({where:{entityId:made[0].data.id,action:'STAFF_CREATED'}});expect(JSON.stringify(event.after)).not.toContain('+998901234567');
+ });
+ it('requires director proof, stores the chosen cabinet and activates built-in roles with login cards',async()=>{
+  const {a,secret}=await enrolled();
+  const denied=await otherRole('ASSISTANT');
+  expect((await denied.send('/staff/managed','POST',body(1,{staffType:'ADMIN',appointmentReason}))).status).toBe(403);
+  for(const [index,type] of ['ADMIN','AUDITOR','RECEPTION'].entries()){
+   const requested=body(index+1,{staffType:type});
+   const unverified=await a.send('/staff/managed','POST',{...requested,appointmentReason});
+   expect(unverified.data.code).toBe('SECURITY_STEP_UP_REQUIRED');
+   expect(await fixtures.staffProfile.findFirst({where:{phone:requested.phone}})).toBeNull();
+   const made=await appoint(a,secret,requested);
+   expect(made.status,JSON.stringify(made.data)).toBe(201);
+   expect(made.data.staffType).toBe(type);
+   expect((await fixtures.staffProfile.findUniqueOrThrow({where:{id:made.data.id}})).userId).toBeNull();
+   const ids=[made.data.id], preview=await a.send('/staff-logins/preview','POST',{ids});
+   expect(preview.status,JSON.stringify(preview.data)).toBe(201);
+   const issue=await a.send('/staff-logins/create','POST',{ids,snapshot:preview.data.snapshot,requestKey:randomUUID()});
+   expect(issue.status,JSON.stringify(issue.data)).toBe(201);
+   const employee=await fixtures.staffProfile.findUniqueOrThrow({where:{id:made.data.id}});
+   const assignment=await fixtures.securityAssignment.findFirst({where:{userId:employee.userId!,schoolId:'school',revokedAt:null}});
+   expect(assignment).not.toBeNull();
+   const role=await fixtures.securityRole.findUniqueOrThrow({where:{id:assignment!.roleId}});
+   expect(role).toMatchObject({key:type,base:type,system:true});
+   const {profile}= (await migration.query("SELECT security_login_profile($1::uuid) AS profile",[employee.userId])).rows[0];
+   expect(profile).toMatchObject({role:type,...(type!=='RECEPTION'?{mfa:true}:{})});
+   expect((await fixtures.auditEvent.findFirst({where:{entityId:employee.id,action:'STAFF_CREATED'}}))?.reason).toBe(appointmentReason);
+   const card=await a.send('/staff-logins/packages/'+issue.data.id);
+   expect(card.status).toBe(200);
+   const credentials=card.data.cards[0],employeeAgent=new Agent();
+   await employeeAgent.prepare();
+   const login=await employeeAgent.send('/auth/login','POST',{login:credentials.login,password:credentials.password});
+   expect(login.status).toBe(201);
+   expect(login.data.next).toBe(profile.mfa?'enroll':'password-change');
+   let employeeSecret:string|undefined;
+   if(profile.mfa){
+    employeeSecret=(await employeeAgent.send('/auth/setup')).data.secret;
+    expect((await employeeAgent.send('/auth/mfa','POST',{code:totp(employeeSecret!).generate()})).status).toBe(201);
+   }
+   expect((await employeeAgent.send('/auth/me')).data).toMatchObject({securityRole:type,mustChangePassword:true});
+   expect((await employeeAgent.send('/finance/overview')).status).toBe(403);
+   vi.setSystemTime(new Date(Date.now()+31_000));
+   const updated=await employeeAgent.send('/auth/password','POST',{
+    currentPassword:credentials.password,password:'Synthetic-new-password-'+type,
+    ...(employeeSecret?{code:totp(employeeSecret).generate()}:{}),
+   });
+   expect(updated.status,JSON.stringify(updated.data)).toBe(201);
+   expect((await employeeAgent.send('/auth/me')).status).toBe(401);
+   vi.setSystemTime(new Date(Date.now()+31_000));
+   const reentry=await employeeAgent.send('/auth/login','POST',{login:credentials.login,password:'Synthetic-new-password-'+type});
+   expect(reentry.data.next).toBe(employeeSecret?'verify':'dashboard');
+   if(employeeSecret)expect((await employeeAgent.send('/auth/mfa','POST',{code:totp(employeeSecret).generate()})).status).toBe(201);
+   expect((await employeeAgent.send('/auth/me')).data).toMatchObject({securityRole:type,mustChangePassword:false});
+   expect((await employeeAgent.send('/finance/overview')).status).toBe(403);
+   expect((await employeeAgent.send('/staff/directory')).status).toBe(type==='ADMIN'?200:403);
+  }
+ });
+ it('assigns a new homeroom teacher only to a vacant current class and rolls back a conflicting appointment',async()=>{
+  const {a,secret}=await enrolled(),{schoolClass}=await studentClass(a,24,'4-A');
+  const denied=await otherRole('TEACHER');
+  expect((await denied.send('/staff/managed/homeroom-options')).status).toBe(403);
+  const list=await a.send('/staff/managed/homeroom-options');
+  expect(list.status).toBe(200);
+  expect(list.data.items).toContainEqual({id:schoolClass.id,code:schoolClass.code});
+  const prepared=body(1,{staffType:'HOMEROOM',homeroomClassId:schoolClass.id});
+  const first=await appoint(a,secret,prepared);
+  expect(first.status,JSON.stringify(first.data)).toBe(201);
+  expect(first.data.kind).toBe('TEACHER');
+  expect((await fixtures.schoolClass.findUniqueOrThrow({where:{id:schoolClass.id}})).homeroomTeacherId).toBe(first.data.id);
+  expect((await a.send('/staff/managed/homeroom-options')).data.items).not.toContainEqual({id:schoolClass.id,code:schoolClass.code});
+  const conflicting=await appoint(a,secret,body(2,{staffType:'HOMEROOM',homeroomClassId:schoolClass.id}));
+  expect(conflicting.status).toBe(409);
+  expect(await fixtures.staffProfile.findFirst({where:{phone:body(2).phone}})).toBeNull();
+  expect((await appoint(a,secret,body(3,{staffType:'HOMEROOM',homeroomClassId:randomUUID()}))).status).toBe(409);
  });
  it('validates required fields, unknown fields, conditional dates, references and CSRF/Origin',async()=>{
   const {a}=await enrolled();for(const extra of [{firstName:''},{lastName:' '},{middleNameMissing:false},{middleNameMissing:true,middleName:'Contradiction'},{phone:''},{phone:'not-a-phone'},{staffType:'DIRECTOR'},{employmentStatus:'UNKNOWN'},{employmentStatus:'LEFT'},{endDate:groupToday()},{startDate:'2026-02-30'},{subjectIds:[randomUUID()]},{employeeNo:'forged'},{employeeSequence:1},{phoneKey:'+998900000001'},{role:'DIRECTOR'},{schoolId:'other'},{userId:teacherId},{permissions:{all:true}}])expect((await a.send('/staff/managed','POST',body(1,extra))).status,JSON.stringify(extra)).toBe(400);
@@ -3091,7 +3175,7 @@ describe('managed staff directory, protected export and mixed staff import',()=>
   expect((await a.send('/staff/directory?limit=100&employmentStatus=ON_LEAVE')).data).toMatchObject({limit:100,total:0,pages:1,items:[]});
  });
  it('exports filtered or all staff with optional phones/codes, safe XLSX/CSV cells and count-only audit',async()=>{
-  const {a}=await enrolled(),one=await create(a,1,{firstName:'=HYPERLINK("https://invalid")'});await create(a,2,{staffType:'CASHIER',employmentStatus:'ON_LEAVE'});
+  const {a,secret}=await enrolled(),one=await create(a,1,{firstName:'=HYPERLINK("https://invalid")'});expect((await appoint(a,secret,body(2,{staffType:'CASHIER',employmentStatus:'ON_LEAVE'}))).status).toBe(201);
   const result=await exported(a,{scope:'FILTERED',staffType:'TEACHER',includeContact:false});expect(result.status).toBe(201);expect(result.headers.get('cache-control')).toBe('no-store');expect(result.headers.get('content-type')).toContain('spreadsheetml');const cells=await readXlsx(result.bytes);const text=JSON.stringify(cells);expect(text).toContain('=HYPERLINK');expect(text).not.toContain(one.phone);expect(text).not.toContain(one.employeeNo);
   const csv=await exported(a,{format:'CSV'});expect(csv.status).toBe(201);const contents=csv.bytes.toString();expect(contents).toContain("'=HYPERLINK");expect(contents).toContain('••');expect(contents).not.toContain('+998900000001');expect(contents).toContain('WM-');expect(contents).toContain('ustoz002');
   const events=await db.auditEvent.findMany({where:{action:'STAFF_EXPORTED',actorId:directorId},orderBy:{sequence:'asc'}});expect(events).toHaveLength(2);expect(events[0].after.count).toBe(1);expect(events[1].after.count).toBe(2);expect(JSON.stringify(events.map(e=>({before:e.before,after:e.after,reason:e.reason})))).not.toContain(one.phone);
