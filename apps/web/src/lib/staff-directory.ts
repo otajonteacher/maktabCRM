@@ -6,13 +6,12 @@ export const staffTypes={
  ADMIN:roleNames.ADMIN,AUDITOR:roleNames.AUDITOR,LIMITED:roleNames.LIMITED,OTHER:'Boshqa',
 } as const;
 export const ordinaryStaffTypes=['TEACHER','LIMITED','OTHER'];
-export const newStaffTypes=['HOMEROOM','RECEPTION','ADMIN','AUDITOR','LIMITED'];
 export const isTeachingStaffType=(type:string)=>type==='TEACHER'||type==='HOMEROOM';
 export const staffStates={ACTIVE:'Faol',ON_LEAVE:'Ta’tilda',PROBATION:'Sinovda',LEFT:'Ishdan ketgan'} as const;
 export type StaffType=keyof typeof staffTypes;
 export type StaffState=keyof typeof staffStates;
 export type StaffSubject={id:string;code:string;name:string;active:boolean};
-export type StaffDirectoryRow={birthDate?:string|null;id:string;employeeNo:string;firstName:string;lastName:string;middleName:string;middleNameMissing:boolean;phone:string;staffType:StaffType;employmentStatus:StaffState;startDate:string;endDate:string|null;active:boolean;version:number;subjects:{subject:StaffSubject}[]};
+export type StaffDirectoryRow={hasAccount?:boolean;birthDate?:string|null;id:string;employeeNo:string;firstName:string;lastName:string;middleName:string;middleNameMissing:boolean;phone:string;staffType:StaffType;employmentStatus:StaffState;startDate:string;endDate:string|null;active:boolean;version:number;subjects:{subject:StaffSubject}[]};
 export type StaffFilters={q:string;staffType:string;employmentStatus:string};
 export type StaffDirectoryPage={items:StaffDirectoryRow[];total:number;allTotal:number;page:number;pages:number;limit:number};
 export const staffPhoneLabel=(phone:string)=>phone.replace(/^\+998(\d{2})(\d{3})(\d{2})(\d{2})$/,'+998 $1 $2 $3 $4');
