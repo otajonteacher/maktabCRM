@@ -196,10 +196,10 @@ export class SecurityRights {
   validate(role: any, grants: D.SecurityGrantBody[]) {
     const maximum = ceiling(role.base);
     if (
-      grants.length !== Object.keys(securityModules).length ||
+      !grants.length || grants.length > Object.keys(securityModules).length ||
       new Set(grants.map((g) => g.module)).size !== grants.length
     )
-      throw new SecurityError("Barcha modullar bir martadan berilishi kerak.");
+      throw new SecurityError("Kamida bitta modul yuboring. Modullar takrorlanmasin.");
     for (const g of grants) {
       const m = maximum.find((x) => x.module === g.module);
       if (
