@@ -1,3 +1,4 @@
+import { pagePermissionKeys, validPagePermissions } from "./operational-page-permissions";
 import { financePermissionKeys, financePermissionSetValid } from "./finance-page-permissions";
 import {
   Body,
@@ -84,6 +85,8 @@ class PreviewBody extends SelectionBody {
 class MatrixCell {
   @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(financePermissionKeys.length)
   @IsIn(financePermissionKeys, { each: true }) financePermissions?: string[];
+  @IsOptional() @IsArray() @ArrayUnique() @ArrayMaxSize(pagePermissionKeys.length)
+  @IsIn(pagePermissionKeys, { each: true }) pagePermissions?: string[];
   @IsIn(employeeModules) module!: string;
   @ValidateIf((_, value) => value !== undefined) @IsBoolean() read?: boolean;
   @ValidateIf((_, value) => value !== undefined) @IsBoolean() create?: boolean;
@@ -389,7 +392,7 @@ export class SecurityDelegations {
       if (
         !employeeModules.includes(g.module as any) ||
         !m ||
-        g.financePermissions !== undefined ||
+        g.financePermissions !== undefined || g.pagePermissions !== undefined ||
         !g.read ||
         !(
           g.scope === "ALL" ||
@@ -536,6 +539,7 @@ export class SecurityDelegations {
             ),
             scope: aggregate(cells.map((cell) => cell.current.scope)),
             canReset: cells.some((cell) => !!cell.extra),
+            pagePermissions: JSON.parse(aggregate(cells.map(cell => canonical(cell.current.pagePermissions?.slice().sort() ?? null))) ?? "null"),
             ...(base.module === "finance" ? { financePermissions: JSON.parse(aggregate(cells.map(cell => canonical(cell.current.financePermissions?.slice().sort() ?? null))) ?? "null") } : {}),
           };
         });
@@ -588,6 +592,14 @@ export class SecurityDelegations {
       flags.read = true;
       denied.delete("read");
     }
+    const pageScope = patch.scope ?? (flags.read ? (extra?.scope ?? "ALL") : cell.current.scope);
+    if (pageScope === "ALL" && patch.read !== false && patch.pagePermissions?.length) {
+      for (const action of securityActions) {
+        if (cell.maximum[action] && (patch[action] ?? cell.current[action]) &&
+            patch.pagePermissions.some(key => key.endsWith("." + action)))
+          flags[action] = true;
+      }
+    }
     if (securityActions.some((action) => action !== "read" && flags[action])) {
       flags.read = true;
     }
@@ -599,6 +611,7 @@ export class SecurityDelegations {
       ...flags,
       deniedActions: [...denied].sort(),
       financePermissions: patch.financePermissions ?? extra?.financePermissions ?? null,
+      pagePermissions: patch.pagePermissions ?? extra?.pagePermissions ?? null,
       scope: flags.read
         ? (patch.scope ?? (extra?.read ? extra.scope : "ALL"))
         : "NONE",
@@ -619,8 +632,9 @@ export class SecurityDelegations {
       );
       if (
         !employeeModules.some((module) => module === change.module) ||
-        (change.reset && (actions.length || change.scope || change.financePermissions !== undefined)) ||
-        (!change.reset && !actions.length && !change.scope && change.financePermissions === undefined) ||
+        (change.reset && (actions.length || change.scope || change.financePermissions !== undefined || change.pagePermissions !== undefined)) ||
+        (!change.reset && !actions.length && !change.scope && change.financePermissions === undefined && change.pagePermissions === undefined) ||
+        (change.pagePermissions !== undefined && !validPagePermissions(change.module, change.pagePermissions)) ||
         (change.financePermissions !== undefined && (change.module !== "finance" || !financePermissionSetValid(change.financePermissions))) ||
         (change.scope === "FINANCE" && change.module !== "finance") ||
         (change.scope && change.read === false)
@@ -841,7 +855,7 @@ export class SecurityDelegations {
               ...next,
               batchId: id,
               revokedAt:
-                next.read || next.deniedActions.length || next.financePermissions !== null
+                next.read || next.deniedActions.length || next.financePermissions !== null || next.pagePermissions !== null
                   ? null
                   : new Date().toISOString(),
               version: previous ? previous.version + 1 : 0,
@@ -874,17 +888,18 @@ export class SecurityDelegations {
                 batchId: id,
                 deniedActions: p?.deniedActions ?? [],
                 financePermissions: p?.financePermissions ?? null,
+                pagePermissions: p?.pagePermissions ?? null,
                 revokedAt:
-                  actions.read || p?.deniedActions.length || p?.financePermissions != null
+                  actions.read || p?.deniedActions.length || p?.financePermissions != null || p?.pagePermissions != null
                     ? null
                     : new Date().toISOString(),
                 version: p ? p.version + 1 : 0,
               };
             }),
           );
-    await tx.$executeRaw`INSERT INTO "SecurityEmployeeGrant"(id,"schoolId","staffId",module,read,"create","update",archive,approve,export,scope,"batchId","revokedAt",version,"deniedActions","financePermissions")
-   SELECT x.id,x."schoolId",x."staffId",x.module,x.read,x."create",x."update",x.archive,x.approve,x.export,x.scope,x."batchId",x."revokedAt",x.version,x."deniedActions",x."financePermissions" FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) AS x(id uuid,"schoolId" text,"staffId" uuid,module text,read boolean,"create" boolean,"update" boolean,archive boolean,approve boolean,export boolean,scope text,"batchId" uuid,"revokedAt" timestamptz,version integer,"deniedActions" text[],"financePermissions" jsonb)
-   ON CONFLICT("staffId",module) DO UPDATE SET read=EXCLUDED.read,"create"=EXCLUDED."create","update"=EXCLUDED."update",archive=EXCLUDED.archive,approve=EXCLUDED.approve,export=EXCLUDED.export,scope=EXCLUDED.scope,"batchId"=EXCLUDED."batchId","revokedAt"=EXCLUDED."revokedAt",version=EXCLUDED.version,"deniedActions"=EXCLUDED."deniedActions","financePermissions"=EXCLUDED."financePermissions"`;
+    await tx.$executeRaw`INSERT INTO "SecurityEmployeeGrant"(id,"schoolId","staffId",module,read,"create","update",archive,approve,export,scope,"batchId","revokedAt",version,"deniedActions","financePermissions","pagePermissions")
+   SELECT x.id,x."schoolId",x."staffId",x.module,x.read,x."create",x."update",x.archive,x.approve,x.export,x.scope,x."batchId",x."revokedAt",x.version,x."deniedActions",x."financePermissions",x."pagePermissions" FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) AS x(id uuid,"schoolId" text,"staffId" uuid,module text,read boolean,"create" boolean,"update" boolean,archive boolean,approve boolean,export boolean,scope text,"batchId" uuid,"revokedAt" timestamptz,version integer,"deniedActions" text[],"financePermissions" jsonb,"pagePermissions" jsonb)
+   ON CONFLICT("staffId",module) DO UPDATE SET read=EXCLUDED.read,"create"=EXCLUDED."create","update"=EXCLUDED."update",archive=EXCLUDED.archive,approve=EXCLUDED.approve,export=EXCLUDED.export,scope=EXCLUDED.scope,"batchId"=EXCLUDED."batchId","revokedAt"=EXCLUDED."revokedAt",version=EXCLUDED.version,"deniedActions"=EXCLUDED."deniedActions","financePermissions"=EXCLUDED."financePermissions","pagePermissions"=EXCLUDED."pagePermissions"`;
     await tx.securityGrantBatch.update({
       where: { id },
       data: { status: "APPLIED", reason, version: { increment: 1 } },

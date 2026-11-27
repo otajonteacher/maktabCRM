@@ -1,3 +1,4 @@
+import { operationalAction, operationalModule, operationalRequestAllowed } from "./operational-page-permissions";
 import { financeScopeBlocks, scopedFinanceAction } from "./finance-page-permissions";
 import { employeeRequestDenied } from "./employee-permission-policy";
 import { Database } from "./database";
@@ -187,6 +188,11 @@ export async function enforceSecurity(
           path === "/discipline/preference")),
     financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
   r.permissions = a.grants;
+  const operationalPath = path.toLowerCase().replace(/\/+$/, "");
+  const pageModule = operationalModule(operationalPath) ?? requestModule(operationalPath);
+  const pageAction = exporting ? "export" : operationalAction(r);
+  if (!operationalRequestAllowed(r, pageModule, operationalPath, pageAction))
+    throw new SecurityError("Bu sahifa yoki amal uchun ruxsat yo‘q.", 403);
   if (financeScopeBlocks(r, (financialContext && module !== "parents") || module === "finance"))
     throw new SecurityError("Bu moliya bo‘limi yoki amali uchun ruxsat yo‘q.", 403);
   if (!scopedFinanceAction(r) && employeeRequestDenied(a.grants, path, r.method, r.body, r.query, exporting)) {

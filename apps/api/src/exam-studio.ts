@@ -1,3 +1,4 @@
+import { allowedOperationalPage } from "./operational-page-permissions";
 import {hasEmployeeGrant} from "./delegated-access";
 import { examListState } from "./exam-list-state";
 import { effectiveDay } from "./schedule-effective";
@@ -1522,8 +1523,8 @@ export class ExamStudio {
           transferred:
             e.countInJournal &&
             ["APPROVED", "PUBLISHED", "ARCHIVED"].includes(e.status),
-          stats: stats.stats,
-          distribution: stats.distribution,
+          stats: allowedOperationalPage(r, "exams", "results") ? stats.stats : { total: 0, participated: 0, graded: 0, average: null, highest: null, lowest: null, passed: 0, pending: 0 },
+          distribution: allowedOperationalPage(r, "exams", "results") ? stats.distribution : [],
           questionCount: stats.questionCount,
           maxPoints: stats.maxPoints,
         });
@@ -1546,6 +1547,8 @@ export class ExamStudio {
         e = await this.core.exam(tx, r, id, a),
         data = await this.analytics(tx, r, e);
       const { a: access, ...rest } = data;
+      const results = allowedOperationalPage(r, "exams", "results");
+      const questions = allowedOperationalPage(r, "exams", "questions");
       const subject = await tx.subject.findFirst({
         where: { id: e.subjectId, schoolId: r.actor.schoolId },
         select: { name: true },
@@ -1561,6 +1564,12 @@ export class ExamStudio {
           settings: settingsOf(e),
         },
         ...rest,
+        ...(!results ? {
+          rows: [], queue: [], gradingQueue: [], questionAnalysis: [], distribution: [],
+          stats: { total: 0, participated: 0, graded: 0, average: null, highest: null, lowest: null, passed: 0, pending: 0 },
+          classes: [],
+        } : {}),
+        ...(!questions ? { selectedQuestionIds: [], questionAnalysis: [] } : {}),
         manage: a.manage,
         correctionRequired:
           e.status === "GRADING" &&
@@ -1568,10 +1577,10 @@ export class ExamStudio {
             where: { schoolId: r.actor.schoolId, examId: id, kind: "APPROVED" },
           })),
         canGrade:
-          a.manage ||
+          allowedOperationalPage(r, "exams", "results", "update") && (a.manage ||
           (!!a.staffId &&
             data.scopes.length > 0 &&
-            a.subjects.includes(e.subjectId)),
+            a.subjects.includes(e.subjectId))),
         transferred:
           e.countInJournal &&
           ["APPROVED", "PUBLISHED", "ARCHIVED"].includes(e.status),

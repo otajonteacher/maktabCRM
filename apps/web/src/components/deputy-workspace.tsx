@@ -146,7 +146,8 @@ export function DeputyWorkspace({
       .map((x) => x[0])
       .join(""),
     can = (mod: string) => !!m.permissions[mod]?.read;
-  const grantedModules = new Set(employeeGrants.filter(expandedEmployeeGrant).map((grant) => grant.module));
+  const grantedModules = new Set(employeeGrants.filter(g => expandedEmployeeGrant(g) || g.pagePermissions != null).map(g => g.module));
+  const scopedModules = new Set(employeeGrants.filter(g => g.pagePermissions != null).map(g => g.module));
   const pageModule = employeePageModule[page];
   const activeGrant = grantedModules.has(pageModule) ? pageModule : undefined;
   function link(
@@ -328,7 +329,7 @@ export function DeputyWorkspace({
               page === "kpi",
             )}
           </section>
-          {can("reports") && (
+          {can("reports") && !scopedModules.has("reports") && (
             <section>
               <h2>HISOBOTLAR</h2>
               <div className={s.navParent}>
@@ -353,7 +354,7 @@ export function DeputyWorkspace({
               </div>
             </section>
           )}
-          {can("bulletin") && (
+          {can("bulletin") && !scopedModules.has("bulletin") && (
             <section>
               <h2>ALOQA</h2>
               <div className={s.navParent}>

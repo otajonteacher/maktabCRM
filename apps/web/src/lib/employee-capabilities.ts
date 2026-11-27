@@ -8,6 +8,7 @@ export type EmployeeCapability = {
   export: boolean;
   scope: string;
   delegated?: boolean;
+  pagePermissions?: string[] | null;
   financePermissions?: string[] | null;
   delegatedActions?: string[];
   deniedActions?: string[];

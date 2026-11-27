@@ -1,3 +1,4 @@
+import { pageAllowed } from "./operational-page-permissions";
 import {GrantShape} from "./security-catalog";
 import {permissionDenied} from "./employee-permission-policy";
 import {employeeGrant} from "./delegated-access";
@@ -119,9 +120,10 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
   }
 
   private applyEmployeeRestrictions(access: StudioAccess, grants?: GrantShape[]) {
+    const reportGrant = grants?.find(g => g.module === "reports");
     const denied = (module:string) => permissionDenied(grants,module);
     for (const section of Object.keys(access.tabs) as StudioSection[]) {
-      if (denied(section==="lessons"?"grades":section)) delete access.tabs[section];
+      if (!pageAllowed(reportGrant, section) || denied(section==="lessons"?"grades":section)) delete access.tabs[section];
     }
     if (denied("parents") && access.tabs.students) access.tabs.students = access.tabs.students.filter(tab=>tab!=="parents");
     if (denied("exams") && access.tabs.grades) access.tabs.grades = access.tabs.grades.filter(tab=>tab!=="exams");
@@ -337,6 +339,10 @@ export class ReportStudio implements OnModuleInit, OnModuleDestroy {
         ? (Object.keys(a.tabs)[0] as StudioSection)
         : (q.section as StudioSection);
     if (!a.tabs[section]) throw new ForbiddenException();
+    if (!pageAllowed(reportGrant, section, "export")) {
+      if (section === "finance") a.financeExport = false;
+      else a.academicExport = false;
+    }
     q.section = section;
     const tabs = studioTabs[section];
     if (q.tab && !tabs.some((t) => t[0] === q.tab))

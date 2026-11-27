@@ -1,3 +1,4 @@
+import { allowedOperationalPage, bulletinKindPage } from "./operational-page-permissions";
 import { BulletinLegacy } from "./bulletin-legacy";
 import {
   Injectable,
@@ -559,8 +560,9 @@ export class BulletinRead {
             smsSecurityVersion: null,
           },
         };
-    const { p, c } = target,
-      rs = await tx.communicationRecipient.findMany({
+    const { p, c } = target;
+    if (!allowedOperationalPage(r, "bulletin", bulletinKindPage(p.kind))) throw new NotFoundException();
+    const rs = await tx.communicationRecipient.findMany({
         where: { schoolId: r.actor.schoolId, communicationId: c.id },
         select: {
           id: true,

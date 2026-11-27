@@ -1,3 +1,4 @@
+import { allowedOperationalPage } from "./operational-page-permissions";
 import { notifyExam } from "./exam-notice";
 import { effectiveDay } from "./schedule-effective";
 import { nextDate, dateOnly } from "./student-rules";
@@ -734,11 +735,11 @@ export class ExamsService {
           serverNow: new Date(),
         };
       }
-      const variants = await tx.examVariant.findMany({
+      const variants = allowedOperationalPage(r, "exams", "questions") ? await tx.examVariant.findMany({
           where: { schoolId: r.actor.schoolId, examId: id },
           orderBy: { name: "asc" },
-        }),
-        rows = canGrade
+        }) : [],
+        rows = canGrade && allowedOperationalPage(r, "exams", "results")
           ? await this.resultRows(
               tx,
               e,
@@ -781,7 +782,7 @@ export class ExamsService {
         },
         personal: false,
         manage: access.manage,
-        canGrade,
+        canGrade: canGrade && allowedOperationalPage(r, "exams", "results", "update"),
         role: r.actor.role,
         scopes,
         variants: variants.map((v) => ({

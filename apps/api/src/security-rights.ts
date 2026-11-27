@@ -1,3 +1,4 @@
+import { validPagePermissions } from "./operational-page-permissions";
 import { financePermissionSetValid } from "./finance-page-permissions";
 import {SecurityDelegations} from "./security-delegations";
 import {
@@ -195,14 +196,15 @@ export class SecurityRights {
   validate(role: any, grants: D.SecurityGrantBody[]) {
     const maximum = ceiling(role.base);
     if (
-      grants.length !== Object.keys(securityModules).length ||
+      !grants.length || grants.length > Object.keys(securityModules).length ||
       new Set(grants.map((g) => g.module)).size !== grants.length
     )
-      throw new SecurityError("Barcha modullar bir martadan berilishi kerak.");
+      throw new SecurityError("Kamida bitta modul yuboring. Modullar takrorlanmasin.");
     for (const g of grants) {
       const m = maximum.find((x) => x.module === g.module);
       if (
         !m ||
+        (g.pagePermissions !== undefined && (["DIRECTOR", "PARENT", "STUDENT"].includes(role.base) || !validPagePermissions(g.module, g.pagePermissions))) ||
         (g.financePermissions !== undefined && (g.module !== "finance" || !financePermissionSetValid(g.financePermissions))) ||
         securityActions.some((k) => g[k] && !m[k]) ||
         (g.read && (g.scope === "NONE" || ![m.scope, ...grantScopes(g.module), baseline(role.base).find(x=>x.module===g.module)?.scope].includes(g.scope))) ||
@@ -228,6 +230,8 @@ export class SecurityRights {
             "Direktor huquqi o‘zgartirilmaydi yoki rol yangilangan.",
             409,
           );
+        if (!a.director && b.grants.some(grant => grant.pagePermissions !== undefined))
+          throw new ForbiddenException();
         this.validate(role, b.grants);
         const old = await tx.securityGrant.findMany({
             where: { schoolId: r.actor.schoolId, roleId: id },
@@ -239,6 +243,8 @@ export class SecurityRights {
                 ? baseline(role.base).find((x) => x.module === g.module)
                 : null);
             return securityActions.some((k) => g[k] && !(previous as any)?.[k]) ||
+              (g.pagePermissions !== undefined && Array.isArray(previous?.pagePermissions) &&
+                g.pagePermissions.some(key => !(previous.pagePermissions as string[]).includes(key))) ||
               (g.financePermissions !== undefined && Array.isArray((previous as any)?.financePermissions) &&
                 g.financePermissions.some(key => !(previous as any).financePermissions.includes(key)));
           });
@@ -269,6 +275,7 @@ export class SecurityRights {
     grants: D.SecurityGrantBody[],
     reason: string,
   ) {
+    if (role.base === "DIRECTOR") throw new ForbiddenException();
     this.validate(role, grants);
     for (const g of grants) {
       const old = await tx.securityGrant.findUnique({
@@ -293,7 +300,7 @@ export class SecurityRights {
         row.id,
         { roleId: role.id, ...g, operationalDelegation: employeeModules.includes(g.module as any) },
         reason,
-        old ? { ...Object.fromEntries(securityActions.map(k=>[k,old[k]])), scope:old.scope, operationalDelegation:old.operationalDelegation } : undefined,
+        old ? { ...Object.fromEntries(securityActions.map(k=>[k,old[k]])), scope:old.scope, operationalDelegation:old.operationalDelegation, pagePermissions: old.pagePermissions } : undefined,
       );
     }
     await tx.securityRole.update({
@@ -386,6 +393,7 @@ export class SecurityRights {
                 roleId: id,
                 ...row,
                 financePermissions: row.financePermissions ?? undefined,
+                pagePermissions: row.pagePermissions ?? undefined,
                 ...(!role.system
                   ? {
                       read: false,
@@ -435,7 +443,7 @@ export class SecurityRights {
           role = await tx.securityRole.findFirst({
             where: { id: b.roleId, schoolId: r.actor.schoolId },
           });
-        if (!role || target.role === "DIRECTOR" || target.id === r.actor.id)
+        if (!role || role.base === "DIRECTOR" || target.role === "DIRECTOR" || target.id === r.actor.id)
           throw new ForbiddenException();
         const from = b.from ? new Date(b.from) : new Date(),
           until = b.until ? new Date(b.until) : null;
@@ -671,7 +679,7 @@ export class SecurityRights {
                 where: { id: p.roleId, schoolId: r.actor.schoolId },
               });
             if (
-              !role ||
+              !role || role.base === "DIRECTOR" ||
               target.securityVersion !== p.targetVersion ||
               role.version !== p.roleVersion ||
               target.id === r.actor.id ||
@@ -846,6 +854,8 @@ export class SecurityRights {
           },
         });
         if (!row) throw new SecurityError("Tayinlash o‘zgargan.", 409);
+        const target = await this.core.target(tx, r, row.userId);
+        if (target.role === "DIRECTOR") throw new ForbiddenException();
         await tx.securityAssignment.update({
           where: { id },
           data: { revokedAt: new Date(), version: { increment: 1 } },
@@ -1046,6 +1056,7 @@ export class SecurityRights {
                     export: g.export,
                     scope: g.scope,
                     financePermissions: g.financePermissions,
+                    pagePermissions: g.pagePermissions,
                     ...(employeeBatch?.mode==="PATCH" ? {reset:g.reset===true} : {}),
                   })),
                 }

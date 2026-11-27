@@ -34,6 +34,7 @@ export type HubRow = StaffDirectoryRow & {
   cabinetRole: string;
   birthDate: string | null;
   birthdayIn: number | null;
+  birthdayLabel?: string;
   attestationDate: string | null;
 };
 export type HubPage = {

@@ -1,4 +1,5 @@
 "use client";
+import { OperationalPermissionEditor } from "./operational-permission-editor";
 import { FinancePermissionEditor } from "./finance-permission-editor";
 import { financeActionNames } from "@/lib/finance-permissions";
 
@@ -35,6 +36,7 @@ type Change = Partial<Record<Action, boolean>> & {
   scope?: string;
   reset?: true;
   financePermissions?: string[];
+  pagePermissions?: string[];
 };
 type MatrixRow = {
   module: string;
@@ -43,6 +45,7 @@ type MatrixRow = {
   scope: string | null;
   canReset: boolean;
   financePermissions?: string[] | null;
+  pagePermissions?: string[] | null;
 };
 type Matrix = {
   name: string | null;
@@ -65,6 +68,7 @@ function describe(change: Change) {
         ? []
         : [label + " · " + (change[action] ? "yoqish" : "o‘chirish")],
     ),
+    ...(change.pagePermissions ? [`Ichki sahifalar · ${change.pagePermissions.filter(key => key.endsWith(".read")).length}`] : []),
     ...(change.financePermissions ? [`Moliya bo‘limlari · ${change.financePermissions.filter(key => key.endsWith(".read")).length}`] : []),
     ...(change.scope ? ["Qamrov · " + scopes[change.scope]] : []),
   ].join(", ");
@@ -163,6 +167,9 @@ export function SecurityEmployeeGrants({
         if (patch.financePermissions && saved.financePermissions &&
             [...patch.financePermissions].sort().join(",") === [...saved.financePermissions].sort().join(","))
           delete patch.financePermissions;
+        if (patch.pagePermissions && saved.pagePermissions &&
+            [...patch.pagePermissions].sort().join(",") === [...saved.pagePermissions].sort().join(","))
+          delete patch.pagePermissions;
         if (patch.scope === saved.scope || patch.scope === undefined)
           delete patch.scope;
       }
@@ -267,6 +274,17 @@ export function SecurityEmployeeGrants({
                         >
                           <td>
                             {moduleNames[row.module]}
+                            <OperationalPermissionEditor module={row.module}
+                              value={patch?.pagePermissions ?? row.pagePermissions}
+                              allowed={row.allowed}
+                              disabled={busy || !!patch?.reset || !row.allowed.read}
+                              onChange={pagePermissions => edit(row.module, {
+                                ...Object.fromEntries(actions
+                                  .filter(([action]) => pagePermissions.some(key => key.endsWith("." + action)))
+                                  .map(([action]) => [action, true])),
+                                pagePermissions,
+                              })}
+                            />
                             {row.module === "finance" && (
                               <FinancePermissionEditor
                                 value={patch?.financePermissions ?? row.financePermissions}

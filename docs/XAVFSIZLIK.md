@@ -164,3 +164,8 @@ Shaxsiy qo‘shimcha kadr yozuviga bog‘lanadi va hisob keyin ochilsa ham ishla
 ### Xodimning shaxsiy huquqlarini direktor tasdiqlashi — 2026-11-25
 
 Foydalanuvchi topshirig‘i bo‘yicha direktor xodimga shaxsiy huquq, shu jumladan moliya va eksport huquqi berganda, izoh va amalga bog‘langan 2FA tasdig‘i bilan huquq darhol qo‘llanadi. Oldindan ko‘rish egasi, sessiya, versiya, oluvchilar va maktab qamrovi serverda tekshiriladi. Eski navbatdagi shaxsiy so‘rovni uni yuborgan direktor yangi 2FA va izoh bilan yakunlashi mumkin. Baza faqat amaldagi direktor va o‘z so‘rovining yozuvlariga ruxsat beradi. Rol bo‘yicha umumiy yuqori xavfli o‘zgarishlar va domen qarorlari amaldagi ikki shaxs tartibiga bo‘ysunadi.
+
+
+### Xodimning sahifa bo‘yicha vakolati va direktor hisobi
+
+Rol va shaxsiy operatsion qo‘shimchalarda ichki sahifa hamda amal alohida tekshiriladi. Modul ruxsati, yozuv egasi, qamrov va maxfiy maydon qoidalari ham amal qiladi. Direktor roli nusxalanmaydi va boshqa hisobga tayinlanmaydi. Direktor hisobini bloklash, o‘chirish, boshqa rolga o‘tkazish hamda unga biriktirilgan kadr yozuvi orqali hisobni cheklash baza darajasida rad etiladi. Direktor o‘z ma’lumotlari uchun maydon maxfiyligi sozlamalarini boshqarishi mumkin.

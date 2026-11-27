@@ -4,9 +4,10 @@ import {ChevronDown,Download,X} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useUnsaved} from '@/lib/use-unsaved';
 import {StaffDirectoryRow,StaffFilters,StaffSubject,StaffType,StaffState,staffTypes,staffStates,staffToday,staffNationalPhone,staffDownload} from '@/lib/staff-directory';
+import type { EmployeeCapability } from '@/lib/employee-capabilities';
 import {StaffHubManager} from './staff-hub-manager';
 import {StaffTeachingSummary} from './staff-teaching-summary';
-export function StaffManager(){return <StaffHubManager renderEditor={(row,close,saved)=><StaffEditor row={row} onClose={close} onSaved={saved}/>} renderExport={(filters,total,allTotal,close,busy)=><StaffExport filters={filters} total={total} allTotal={allTotal} onClose={close} onBusy={busy}/>}/>}
+export function StaffManager({grant, birthdays = false}: {grant?:EmployeeCapability; birthdays?:boolean} = {}){return <StaffHubManager grant={grant} birthdays={birthdays} renderEditor={(row,close,saved)=><StaffEditor row={row} onClose={close} onSaved={saved}/>} renderExport={(filters,total,allTotal,close,busy)=><StaffExport filters={filters} total={total} allTotal={allTotal} onClose={close} onBusy={busy}/>}/>}
 
 export function StaffExport({filters,total,allTotal,onClose,onBusy}:{filters:StaffFilters;total:number;allTotal:number;onClose:()=>void;onBusy:(v:boolean)=>void}){
  const [format,setFormat]=useState('XLSX'),[scope,setScope]=useState('FILTERED'),[includeContact,setContact]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');const ref=useRef<HTMLFormElement>(null),held=useRef(false);

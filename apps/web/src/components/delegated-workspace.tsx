@@ -4,12 +4,15 @@ import Link from "next/link";
 import { Home, Menu, LogOut, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { SchoolBrand, applyBrandControls, brandLogo, brandPalette, monogram } from "@/lib/branding";
+import type { StudentStatus } from "@/lib/students";
+import { canOpenOperationalPage, operationalPageKey } from "@/lib/operational-pages";
 import { FinanceManager } from "./finance-manager";
 import { FinanceView } from "@/lib/finance";
 import { ExamManager } from "./exam-manager";
 import { ExamView } from "@/lib/exams";
 import { StudentManager } from "./student-manager";
 import { ParentDirectory } from "./parent-directory";
+import { StaffManager } from "./staff-manager";
 import { EmployeeStaffDirectory } from "./employee-staff-directory";
 import { JournalManager } from "./journal-manager";
 import { Attendance } from "./attendance-workspace";
@@ -31,6 +34,7 @@ export function EmployeeModulePage({
   examView = "list",
   reportSection = "overview",
   communityView = "",
+  studentStatus = "",
 }: {
   role: string;
   grant: EmployeeCapability;
@@ -39,14 +43,18 @@ export function EmployeeModulePage({
   examView?: ExamView;
   reportSection?: ReportSection;
   communityView?: string;
+  studentStatus?: StudentStatus | "";
 }) {
-  if (grant.module === employeePageModule[page] && expandedEmployeeGrant(grant) && !grant.deniedActions?.includes("read")) {
+  if (grant.module === employeePageModule[page] && expandedEmployeeGrant(grant) && !grant.deniedActions?.includes("read") &&
+      canOpenOperationalPage(grant, operationalPageKey(page, examView, reportSection, communityView, studentStatus))) {
     switch (grant.module) {
       case "finance": return <FinanceManager view={financeView} grant={grant} />;
       case "exams": return <ExamManager view={examView} />;
-      case "students": return <StudentManager />;
+      case "students": return <StudentManager key={studentStatus} initialStatus={studentStatus} />;
       case "parents": return <ParentDirectory />;
-      case "staff": return <EmployeeStaffDirectory permissions={grant} />;
+      case "staff": return grant.pagePermissions != null
+        ? <StaffManager key={communityView} grant={grant} birthdays={communityView === "birthdays"} />
+        : <EmployeeStaffDirectory permissions={grant} />;
       case "grades": return <JournalManager />;
       case "attendance": return <Attendance />;
       case "reports": return <ReportsManager section={reportSection} />;
