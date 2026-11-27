@@ -1014,7 +1014,7 @@ describe("security studio authorization and workflow", () => {
     });
     expect(self.status).toBe(403);
   });
-  it("restricts a technical administrator to security and routes invitations for Director approval", async () => {
+  it("lets the technical administrator manage ordinary accounts and blocks protected decisions", async () => {
     const u = await fixtures.user.create({
       data: {
         login: "synthetic_admin",
@@ -1055,39 +1055,133 @@ describe("security studio authorization and workflow", () => {
         )
       ).status,
     ).toBe(201);
-    const a = await agent(
-      await fixtures.user.findUnique({ where: { id: u.id } }),
-    );
+    await fixtures.securityGrant.create({data:{schoolId:"school",roleId:role.id,module:"finance",
+      read:true,create:true,update:true,approve:true,export:true,scope:"ALL",operationalDelegation:true}});
+    // The fixture advances the JavaScript clock to get fresh TOTP counters.
+    // SQL evaluates assignment start times using the real database clock.
+    await migration.query(`UPDATE "SecurityAssignment" SET "from"=now() - interval '1 minute' WHERE "userId"=$1`, [u.id]);
+    const a = new Agent();
+    a.csrf = (await a.send("/auth/csrf")).data.token;
+    const login = await a.send("/auth/login", "POST", {login:u.login,password});
+    expect(login.data.next).toBe("verify");
+    expect((await a.send("/auth/me")).status).toBe(401);
+    const verified = await a.send("/auth/mfa", "POST", {code:totp(secret).generate({timestamp:clock})});
+    expect(verified.status).toBe(201);
+    clock += 31000;
+    vi.setSystemTime(new Date(clock));
+    expect((await a.send("/auth/me")).data.securityRole).toBe("ADMIN");
     expect((await a.send("/security-studio/users")).status).toBe(200);
     for (const path of [
       "/finance/overview",
-      "/journal/catalog",
-      "/students/directory",
-    ])
-      expect((await a.send(path)).status).toBe(403);
-    expect((await a.send('/security-studio/invites','POST',{type:'STAFF',profileId:f.source.id,reason})).status).toBe(410);
-    expect((await a.send('/staff-logins/preview','POST',{ids:[f.source.id]})).status).toBe(403);
+      "/dashboard/widgets?section=finance",
+      "/reports/data?section=finance",
+      "/reports/studio/data?section=finance",
+      "/kpi/studio/payroll",
+      "/security-studio/policy",
+    ]) expect((await a.send(path)).status, path).toBe(403);
+    for (const path of ["/journal/catalog", "/students/directory", "/dashboard/summary"]) {
+      const result = await a.send(path);
+      expect(result.status, path + " " + JSON.stringify(result.data)).toBe(200);
+      if (path === "/dashboard/summary") {
+        expect(result.data.finance).toBeNull();
+        expect(result.data.accountStatus.active).toBeGreaterThan(0);
+      }
+    }
+    for (const path of [
+      "/journal/policies", "/timetable/publish", "/substitutions/choose",
+      "/exams/" + randomUUID() + "/publish", "/kpi/studio/cycles/" + randomUUID() + "/stage",
+      "/security-studio/assignments", "/parents/" + randomUUID() + "/cabinet",
+    ]) expect((await a.send(path, "POST", {}, {}, false)).status, path).toBe(403);
+    expect((await a.send('/security-studio/invites','POST',{type:'STAFF',profileId:f.source.id,reason})).status).toBe(403);
     const pupil=await fixtures.student.create({data:{firstName:'Synthetic',lastName:'Student approval',status:'ACTIVE'}});
-    const proposal = await a.send("/security-studio/invites", "POST", {
-      type: "STUDENT",
-      profileId: pupil.id,
-      reason,
-    });
-    expect(proposal.status, JSON.stringify(proposal.data)).toBe(201);
-    expect(proposal.data.url).toBeUndefined();
-    expect(await fixtures.securityInvite.count()).toBe(0);
-    const accepted = await f.director.send(
-      "/security-studio/changes/" + proposal.data.id + "/decision",
-      "POST",
-      { version: 0, action: "APPROVE", reason },
-    );
-    expect(accepted.status, JSON.stringify(accepted.data)).toBe(201);
-    expect(accepted.data.invite.url).toContain("/invite#");
+    const request = { type:"STUDENT",profileId:pupil.id,reason };
+    const unverified = await a.send("/security-studio/invites", "POST", request, {}, false);
+    expect(unverified.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    const result = await a.send("/security-studio/invites", "POST", request);
+    expect(result.status, JSON.stringify(result.data)).toBe(201);
+    expect(result.data.url).toContain("/invite#");
     expect(await fixtures.securityInvite.count()).toBe(1);
-    const profile = await a.send(
-      "/security-studio/users/" + f.users.teacher.id,
-    );
-    expect(profile.data.canManageState).toBe(false);
+    const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Tashkent"}).format(new Date(clock));
+    const relativeDate = (days: number) => new Date(Date.parse(today+"T00:00:00Z") + days*86400000);
+    const year = await fixtures.academicYear.create({
+      data:{name:"Synthetic school year",startDate:relativeDate(-120),endDate:relativeDate(120),status:"ACTIVE"},
+    });
+    const classBody = {academicYearId:year.id,code:"7-A",label:"A",grade:7,shift:"MORNING",capacity:25};
+    const classroom = await a.send("/academic/classes","POST",classBody);
+    expect(classroom.status,JSON.stringify(classroom.data)).toBe(201);
+    const board = await a.send("/timetable/board","POST",{yearId:year.id});
+    expect(board.status,JSON.stringify(board.data)).toBe(201);
+    const saved = await a.send("/timetable/save","POST",
+      {yearId:year.id,version:board.data.version,baseHash:board.data.baseHash,entries:board.data.entries});
+    expect(saved.status,JSON.stringify(saved.data)).toBe(201);
+    expect(saved.data.status).toBe("DRAFT");
+    expect(await fixtures.timetablePublication.count()).toBe(0);
+    const home = await a.send("/dashboard/summary");
+    expect(home.status,JSON.stringify(home.data)).toBe(200);
+    expect(home.data.journalQuality).toEqual({ungradedTeachers:0,late:0,ungraded:0});
+    expect((await a.send("/exam-studio/create","POST",{publishNow:true})).status).toBe(403);
+    const subject = await fixtures.subject.create({data:{code:"TEST",name:"Synthetic examination subject"}});
+    const question = await a.send("/exams/questions","POST",{
+       subjectId:subject.id,grade:7,topic:"Synthetic topic",difficulty:"MEDIUM",kind:"MULTI",
+       text:"Synthetic draft examination question",options:["One","Two","Three"],answers:[0,2],
+       maxPoints:2,status:"DRAFT",reason,
+    });
+    expect(question.status,JSON.stringify(question.data)).toBe(201);
+    const parent = await a.send("/parents","POST",{
+       firstName:"Synthetic",lastName:"Guardian",phone:"+998901445566",
+       children:[{studentId:pupil.id,relationship:"MOTHER",contractOwner:false}],openCabinet:false,
+    });
+    expect(parent.status,JSON.stringify(parent.data)).toBe(201);
+    expect(await fixtures.studentGuardian.findFirst({where:{guardianId:parent.data.id}}))
+      .toMatchObject({cabinetAccess:false,financialAccess:false,contractOwner:false,notifications:false});
+    const parentDetails = await a.send("/parents/" + parent.data.id);
+    expect(parentDetails.status).toBe(200);
+    expect(parentDetails.data.finance).toEqual({debt:null,nextPayment:null,discounts:[]});
+    const noGuardianInvite = await a.send("/security-studio/invites","POST",{type:"GUARDIAN",profileId:parent.data.id,reason});
+    expect(noGuardianInvite.status).toBe(400);
+    const preview = await a.send("/staff-logins/preview","POST",{ids:[f.source.id]});
+    expect(preview.status,JSON.stringify(preview.data)).toBe(201);
+    const newStaff = await a.send("/staff-logins/create","POST",{
+      ids:[f.source.id],snapshot:preview.data.snapshot,requestKey:randomUUID(),reason,
+    });
+    expect(newStaff.status,JSON.stringify(newStaff.data)).toBe(201);
+    const ownPackage = await a.send("/staff-logins/packages/" + newStaff.data.id);
+    expect(ownPackage.status).toBe(200);
+    expect(ownPackage.data.cards[0].login).toContain("synthetic");
+    expect(ownPackage.data.cards[0].password).toBeTruthy();
+    const cardPdf = await a.send("/staff-logins/packages/" + newStaff.data.id + "/pdf");
+    expect(cardPdf.status).toBe(200);
+    expect(cardPdf.data.subarray(0, 4).toString()).toBe("%PDF");
+    expect((await f.director.send("/staff-logins/packages/" + newStaff.data.id)).status).toBe(404);
+    const anotherSession = await agent(await fixtures.user.findUnique({where:{id:u.id}}));
+    expect((await anotherSession.send("/staff-logins/packages/" + newStaff.data.id)).status).toBe(404);
+    const staffUser = await fixtures.user.findUniqueOrThrow({where:{login:ownPackage.data.cards[0].login}});
+    const reset = await a.send("/staff-logins/users/" + staffUser.id + "/reset", "POST",
+      {version:staffUser.securityVersion,reason});
+    expect(reset.status).toBe(201);
+    expect(typeof reset.data.password).toBe("string");
+    expect(reset.data.password).not.toBe(ownPackage.data.cards[0].password);
+    expect((await a.send("/staff-logins/users/" + f.users.accountant.id + "/reset","POST",
+      {version:f.users.accountant.securityVersion,reason})).status).toBe(403);
+    const term = await fixtures.term.create({data:{schoolId:"school",academicYearId:year.id,
+      order:1,name:"Synthetic term",startDate:relativeDate(-60),endDate:relativeDate(30),status:"OPEN"}});
+    const templates = await a.send("/kpi/studio/templates/starters","POST",
+      {effectiveTermId:term.id,family:"TEACHER",reason});
+    expect(templates.status,JSON.stringify(templates.data)).toBe(201);
+    expect(templates.data.items[0].status).toBe("DRAFT");
+    expect((await a.send("/kpi/studio/templates/" + templates.data.items[0].id + "/approve","POST",
+      {version:0,reason})).status).toBe(403);
+    const profile = await a.send("/security-studio/users/" + f.users.teacher.id);
+    expect(profile.data.canManageState).toBe(true);
+    const protectedProfile = await a.send("/security-studio/users/" + f.users.deputy.id);
+    expect(protectedProfile.data.canManageState).toBe(false);
+    const protectedBlock = await a.send("/security-studio/users/" + f.users.deputy.id + "/state", "POST",
+      { version: protectedProfile.data.user.version, active:false, reason });
+    expect(protectedBlock.status).toBe(403);
+    const blocked = await a.send("/security-studio/users/" + f.users.teacher.id + "/state", "POST",
+      { version: profile.data.user.version, active:false, reason });
+    expect(blocked.status, JSON.stringify(blocked.data)).toBe(201);
+    expect((await fixtures.user.findUnique({where:{id:f.users.teacher.id}}))?.active).toBe(false);
   });
   it("runs a real daily chain verification and stores an immutable signed checkpoint", async () => {
     const worker = app.get(

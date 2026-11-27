@@ -29,7 +29,7 @@ const money=(n:Prisma.Decimal|null|undefined)=>new Prisma.Decimal(n??0).toFixed(
 @Injectable()
 export class DirectorHomeService{
  constructor(private readonly journal:JournalService,private readonly reports:ReportsService,private readonly attendanceService:AttendanceService,private readonly communications:CommunicationsService,private readonly security:SecurityCore,private readonly bulletin:BulletinCore){}
- async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException();return this.journal.read(r,async tx=>{await this.security.context(tx,r);return work(tx)})}
+ async read<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>){if(r.actor.role!=='DIRECTOR'&&!r.technicalAdmin)throw new ForbiddenException();return this.journal.read(r,async tx=>{await this.security.context(tx,r);return work(tx)})}
  async setup(tx:Tx,r:AuthRequest,today:string){
   const sid=r.actor.schoolId,day=dateOnly(today);
   const year=await tx.academicYear.findFirst({where:{schoolId:sid,status:'ACTIVE'},select:{id:true,name:true,startDate:true,endDate:true},orderBy:{startDate:'desc'}});
@@ -49,10 +49,11 @@ export class DirectorHomeService{
  }
  widgets(r:AuthRequest,q:WidgetsQuery){return this.read(r,async tx=>{
   if(q.section==='hr')return hrWidgets(tx,r);
-  if(q.section==='finance')return financeWidgets(tx,r,q.months);
+  if(q.section==='finance'){if(r.technicalAdmin)throw new ForbiddenException();return financeWidgets(tx,r,q.months);}
   const setup=await this.setup(tx,r,schoolClock().date);
   if(q.section==='education')return educationWidgets(tx,r,this.reports,setup,this.attendanceService);
   await this.bulletin.context(tx,r);
+  if(r.technicalAdmin)throw new ForbiddenException();
   return systemWidgets(tx,r,setup,this.communications);
  })}
  ranking(r:AuthRequest,q:RankingQuery){return this.read(r,tx=>studentRanking(tx,r,q))}
@@ -76,7 +77,17 @@ export class DirectorHomeService{
    const setup=await this.setup(tx,r,today),{year,classes}=setup;
    if(q.classId&&!classes.some(c=>c.id===q.classId))throw new NotFoundException();
    const start=stamp(new Date(dateOnly(today).getTime()-6*86400000));
-   const finance=await this.financeSummary(tx,r,today);
+   const finance=r.technicalAdmin?null:await this.financeSummary(tx,r,today);
+   const sid=r.actor.schoolId;
+   const accountStatus=r.technicalAdmin?await tx.$queryRaw<{active:number;blocked:number;loginProblems:number}[]>`
+    SELECT count(*) FILTER(WHERE u.active)::int AS active,
+    count(*) FILTER(WHERE NOT u.active)::int AS blocked,
+    count(*) FILTER(WHERE u.active AND (s."lockedUntil">${now} OR s."failedStreak">0 OR
+     (u."mustChangePassword" AND s."temporaryExpiresAt"<=${now})))::int AS "loginProblems"
+    FROM "User" u LEFT JOIN "StaffAccountSecurity" s ON s."userId"=u.id AND s."schoolId"=u."schoolId"
+    WHERE u."schoolId"=${sid} AND technical_admin_account_target(${r.actor.id}::uuid,${sid},u.id)
+   `:null;
+   let journalQuality:{ungradedTeachers:number;late:number;ungraded:number}|null=null;
    let journal:{total:number;unopened:number;missingTopic:number;recorded:number}|null=null;
    let lessons:{items:HomeLesson[];total:number}={items:[],total:0};
    let ongoing:{items:HomeLesson[];total:number}={items:[],total:0};
@@ -89,6 +100,22 @@ export class DirectorHomeService{
       count(*) FILTER(WHERE id IS NOT NULL AND btrim(COALESCE(topic,''))='')::int AS "missingTopic",
       count(*) FILTER(WHERE id IS NOT NULL AND btrim(COALESCE(topic,''))<>'')::int AS recorded
      FROM lessons WHERE NOT cancelled AND (date<${today}::date OR date=${today}::date AND "endMinute"<=${minute})`);
+    if(r.technicalAdmin){
+     [journalQuality]=await tx.$queryRaw<NonNullable<typeof journalQuality>[]>(Prisma.sql`
+      ${base(stamp(year.startDate),until)}, finished AS (
+       SELECT l.id,l."teacherId",EXISTS(SELECT 1 FROM "JournalMark" m
+        WHERE m."schoolId"=${sid} AND m."lessonId"=l.id AND m.status='SCORED') AS scored
+       FROM lessons l WHERE NOT cancelled AND (date<${today}::date OR date=${today}::date AND "endMinute"<=${minute})
+      ), late AS (
+       SELECT DISTINCT j.id FROM "JournalLesson" j
+       JOIN "AuditEvent" a ON a."entityId"=j.id::text AND a.action='JOURNAL_SAVED' AND a.after->'late'='true'::jsonb
+       WHERE j."schoolId"=${sid} AND j."academicYearId"=${year.id}::uuid
+      )
+      SELECT (SELECT count(*)::int FROM (SELECT "teacherId" FROM finished GROUP BY "teacherId" HAVING NOT bool_or(scored)) t) AS "ungradedTeachers",
+       count(*) FILTER(WHERE id IN(SELECT id FROM late))::int AS late,
+       count(*) FILTER(WHERE id IS NOT NULL AND NOT scored)::int AS ungraded FROM finished
+     `);
+    }
     const [result]=await tx.$queryRaw<{total:number;items:HomeLesson[];ongoingCount:number;ongoingItems:HomeLesson[]}[]>(Prisma.sql`${base(today,today)}, listed AS(
      SELECT id,"seriesId",ordinal,"startMinute","endMinute","scopeName","subjectName","teacherName","roomName",mode FROM lessons WHERE NOT cancelled)
      SELECT (SELECT count(*)::int FROM listed) AS total,COALESCE((SELECT jsonb_agg(t ORDER BY "startMinute",ordinal,"seriesId") FROM(SELECT * FROM listed ORDER BY "startMinute",ordinal,"seriesId" LIMIT 50)t),'[]'::jsonb) AS items,
@@ -102,7 +129,7 @@ export class DirectorHomeService{
    const chartWithRate=chart.map(a=>({...a,rate:pct(a.present,a.known)}));
    const todayWithRate={...todayAttendance,rate:pct(todayAttendance.present,todayAttendance.known)};
 
-   return {generatedAt:now.toISOString(),date:today,time,setup,finance,journal,lessons,ongoing,attendance:{today:todayWithRate,chart:chartWithRate,classId:q.classId??null}};
+   return {generatedAt:now.toISOString(),date:today,time,setup,finance,journal,...(r.technicalAdmin?{accountStatus:accountStatus?.[0],journalQuality}:{}),lessons,ongoing,attendance:{today:todayWithRate,chart:chartWithRate,classId:q.classId??null}};
   });
  }
 }

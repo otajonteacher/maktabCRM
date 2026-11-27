@@ -104,6 +104,7 @@ export async function securityAccess(
         from: { lte: now },
         OR: [{ until: null }, { until: { gt: now } }],
       },
+      orderBy: [{ from: "desc" }, { id: "asc" }],
       take: 11,
     });
   if (assignments.length > 10) throw new ForbiddenException();
@@ -115,10 +116,11 @@ export async function securityAccess(
         },orderBy:{id:"asc"},
       })
     : [];
-  const special = roles.find((r) => ["ADMIN", "AUDITOR"].includes(r.base));
+  const special = assignments.map(a => roles.find(role => role.id === a.roleId))
+    .find(role => role && ["ADMIN", "AUDITOR"].includes(role.base));
   const actual = special?.base ?? key,
     activeRole =
-      roles.find((r) => r.base === actual) ??
+      special ?? roles.find((r) => r.base === actual) ??
       (await tx.securityRole.findUnique({
         where: { schoolId_key: { schoolId: user.schoolId, key: actual } },
       })),
@@ -137,7 +139,7 @@ export async function securityAccess(
     key: actual,
     roleId: activeRole?.id ?? null,
     name:
-      activeRole?.name ??
+      (actual === "ADMIN" && activeRole?.system ? securityRoles.ADMIN[0] : activeRole?.name) ??
       securityRoles[actual as keyof typeof securityRoles]?.[0] ??
       actual,
     director: actual === "DIRECTOR",

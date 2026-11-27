@@ -456,7 +456,7 @@ export class ExamsService {
     return this.core.journal.transaction(r, (tx) => this.planIn(tx, r, id, b));
   }
   async planIn(tx: ExamTx, r: AuthRequest, id: string, b: ExamReason) {
-    if (!(await this.core.access(tx, r)).manage)
+    if (r.technicalAdmin || !(await this.core.access(tx, r)).manage)
       throw new (require("@nestjs/common").ForbiddenException)();
     const e = await this.core.exam(tx, r, id, await this.core.access(tx, r));
     this.core.version(e, b.version);

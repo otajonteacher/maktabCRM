@@ -156,7 +156,7 @@ export function KpiEvaluationStudio({ meta }: { meta: KpiMeta }) {
           </p>
         </div>
         <div className={s.actions}>
-          {meta.access.director && (
+          {(meta.access.director || meta.access.prepare) && (
             <button onClick={() => setCreate(true)}>+ Yangi sikl</button>
           )}
           <button
@@ -214,7 +214,7 @@ export function KpiEvaluationStudio({ meta }: { meta: KpiMeta }) {
             >
               ↻ Ma’lumotlarni yangilash
             </button>
-            {meta.access.director && (
+            {(meta.access.director || meta.access.prepare) && (
               <button
                 disabled={["REVIEW", "CLOSED"].includes(stage || "")}
                 onClick={() => setAssign(true)}

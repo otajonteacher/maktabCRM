@@ -3,7 +3,7 @@ import {permissionDenied} from "./employee-permission-policy";
 import {employeeExportTable} from "./delegated-export";
 import {restoreMaskedPhone} from './masked-input';
 import {guardianByPhone} from './guardian-identity';
-import {Body,Controller,Delete,Get,HttpCode,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
+import {Body,Controller,Delete,ForbiddenException,Get,HttpCode,Injectable,NotFoundException,Param,ParseUUIDPipe,Patch,Post,Query,Req,Res} from '@nestjs/common';
 import {Response} from 'express';
 import {Prisma,StudentStatus} from '@prisma/client';
 import {Transform,Type} from 'class-transformer';
@@ -79,6 +79,7 @@ export class StudentDirectoryService {
    if(!old)throw new NotFoundException();if(b.version===undefined||old.version!==b.version)throw new AcademicError('STALE',409);
    b.phone=restoreMaskedPhone(b.phone,old.phone);b.secondaryPhone=restoreMaskedPhone(b.secondaryPhone,old.secondaryPhone);
    // Reuse is explicit and never grants account, financial or notification access.
+   if(r.technicalAdmin&&b.phone!==old.phone&&await tx.guardian.count({where:{id:old.id,schoolId:r.actor.schoolId,OR:[{userId:{not:null}},{students:{some:{cabinetAccess:true,validTo:null}}}]}}))throw new ForbiddenException();
    if(b.phone!==old.phone){const existing=await guardianByPhone(tx,r.actor.schoolId,b.phone);if(existing&&existing.id!==old.id)throw new SettingsError('Bu telefonli ota-ona mavjud. Mavjud yozuvni biriktiring.',409);}
    const data=this.students.contactData(b);
    if(Object.keys(data).some(k=>data[k as keyof typeof data]!==old[k as keyof typeof old])){
@@ -92,12 +93,14 @@ export class StudentDirectoryService {
   return (await tx.guardian.create({data:{schoolId:r.actor.schoolId,...this.students.contactData(b)},select:{id:true}})).id;
  }
  async contacts(tx:Prisma.TransactionClient,r:AuthRequest,id:string,b:PupilContact[]){
-  const old=await tx.studentGuardian.findMany({where:{studentId:id,schoolId:r.actor.schoolId,validTo:null},select:{id:true,guardianId:true,relationship:true,primaryContact:true}});
+  const old=await tx.studentGuardian.findMany({where:{studentId:id,schoolId:r.actor.schoolId,validTo:null},select:{id:true,guardianId:true,relationship:true,primaryContact:true,cabinetAccess:true,financialAccess:true,contractOwner:true,notifications:true}});
   const ids:string[]=[];
   for(const c of b)ids.push(await this.contact(tx,r,c));
   if(new Set(ids).size!==ids.length)throw new SettingsError('Bir vasiy ikki marta biriktirilmaydi.');
   const retained=new Set(old.filter(o=>b.some((c,i)=>ids[i]===o.guardianId&&c.relationship===o.relationship&&o.primaryContact===(i===0))).map(o=>o.id));
+  if(r.technicalAdmin&&old.some(link=>!retained.has(link.id)&&(link.cabinetAccess||link.financialAccess||link.contractOwner||link.notifications)))throw new ForbiddenException();
   await tx.studentGuardian.updateMany({where:{studentId:id,schoolId:r.actor.schoolId,validTo:null,id:{notIn:[...retained]}},data:{validTo:new Date()}});
+  if(r.technicalAdmin)await tx.$queryRaw`SELECT set_config('app.technical_admin_session',${r.sessionId},true)`;
   for(let i=0;i<ids.length;i++)if(!old.some(o=>retained.has(o.id)&&o.guardianId===ids[i]))await tx.studentGuardian.create({data:{schoolId:r.actor.schoolId,studentId:id,guardianId:ids[i],relationship:b[i].relationship,primaryContact:i===0,financialAccess:false,notifications:false,confirmedById:r.actor.id}});
  }
  async departure(tx:Prisma.TransactionClient,r:AuthRequest,id:string,date:string,note:string){

@@ -52,7 +52,7 @@ export class KpiStudioCycles {
         ids = new Set(assigned.map((x) => x.cycleId)),
         visible = rows.filter(
           (c) =>
-            a.director || c.approverIds.includes(r.actor.id) || ids.has(c.id),
+            a.director || r.technicalAdmin || c.approverIds.includes(r.actor.id) || ids.has(c.id),
         );
       return { items: visible, access: a };
     });
@@ -281,7 +281,7 @@ export class KpiStudioCycles {
         );
         return { id: cycle.id };
       },
-      "director",
+      r.technicalAdmin ? "write" : "director",
     );
   }
   async visible(
@@ -290,7 +290,7 @@ export class KpiStudioCycles {
     c: Awaited<ReturnType<KpiStudioCore["cycle"]>>,
   ) {
     const a = await this.core.access(tx, r),
-      review = a.director || (a.write && c.approverIds.includes(r.actor.id));
+      review = a.director || !!r.technicalAdmin || (a.write && c.approverIds.includes(r.actor.id));
     if (
       !review &&
       !(await tx.kpiAssignment.count({
@@ -544,7 +544,7 @@ export class KpiStudioCycles {
         );
         return { version: cycle.version };
       },
-      "director",
+      r.technicalAdmin ? "write" : "director",
     );
   }
   matrix(r: AuthRequest, id: string, q: D.KpiList) {

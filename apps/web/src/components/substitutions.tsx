@@ -69,7 +69,7 @@ export function SubstitutionWorkspace({ name }: { name: string }) {
     </div>
   );
 }
-export function Substitutions() {
+export function Substitutions({readOnly=false}:{readOnly?:boolean}={}) {
   const [access, setAccess] = useState<Access | null>(null),
     [meta, setMeta] = useState<SubMeta | null>(null),
     [tab, setTab] = useState("DAY"),
@@ -102,15 +102,15 @@ export function Substitutions() {
     api<Access>("/substitutions/access", { signal: c.signal })
       .then((a) => {
         setAccess(a);
-        if (!a.manage && a.report) setTab("REPORT");
+        if (!a.manage && a.report && !readOnly) setTab("REPORT");
       })
       .catch((e) => {
         if (!c.signal.aborted) setError(message(e));
       });
     return () => c.abort();
-  }, []);
+  }, [readOnly]);
   useEffect(() => {
-    if (!access?.manage) return;
+    if (!readOnly && !access?.manage) return;
     const c = new AbortController();
     api<SubMeta>("/substitutions/meta", { signal: c.signal })
       .then(setMeta)
@@ -118,7 +118,7 @@ export function Substitutions() {
         if (!c.signal.aborted) setError(message(e));
       });
     return () => c.abort();
-  }, [access]);
+  }, [access, readOnly]);
   useEffect(() => {
     if (!access?.manage && !access?.report) return;
     const c = new AbortController(),
@@ -134,7 +134,7 @@ export function Substitutions() {
           ...(teacher ? { teacherId: teacher } : {}),
           ...(classId ? { classId } : {}),
         };
-        if (tab === "DAY" && access.manage) {
+        if (tab === "DAY" && (access.manage || readOnly)) {
           setDay(null);
           api<SubDay>("/substitutions/day", {
             ...ttPost({ date }),
@@ -329,7 +329,7 @@ export function Substitutions() {
               </button>
             </>
           )}
-          {tab === "REPORT" ? (
+          {tab === "REPORT" ? (!readOnly &&
             <button
               className={s.secondary}
               disabled={busy || !report}
@@ -373,7 +373,7 @@ export function Substitutions() {
                 ["ABSENCES", "Yo‘qliklar"],
                 ["REPORT", "Tarix va hisobot"],
               ]
-            : [["REPORT", "Hisobot"]]
+            : readOnly ? [["DAY", "Kun bo‘yicha"],["REPORT", "Tarix va hisobot"]] : [["REPORT", "Hisobot"]]
           ).map(([id, label]) => (
             <button
               key={id}
@@ -646,7 +646,7 @@ export function Substitutions() {
                                 )}
                               </div>
                               <div className={s.rowActions}>
-                                {l.substitution &&
+                                {!readOnly && (l.substitution &&
                                 l.substitution.status !== "DRAFT" ? (
                                   <button
                                     className={s.statusButton}
@@ -682,7 +682,7 @@ export function Substitutions() {
                                       ? "Tanlanmoqda…"
                                       : "Zamena tanlash"}
                                   </button>
-                                )}
+                                ))}
                               </div>
                             </div>
                           ))}

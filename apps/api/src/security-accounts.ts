@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
+import { technicalAdminAccountTarget } from "./technical-admin-account";
 import { Prisma } from "@prisma/client";
 import { randomUUID, randomBytes } from "node:crypto";
 import * as argon2 from "argon2";
@@ -380,7 +381,8 @@ export class SecurityAccounts {
           fields: "SAFE_EFFECTIVE_ACCESS",
         });
         return {
-          canManageState: a.director,
+          technicalAdmin: a.admin,
+          canManageState: a.director || a.admin && await technicalAdminAccountTarget(tx, r, id),
           user: {
             id: u.id,
             name: u.name,
@@ -538,7 +540,7 @@ export class SecurityAccounts {
       async (tx, a) => {
         if (!a.grants.find((g) => g.module === "accounts")?.create)
           throw new ForbiddenException();
-        if (!a.director)
+        if (!a.director && !a.admin)
           return this.core.change(
             tx,
             r,
@@ -616,7 +618,7 @@ export class SecurityAccounts {
       );
     if (source.userId) {
       u = await this.core.target(tx, r, source.userId);
-      if (u.role === "DIRECTOR") throw new ForbiddenException();
+      if (u.role === "DIRECTOR" || r.technicalAdmin && !(await technicalAdminAccountTarget(tx, r, u.id))) throw new ForbiddenException();
       if (!u.active)
         throw new SecurityError("Bloklangan hisobga taklif berilmaydi.", 409);
       const [changed] = await tx.$queryRaw<

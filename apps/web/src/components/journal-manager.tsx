@@ -90,17 +90,19 @@ async function download(path: string, body: unknown, name: string) {
 export function JournalManager({
   attendanceOnly = false,
   teacher = false,
+  readOnly = false,
 }: {
   attendanceOnly?: boolean;
   teacher?: boolean;
+  readOnly?: boolean;
 }) {
   return attendanceOnly ? (
     <LegacyJournalManager attendanceOnly />
   ) : (
-    <ElectronicJournal teacher={teacher} />
+    <ElectronicJournal teacher={teacher} readOnly={readOnly} />
   );
 }
-function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
+function ElectronicJournal({teacher = false,readOnly = false}:{teacher?:boolean;readOnly?:boolean}) {
   const [catalog, setCatalog] = useState<JournalCatalog | null>(null),
     [year, setYear] = useState(""),
     [term, setTerm] = useState(""),
@@ -351,7 +353,7 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
     );
   }
   async function open(c: JournalColumn, control = false) {
-    if (busy || readonlySubject || c.cancelled || c.date > today()) return;
+    if (readOnly || busy || readonlySubject || c.cancelled || c.date > today()) return;
     setBusy(true);
     setError("");
     try {
@@ -372,7 +374,7 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
   async function edit(c: JournalColumn, p: JournalPerson) {
     const a = assessment(c);
     setSelected({ column: c, student: p, assessmentId: a?.id });
-    if (readonlySubject || !c.quickEditable || busy || quick.pending) return;
+    if (readOnly || readonlySubject || !c.quickEditable || busy || quick.pending) return;
     setBusy(true);
     setError("");
     try {
@@ -1293,7 +1295,7 @@ function ElectronicJournal({teacher = false}:{teacher?:boolean}) {
                     <td>{c.homework || "—"}</td>
                     <td>
                       <button
-                        disabled={busy || !!readonlySubject || c.cancelled || c.date > today()}
+                        disabled={readOnly || busy || !!readonlySubject || c.cancelled || c.date > today()}
                         onClick={() => void open(c)}
                       >
                         Ochish →

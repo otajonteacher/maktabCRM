@@ -73,7 +73,7 @@ export function KpiTemplates({
       .filter((t) => period && t.startDate > period.startDate)
       .sort((a, b) => a.startDate.localeCompare(b.startDate))[0],
     total = spec?.groups.reduce((n, g) => n + g.weight, 0) || 0,
-    root = meta.access.director;
+    root = meta.access.director || !!meta.access.prepare;
   useEffect(() => {
     if (!templates.some((t) => t.id === selected))
       setSelected(latest[0]?.id || "");
@@ -295,7 +295,7 @@ export function KpiTemplates({
                       >
                         {busy ? "Saqlanmoqda…" : "Saqlash"}
                       </button>
-                      {template.status === "DRAFT" && (
+                      {meta.access.director && template.status === "DRAFT" && (
                         <button
                           disabled={dirty || busy}
                           onClick={() =>

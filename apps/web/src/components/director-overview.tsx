@@ -16,8 +16,9 @@ import {DashboardEducation,DashboardHr,DashboardFinance,DashboardSystem} from '.
 import {Button} from './button';
 import {StaffTodayBirthdays} from './staff-today-birthdays';
 import {SchoolBrand} from '@/lib/branding';
-const tabs:{id:DashboardTab;label:string}[]=[{id:'education',label:'O‘quv jarayoni'},{id:'hr',label:'Kadrlar'},{id:'finance',label:'Moliya'},{id:'system',label:'Tizim va xavfsizlik'}];
-export function DirectorOverview({students,staff}:{students:StudentSummary|null;staff:StaffSummary|null}){
+const directorTabs:{id:DashboardTab;label:string}[]=[{id:'education',label:'O‘quv jarayoni'},{id:'hr',label:'Kadrlar'},{id:'finance',label:'Moliya'},{id:'system',label:'Tizim va xavfsizlik'}];
+export function DirectorOverview({students,staff,technicalAdmin=false}:{students:StudentSummary|null;staff:StaffSummary|null;technicalAdmin?:boolean}){
+ const tabs=technicalAdmin?directorTabs.filter(t=>t.id==='education'||t.id==='hr'):directorTabs;
  const [tab,setTab]=useState<DashboardTab>('education'),[classId,setClassId]=useState(''),[months,setMonths]=useState(6),[revision,setRevision]=useState(0);
  const {data,error}=useHomeData<DirectorSummary>('/dashboard/summary'+(classId?'?classId='+encodeURIComponent(classId):''),revision);
  const widget=useHomeData<DashboardWidgets[DashboardTab]>('/dashboard/widgets?'+new URLSearchParams({section:tab,...(tab==='finance'?{months:String(months)}:{})}),revision);
@@ -25,15 +26,33 @@ export function DirectorOverview({students,staff}:{students:StudentSummary|null;
  const today=data?.date||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date());
  const dateLabel=dashboardDay(today);
  const journalLink=year?'/dashboard/reports/lessons?'+new URLSearchParams({academicYearId:year.id,from:year.startDate.slice(0,10),to:today<year.endDate.slice(0,10)?today:year.endDate.slice(0,10),lessonState:'INCOMPLETE'}):'/dashboard/journal';
- return <div className="director-home" aria-label="Direktor bosh sahifasi"><StaffTodayBirthdays/>
+ return <div className="director-home" aria-label={technicalAdmin?"Texnik administrator bosh sahifasi":"Direktor bosh sahifasi"}><StaffTodayBirthdays/>
   <div className="dh-heading"><div><h1>Bosh sahifa</h1><p>{tab==='education'?dateLabel:tabs.find(t=>t.id===tab)?.label+' · '+dateLabel}{data?' · Toshkent vaqti':''}</p></div><div className="dh-heading-badges">{tab==='education'?<><span>{term?term.name+' · '+remainingDays(term.endDate,today)+' kun qoldi':'Joriy chorak belgilanmagan'}</span><span>{year?year.name+' o‘quv yili':'O‘quv yili belgilanmagan'}</span></>:<span>Faqat direktor ko‘radi</span>}<button className="dh-refresh" aria-label="Bosh sahifani yangilash" title="Yangilash" onClick={()=>setRevision(v=>v+1)}><RefreshCw size={17}/></button></div></div>
   {error&&<p className="alert error" role="alert">{error} Ko‘rsatilgan qiymatlarning yangilanish vaqtini tekshiring.</p>}
+  {technicalAdmin&&tab==='education'&&<section className="dh-card">
+   <div className="dh-card-heading"><h2>Hisoblar va jurnal holati</h2></div>
+   <div className="dh-metrics">{[
+    ['Faol hisoblar',data?.accountStatus?.active,'/dashboard/users'],
+    ['Bloklangan hisoblar',data?.accountStatus?.blocked,'/dashboard/users'],
+    ['Kirishdagi muammolar',data?.accountStatus?.loginProblems,'/dashboard/users'],
+    ['Baho qo‘ymagan ustozlar',data?.journalQuality?.ungradedTeachers,journalLink],
+    ['Kech yuritilgan jurnallar',data?.journalQuality?.late,journalLink],
+    ['Bahosiz jurnallar',data?.journalQuality?.ungraded,journalLink],
+   ].map(([label,count,href])=><Link className="dh-metric" key={label} href={String(href)} prefetch={false}>
+    <span>{label}</span><strong>{count??'—'}</strong>
+   </Link>)}</div>
+   <div className="dh-card-heading">
+    <Link href="/dashboard/users/staff">Xodim hisoblari</Link>
+    <Link href="/dashboard/schedule">Jadval qoralamasi</Link>
+    <Link href="/dashboard/exams">Imtihonlar</Link>
+   </div>
+  </section>}
   {tab==='education'&&<div className="dh-top-grid"><div className="dh-metrics">{[
    {label:'Faol o‘quvchilar',value:students?String(students.total):'—',hint:students?`${students.boys} o‘g‘il · ${students.girls} qiz`:'Yuklanmoqda…',href:'/dashboard/students?status=ACTIVE',tone:''},
    {label:'Shu oy sof tushum',value:finance?compactMoney(finance.netCash):'—',hint:finance?'so‘m · qaytarish va bekor qilish ayrilgan':data?'Moliya bo‘limida ko‘rish':'Yuklanmoqda…',href:'/dashboard/finance/payments',tone:''},
    {label:'Umumiy qarzdorlik',value:finance?compactMoney(finance.debt):'—',hint:finance?`so‘m · muddati o‘tgan: ${compactMoney(finance.overdue)}`:data?'Moliya bo‘limida ko‘rish':'Yuklanmoqda…',href:'/dashboard/finance/accounts',tone:'danger'},
    {label:'Xodimlar',value:staff?String(staff.total):'—',hint:staff?`${staff.teachers} o‘qituvchi · ${staff.others} boshqa xodim`:'Yuklanmoqda…',href:'/dashboard/staff',tone:''},
-  ].map(c=><Link className={'dh-metric '+c.tone} href={c.href} prefetch={false} key={c.label}><span>{c.label}</span><strong>{c.value}</strong><small>{c.hint}</small></Link>)}</div>
+  ].filter(c=>!technicalAdmin||!c.href.startsWith('/dashboard/finance')).map(c=><Link className={'dh-metric '+c.tone} href={c.href} prefetch={false} key={c.label}><span>{c.label}</span><strong>{c.value}</strong><small>{c.hint}</small></Link>)}</div>
   <section className="dh-card dh-attendance"><div className="dh-card-heading"><h2>7 kunlik davomat</h2><label className="dh-select"><span className="sr-only">Davomat uchun sinf</span><select aria-label="Davomat uchun sinf" value={classId} onChange={e=>setClassId(e.target.value)}><option value="">Butun maktab</option>{data?.setup.classes.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></label></div>
    {!data?<p className="dh-empty" role="status">Davomat yuklanmoqda…</p>:<div className="dh-attendance-chart" aria-label="7 kunlik davomat qiymatlari">{data.attendance.chart.map(d=>{const label=d.date===today?'Bugun':dashboardDay(d.date,true);return <div className={'dh-chart-column'+(d.date===today?' is-today':'')} key={d.date}><div className="dh-chart-bar-area"><div className={'dh-chart-bar '+(d.rate===null?'no-data':'')} style={{height:d.rate===null?'5px':Math.max(d.rate,1)+'%'}}><strong>{d.rate===null?'—':d.rate+'%'}</strong></div></div><time dateTime={d.date}>{label}</time><span className="sr-only">{d.known} ta belgilangan yozuv; {d.rate===null?'davomat ma’lumoti yo‘q':d.rate+' foiz'}</span></div>})}</div>}
    <p className="dh-caption">Keldi va kechikdi / belgilangan dars-o‘quvchi yozuvlari. Belgilanmagan yozuvlar foizga kirmaydi.</p>
@@ -42,9 +61,9 @@ export function DirectorOverview({students,staff}:{students:StudentSummary|null;
   {tabs.map(t=><div key={t.id} id={'home-panel-'+t.id} role="tabpanel" aria-labelledby={'home-tab-'+t.id} hidden={tab!==t.id} tabIndex={0}>
    {tab===t.id&&<>{widget.error?<div className="dh-card dh-load-error" role="alert"><p>{widget.error}</p><button onClick={()=>setRevision(v=>v+1)}>Qayta urinish</button></div>:!widget.data?<section className="dh-card dh-empty" role="status">{t.label} ma’lumotlari yuklanmoqda…</section>:t.id==='education'?<DashboardEducation data={widget.data as DashboardWidgets['education']} summary={data} students={students} journalLink={journalLink} revision={revision}/>:t.id==='hr'?<DashboardHr data={widget.data as DashboardWidgets['hr']}/>:t.id==='finance'?<DashboardFinance data={widget.data as DashboardWidgets['finance']} months={months} setMonths={setMonths}/>:<DashboardSystem data={widget.data as DashboardWidgets['system']} summary={data} revision={revision}/>}</>}
   </div>)}
-  {tab==='education'&&<DashboardAudit today={today} revision={revision}/>}
+  {!technicalAdmin&&tab==='education'&&<DashboardAudit today={today} revision={revision}/>}
   <div className="dh-footer"><span><Clock size={13}/>{data?'Yangilangan: '+auditDate(data.generatedAt):'Ma’lumotlar yuklanmoqda…'}</span><Link href="/dashboard/reports" prefetch={false}>Batafsil hisobotlar <ArrowUpRight size={14}/></Link></div>
-  {data&&!year&&<p className="dh-setup-note">Jadval va o‘quv ko‘rsatkichlari uchun <Link href="/dashboard/academic?section=years">faol o‘quv yilini belgilang</Link>.</p>}
+  {!technicalAdmin&&data&&!year&&<p className="dh-setup-note">Jadval va o‘quv ko‘rsatkichlari uchun <Link href="/dashboard/academic?section=years">faol o‘quv yilini belgilang</Link>.</p>}
   {!!data?.setup.missingBell.length&&<p className="dh-setup-note">{data.setup.missingBell.length} ta sinfga <Link href="/dashboard/schedule">dars vaqti tartibi</Link> yetishmaydi.</p>}
  </div>;
 }

@@ -94,8 +94,10 @@ function Legend() {
 export function ExamStudioManager({
   view,
   fallback,
+  draftOnly = false,
 }: {
   view: ExamView;
+  draftOnly?: boolean;
   fallback: ReactNode;
 }) {
   const [catalog, setCatalog] = useState<StudioCatalog | null>(null),
@@ -536,14 +538,14 @@ export function ExamStudioManager({
                     Qoralamani tahrirlash
                   </StudioButton>
                 )}
-                {detail.manage && e!.status === "DRAFT" ? (
+                {!draftOnly && detail.manage && e!.status === "DRAFT" ? (
                   <StudioButton
                     primary
                     onClick={() => ask("plan", "Imtihonni nashr etish")}
                   >
                     Nashr etish
                   </StudioButton>
-                ) : detail.manage && e!.status === "PLANNED" ? (
+                ) : !draftOnly && detail.manage && e!.status === "PLANNED" ? (
                   <StudioButton
                     primary
                     disabled={new Date(e!.endsAt) > new Date()}
@@ -551,7 +553,7 @@ export function ExamStudioManager({
                   >
                     Baholashni ochish
                   </StudioButton>
-                ) : detail.manage && e!.status === "GRADING" ? (
+                ) : !draftOnly && detail.manage && e!.status === "GRADING" ? (
                   <StudioButton
                     primary
                     disabled={
@@ -575,7 +577,7 @@ export function ExamStudioManager({
                       ? "Jurnalga o‘tkazish"
                       : "Natijalarni tasdiqlash"}
                   </StudioButton>
-                ) : detail.manage && e!.status === "APPROVED" ? (
+                ) : !draftOnly && detail.manage && e!.status === "APPROVED" ? (
                   <StudioButton
                     primary
                     onClick={() => ask("publish", "Natijalarni e’lon qilish")}
@@ -585,7 +587,7 @@ export function ExamStudioManager({
                 ) : detail.transferred ? (
                   <Badge tone="green">Jurnalga o‘tkazildi ✓</Badge>
                 ) : null}
-                {(detail.manage ||
+                {!draftOnly && (detail.manage ||
                   (detail.canGrade &&
                     ["APPROVED", "PUBLISHED"].includes(e!.status))) && (
                   <details className={s.rowMenu}>
@@ -1981,6 +1983,7 @@ export function ExamStudioManager({
       {catalog && form === "edit" && detail && (
         <StudioExamForm
           catalog={catalog}
+          draftOnly={draftOnly}
           initial={detail}
           close={() => setForm(null)}
           saved={(id) => {
@@ -1992,6 +1995,7 @@ export function ExamStudioManager({
       {catalog && form === "exam" && (
         <StudioExamForm
           catalog={catalog}
+          draftOnly={draftOnly}
           close={() => setForm(null)}
           saved={(id) => {
             done();

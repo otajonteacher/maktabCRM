@@ -123,7 +123,7 @@ export class BulletinRead {
           revisionIds.some((v) => v.communicationId === p.communicationId),
         );
       row.smsCost =
-        row.legacy &&
+        r.technicalAdmin ? null : row.legacy &&
         rs.some((p) =>
           ["QUEUED", "SENDING", "ACCEPTED", "DELIVERED", "UNKNOWN"].includes(
             p.smsState,
@@ -359,7 +359,7 @@ export class BulletinRead {
       return {
         kind: q.kind,
         tab: q.tab,
-        metrics,
+        metrics: r.technicalAdmin ? metrics.filter(metric => metric.id !== "cost") : metrics,
         items: selected.slice((q.page - 1) * 25, q.page * 25).map(publicRow),
         total: selected.length,
         page: q.page,

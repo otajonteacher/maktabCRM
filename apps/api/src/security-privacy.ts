@@ -22,6 +22,9 @@ export function privateProjection(
 ): any {
   if (depth > 30) return null;
   if (value === null || value === undefined) return value;
+  if (fields.__technicalAdmin === "true" &&
+    /^(smsUnitPrice|smsCost|estimatedCost|salaryRate|monthlySalary|bonusAmount|contractOwner|financialAccess)$/i.test(key))
+    return typeof value === "boolean" ? false : null;
   if (fields.__hideGuardianRelations === "true") {
     if (/^(parents|guardians|contacts)$/.test(key) && Array.isArray(value)) return [];
     if (/^(guardian|parent|guardianPhone|parentPhone|guardianId|parentId)$/.test(key)) return null;
@@ -148,7 +151,7 @@ export class SecurityPrivacy implements NestInterceptor {
           )
             throw new UnauthorizedException();
           const access = await securityAccess(tx, r.actor),
-            fields = access.grants[0]?.fields ?? {};
+            fields: Record<string, string> = { ...access.grants[0]?.fields, ...(access.admin ? { __technicalAdmin:"true", grade:"VISIBLE" } : {}) };
           if (
             r.method === "GET" &&
             /^\/api\/(?:students|pupils|parents|guardians|staff)\/(?:directory\/)?[a-f0-9-]{36}(?:\?|$)/i.test(
@@ -255,12 +258,12 @@ export class SecurityPrivacy implements NestInterceptor {
           // password. Profile reads, lists, audit and every other secret stay filtered.
           if (
             r.method === "POST" &&
-            r.actor.role === "DIRECTOR" &&
-            /^\/api\/staff\/hub\/[a-f0-9-]{36}\/reset$/.test(r.path) &&
+            ((access.director && /^\/staff\/hub\/[a-f0-9-]{36}\/reset$/.test(path)) ||
+              (access.admin && /^\/staff-logins\/users\/[a-f0-9-]{36}\/reset$/.test(path))) &&
             typeof data?.password === "string"
           )
             return { ...projected, password: data.password };
-          if(r.method==='GET'&&r.actor.role==='DIRECTOR'&&/^\/api\/staff-logins\/packages\/[a-f0-9-]{36}$/.test(r.path)&&Array.isArray(data?.cards))
+          if(r.method==='GET'&&(access.director||access.admin)&&/^\/staff-logins\/packages\/[a-f0-9-]{36}$/.test(path)&&Array.isArray(data?.cards))
             return {...projected,cards:data.cards.map((c:any,i:number)=>({...projected.cards[i],login:c.login,password:c.password}))};
           return projected;
         });

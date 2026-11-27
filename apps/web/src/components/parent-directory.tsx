@@ -86,7 +86,7 @@ export function ParentWorkspace({ name }: { name: string }) {
     </div>
   );
 }
-export function ParentDirectory() {
+export function ParentDirectory({technicalAdmin=false}:{technicalAdmin?:boolean}={}) {
   const [meta, setMeta] = useState<ParentMeta | null>(null),
     [result, setResult] = useState<ParentResult | null>(null),
     [filter, setFilter] = useState<ParentFilters>({
@@ -119,7 +119,7 @@ export function ParentDirectory() {
         const id = new URLSearchParams(window.location.search).get("id");
         if (id && /^[a-f0-9-]{36}$/i.test(id)) setProfile(id);
         if (
-          new URLSearchParams(window.location.search).get("tab") === "accounts"
+          !technicalAdmin && new URLSearchParams(window.location.search).get("tab") === "accounts"
         )
           setTab("accounts");
       })
@@ -127,7 +127,7 @@ export function ParentDirectory() {
         if (!c.signal.aborted) setError(errorText(e));
       });
     return () => c.abort();
-  }, []);
+  }, [technicalAdmin]);
   useEffect(() => {
     if (!meta || profile) return;
     const c = new AbortController();
@@ -154,7 +154,7 @@ export function ParentDirectory() {
       clearTimeout(timer);
     };
   }, [meta, filter, page, revision, profile]);
-  const accounts = useParentAccountList(!!meta?.access.manage, revision);
+  const accounts = useParentAccountList(!technicalAdmin && !!meta?.access.manage, revision);
   function changeTab(next: "list" | "accounts") {
     setTab(next);
     setSelected([]);
@@ -215,6 +215,7 @@ export function ParentDirectory() {
         key={profile}
         id={profile}
         meta={meta}
+        technicalAdmin={technicalAdmin}
         initialNotice={notice}
         back={() => {
           open(null);
@@ -237,14 +238,14 @@ export function ParentDirectory() {
           </p>
         </div>
         <div className={s.actions}>
-          <button
+          {!technicalAdmin&&<button
             className={s.secondary}
             disabled={busy || !result}
             onClick={() => void exportRows()}
           >
             Eksport
-          </button>
-          {a.manage && (
+          </button>}
+          {!technicalAdmin&&a.manage && (
             <>
               <button
                 className={s.secondary}
@@ -278,12 +279,12 @@ export function ParentDirectory() {
           {notice}
         </p>
       )}
-      {a.manage && <ParentAccountStats rows={accounts.rows} />}
+      {!technicalAdmin&&a.manage && <ParentAccountStats rows={accounts.rows} />}
       <section
         className={`${s.card} ${s.list}`}
         aria-busy={tab === "list" && !result}
       >
-        {a.manage && (
+        {!technicalAdmin&&a.manage && (
           <div
             className={`${h.root} ${h.tabs} ${c.tabs}`}
             role="tablist"
@@ -397,7 +398,7 @@ export function ParentDirectory() {
                 ))}
               </div>
             )}
-            {selected.length > 0 && (
+            {!technicalAdmin&&selected.length > 0 && (
               <div className={`${h.bulk} ${c.bulk}`}>
                 <strong>{selected.length} ta ota-ona tanlandi</strong>
                 <div className={h.row}>
@@ -739,6 +740,7 @@ export function ParentDirectory() {
       {creating && (
         <ParentForm
           meta={meta}
+          technicalAdmin={technicalAdmin}
           close={() => setCreating(false)}
           saved={(id, notice) => {
             setCreating(false);
@@ -790,7 +792,7 @@ export function ParentDirectory() {
     </div>
   );
 }
-function ParentProfile({id,meta,back,initialNotice}:{id:string;meta:ParentMeta;back:()=>void;initialNotice?:string}){
+function ParentProfile({id,meta,back,initialNotice,technicalAdmin=false}:{id:string;meta:ParentMeta;back:()=>void;initialNotice?:string;technicalAdmin?:boolean}){
  const [credentials,setCredentials]=useState(false),[p,setParent]=useState<ParentRow|ParentLimited|null>(null),[rev,setRev]=useState(0),[error,setError]=useState(''),[notice,setNotice]=useState(initialNotice??''),[editing,setEditing]=useState(false),[attach,setAttach]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(false),[action,setAction]=useState<'BLOCK'|'UNBLOCK'|'DELETE'|null>(null),[linkEdit,setLinkEdit]=useState<ParentRow['children'][number]|null>(null),[unlink,setUnlink]=useState<ParentRow['children'][number]|null>(null),[reason,setReason]=useState('');
  useEffect(()=>{const c=new AbortController();api<ParentRow|ParentLimited>('/parents/'+id,{signal:c.signal}).then(d=>{setParent(d);setError('')}).catch(e=>{if(!c.signal.aborted)setError(errorText(e))});return()=>c.abort()},[id,rev]);
  const refresh=()=>{setRev(n=>n+1);setReason('')};
@@ -799,16 +801,16 @@ function ParentProfile({id,meta,back,initialNotice}:{id:string;meta:ParentMeta;b
  if(credentials&&meta.access.manage)return <ParentCredentials ids={[id]} back={()=>{setCredentials(false);refresh()}}/>;
  if(!p)return <div className={s.workspace}><button className={s.textButton} onClick={back}>‹ Ota-onalar</button>{error?<p role="alert" className={s.error}>{error}</p>:<p>Profil yuklanmoqda…</p>}</div>;
  const g=p as ParentRow,a=meta.access,displayName='name'in p?p.name:parentName(g);
- return <div className={s.workspace}><p className={s.breadcrumb}><button onClick={back}>O‘quvchilar › Ota-onalar</button> › {displayName}</p><header className={`${s.card} ${s.profileHeader}`}><div className={s.identity}><span className={s.avatar}>{displayName.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><h1>{displayName}</h1><div className={s.identityBadges}><code>{g.guardianNo}</code>{a.manage&&<><span className={`${s.badge} ${g.active?s.green:s.gray}`}>{g.active?'Faol':'Faol emas'}</span><span className={`${s.badge} ${g.cabinet==='ACTIVE'?s.green:g.cabinet==='NEVER'?s.yellow:s.red}`}>Kabinet {parentCabinet[g.cabinet].toLocaleLowerCase('uz')}</span><span className={`${s.badge} ${s.blue}`}>{g.children.length} farzand</span></>}</div></div></div>{a.manage&&<div className={s.actions}><button className={s.secondary} onClick={()=>setEditing(true)}>Tahrirlash</button><button className={s.secondary} onClick={()=>setMessage(true)}>Xabar yuborish</button><button className={s.danger} disabled={!g.active} title={!g.active?'Kabinet uchun faol farzand kerak':undefined} onClick={()=>{if(!g.hasCabinet){setCredentials(true);return;}setAction(g.cabinet==='BLOCKED'?'UNBLOCK':'BLOCK');setReason('')}}>{!g.hasCabinet?'Login-parol yaratish':g.cabinet==='BLOCKED'?'Blokdan chiqarish':'Kabinetni bloklash'}</button></div>}</header>
+ return <div className={s.workspace}><p className={s.breadcrumb}><button onClick={back}>O‘quvchilar › Ota-onalar</button> › {displayName}</p><header className={`${s.card} ${s.profileHeader}`}><div className={s.identity}><span className={s.avatar}>{displayName.split(' ').slice(0,2).map(n=>n[0]).join('')}</span><div><h1>{displayName}</h1><div className={s.identityBadges}><code>{g.guardianNo}</code>{a.manage&&<><span className={`${s.badge} ${g.active?s.green:s.gray}`}>{g.active?'Faol':'Faol emas'}</span><span className={`${s.badge} ${g.cabinet==='ACTIVE'?s.green:g.cabinet==='NEVER'?s.yellow:s.red}`}>Kabinet {parentCabinet[g.cabinet].toLocaleLowerCase('uz')}</span><span className={`${s.badge} ${s.blue}`}>{g.children.length} farzand</span></>}</div></div></div>{a.manage&&<div className={s.actions}><button className={s.secondary} onClick={()=>setEditing(true)}>Tahrirlash</button>{!technicalAdmin&&<><button className={s.secondary} onClick={()=>setMessage(true)}>Xabar yuborish</button><button className={s.danger} disabled={!g.active} title={!g.active?'Kabinet uchun faol farzand kerak':undefined} onClick={()=>{if(!g.hasCabinet){setCredentials(true);return;}setAction(g.cabinet==='BLOCKED'?'UNBLOCK':'BLOCK');setReason('')}}>{!g.hasCabinet?'Login-parol yaratish':g.cabinet==='BLOCKED'?'Blokdan chiqarish':'Kabinetni bloklash'}</button></>}</div>}</header>
  {error&&<p role="alert" className={s.error}>{error}</p>}{notice&&<p role="status" className={s.success}>{notice}</p>}
  <div className={s.profileGrid}>{a.manage&&<aside className={s.profileColumn}><section className={s.card}><div className={s.cardHeading}><h2>Aloqa</h2><button className={s.textButton} aria-label="Aloqani tahrirlash" onClick={()=>setEditing(true)}><Pencil size={16}/></button></div><dl className={s.facts}>{[['Telefon (asosiy)',displayPhone(g.phone)],['Qo‘shimcha telefon',displayPhone(g.secondaryPhone)],['Telegram',g.telegram],['Email',g.email],['Xabar tili',g.language==='UZ'?'O‘zbek':'Rus']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Mavjud emas'}</dd></div>)}</dl></section>
- <section className={s.card}><h2>Kabinet (tizimga kirish)</h2><dl className={s.facts}><div><dt>Login</dt><dd>{g.login||'Hali yaratilmagan'}</dd></div><div><dt>Oxirgi kirish</dt><dd>{g.lastLoginAt?auditDate(g.lastLoginAt):'Mavjud emas'}</dd></div><div><dt>Holati</dt><dd><span className={`${s.badge} ${g.cabinet==='ACTIVE'?s.green:g.cabinet==='NEVER'?s.yellow:s.red}`}>{parentCabinet[g.cabinet]}</span></dd></div></dl><button className={`${s.secondary} ${s.fullWidth}`} onClick={()=>setCredentials(true)}>Login-parol kartasi / Parolni tiklash</button><small className={s.hint}>Login-parol kartasini yaratib, ota-onaga shaxsan bering. Birinchi kirishda ota-ona parolini o‘zgartiradi.</small></section>
- <section className={s.card}><h2>Xabarnomalar (SMS / Telegram)</h2><div className={s.preferences}>{([['attendance','Davomat'],['grades','Baholar'],['payments','To‘lov va qarzdorlik'],['announcements','E’lonlar'],['marketing','Reklama va yangiliklar']] as const).map(([key,label])=><div key={key}><span>{label}</span><button className={s.toggle} role="switch" aria-label={label} aria-checked={g.preferences[key]} disabled={busy} onClick={()=>void preference(key)}><span/></button></div>)}</div><small className={s.hint}>Telegram manzili botga ulanishni anglatmaydi. Xabar yetkazilishi kanal sozlamalariga bog‘liq.</small></section>
- {!g.children.length&&!g.hasCabinet&&<button className={s.danger} onClick={()=>setAction('DELETE')}>Foydalanilmagan yozuvni o‘chirish</button>}</aside>}
- <div className={s.profileColumn}>{a.manage&&<section className={s.card}><div className={s.cardHeading}><h2>Farzandlari</h2><button className={s.secondary} onClick={()=>setAttach(true)}>+ Farzand biriktirish</button></div><div className={s.tableScroll}><table className={`${s.table} ${s.childrenTable}`}><thead><tr><th>Kod</th><th>O‘quvchi</th><th>Sinf</th><th>Qarindoshlik</th><th>Shartnoma</th><th>Davomat</th><th>O‘rtacha</th><th/></tr></thead><tbody>{g.children.map(c=><tr key={c.id} className={!c.current?s.inactive:''}><td className={s.code}>{c.studentNo}</td><td><strong>{c.lastName} {c.firstName}</strong><div><span className={`${s.badge} ${c.status==='PROBATION'?s.yellow:c.current?s.green:s.gray}`}>{parentChildStatus(c)}</span></div></td><td>{c.class?.code??'—'}</td><td>{parentRelation[c.relationship]}</td><td>{c.contractOwner?<span className={`${s.badge} ${s.blue}`}>Egasi</span>:'—'}</td><td>{c.attendance===null?'—':c.attendance+'%'}</td><td><strong>{c.average===null?'—':String(c.average).replace('.',',')}</strong></td><td>{(c.linked??c.current)&&<button className={s.textButton} aria-label={parentName(c)+' bog‘lanishini tahrirlash'} onClick={()=>setLinkEdit(c)}><Pencil size={14}/></button>}{(c.linked??c.current)&&<button className={s.textButton} aria-label={parentName(c)+' bog‘lanishini uzish'} onClick={()=>{setUnlink(c);setReason('')}}><X size={14}/></button>}</td></tr>)}</tbody></table></div>{!g.children.length&&<p className={s.empty}>Farzand biriktirilmagan.</p>}<p className={s.hint}>“Shartnoma egasi” — to‘lov va qarzdorlik xabarlari yuboriladigan shaxs. Asosiy aloqa har bir farzand uchun alohida saqlanadi.</p><small className={s.hint}>Davomat va o‘rtacha mavjud jurnal yozuvlari asosida hisoblanadi; baho yo‘q bo‘lsa “—”.</small></section>}
+ <section className={s.card}><h2>Kabinet (tizimga kirish)</h2><dl className={s.facts}><div><dt>Login</dt><dd>{g.login||'Hali yaratilmagan'}</dd></div><div><dt>Oxirgi kirish</dt><dd>{g.lastLoginAt?auditDate(g.lastLoginAt):'Mavjud emas'}</dd></div><div><dt>Holati</dt><dd><span className={`${s.badge} ${g.cabinet==='ACTIVE'?s.green:g.cabinet==='NEVER'?s.yellow:s.red}`}>{parentCabinet[g.cabinet]}</span></dd></div></dl>{technicalAdmin?<Link href="/dashboard/users">Hisobni boshqarish</Link>:<><button className={`${s.secondary} ${s.fullWidth}`} onClick={()=>setCredentials(true)}>Login-parol kartasi / Parolni tiklash</button><small className={s.hint}>Login-parol kartasini yaratib, ota-onaga shaxsan bering. Birinchi kirishda ota-ona parolini o‘zgartiradi.</small></>}</section>
+ {!technicalAdmin&&<><section className={s.card}><h2>Xabarnomalar (SMS / Telegram)</h2><div className={s.preferences}>{([['attendance','Davomat'],['grades','Baholar'],['payments','To‘lov va qarzdorlik'],['announcements','E’lonlar'],['marketing','Reklama va yangiliklar']] as const).map(([key,label])=><div key={key}><span>{label}</span><button className={s.toggle} role="switch" aria-label={label} aria-checked={g.preferences[key]} disabled={busy} onClick={()=>void preference(key)}><span/></button></div>)}</div><small className={s.hint}>Telegram manzili botga ulanishni anglatmaydi. Xabar yetkazilishi kanal sozlamalariga bog‘liq.</small></section>
+ {!g.children.length&&!g.hasCabinet&&<button className={s.danger} onClick={()=>setAction('DELETE')}>Foydalanilmagan yozuvni o‘chirish</button>}</>}</aside>}
+ <div className={s.profileColumn}>{a.manage&&<section className={s.card}><div className={s.cardHeading}><h2>Farzandlari</h2><button className={s.secondary} onClick={()=>setAttach(true)}>+ Farzand biriktirish</button></div><div className={s.tableScroll}><table className={`${s.table} ${s.childrenTable}`}><thead><tr><th>Kod</th><th>O‘quvchi</th><th>Sinf</th><th>Qarindoshlik</th>{!technicalAdmin&&<th>Shartnoma</th>}<th>Davomat</th><th>O‘rtacha</th><th/></tr></thead><tbody>{g.children.map(c=><tr key={c.id} className={!c.current?s.inactive:''}><td className={s.code}>{c.studentNo}</td><td><strong>{c.lastName} {c.firstName}</strong><div><span className={`${s.badge} ${c.status==='PROBATION'?s.yellow:c.current?s.green:s.gray}`}>{parentChildStatus(c)}</span></div></td><td>{c.class?.code??'—'}</td><td>{parentRelation[c.relationship]}</td>{!technicalAdmin&&<td>{c.contractOwner?<span className={`${s.badge} ${s.blue}`}>Egasi</span>:'—'}</td>}<td>{c.attendance===null?'—':c.attendance+'%'}</td><td><strong>{c.average===null?'—':String(c.average).replace('.',',')}</strong></td><td>{!technicalAdmin&&(c.linked??c.current)&&<button className={s.textButton} aria-label={parentName(c)+' bog‘lanishini tahrirlash'} onClick={()=>setLinkEdit(c)}><Pencil size={14}/></button>}{!technicalAdmin&&(c.linked??c.current)&&<button className={s.textButton} aria-label={parentName(c)+' bog‘lanishini uzish'} onClick={()=>{setUnlink(c);setReason('')}}><X size={14}/></button>}</td></tr>)}</tbody></table></div>{!g.children.length&&<p className={s.empty}>Farzand biriktirilmagan.</p>}<p className={s.hint}>“Shartnoma egasi” — to‘lov va qarzdorlik xabarlari yuboriladigan shaxs. Asosiy aloqa har bir farzand uchun alohida saqlanadi.</p><small className={s.hint}>Davomat va o‘rtacha mavjud jurnal yozuvlari asosida hisoblanadi; baho yo‘q bo‘lsa “—”.</small></section>}
  {a.finance&&p.finance&&<section className={s.card}><div className={s.cardHeading}><h2>Moliya xulosasi</h2><span className={`${s.badge} ${s.gray}`}>Faqat admin va buxgalter</span></div><div className={s.financeGrid}><article><span>Joriy qarz</span><strong className={Number(p.finance.debt)>0?s.due:s.paid}>{displayMoney(p.finance.debt)}</strong></article><article><span>Keyingi to‘lov</span><strong>{p.finance.nextPayment?p.finance.nextPayment.date.slice(8,10)+'.'+p.finance.nextPayment.date.slice(5,7):'Mavjud emas'}</strong>{p.finance.nextPayment&&<small>{displayMoney(p.finance.nextPayment.amount)}</small>}</article><article><span>Chegirma</span><strong>{p.finance.discounts.length?p.finance.discounts.map(d=>d.kind==='PERCENT'?Number(d.value)+'%':displayMoney(d.value)).join(', '):'Mavjud emas'}</strong><small>Amaldagi chegirmalar</small></article></div><Link className={s.textButton} href="/dashboard/finance/payments">To‘lovlar tarixi →</Link></section>}
  {a.manage&&<section className={s.card}><h2>Oxirgi faoliyat</h2><div className={s.activity}>{g.activity?.map(e=><div key={e.id}><time>{auditDate(e.createdAt)}</time><span>{e.action}{e.actorName!=='Tizim'?' · '+e.actorName:''}</span></div>)}</div>{!g.activity?.length&&<p className={s.hint}>Hozircha faoliyat yozuvi yo‘q.</p>}</section>}</div></div>
- {linkEdit&&<ParentLinkEditor parent={g} child={linkEdit} close={()=>setLinkEdit(null)} saved={()=>{setLinkEdit(null);refresh()}}/>}{editing&&<ParentForm meta={meta} row={g} close={()=>setEditing(false)} saved={()=>{setEditing(false);refresh()}}/>}{attach&&<ParentChildForm parent={g} close={()=>setAttach(false)} saved={()=>{setAttach(false);refresh()}}/>}{message&&<ParentMessageDialog ids={[id]} smsReady={meta.smsReady} close={()=>setMessage(false)} saved={()=>{setMessage(false);refresh();setNotice('Xabar tasdiqlandi.')}}/>}
+ {linkEdit&&<ParentLinkEditor parent={g} child={linkEdit} close={()=>setLinkEdit(null)} saved={()=>{setLinkEdit(null);refresh()}}/>}{editing&&<ParentForm meta={meta} technicalAdmin={technicalAdmin} row={g} close={()=>setEditing(false)} saved={()=>{setEditing(false);refresh()}}/>}{attach&&<ParentChildForm technicalAdmin={technicalAdmin} parent={g} close={()=>setAttach(false)} saved={()=>{setAttach(false);refresh()}}/>}{message&&<ParentMessageDialog ids={[id]} smsReady={meta.smsReady} close={()=>setMessage(false)} saved={()=>{setMessage(false);refresh();setNotice('Xabar tasdiqlandi.')}}/>}
  {(action||unlink)&&<Dialog title={unlink?'Farzand bog‘lanishini uzish':action==='DELETE'?'Ota-onani o‘chirish':action==='BLOCK'?'Kabinetni bloklash':'Kabinetni ochish'} className={s.dialog} onClose={()=>{if(!busy){setAction(null);setUnlink(null)}}}><form aria-busy={busy} onSubmit={e=>{e.preventDefault();void command()}}><p>{unlink?parentName(unlink)+' bilan amaldagi bog‘lanish yopiladi. Oldingi tarix saqlanadi.':action==='BLOCK'?'Ota-onaning barcha amaldagi sessiyalari va kirish kodlari bekor qilinadi.':action==='UNBLOCK'?'Kabinet uchun maktab tasdiqlagan farzand tekshiriladi. Parol kerak bo‘lsa, login-parol kartasi bo‘limida tiklang.':action==='DELETE'?'Faqat farzand va kabinet tarixisiz yozuv olib tashlanadi. Kodi qayta ishlatilmaydi.':'Yangi kirish kodi so‘raladi. Oldingi kodlar bekor qilinadi.'}</p>{<label className={s.formLabel}>Sabab<textarea required minLength={5} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>}{error&&<p role="alert" className={s.error}>{error}</p>}<footer className={s.formFooter}><button type="button" className={s.secondary} disabled={busy} onClick={()=>{setAction(null);setUnlink(null)}}>Ortga</button><button className={action==='BLOCK'||action==='DELETE'||unlink?s.danger:s.primary} disabled={busy}>Tasdiqlash</button></footer></form></Dialog>}
  </div>;
 }

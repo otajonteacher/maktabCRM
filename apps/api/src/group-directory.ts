@@ -93,6 +93,7 @@ export class GroupDirectoryService {
     private exports = new Set<string>();
     constructor(private db: Database, private journal: JournalService, private academic: AcademicService, private groups: GroupService) { }
     async access(tx: Tx, r: AuthRequest) {
+        if (r.technicalAdmin) return { manage: false, staffId: null };
         if (r.actor.role === 'DIRECTOR')
             return { manage: true, staffId: null as string | null };
         if (r.actor.role === 'ASSISTANT' && await tx.staffProfile.count({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, ...deputyWhere() } }))

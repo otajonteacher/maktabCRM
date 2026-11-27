@@ -222,15 +222,16 @@ export class KpiStudioTemplates {
     return row;
   }
   create(r: AuthRequest, b: D.KpiTemplateCreate) {
-    return this.core.run(r, (tx) => this.createIn(tx, r, b), "director");
+    return this.core.run(r, (tx) => this.createIn(tx, r, b), r.technicalAdmin ? "write" : "director");
   }
   starters(r: AuthRequest, b: D.KpiStarter) {
     return this.core.run(
       r,
       async (tx) => {
+        if (r.technicalAdmin && b.family === "FINANCE") fail("Bu shablonni direktor boshqaradi.", 403);
         const out = [];
         for (const family of b.family === "ALL"
-          ? ["TEACHER", "DEPUTY", "FINANCE", "OTHER"]
+          ? ["TEACHER", "DEPUTY", ...(r.technicalAdmin ? [] : ["FINANCE"]), "OTHER"]
           : [b.family]) {
           const key = family.toLowerCase(),
             old = await tx.kpiTemplateVersion.findFirst({
@@ -256,7 +257,7 @@ export class KpiStudioTemplates {
         }
         return { items: out };
       },
-      "director",
+      r.technicalAdmin ? "write" : "director",
     );
   }
   async row(tx: CommunityTx, r: AuthRequest, id: string) {
@@ -293,7 +294,7 @@ export class KpiStudioTemplates {
         );
         return row;
       },
-      "director",
+      r.technicalAdmin ? "write" : "director",
     );
   }
   approve(r: AuthRequest, id: string, b: D.KpiVersion) {
@@ -343,7 +344,7 @@ export class KpiStudioTemplates {
           reason: b.reason,
         });
       },
-      "director",
+      r.technicalAdmin ? "write" : "director",
     );
   }
   simulate(r: AuthRequest, b: D.KpiSimulate) {

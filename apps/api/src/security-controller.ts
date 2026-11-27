@@ -124,7 +124,7 @@ export class SecurityController {
       r,
       async (tx, a) => ({
         access: a,
-        policy: await securityPolicy(tx, r.actor.schoolId),
+        policy: a.admin ? undefined : await securityPolicy(tx, r.actor.schoolId),
         userId: r.actor.id,
         sessionId: r.sessionId,
       }),
