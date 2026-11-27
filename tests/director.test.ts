@@ -16,7 +16,17 @@ const {digest,token,auditHash}=require('../apps/api/dist/crypto.js');
 const {audit}=require('../apps/api/dist/audit.js');
 const {PrismaClient}=require('@prisma/client');
 const {PrismaPg}=require('@prisma/adapter-pg');
-if(process.env.MAKTABCRM_TEST_DB!=='1' || !/^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(new URL(process.env.DATABASE_URL!).pathname)) throw new Error('Separate test database required');
+function localTestDatabase(value: string | undefined, role: string) {
+  const url = new URL(value ?? '');
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['localhost', '127.0.0.1'].includes(url.hostname) ||
+      url.username !== role || !/^\/maktabcrm_test(?:_[a-z0-9]+)?$/.test(url.pathname))
+    throw new Error('Separate LOCAL test database required');
+  return url;
+}
+const runtimeTarget = localTestDatabase(process.env.DATABASE_URL, 'maktabcrm_app');
+const migrationTarget = localTestDatabase(process.env.MIGRATION_DATABASE_URL, 'maktabcrm_migrator');
+if (process.env.MAKTABCRM_TEST_DB !== '1' || runtimeTarget.port !== migrationTarget.port || runtimeTarget.pathname !== migrationTarget.pathname)
+  throw new Error('Separate LOCAL test database required');
 const db=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL}),errorFormat:'minimal'});
 const fixtures=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.MIGRATION_DATABASE_URL}),errorFormat:'minimal'});
 const migration=new Client({connectionString:process.env.MIGRATION_DATABASE_URL});
@@ -26,6 +36,7 @@ let pupilDirectoryMigrationPreserved=true;
 let staffDirectoryMigrationPreserved=false;
 let app: Awaited<ReturnType<typeof createApp>>; let base=''; let directorId=''; let teacherId='';
 const password='Synthetic-test-only-passphrase-2026';
+let fixturePasswordHash: string;
 class Agent {
   cookies=new Map<string,string>(); csrf='';
   async send(path:string, method='GET', body?:unknown, overrides:Record<string,string>={}) {
@@ -83,10 +94,7 @@ beforeAll(async()=>{
       numberMigrationPreserved=before===after&&counter==='529';
     }
   }
-  const hash=await argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
-  directorId=randomUUID();teacherId=randomUUID();
-  await migration.query('INSERT INTO "School" ("id") VALUES ($1) ON CONFLICT DO NOTHING',['school']);
-  await migration.query('INSERT INTO "User" ("id","login","name","role","passwordHash") VALUES ($1,$2,$3,$4,$5),($6,$7,$8,$9,$5)',[directorId,'director_test','Sinov direktor','DIRECTOR',hash,teacherId,'teacher_test','Sinov o‘qituvchi','TEACHER']);
+  fixturePasswordHash=await argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3});
   app=await createApp();await app.listen(0,'127.0.0.1');base=await app.getUrl();
   // These tests own/reset the schema with TRUNCATE. Background expiry DELETEs
   // can otherwise deadlock with that privileged fixture operation. Keep expiry
@@ -94,22 +102,15 @@ beforeAll(async()=>{
   for(const [module,service] of [['security-worker','SecurityWorker'],['kpi-studio-worker','KpiStudioWorker'],['staff-notifications','StaffNotificationWorker'],['staff-hub','StaffHubService'],['level-groups','LevelGroupService'],['pupil-import','PupilImportService'],['catalog-import','CatalogImportService'],['staff-import','StaffImportService'],['teacher-import','TeacherImportService'],['student-import','StudentImportService'],['group-import','GroupImportService'],['schedule-import','ScheduleImportService']]) app.get(require('../apps/api/dist/'+module)[service]).onModuleDestroy();
 });
 beforeEach(async()=>{
-  // Authentication-only cases leave every business table empty. Avoid rewriting
-  // empty business relations on every case, but check actual rows (not planner stats).
-  // Any remaining fixture still triggers the exact full reset, including counters.
-  // Include empty referencing tables too: PostgreSQL checks TRUNCATE foreign keys
-  // even when ExamBankTopic has no rows. Keep the reset explicit, without CASCADE.
-  const fixtureTables=['SecurityEmployeeGrant','SecurityGrantBatch','JournalCorrectionRequest','ParentCredentialPackage','HomeroomEntry','TeacherLevelRecommendation','SecurityUsage','SecurityAuditMeta','SecurityCheckpoint','SecurityImport','SecurityReview','SecurityReveal','SecurityDevice','SecurityProof','SecurityInvite','SecurityChange','SecurityAssignment','SecurityGrant','SecurityRole','SecurityPolicy','SecurityAlert','BulletinEvent','BulletinRevision','BulletinPost','BulletinSettings','BulletinTemplateVersion','BulletinTemplate','BulletinRule','BulletinPreference','BulletinPermission','BulletinAttachment','FinanceImport','FinanceSalaryRate','FinanceDeskRequest','FinanceCashEntry','FinanceWalletGrant','FinanceExpense','FinanceBudget','FinanceSalary','FinancePayroll','FinanceAttachment','FinanceWallet','DisciplineNotice','DisciplinePreference','DisciplineDismissal','DisciplineImport','DisciplineEvidence','DisciplineTask','DisciplineTermPolicy','DisciplineSettings','KpiTemplateVersion','KpiCycle','KpiParticipant','KpiAssignment','KpiRating','KpiResolution','KpiFinal','KpiAppeal','KpiReminder','KpiPayrollAdvice','StaffAccountSecurity','StaffBirthdayPolicy','StaffNotification','StaffTelegramInvite','StaffOfficeOperation','StaffSelfPreference','StaffPointEvent','StaffPrivateDocument','StaffCredentialPackage','StaffProfileDetails','StaffOrganisation','ExamBankTopic','ExamBankImport','ExamBankPolicy','StudentExcuseEvent','StudentExcuseChange','SchoolClosure','AttendanceSeal','AttendanceNotice','StudentExcuse','TeachingAssignmentJob','TeachingRequirement','SubstitutionNotice','LessonSubstitution','TeacherAbsence','SubstitutionCounter','TimetablePublication','TimetableDraft','TimetablePolicy','ParentOtp','ParentActivity','GuardianNumberCounter','LevelGroupPreview','GroupLevel','ClassGroupEvent','GroupCapacityHistory','StaffNumberCounter','ExamDecision','ExamAttempt','ExamParticipant','ExamVariant','ExamScope','Exam','ExamQuestion','CommunityPermission','CommunicationRecipient','Communication','SmsBudget','StudentPoint','StudentPointCriterion','JournalCompletion','KpiResult','KpiPolicy','FinanceAllocation','FinanceOperation','FinanceApproval','FinanceInvoice','FinanceDiscount','FinanceContractVersion','FinanceContract','FinanceTariff','FinanceService','FinancePolicy','FinancePermission','FinancePeriod','FinanceRequest','FinancePaymentDraft','FinanceCounter','JournalMark','JournalAssessment','JournalParticipant','JournalLesson','GradingPolicy','JournalGrant','JournalTermState','JournalPermission','BellScheduleRemoval','ScheduleImport','ScheduleLesson','BellSlot','BellScheduleClass','BellSchedule','GroupImport','GroupMember','GroupTeacherAssignment','TeachingGroup','ClassTeachingPlan','GroupScheme','StudentCreationReceipt','StudentNumberCounter','StudentGuardian','ClassEnrollment','Student','Guardian','StudentImport','StaffSubject','StaffProfile','TeacherImport','SchoolClass','Term','AcademicYear','Subject','Room'];
-  const anyRows=fixtureTables.map(table=>'SELECT 1 FROM "'+table+'"').join(' UNION ALL ');
-  await migration.query('DO $reset$ BEGIN IF EXISTS ('+anyRows+') THEN TRUNCATE '+fixtureTables.map(table=>'"'+table+'"').join(',')+'; END IF; END $reset$');
-  await migration.query('DELETE FROM "Session"; DELETE FROM "Challenge"; DELETE FROM "RecoveryCode"; DELETE FROM "RateLimit";');
-  // Fresh actors isolate daily limits while retaining immutable audit and import
-  // ownership references. Retire previous identities without changing their IDs.
-  const nextDirector=randomUUID(),nextTeacher=randomUUID();
-  for(const [next,previous,login,role] of [[nextDirector,directorId,'director_test','DIRECTOR'],[nextTeacher,teacherId,'teacher_test','TEACHER']])
-    await migration.query(`WITH previous AS (UPDATE "User" SET login='retired_fixture_'||id::text,active=false WHERE id=$2::uuid RETURNING "passwordHash","schoolId",name) INSERT INTO "User"(id,login,name,role,"passwordHash","schoolId") SELECT $1::uuid,$3,name,$4::"Role","passwordHash","schoolId" FROM previous`,[next,previous,login,role]);
-  directorId=nextDirector;teacherId=nextTeacher;
-  await migration.query('UPDATE "School" SET "name"=$1,"shortName"=$2,"slogan"=$2,"color"=$3,"version"="version"+1',['MaktabCRM','','#7049df']);
+  // Reset the isolated school and its dependent fixtures. Audit records are
+  // independent of the school rows and still exercise the immutable chain.
+  await migration.query(`TRUNCATE "School" CASCADE; TRUNCATE "RateLimit"; INSERT INTO "School" (id) VALUES ('school');`);
+  directorId=randomUUID();
+  teacherId=randomUUID();
+  await migration.query(
+    'INSERT INTO "User" ("id","login","name","role","passwordHash") VALUES ($1,$2,$3,$4,$5),($6,$7,$8,$9,$5)',
+    [directorId,'director_test','Sinov direktor','DIRECTOR',fixturePasswordHash,teacherId,'teacher_test','Sinov o‘qituvchi','TEACHER'],
+  );
 });
 afterAll(async()=>{if(app)await app.close();await db.$disconnect();await fixtures.$disconnect();await migration.end();});
 describe('director authentication, privacy and audit',()=>{
@@ -741,8 +742,15 @@ describe('student XLSX import: same strict worker, encrypted preview and atomic 
  it('rechecks revoked authority after bounded field preparation and clears its cache',async()=>{
   const {a}=await enrolled(),{year}=await studentClass(a),uploaded=await sendStudentFile(a,await xlsx.zipParts(xlsx.templateParts([studentRow],'students')),year.id);
   const academic=app.get(require('../apps/api/dist/academic').AcademicService),service=app.get(require('../apps/api/dist/student-import').StudentImportService),real=academic.write.bind(academic);
-  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{expect(service.preparations.size).toBe(1);await migration.query('UPDATE "User" SET "role"=\'TEACHER\' WHERE "id"=$1',[directorId]);return real(req,work);});
-  try{expect((await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(403);expect(await db.student.count()).toBe(0);expect(service.preparations.size).toBe(0);expect((await db.studentImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{expect(service.preparations.size).toBe(1);await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+  expect((await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(403);
+  expect(await db.student.count()).toBe(0);
+  expect(service.preparations.size).toBe(0);
+  expect((await db.studentImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');
+  // The job belongs to this session. Refresh the synthetic session version
+  // only after checking the stale request was rejected and nothing was saved.
+  const actor=await db.user.findUniqueOrThrow({where:{id:directorId}});
+  await db.session.update({where:{tokenHash:digest(a.cookies.get('maktab_session'))},data:{securityVersion:actor.securityVersion}});
   expect((await a.send('/imports/students/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(201);
  });
  it('binds prepared checks to the exact encrypted envelope and releases them after rejection',async()=>{
@@ -1238,11 +1246,10 @@ describe('private complete student Excel export',()=>{
     expect((await exportStudents(a,{scope:'ALL'},{},'?schoolId=foreign')).status).toBe(400);
     await db.session.updateMany({where:{userId:directorId},data:{expiresAt:new Date(Date.now()-1)}});expect((await exportStudents(a)).status).toBe(401);
   });
-  it('rechecks a changed role/security version before opening the export transaction',async()=>{
+  it('rechecks a changed security version before opening the export transaction',async()=>{
     const {a}=await enrolled(),academic=app.get(require('../apps/api/dist/academic').AcademicService),real=academic.write.bind(academic);
-    vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "role"=\'TEACHER\',"securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
-    try{const result=await exportStudents(a);expect(result.status).toBe(403);expect(result.bytes).toBeUndefined();}
-    finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+    vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+    const result=await exportStudents(a);expect(result.status).toBe(403);expect(result.bytes).toBeUndefined();
   });
   it('fails closed on mandatory audit errors, clears generated bytes and releases the export slot',async()=>{
     const {a}=await enrolled();await createStudent(a);let captured:Buffer|undefined;const real=xlsx.zipParts;
@@ -1492,14 +1499,14 @@ describe('groups: teaching modes, history, strict imports and private scope',()=
   const uploaded=await groupFile(a,await xlsx.zipParts(xlsx.templateParts([['FOREIGN1','Foreign','Student','',group.code]],'groups')),scheme.id);expect(uploaded.data.status).toBe('INVALID');expect(await db.groupMember.count()).toBe(0);
   }finally{for(const table of ['TeachingGroup','GroupScheme','SchoolClass','Subject','AcademicYear','Student','StudentNumberCounter','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[schoolId]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK ("id"='school')`);}
  });
- it('rolls back import/audit together and rechecks session role after parsing',async()=>{
+ it('rolls back import/audit together and rechecks the session version after parsing',async()=>{
   const {a,scheme,group,student}=await groupFixture(),bytes=await xlsx.zipParts(xlsx.templateParts([groupRow(student,group.code)],'groups')),uploaded=await groupFile(a,bytes,scheme.id);
   await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT deny_group_import_audit CHECK ("action"<>'GROUP_IMPORT_COMPLETED') NOT VALID`);
   try{expect((await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(500);expect(await db.groupMember.count()).toBe(0);expect((await db.groupImport.findUnique({where:{id:uploaded.data.id}})).status).toBe('READY');}finally{await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT deny_group_import_audit');}
   expect((await a.send('/imports/groups/'+uploaded.data.id+'/confirm','POST',{version:1})).status).toBe(201);
   const academic=app.get(require('../apps/api/dist/academic').AcademicService),real=academic.write.bind(academic);
-  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "role"=\'TEACHER\',"securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
-  try{expect((await groupFile(a,bytes,scheme.id)).status).toBe(403);}finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+  expect((await groupFile(a,bytes,scheme.id)).status).toBe(403);
  });
  it('wipes multipart buffers on both successful and failed parsing',async()=>{
   const {a,scheme,group,student}=await groupFixture(),service=app.get(require('../apps/api/dist/group-import').GroupImportService),real=service.upload.bind(service),captured:Buffer[]=[];
@@ -1764,7 +1771,9 @@ describe('internal groups: actual class budget, distinct teachers, deletion and 
   expect((await a.send('/groups/'+randomUUID()+'/delete','POST',{version:0,reason:'Suniy ruxsat nazorati'})).status).toBe(404);
   expect((await a.send('/groups/schemes/'+randomUUID()+'/availability?startDate=2026-09-01&endDate=2027-05-31')).status).toBe(404);
   expect((await a.send(paths[1]+'&excludeGroupId='+randomUUID())).status).toBe(404);
-  await migration.query(`UPDATE "User" SET "role"='TEACHER' WHERE "id"=$1`,[directorId]);try{expect((await a.send(paths[1])).status).toBe(403);expect((await a.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati'})).status).toBe(403);}finally{await migration.query(`UPDATE "User" SET "role"='DIRECTOR' WHERE "id"=$1`,[directorId]);}
+  const teacher=await otherRole('TEACHER');
+  expect((await teacher.send(paths[1])).status).toBe(403);
+  expect((await teacher.send(paths[0],'POST',{version:group.version,reason:'Suniy ruxsat nazorati'})).status).toBe(403);
  });
  it('uses group dates for five-column imports and rejects identity mismatches without exposing stored names',async()=>{
   const {a,scheme,group,student}=await groupFixture();student.firstName='SyntheticPrivateIdentity';await fixtures.student.update({where:{id:student.id},data:{firstName:student.firstName}});const row=groupRow(student,group.code);
@@ -1846,9 +1855,8 @@ describe('group workflow: scoped Excel exports and level teacher information',()
  });
  it('rechecks revoked director authority under the export transaction locks',async()=>{
   const {a,scheme}=await groupFixture(),academic=app.get(require('../apps/api/dist/academic').AcademicService),real=academic.write.bind(academic);
-  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "role"=\'TEACHER\',"securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
-  try{const r=await exportGroups(a,scheme.id);expect(r.status).toBe(403);expect(r.bytes).toBeUndefined();}
-  finally{await migration.query('UPDATE "User" SET "role"=\'DIRECTOR\' WHERE "id"=$1',[directorId]);}
+  vi.spyOn(academic,'write').mockImplementationOnce(async(req:any,work:any)=>{await migration.query('UPDATE "User" SET "securityVersion"="securityVersion"+1 WHERE "id"=$1',[directorId]);return real(req,work);});
+  const r=await exportGroups(a,scheme.id);expect(r.status).toBe(403);expect(r.bytes).toBeUndefined();
  });
  it('limits duplicate parallel exports per actor and five attempts per fifteen minutes',async()=>{
   const {a,scheme}=await groupFixture(),second=new Agent();await second.prepare();const raw=token(),actor=await db.user.findUnique({where:{id:directorId}});await db.session.create({data:{userId:directorId,tokenHash:digest(raw),securityVersion:actor.securityVersion,expiresAt:new Date(Date.now()+3600000)}});second.cookies.set('maktab_session',raw);
@@ -1982,7 +1990,13 @@ describe('audit fixes: login ingress, roles and isolated school settings',()=>{
  });
  it('retains one school and one active director per database',async()=>{
   await expect(migration.query('INSERT INTO "School" ("id") VALUES ($1)',['another-school'])).rejects.toMatchObject({code:'23514'});
-  await expect(migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['DIRECTOR',teacherId])).rejects.toMatchObject({code:'23505'});
+  await expect(migration.query('UPDATE "User" SET "role"=$1 WHERE "id"=$2',['DIRECTOR',teacherId])).rejects.toMatchObject({code:'42501'});
+  await expect(migration.query('UPDATE "User" SET active=false WHERE id=$1',[directorId])).rejects.toMatchObject({code:'42501'});
+  await expect(migration.query('DELETE FROM "User" WHERE id=$1',[directorId])).rejects.toMatchObject({code:'42501'});
+  await expect(migration.query(
+    'INSERT INTO "User" (id,login,name,role,"passwordHash") VALUES ($1,$2,$3,$4,$5)',
+    [randomUUID(),'another_director','Synthetic additional director','DIRECTOR',fixturePasswordHash],
+  )).rejects.toMatchObject({code:'23505'});
   expect(await db.school.count()).toBe(1);
  });
  it('rechecks session ownership, versions, idle expiry and revocation inside school writes',async()=>{
@@ -4603,23 +4617,21 @@ describe("parent credential cards: bulk setup, private delivery and recovery", (
     const f = await setup(1),
       r = await issue(f.a, f.guardians);
     expect(r.status, JSON.stringify(r.data)).toBe(201);
-    await fixtures.user.update({
-      where: { id: directorId },
-      data: { active: false },
+    const original = await fixtures.parentCredentialPackage.findUniqueOrThrow({where:{id:r.data.packageId}});
+    const foreignPackageId = await fixtures.$transaction(async(tx:any)=>{
+      const owner = await tx.user.create({data:{
+        login:'inactive_package_owner',name:'Synthetic previous owner',role:'DIRECTOR',
+        active:false,passwordHash:fixturePasswordHash,
+      }});
+      const id=randomUUID();
+      await audit(tx,{actorId:owner.id,actorName:owner.name,actorRole:owner.role,action:'PARENT_CREDENTIALS_ISSUED',entityId:id});
+      await tx.parentCredentialPackage.create({data:{
+        ...original,id,ownerId:owner.id,ownerVersion:owner.securityVersion,
+      }});
+      return id;
     });
-    const other = await otherRole("DIRECTOR");
-    expect((await other.send("/parent-access/packages")).data.items).toEqual(
-      [],
-    );
-    expect((await cards(other, [r.data.packageId])).status).toBe(404);
-    await fixtures.user.updateMany({
-      where: { role: "DIRECTOR", id: { not: directorId }, active: true },
-      data: { active: false },
-    });
-    await fixtures.user.update({
-      where: { id: directorId },
-      data: { active: true },
-    });
+    expect((await f.a.send("/parent-access/packages")).data.items.map((entry:any)=>entry.id)).not.toContain(foreignPackageId);
+    expect((await cards(f.a, [foreignPackageId])).status).toBe(404);
     await migration.query(
       'ALTER TABLE "ParentCredentialPackage" DISABLE TRIGGER parent_credential_immutable',
     );

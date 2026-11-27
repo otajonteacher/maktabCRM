@@ -75,7 +75,7 @@ export const roleNames: Record<string, string> = {
   ACCOUNTANT: "Buxgalter",
   CASHIER: "Kassir",
   RECEPTION: "Qabul mas’uli",
-  ADMIN: "Administrator",
+  ADMIN: "Texnik administrator",
   AUDITOR: "Auditor",
   PARENT: "Ota-ona",
   STUDENT: "O‘quvchi",

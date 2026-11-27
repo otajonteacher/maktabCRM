@@ -1116,10 +1116,12 @@ export function StudioQuestionForm({
 export function StudioExamForm({
   initial,
   catalog,
+  draftOnly = false,
   close,
   saved,
 }: {
   catalog: StudioCatalog;
+  draftOnly?: boolean;
   initial?: StudioDetail;
   close: () => void;
   saved: (id: string) => void;
@@ -1972,7 +1974,7 @@ export function StudioExamForm({
         )}
         <footer className={s.modalFooter}>
           <small>
-            {catalog.manage
+            {draftOnly ? "Qoralamani direktor nashr etadi." : catalog.manage
               ? "Nashr etilgach o‘quvchilarga, ota-onalarga va kuzatuvchiga xabar boradi"
               : "Qoralamani zavuch yoki direktor nashr etadi."}
           </small>
@@ -1983,7 +1985,7 @@ export function StudioExamForm({
           >
             Qoralama sifatida saqlash
           </StudioButton>
-          <StudioButton
+          {!draftOnly && <StudioButton
             type="submit"
             primary
             title={
@@ -1995,7 +1997,7 @@ export function StudioExamForm({
             onClick={() => setPublish(true)}
           >
             {busy ? "Saqlanmoqda…" : "Nashr etish"}
-          </StudioButton>
+          </StudioButton>}
         </footer>
       </form>
     </StudioDialog>

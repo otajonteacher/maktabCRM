@@ -29,9 +29,10 @@ export class KpiStudioCore {
     )
       throw new ForbiddenException();
     return {
-      read: a.canKpiRead,
-      write: a.canKpiWrite,
+      read: !!r.technicalAdmin || a.canKpiRead,
+      write: !!r.technicalAdmin || a.canKpiWrite,
       director: r.actor.role === "DIRECTOR",
+      prepare: !!r.technicalAdmin,
       userId: r.actor.id,
     };
   }
@@ -101,7 +102,7 @@ export class KpiStudioCore {
     c: { approverIds: string[] },
   ) {
     const a = await this.access(tx, r);
-    if (!a.director && (!a.write || !c.approverIds.includes(r.actor.id)))
+    if (!a.director && !r.technicalAdmin && (!a.write || !c.approverIds.includes(r.actor.id)))
       throw new ForbiddenException();
   }
   version(row: { version: number }, expected: number) {

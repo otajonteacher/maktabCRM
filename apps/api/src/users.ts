@@ -1,3 +1,4 @@
+import {technicalAdminAccountTarget} from './technical-admin-account';
 import {sessionIdleMs} from './security-policy';
 import {loginSecurityPolicy} from './security-policy';
 import {Body,Controller,ForbiddenException,Get,HttpException,Injectable,NotFoundException,Param,ParseUUIDPipe,Post,Query,Req} from '@nestjs/common';
@@ -25,8 +26,8 @@ export class UsersService {
  private readonly hashes=new Set<string>();
  constructor(private readonly db:Database,private readonly journal:JournalService,private readonly auth:AuthService){}
  admin(r:AuthRequest){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException()}
- async transaction<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>,target?:string|string[],read=false){
-  this.admin(r);
+ async transaction<T>(r:AuthRequest,work:(tx:Tx)=>Promise<T>,target?:string|string[],read=false,technical=false){
+  if(!technical||!r.technicalAdmin)this.admin(r);
   try{return await this.journal.transaction(r,async tx=>{await tx.$queryRaw`SELECT set_config('TimeZone','UTC',true)`;const actor=await tx.user.findUnique({where:{id:r.actor.id},select:{mustChangePassword:true}});if(actor?.mustChangePassword)throw new UserError('PASSWORD_CHANGE_REQUIRED',403);return work(tx)},read,target)}
   catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2025','P2034'].includes(e.code))throw new UserError(e.code==='P2002'?'USER_DUPLICATE':'USER_STALE',409);throw e}
  }
@@ -101,12 +102,12 @@ export class UsersService {
   return this.permissionInfo(tx,r,id);
  },id)}
  async state(r:AuthRequest,id:string,b:D.UserState){return this.transaction(r,async tx=>{
-  const u=await this.target(tx,r,id);if(u.role==='DIRECTOR'||id===r.actor.id)throw new UserError('USER_PROTECTED',403);if(u.securityVersion!==b.version||u.active===b.active)throw new UserError('USER_STALE',409);if(b.active&&((u.role==='TEACHER'||u.role==='ASSISTANT')&&(!u.staff||!u.staff.active)||u.role==='PARENT'&&(!u.guardian||!u.guardian.active)))throw new UserError('USER_PROFILE');
+  const u=await this.target(tx,r,id);if(u.role==='DIRECTOR'||id===r.actor.id||r.technicalAdmin&&!await technicalAdminAccountTarget(tx,r,id))throw new UserError('USER_PROTECTED',403);if(u.securityVersion!==b.version||u.active===b.active)throw new UserError('USER_STALE',409);if(b.active&&((u.role==='TEACHER'||u.role==='ASSISTANT')&&(!u.staff||!u.staff.active)||u.role==='PARENT'&&(!u.guardian||!u.guardian.active)))throw new UserError('USER_PROFILE');
   const [result]=await tx.$queryRaw<{version:number}[]>`SELECT users_change_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,${b.version},${b.active?'UNBLOCK':'BLOCK'},NULL) AS version`;
   const after={active:b.active,version:result.version,operation:b.active?'UNBLOCK':'BLOCK'};await this.record(tx,r,'USER_SECURITY_CHANGED',id,after,{active:u.active,version:u.securityVersion},b.reason);
   if(u.role==='ACCOUNTANT'){await tx.$queryRaw`SELECT set_config('app.finance_actor',${r.actor.id},true)`;await this.record(tx,r,'FINANCE_ACCOUNT_STATE_CHANGED',id,after,{active:u.active,version:u.securityVersion},b.reason)}
   return {id,...after};
- },id)}
+ },id,false,true)}
  async sessions(r:AuthRequest,q:D.UsersQuery){return this.transaction(r,async tx=>{
   if(q.userId)await this.target(tx,r,q.userId);
   const now=new Date();
@@ -126,7 +127,7 @@ export class UsersService {
   const result=await tx.session.deleteMany({where:{id,userId:u.id,securityVersion:u.securityVersion}});if(result.count!==1)throw new UserError('USER_STALE',409);
   await this.record(tx,r,'USER_SESSION_REVOKED',u.id,{sessionId:id},undefined,b.reason);return {ok:true,current:id===r.sessionId};
  },s.userId)}
- async revokeAll(r:AuthRequest,id:string,b:D.UserVersion){return this.transaction(r,async tx=>{const u=await this.target(tx,r,id);if(u.securityVersion!==b.version)throw new UserError('USER_STALE',409);const version=await revokeUserSessions(tx,r,id,b.reason);return {id,version,current:id===r.actor.id}},id)}
+ async revokeAll(r:AuthRequest,id:string,b:D.UserVersion){return this.transaction(r,async tx=>{const u=await this.target(tx,r,id);if(u.securityVersion!==b.version)throw new UserError('USER_STALE',409);if(r.technicalAdmin&&!await technicalAdminAccountTarget(tx,r,id))throw new UserError('USER_PROTECTED',403);const version=await revokeUserSessions(tx,r,id,b.reason);return {id,version,current:id===r.actor.id}},id,false,true)}
  async proof(r:AuthRequest,password:string){await this.auth.limit('user-security:'+r.actor.id,5);const u=await this.db.user.findFirst({where:{id:r.actor.id,schoolId:r.actor.schoolId,active:true,securityVersion:r.actor.securityVersion},select:{passwordHash:true,totpEncrypted:true,totpCounter:true,mustChangePassword:true}});if(!u||!await argon2.verify(u.passwordHash,password))throw new UserError('USER_STEP_UP',403);return u}
  async otp(tx:Tx,r:AuthRequest,p:Awaited<ReturnType<UsersService['proof']>>,code?:string,required=true){
   const current=await tx.user.findFirst({where:{id:r.actor.id,schoolId:r.actor.schoolId,active:true,securityVersion:r.actor.securityVersion},select:{passwordHash:true,totpEncrypted:true,mustChangePassword:true}});

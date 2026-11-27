@@ -40,10 +40,12 @@ if(!suites.length||new Set(suites).size!==suites.length)throw Error('Director su
 const partitions=[];
 for(let i=0;i<suites.length;i+=6)partitions.push(suites.slice(i,i+6));
 const noVolume='(?!.*(?:'+patterns.join('|')+'))';
-const remaining=suites.slice(6).map(escape).join('|');
+// Vitest 5 separates suite names from test names with " > ".
+const directorSuites=names=>'(?:^| > )(?:'+names.map(escape).join('|')+') > ';
+const remaining=suites.slice(6);
 const phases=[
- {name:'functional/security + director part 1',args:['-t','^'+noVolume+(remaining?'(?!(?:'+remaining+') )':'')+'.*$']},
- ...partitions.slice(1).map((names,i)=>({name:'director part '+(i+2),args:['tests/director.test.ts','-t','^'+noVolume+'(?:'+names.map(escape).join('|')+') ']})),
+ {name:'functional/security + director part 1',args:['-t','^'+noVolume+(remaining.length?'(?!.*'+directorSuites(remaining)+')':'')+'.*$']},
+ ...partitions.slice(1).map((names,i)=>({name:'director part '+(i+2),args:['tests/director.test.ts','-t','^'+noVolume+'.*'+directorSuites(names)]})),
  ...patterns.map((pattern,i)=>({name:'isolated volume '+(i+1),single:true,args:['tests/director.test.ts','-t',pattern+'$']})),
 ];
 const directory=mkdtempSync(join(tmpdir(),'maktabcrm-tests-'));

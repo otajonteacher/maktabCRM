@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import {
   Row,
   SecurityData,
@@ -161,6 +162,7 @@ export function UserProfile({
 }) {
   const [tab, setTab] = useState("general"),
     [action, setAction] = useState(""),
+    [temporary, setTemporary] = useState<{login:string;password:string}|null>(null),
     [revision, setRevision] = useState(0);
   const loaded = useSecurity<Row>("/users/" + id, revision),
     d = loaded.data,
@@ -297,7 +299,10 @@ export function UserProfile({
             />
           )}
           <footer className={s.modalFoot}>
-            {u!.profileType==='STAFF'&&u!.profileId?<a href={'/dashboard/staff?profile='+u!.profileId}>Xodim profilida parolni tiklash</a>:<button disabled={!u!.profileId||u!.role==='DIRECTOR'} onClick={()=>setAction('invite')}>Kirishni tiklash</button>}
+            {u!.profileType==='STAFF'&&u!.profileId ? (d.technicalAdmin
+              ? <button disabled={!d.canManageState||!u!.active} onClick={()=>setAction('reset')}>Parolni tiklash</button>
+              : <a href={'/dashboard/staff?profile='+u!.profileId}>Xodim profilida parolni tiklash</a>)
+              : <button disabled={!u!.profileId||u!.role==='DIRECTOR'||d.technicalAdmin&&!d.canManageState} onClick={()=>setAction('invite')}>Kirishni tiklash</button>}
 
             <button
               disabled={!d.canManageState}
@@ -314,6 +319,21 @@ export function UserProfile({
             </button>
           </footer>
         </>
+      )}
+      {action === "reset" && u && (
+        <ReasonDialog title="Parolni tiklash" description={u.name} onClose={()=>setAction("")}
+          onSave={async reason=>{
+            setTemporary(await api<{login:string;password:string}>("/staff-logins/users/" + id + "/reset",
+              {method:"POST",body:JSON.stringify({version:u.version,reason})}));
+            closeAction();
+          }}/>
+      )}
+      {temporary && (
+        <Modal title="Vaqtinchalik parol" onClose={()=>setTemporary(null)}>
+          <p>Login <strong>{temporary.login}</strong></p>
+          <p>Parol <strong>{temporary.password}</strong></p>
+          <button className={s.primary} onClick={()=>setTemporary(null)}>Yopish</button>
+        </Modal>
       )}
       {action === "invite" && u && (
         <InviteDialog

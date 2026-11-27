@@ -31,6 +31,7 @@ import {
 import { randomUUID } from "node:crypto";
 import * as argon2 from "argon2";
 import { Response } from "express";
+import { SecurityVersion } from "./security-dto";
 import { AuthRequest, Director } from "./security";
 import { SecurityCore, SecurityError } from "./security-core";
 import {
@@ -44,6 +45,7 @@ import { canonical, digest } from "./crypto";
 import { config } from "./config";
 import { securityWatermark } from "./security-context";
 import { dateOnly, schoolToday } from "./student-rules";
+import { protectedStaffTypes, technicalAdminAccountTarget } from "./technical-admin-account";
 import { UsersService } from "./users";
 import { staffPrintPdf } from "./staff-print";
 const trim = () =>
@@ -96,8 +98,11 @@ export class StaffLogins {
     readonly hub: StaffHubService,
     readonly users: UsersService,
   ) {}
-  run<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>) {
-    return this.core.run(r, work, "director");
+  run<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, targets?: string[]) {
+    return this.core.run(r, (tx, access) => {
+      if (!access.director && !access.admin) throw new SecurityError("Hisob boshqaruviga ruxsat yo‘q.", 403);
+      return work(tx);
+    }, "manage", targets);
   }
   async targets(tx: Tx, r: AuthRequest, ids: string[]) {
     const rows = await tx.staffProfile.findMany({
@@ -115,6 +120,13 @@ export class StaffLogins {
         select: { id: true, userId: true, userVersion: true, version: true },
       }),
       today = dateOnly(schoolToday());
+    if (r.technicalAdmin) {
+      for (const p of rows) {
+        if (protectedStaffTypes.includes(p.staffType) ||
+            p.userId && !(await technicalAdminAccountTarget(tx, r, p.userId)))
+          throw new SecurityError("Xodim hisobi himoyalangan.", 403);
+      }
+    }
     const classified = rows.map((p) => {
       const pending = invites.filter(
         (i) =>
@@ -170,6 +182,7 @@ export class StaffLogins {
     return this.run(r, async (tx) => {
       const where: Prisma.StaffProfileWhereInput = {
         schoolId: r.actor.schoolId,
+        ...(r.technicalAdmin ? { userId: null, staffType: { notIn: protectedStaffTypes } } : {}),
         ...(q.search
           ? {
               OR: [
@@ -348,7 +361,7 @@ export class StaffLogins {
     fingerprint: string,
     reason: string,
   ) {
-    if (r.actor.role !== "DIRECTOR")
+    if (r.actor.role !== "DIRECTOR" && !r.technicalAdmin)
       throw new SecurityError("Faqat direktor login/parol yaratadi.", 403);
     const planned = await this.hub.logins(
         tx,
@@ -404,7 +417,7 @@ export class StaffLogins {
           { userId: id, cabinetRole: cabinet },
           reason,
         );
-        await this.hub.permissions(tx, r, id, cabinet, reason);
+        if (!r.technicalAdmin) await this.hub.permissions(tx, r, id, cabinet, reason);
       } else {
         if (
           !p.user ||
@@ -489,8 +502,27 @@ export class StaffLogins {
       replayed: false,
     };
   }
+  reset(r: AuthRequest, id: string, b: SecurityVersion) {
+    return this.users.hashWork(r, async () => {
+      const { password, hash } = (await this.prepare([id])).get(id)!;
+      return this.run(r, async (tx) => {
+        const u = await this.core.target(tx, r, id);
+        if (!u.staff || !u.active || !(await technicalAdminAccountTarget(tx, r, id)))
+          throw new SecurityError("Xodim hisobi himoyalangan yoki faol emas.", 403);
+        if (u.securityVersion !== b.version)
+          throw new SecurityError("Hisob holati o‘zgargan.", 409);
+        const [changed] = await tx.$queryRaw<{ version: number }[]>`
+          SELECT users_change_account(${r.actor.id}::uuid,${r.sessionId}::uuid,${id}::uuid,
+            ${b.version},'RESET_PASSWORD',${hash}) AS version
+        `;
+        await this.core.journal.record(tx, r, "USER_SECURITY_CHANGED", id,
+          { operation: "RESET_PASSWORD", version: changed.version }, undefined, b.reason);
+        return { login: u.login, password };
+      }, [id]);
+    });
+  }
   async read(tx: Tx, r: AuthRequest, id: string) {
-    if (r.actor.role !== "DIRECTOR")
+    if (r.actor.role !== "DIRECTOR" && !r.technicalAdmin)
       throw new SecurityError("Faqat direktor kartalarni oladi.", 403);
     const result = await this.hub.readPackage(tx, r, id);
     if (
@@ -499,6 +531,11 @@ export class StaffLogins {
       result.data.sessionId !== r.sessionId
     )
       throw new NotFoundException();
+    if (r.technicalAdmin) {
+      for (const card of result.data.cards) {
+        if (!(await technicalAdminAccountTarget(tx,r,card.id))) throw new NotFoundException();
+      }
+    }
     return result;
   }
   get(r: AuthRequest, id: string) {
@@ -617,6 +654,11 @@ export class StaffLoginsController {
   @Post("create") create(@Req() r: AuthRequest, @Body() b: StaffLoginCreate) {
     return this.s.create(r, b);
   }
+  @Post("users/:id/reset") reset(
+    @Req() r: AuthRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() b: SecurityVersion,
+  ) { return this.s.reset(r, id, b); }
   @Get("packages/:id") get(
     @Req() r: AuthRequest,
     @Param("id", ParseUUIDPipe) id: string,

@@ -925,7 +925,7 @@ export class ExamStudio {
         return { id: old.id, version: old.version };
       }
       const p = await this.build(tx, r, b);
-      if (b.publishNow && !p.a.manage) throw new ForbiddenException();
+      if (b.publishNow && (r.technicalAdmin || !p.a.manage)) throw new ForbiddenException();
       const saved = await tx.exam.create({ data: p.e });
       await tx.examScope.createMany({
         data: p.scopes.map((s) => ({ ...s, examId: saved.id })),
@@ -961,7 +961,7 @@ export class ExamStudio {
       if (!a.manage && old.createdById !== r.actor.id)
         throw new ForbiddenException();
       const p = await this.build(tx, r, b);
-      if (b.publishNow && !p.a.manage) throw new ForbiddenException();
+      if (b.publishNow && (r.technicalAdmin || !p.a.manage)) throw new ForbiddenException();
       const {
         id: ignored,
         schoolId,

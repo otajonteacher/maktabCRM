@@ -25,6 +25,7 @@ type Entry = {
 };
 type Section = { id: string; label: string; entries: Entry[] };
 type Props = {
+  technicalAdmin?: boolean;
   scheduleView?:string;
   page: string;
   groupMode: GroupMode;
@@ -155,10 +156,25 @@ function NavigationEntry({ entry, onNavigate }: { entry: Entry; onNavigate: () =
   </Link>;
 }
 
-/** Director only: Dashboard checks the authenticated role before rendering this navigation. */
+const technicalAdminHidden = new Set([
+  "director-approvals", "finance", "report-finance", "permissions", "settings",
+  "grading", "kpi-results", "schedule-assignments",
+]);
+
+function technicalAdminNavigation(sections: Section[]) {
+  return sections.map(section => ({
+    ...section,
+    label: section.id === "finance-reports" ? "HISOBOTLAR" : section.label,
+    entries: section.entries.filter(entry => !technicalAdminHidden.has(entry.id)).map(entry => ({
+      ...entry,
+      children: entry.children?.filter(child => !technicalAdminHidden.has(child.id)),
+    })),
+  })).filter(section => section.entries.length);
+}
 export function DirectorNavigation(props: Props) {
-  return <nav className="director-navigation" aria-label="Direktor bo‘limlari">
-    {entries(props).map(section => <section className="director-nav-section" key={section.id} aria-labelledby={'director-section-' + section.id}>
+  const sections = entries(props);
+  return <nav className="director-navigation" aria-label={props.technicalAdmin?"Texnik administrator bo‘limlari":"Direktor bo‘limlari"}>
+    {(props.technicalAdmin?technicalAdminNavigation(sections):sections).map(section => <section className="director-nav-section" key={section.id} aria-labelledby={'director-section-' + section.id}>
       <h2 id={'director-section-' + section.id} className="director-nav-section-title">{section.label}</h2>
       {section.entries.map(entry => <NavigationEntry key={entry.id} entry={entry} onNavigate={props.onNavigate} />)}
     </section>)}

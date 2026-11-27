@@ -16,6 +16,7 @@ export class CommunityCore {
  constructor(readonly journal:JournalService){}
  admin(r:AuthRequest){if(r.actor.role!=='DIRECTOR')throw new ForbiddenException()}
  async access(tx:CommunityTx,r:AuthRequest){
+  if(r.technicalAdmin)return {canMessage:true,canKpiRead:true,canKpiWrite:true,manage:false};
   if(r.actor.role==='DIRECTOR')return {canMessage:true,canKpiRead:true,canKpiWrite:true,manage:true};
   const p=r.actor.role==='ASSISTANT'?await tx.communityPermission.findFirst({where:{userId:r.actor.id,schoolId:r.actor.schoolId}}):null;
   return {canMessage:!!p?.canMessage,canKpiRead:!!p?.canKpiRead,canKpiWrite:!!p?.canKpiRead&&!!p?.canKpiWrite,manage:false};

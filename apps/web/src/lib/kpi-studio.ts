@@ -69,6 +69,7 @@ export type KpiAccess = {
   read: boolean;
   write: boolean;
   director: boolean;
+  prepare?: boolean;
   userId: string;
   review?: boolean;
 };

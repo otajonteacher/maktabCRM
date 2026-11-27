@@ -67,9 +67,9 @@ export function AttendanceWorkspace({ name: displayName }: { name: string }) {
     </div>
   );
 }
-export function Attendance({teacher=false}:{teacher?:boolean}={}) {
+export function Attendance({teacher=false,readOnly=false}:{teacher?:boolean;readOnly?:boolean}={}) {
   const [meta, setMeta] = useState<AttendanceMeta | null>(null),
-    [tab, setTab] = useState<Tab>("mark"),
+    [tab, setTab] = useState<Tab>(readOnly?"school":"mark"),
     [date, setDate] = useState(""),
     [classId, setClass] = useState(""),
     [month, setMonth] = useState(""),
@@ -141,7 +141,7 @@ export function Attendance({teacher=false}:{teacher?:boolean}={}) {
       <p className={s.breadcrumb}>Davomat › {active}</p>
       <div className={s.heading}>
         <h1>Davomat</h1>
-        <div className={s.actions}>
+        {!readOnly&&<div className={s.actions}>
           {tab === "excuses" ? (
             <>
               <button
@@ -195,12 +195,12 @@ export function Attendance({teacher=false}:{teacher?:boolean}={}) {
               Davomat varag‘ini chop etish
             </button>
           ) : null}
-        </div>
+        </div>}
       </div>
       <nav className={s.tabs} aria-label="Davomat ko‘rinishlari">
         {tabs
           .filter(
-            ([id]) =>
+            ([id]) => readOnly ? ["school","month"].includes(id) :
               id === "mark" ||
               (id === "history" && teacher) ||
               (id === "school" && meta?.access.manage) ||

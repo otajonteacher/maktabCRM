@@ -580,7 +580,21 @@ describe('home audit: ten entries, safe projection and school boundaries',()=>{
    await fixtures.$transaction((tx:any)=>require('../apps/api/dist/audit').audit(tx,{actorId:null,actorName:'Anonymous primary marker',actorRole:'ANONYMOUS',action:'LOGIN_DENIED',entityId:'login'}));
    for(const path of ['/audit','/audit/recent','/audit/actors']){const a=await f.a.send(path);expect(a.status).toBe(200);expect(JSON.stringify(a.data)).not.toContain('Private foreign');}
    expect((await f.a.send('/audit/recent?actorId='+u.id)).data.items).toEqual([]);expect((await f.a.send('/audit?cursor='+event.id)).status).toBe(404);
-   const replacement=await fixtures.$transaction(async(tx:any)=>{await tx.user.update({where:{id:f.users.DIRECTOR.id},data:{active:false}});return tx.user.create({data:{schoolId:'foreign',name:'Synthetic replacement director',login:'foreign_replacement_director',role:'DIRECTOR',passwordHash:f.users.DIRECTOR.passwordHash}})}),foreign=await agent(replacement.id);for(const path of ['/audit','/audit/recent','/audit/actors']){const b=await foreign.send(path);expect(b.status).toBe(200);expect(JSON.stringify(b.data)).not.toContain('Primary school marker');expect(JSON.stringify(b.data)).not.toContain('Anonymous primary marker')}
+   // Rebuild the fixture with the only active director in the other school.
+   // This lets both directions run through the real HTTP guard.
+   await migration.query('TRUNCATE "School" CASCADE');
+   await fixtures.school.createMany({data:[{id:'school'},{id:'foreign'}]});
+   const primary=await fixtures.user.create({data:{schoolId:'school',name:'Primary school marker',login:'primary_audit_actor',role:'TEACHER',passwordHash:f.users.DIRECTOR.passwordHash}});
+   await record('SCHOOL_UPDATED',{name:'Primary school marker'},primary);
+   const replacement=await fixtures.user.create({data:{schoolId:'foreign',name:'Synthetic replacement director',login:'foreign_replacement_director',role:'DIRECTOR',passwordHash:f.users.DIRECTOR.passwordHash}});
+   const foreignEvent=await record('SCHOOL_UPDATED',{name:'Foreign school positive marker'},replacement);
+   const foreign=await agent(replacement.id);
+   for(const path of ['/audit','/audit/recent','/audit/actors']){
+    const b=await foreign.send(path);expect(b.status).toBe(200);
+    expect(JSON.stringify(b.data)).not.toContain('Primary school marker');
+    expect(JSON.stringify(b.data)).not.toContain('Anonymous primary marker');
+    expect(b.data.items).toEqual(expect.arrayContaining([expect.objectContaining({id:path==='/audit/actors'?replacement.id:foreignEvent.id})]));
+   }
   }finally{await migration.query('TRUNCATE "School" CASCADE;ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK(id=\'school\')')}
  });
  it('resolves real journal context and returns a compact score transition without teacher/pupil notes',async()=>{
@@ -786,11 +800,24 @@ describe('catalog imports: protected subject and room XLSX workflow',()=>{
   const extra=xlsx().templateParts([['Fizika','faol']],'subjects');extra['xl/worksheets/sheet2.xml']=extra['xl/worksheets/sheet2.xml'].replace('Fan nomi','Kod');expect((await uploadCatalog('subjects',[],f.a,'extra.xlsx',await xlsx().zipParts(extra))).status).toBe(400);expect((await uploadCatalog('subjects',[])).status).toBe(400);expect(await db.catalogImport.count()).toBe(0);expect(await db.subject.count()).toBe(1);
  });
  it('isolates another school import beyond the singleton deployment guard and rechecks revoked sessions',async()=>{
-  const f=fixture,sid='synthetic-catalog-foreign';await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
-  try{await fixtures.school.create({data:{id:sid}});const u=await fixtures.user.create({data:{schoolId:sid,login:'catalog_foreign',name:'Synthetic private director',role:'DIRECTOR',active:false,passwordHash:f.users.DIRECTOR.passwordHash}}),j=await fixtures.catalogImport.create({data:{schoolId:sid,actorId:u.id,sessionId:randomUUID(),kind:'subjects',status:'INVALID',sourceHash:'0'.repeat(64),templateVersion:'maktabcrm:subjects:v1',total:1,fresh:0,existing:0,errors:1,expiresAt:new Date(Date.now()+1800000)}});
-   for(const suffix of ['', '/errors'])expect((await f.a.send(root()+'/'+j.id+suffix)).status).toBe(404);expect((await f.a.send(root()+'/'+j.id+'/confirm','POST',{version:1})).status).toBe(404);expect(await db.catalogImport.count({where:{id:j.id}})).toBe(1);
-  }finally{await migration.query('DELETE FROM "CatalogImport" WHERE "schoolId"=$1',[sid]);await migration.query('DELETE FROM "StaffAccountSecurity" WHERE "schoolId"=$1',[sid]);await migration.query('DELETE FROM "User" WHERE "schoolId"=$1',[sid]);await migration.query('DELETE FROM "School" WHERE id=$1',[sid]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK (id='school')`)}
-  const j=await uploadCatalog('subjects',[['Fizika','faol']]);await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});expect((await f.a.send(root()+'/'+j.data.id+'/confirm','POST',{version:1})).status).toBe(401);expect(await db.subject.count()).toBe(1);
+  const f=fixture,sid='synthetic-catalog-foreign';
+  const j=await uploadCatalog('subjects',[['Fizika','faol']]);
+  await fixtures.user.update({where:{id:f.users.DIRECTOR.id},data:{securityVersion:{increment:1}}});
+  expect((await f.a.send(root()+'/'+j.data.id+'/confirm','POST',{version:1})).status).toBe(401);
+  expect(await db.subject.count()).toBe(1);
+  const director=await agent(f.users.DIRECTOR.id);
+
+  await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
+  try{
+   await fixtures.school.create({data:{id:sid}});
+   const owner=await fixtures.user.create({data:{schoolId:sid,login:'catalog_foreign',name:'Synthetic previous director',role:'DIRECTOR',active:false,passwordHash:f.users.DIRECTOR.passwordHash}});
+   const foreign=await fixtures.catalogImport.create({data:{schoolId:sid,actorId:owner.id,sessionId:randomUUID(),kind:'subjects',status:'INVALID',sourceHash:'0'.repeat(64),templateVersion:'maktabcrm:subjects:v1',total:1,fresh:0,existing:0,errors:1,expiresAt:new Date(Date.now()+1800000)}});
+   for(const suffix of ['', '/errors'])expect((await director.send(root()+'/'+foreign.id+suffix)).status).toBe(404);
+   expect((await director.send(root()+'/'+foreign.id+'/confirm','POST',{version:1})).status).toBe(404);
+   expect(await db.catalogImport.count({where:{id:foreign.id}})).toBe(1);
+  }finally{
+   await migration.query(`TRUNCATE "School" CASCADE; ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK (id='school')`);
+  }
  });
  it('previews all 5000 rows in pages and commits their collision-safe codes within the transaction budget',async()=>{
   const f=fixture,j=await uploadCatalog('subjects',Array.from({length:5000},(_,i)=>['Fizika '+String(i+1).padStart(5,'0'),'faol']));expect(j.status,JSON.stringify(j.data)).toBe(201);expect(j.data).toMatchObject({fresh:5000,total:5000,errors:0});const p=await f.a.send(root()+'/'+j.data.id+'?page=200');expect(p.data.rows).toHaveLength(25);expect(p.data.rows.at(-1).row).toBe(5001);const saved=await f.a.send(root()+'/'+j.data.id+'/confirm','POST',{version:1});expect(saved.status,JSON.stringify(saved.data)).toBe(201);expect(saved.data.accepted).toBe(5000);expect(await db.subject.count()).toBe(5001);expect(await db.auditEvent.count({where:{entityId:j.data.id,action:'CATALOG_IMPORT_COMMITTED'}})).toBe(1);

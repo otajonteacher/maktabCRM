@@ -85,6 +85,7 @@ export class SecurityRights {
           const rows = grants.filter((g) => g.roleId === role.id);
           return {
             ...role,
+            ...(role.system && role.base==="ADMIN"?{name:securityRoles.ADMIN[0]}:{}),
             ceiling: ceiling(role.base),
             defaultScopes: Object.fromEntries(baseline(role.base).map(g=>[g.module,g.scope])),
             count: users.filter(
@@ -110,7 +111,7 @@ export class SecurityRights {
             ).length,
             grants: baseline(role.base).map((b) => {
               const g = rows.find((g) => g.module === b.module);
-              return g
+              return g && role.base !== "ADMIN"
                 ? { ...g, fields: g.fields }
                 : role.system
                   ? b

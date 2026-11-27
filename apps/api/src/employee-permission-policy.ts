@@ -26,6 +26,7 @@ export function roleGrants(
   rows: RoleRow[],
 ): GrantShape[] {
   return baseline(actual).map((base) => {
+    if (actual === "ADMIN") return base;
     const override = rows.find((r) => r.module === base.module);
     if (!override)
       return activeRole && !activeRole.system

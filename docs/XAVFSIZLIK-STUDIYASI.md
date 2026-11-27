@@ -8,7 +8,7 @@ Studiyaga direktor menyusidagi **Xavfsizlik va Huquqlar** orqali kiriladi. Ma’
 - `/dashboard/users/staff`: kadrlar va kirish hisoblari, takliflar, faol hisoblar, ta’til, ishdan ketganlar va yetim hisoblar. Mas’uliyat topshirish ro‘yxati amaldagi sinf, guruh, dars yuklamasi va kassa biriktirishlaridan tekshiriladi. Hisob yopilganda bloklanadi, o‘chirilmaydi.
 - `/dashboard/users/permissions`: rollar, modul matritsasi, maxfiy maydonlar, vaqtinchalik tayinlashlar, tasdiq so‘rovlari va chorak tekshiruvi. Yangi rol avtomatik huquq olmaydi. Mavjud domen tekshiruvlari va sinf/guruh/farzand qamrovi saqlanadi.
 - `/dashboard/users/sessions`: sessiyalar, eslab qolingan qurilmalar, kirish tarixi, shubhali faollik va siyosat. Shaharni aniqlash servisi ulanmagan bo‘lsa, shahar “Aniqlanmagan” deb ko‘rsatiladi.
-- `/dashboard/audit`: barcha yozuvlar, kirish/xavfsizlik, ma’lumot o‘zgarishi, maxfiy ko‘rish, eksport, huquq o‘zgarishi va tizim hodisalari. Auditor va texnik administrator cheklangan xavfsizlik proyeksiyasini oladi.
+- `/dashboard/audit`: barcha yozuvlar, kirish/xavfsizlik, ma’lumot o‘zgarishi, maxfiy ko‘rish, eksport, huquq o‘zgarishi va tizim hodisalari. Auditor xavfsizlik hodisalarini ko‘radi. Texnik administrator xavfsizlik va ruxsatli operatsion amallar tarixini qisqa ko‘rinishda oladi.
 
 ## Kirish va hisob hayot sikli
 
@@ -23,6 +23,12 @@ Ota-ona/o‘quvchi uchun xavfsizlik studiyasidagi taklif oqimida 24 soatlik, bir
 Karta va SMS uchun shu yagona tiklash natijasi 10 daqiqaga shifrlanib saqlanadi, egasi va hisob versiyalariga bog‘lanadi. Alohida direktor endpointlari faqat shu turdagi natijani qabul qiladi; umumiy eski paket endpointlari ochilmaydi. Karta eksport qoidalariga bo‘ysunadi. SMS faqat sozlangan provayder, xodimning bazadagi amaldagi telefoni va budjet bilan ishlaydi; takroriy so‘rov qayta SMS yubormaydi. Xodim kirgach yangi shaxsiy parol o‘rnatishi shart. Zarur autentifikator kodi parol almashtirish formasida ham so‘raladi. 2026-11-21 dan yangi xodim hisoblari yuqoridagi avtomatik login/parol oqimidan foydalanadi; ota-ona/o‘quvchi taklifi o‘zgarmaydi.
 
 Ota-onaning qarindoshligi, asosiy aloqa yoki shartnoma egasi belgisi kabinet huquqi emas. Farzand bog‘lanishini tahrirlashda maktab farzand shu vasiy bilan yashashini va kabinetga kirishiga ruxsatni alohida tasdiqlaydi, sabab yozadi. Avvalgi bog‘lanish tarixda qoladi va mavjud sessiyalar bekor qilinadi. Migratsiya mavjud kontaktlardan vasiylik/kabinet vakolatini taxmin qilmaydi. Tasdiqlanmagan eski bog‘lanishlar qayta ko‘rib chiqiladi.
+
+## Texnik administrator
+
+Direktor texnik administratorni tayinlaydi. Administrator ruxsat berilgan kundalik amallarni mustaqil bajaradi. Hisob yaratish, parolni tiklash, bloklash va sessiyalarni tugatish administratorning o‘z autentifikatori bilan tasdiqlanadi va auditga yoziladi. Direktor, o‘rinbosar, buxgalter, kassir va boshqa maxsus vakolati bor hisoblar himoyalangan.
+
+Jurnal va zamena ko‘rish uchun ochiq. Dars jadvali va imtihon qoralamasini tayyorlash mumkin. Nashr, chorakni yopish, KPI yakuniy qarori va vasiyga bola kabinetini ochish direktor vakolatida. Direktor tasdiqlagan farzand bog‘lanishi bo‘lsa, administrator ota-ona hisobini boshqara oladi. Moliya API darajasida yopiq va aralash sahifalarning javoblari moliyaviy maydonlarni qaytarmaydi. Ushbu rol uchun `202611270001_technical_administrator` migratsiyasi talab qilinadi.
 
 ## Tasdiq va maxfiylik
 

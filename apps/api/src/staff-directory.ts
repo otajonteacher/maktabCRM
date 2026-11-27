@@ -1,3 +1,4 @@
+import { protectedStaffTypes, technicalAdminAccountTarget } from "./technical-admin-account";
 import {ForbiddenException} from "@nestjs/common";
 import {employeeExportTable} from "./delegated-export";
 import {maskedPhone} from './security-catalog';
@@ -96,7 +97,12 @@ export class StaffDirectoryService{
   await audit(tx,{actorId:r.actor.id,actorName:r.actor.name,actorRole:r.actor.role,action:'STAFF_CREATED',entityId:row.id,after:json(snapshot(row))});return row;
  })}
  update(r:AuthRequest,id:string,b:StaffDirectoryUpdate){return this.academic.write(r,async tx=>{
-  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();if(r.actor.role!=='DIRECTOR'&&(b.staffType!==old.staffType||await tx.user.count({where:{role:'DIRECTOR',staff:{is:{id}}}})))throw new ForbiddenException('Asosiy rolni faqat direktor o‘zgartiradi.');this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
+  const old=await tx.staffProfile.findFirst({where:{id,schoolId:r.actor.schoolId},select:fields});if(!old)throw new NotFoundException();
+  if(r.technicalAdmin){
+   const account=await tx.user.findFirst({where:{schoolId:r.actor.schoolId,staff:{is:{id}}},select:{id:true}});
+   if(protectedStaffTypes.includes(old.staffType)||account&&!await technicalAdminAccountTarget(tx,r,account.id))throw new ForbiddenException();
+  }
+  if(r.actor.role!=='DIRECTOR'&&(b.staffType!==old.staffType||await tx.user.count({where:{role:'DIRECTOR',staff:{is:{id}}}})))throw new ForbiddenException('Asosiy rolni faqat direktor o‘zgartiradi.');this.academic.version(old,b.version);b.phone=restoreMaskedPhone(b.phone,old.phone);this.validate(b);
   // Unchanged legacy duplicate contacts remain editable; new/changed phones are unique.
   if(old.phone!==b.phone)await this.phoneAvailable(tx,r.actor.schoolId,b.phone,id);
   const retained=old.subjects.map(s=>s.subject.id);await this.subjects(tx,r,b,retained);const data={...this.data(b),...(old.staffType===b.staffType?{position:old.position}:{})};

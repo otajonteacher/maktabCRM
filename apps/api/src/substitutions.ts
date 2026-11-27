@@ -28,13 +28,13 @@ const publicSub = (s: LessonSubstitution) => ({ id: s.id, code: s.code, absenceI
 export class SubstitutionService {
     constructor(readonly db: Database, readonly journal: JournalService, readonly sms: SmsProvider) { }
     async manager(tx: Tx, r: AuthRequest) { return r.actor.role === 'DIRECTOR' || r.actor.role === 'ASSISTANT' && !!await tx.staffProfile.count({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, ...deputy() } }); }
-    async authorize(tx: Tx, r: AuthRequest, report = false) { if (!await this.manager(tx, r) && !(report && r.actor.role === 'ACCOUNTANT'))
+    async authorize(tx: Tx, r: AuthRequest, report = false) { if (!r.technicalAdmin && !await this.manager(tx, r) && !(report && r.actor.role === 'ACCOUNTANT'))
         throw new ForbiddenException(); }
-    run<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, write = false, report = false) { return this.journal.transaction(r, async (tx) => { await this.authorize(tx, r, report); return work(tx); }, !write); }
+    run<T>(r: AuthRequest, work: (tx: Tx) => Promise<T>, write = false, report = false) { return this.journal.transaction(r, async (tx) => { if (write && r.technicalAdmin) throw new ForbiddenException(); await this.authorize(tx, r, report); return work(tx); }, !write); }
     record(tx: Tx, r: AuthRequest, id: string, event: string, after: unknown, before?: unknown, reason?: string) { return audit(tx, { actorId: r.actor.id, actorName: r.actor.name, actorRole: r.actor.role, action: 'SUBSTITUTION_' + event, entityId: id, after: json(after), ...(before ? { before: json(before) } : {}), ...(reason ? { reason } : {}) }); }
     async teacher(tx: Tx, r: AuthRequest) { const p = await tx.staffProfile.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id, kind: 'TEACHER', active: true, employmentStatus: { in: ['ACTIVE', 'PROBATION'] }, startDate: { lte: dateOnly(schoolToday()) }, OR: [{ endDate: null }, { endDate: { gte: dateOnly(schoolToday()) } }] }, select: { id: true } }); if (!p)
         throw new ForbiddenException(); return p.id; }
-    async access(r: AuthRequest) { return this.journal.read(r, async (tx) => ({ manage: await this.manager(tx, r), report: await this.manager(tx, r) || r.actor.role === 'ACCOUNTANT', personal: r.actor.role === 'TEACHER', smsReady: this.sms.ready() })); }
+    async access(r: AuthRequest) { return this.journal.read(r, async (tx) => ({ manage: await this.manager(tx, r), report: !!r.technicalAdmin || await this.manager(tx, r) || r.actor.role === 'ACCOUNTANT', personal: r.actor.role === 'TEACHER', smsReady: this.sms.ready() })); }
     async meta(r: AuthRequest) { return this.run(r, async (tx) => { const sid = r.actor.schoolId; const [teachers, subjects, rooms, classes] = await Promise.all([tx.staffProfile.findMany({ where: { schoolId: sid, kind: 'TEACHER', active: true, employmentStatus: { in: ['ACTIVE', 'PROBATION'] } }, select: staffSelect, orderBy: { lastName: 'asc' }, take: 1001 }), tx.subject.findMany({ where: { schoolId: sid, active: true, state: 'ACTIVE' }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 2001 }), tx.room.findMany({ where: { schoolId: sid, active: true, state: 'ACTIVE' }, select: { id: true, name: true, code: true, type: true, capacity: true }, orderBy: { code: 'asc' }, take: 1001 }), tx.schoolClass.findMany({ where: { schoolId: sid, active: true, academicYear: { status: 'ACTIVE' } }, select: { id: true, code: true }, orderBy: [{ grade: 'asc' }, { label: 'asc' }], take: 1001 })]); if (teachers.length > 1000 || rooms.length > 1000 || classes.length > 1000 || subjects.length > 2000)
         fail('Ma’lumot hajmi chegarasi oshdi.', 413); return { teachers: teachers.map(t => ({ id: t.id, name: shortName(t), subjects: t.subjects.map(s => s.subject.name).join(', ') })), subjects, rooms, classes }; }); }
     dates(r: AuthRequest, b: {
@@ -408,7 +408,7 @@ export class SubstitutionGuard implements CanActivate {
     constructor(private service: SubstitutionService) { }
     async canActivate(c: ExecutionContext) { const r = c.switchToHttp().getRequest<AuthRequest>(), method = c.getHandler().name; if (['access', 'mine', 'preview', 'absenceCreate', 'respond'].includes(method))
         return this.service.journal.read(r, async (tx) => { if (await this.service.manager(tx, r) || r.actor.role === 'TEACHER')
-            return true; if (method === 'access' && r.actor.role === 'ACCOUNTANT')
+            return true; if (method === 'access' && (r.actor.role === 'ACCOUNTANT' || r.technicalAdmin))
             return true; throw new ForbiddenException(); }); return this.service.run(r, async () => true, false, ['report', 'export'].includes(method)); }
 }
 @Controller('substitutions')

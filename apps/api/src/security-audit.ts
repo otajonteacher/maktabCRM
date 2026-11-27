@@ -72,7 +72,7 @@ export class SecurityAudit {
     )
       throw new SecurityError("Sana oralig‘ini tekshiring.");
     const rows = (await tx.$queryRaw(
-      Prisma.sql`SELECT a.* FROM "AuditEvent" a WHERE (EXISTS(SELECT 1 FROM "User" u WHERE u.id=a."actorId" AND u."schoolId"=${r.actor.schoolId}) OR a."actorId" IS NULL AND ${r.actor.schoolId}='school') ${snapshot !== undefined ? Prisma.sql`AND a.sequence<=${snapshot}` : Prisma.empty} ${id ? Prisma.sql`AND a.id=${id}::uuid` : Prisma.empty} ${q.userId ? Prisma.sql`AND a."actorId"=${q.userId}::uuid` : Prisma.empty} ${q.entity ? Prisma.sql`AND a."entityId"=${q.entity}` : Prisma.empty} ${from ? Prisma.sql`AND a."createdAt">=${from}` : Prisma.empty} ${to ? Prisma.sql`AND a."createdAt"<${to}` : Prisma.empty} ${q.search ? Prisma.sql`AND (a."actorName" ILIKE ${"%" + q.search + "%"} OR a."entityId" ILIKE ${"%" + q.search + "%"} OR a.action ILIKE ${"%" + q.search + "%"})` : Prisma.empty} ORDER BY a.sequence DESC LIMIT ${limit}`,
+      Prisma.sql`SELECT a.* FROM "AuditEvent" a WHERE (EXISTS(SELECT 1 FROM "User" u WHERE u.id=a."actorId" AND u."schoolId"=${r.actor.schoolId}) OR a."actorId" IS NULL AND ${r.actor.schoolId}='school') ${snapshot !== undefined ? Prisma.sql`AND a.sequence<=${snapshot}` : Prisma.empty} ${id ? Prisma.sql`AND a.id=${id}::uuid` : Prisma.empty} ${q.userId ? Prisma.sql`AND a."actorId"=${q.userId}::uuid` : Prisma.empty} ${q.entity ? Prisma.sql`AND a."entityId"=${q.entity}` : Prisma.empty} ${from ? Prisma.sql`AND a."createdAt">=${from}` : Prisma.empty} ${to ? Prisma.sql`AND a."createdAt"<${to}` : Prisma.empty} ${r.technicalAdmin ? Prisma.sql`AND a.action ~ '^(USER_(CREATED|SECURITY_CHANGED)|LOGIN|LOGOUT|MFA_|ACCESS_DENIED|STAFF_(CREATED|UPDATED|CABINET_CREATED|LOGIN_CARDS_CREATED|LOGIN_CARDS_DOWNLOADED)|STUDENT_|GUARDIAN_|PARENT_(CREATED|UPDATED|ATTACHED)|CLASS_|TEACHING_GROUP_|TIMETABLE_(SAVED|RESET)|EXAM_(CREATED|UPDATED|QUESTION_)|DISCIPLINE_|BULLETIN_|KPI_STUDIO_(TEMPLATE_|CYCLE_CREATED|ASSIGNED|RATED|STAGE_))'` : Prisma.empty} ${q.search ? Prisma.sql`AND (a."actorName" ILIKE ${"%" + q.search + "%"} OR a."entityId" ILIKE ${"%" + q.search + "%"} OR a.action ILIKE ${"%" + q.search + "%"})` : Prisma.empty} ORDER BY a.sequence DESC LIMIT ${limit}`,
     )) as any[];
     if (rows.length === limit)
       throw new SecurityError(
@@ -95,7 +95,7 @@ export class SecurityAudit {
         )
         .map((x) => {
           const m = meta.find((m: any) => m.auditId === x.id),
-            preview = auditPreview(x);
+            preview = r.technicalAdmin ? null : auditPreview(x);
           return {
             id: x.id,
             sequence: x.sequence.toString(),
@@ -106,20 +106,20 @@ export class SecurityAudit {
             action: x.action,
             entityId: x.entityId,
             category: securityCategory(x.action),
-            object: securityOnly ? "Xavfsizlik hodisasi" : preview.object,
-            summary: securityOnly
+            object: r.technicalAdmin ? "Amal" : securityOnly ? "Xavfsizlik hodisasi" : preview!.object,
+            summary: r.technicalAdmin ? "Amal qayd etildi" : securityOnly
               ? "Xavfsizlik amali qayd etildi"
               : /^FINANCE_/.test(x.action)
                 ? "Moliyaviy amal · tafsilotda qayta tasdiq talab qilinadi"
-                : preview.summary,
+                : preview!.summary,
             ip: m?.ipMasked ?? "Qayd etilmagan",
             device: m?.device ?? "Qayd etilmagan",
             result:
               m?.result ??
               (/DENIED|REJECT|FAILED/.test(x.action) ? "DENIED" : "SUCCESS"),
-            reason: securityOnly ? null : x.reason,
-            before: securityOnly ? null : safe(x.before),
-            after: securityOnly ? null : safe(x.after),
+            reason: securityOnly || r.technicalAdmin ? null : x.reason,
+            before: securityOnly || r.technicalAdmin ? null : safe(x.before),
+            after: securityOnly || r.technicalAdmin ? null : safe(x.after),
           };
         });
     return items;
@@ -127,7 +127,7 @@ export class SecurityAudit {
   list(r: AuthRequest, q: D.SecurityQuery) {
     return this.core.run(r, async (tx, a) => {
       if (!a.auditRead) throw new ForbiddenException();
-      const rows = await this.rows(tx, r, q, !a.director),
+      const rows = await this.rows(tx, r, q, !a.director&&!a.admin),
         total = rows.length,
         last = await tx.securityCheckpoint.findFirst({
           where: { schoolId: r.actor.schoolId },
@@ -150,7 +150,7 @@ export class SecurityAudit {
       await this.core.record(tx, r, "AUDIT_VIEWED", r.actor.schoolId, {
         category: q.tab ?? "all",
         count: Math.min(25, total),
-        securityOnly: !a.director,
+        securityOnly: !a.director&&!a.admin,
       });
       return {
         items: rows.slice((q.page - 1) * 25, q.page * 25),
@@ -160,7 +160,7 @@ export class SecurityAudit {
         checkpoint: last
           ? { day: last.day, sequence: last.sequence.toString(), signature }
           : null,
-        securityOnly: !a.director,
+        securityOnly: !a.director&&!a.admin,
         metrics: [
           { label: "Topilgan yozuvlar", value: total },
           {
@@ -186,7 +186,7 @@ export class SecurityAudit {
           tx,
           r,
           Object.assign(new D.SecurityQuery(), {}),
-          !a.director,
+          !a.director&&!a.admin,
           2,
           undefined,
           id,

@@ -1,3 +1,5 @@
+import { technicalAdminActions } from "./technical-admin-policy";
+
 export const securityModules = {
   students: "O‘quvchilar ro‘yxati",
   parents: "Ota-onalar",
@@ -30,7 +32,7 @@ export const securityRoles = {
   ACCOUNTANT: ["Buxgalter", true],
   CASHIER: ["Kassir", true],
   RECEPTION: ["Qabul mas’uli", false],
-  ADMIN: ["Administrator", true],
+  ADMIN: ["Texnik administrator", true],
   AUDITOR: ["Auditor", true],
   PARENT: ["Ota-ona", false],
   STUDENT: ["O‘quvchi", false],
@@ -76,7 +78,12 @@ export function baseline(role: string): GrantShape[] {
       scope: "NONE",
       fields: {},
     };
-    if (role === "DIRECTOR")
+    if (role === "ADMIN") {
+      const allowed = technicalAdminActions(module);
+      for (const action of allowed) row[action] = true;
+      if (row.read) row.scope = "ALL";
+      row.delegated = employeeModules.includes(module as (typeof employeeModules)[number]) && row.read;
+    } else if (role === "DIRECTOR")
       Object.assign(row, {
         read: true,
         create: module !== "audit",
@@ -164,9 +171,7 @@ export function baseline(role: string): GrantShape[] {
         update: true,
         scope: "ASSIGNED",
       });
-    else if (role === "ADMIN" && module === "accounts")
-      Object.assign(row, { read: true, create: true, scope: "ACCOUNTS" });
-    else if (["ADMIN", "AUDITOR"].includes(role) && module === "audit")
+    else if (role === "AUDITOR" && module === "audit")
       Object.assign(row, { read: true, scope: "SECURITY" });
     else if (
       ["PARENT", "STUDENT"].includes(role) &&
@@ -371,7 +376,7 @@ export function nativeCeiling(role: string): GrantShape[] {
 export const employeeModules = ["students","parents","grades","attendance","points","exams","finance","staff","reports","bulletin"] as const;
 export const grantScopes = (module: string) => module === "finance" ? ["ALL","FINANCE"] : ["ALL","ASSIGNED","OWN"];
 export function ceiling(role: string): GrantShape[] {
-  if (["DIRECTOR","PARENT","STUDENT"].includes(role)) return nativeCeiling(role);
+  if (["DIRECTOR","PARENT","STUDENT","ADMIN"].includes(role)) return nativeCeiling(role);
   return nativeCeiling(role).map(g => employeeModules.includes(g.module as any) ? {
     ...g, read:true, create:g.module!=="reports", update:g.module!=="reports",
     archive:!["grades","attendance","finance","reports"].includes(g.module),

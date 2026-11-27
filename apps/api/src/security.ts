@@ -1,3 +1,4 @@
+import { technicalAdminRequest } from "./technical-admin-policy";
 import {staffCredentialAllowed} from './staff-security';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -15,7 +16,7 @@ export const Director = () => SetMetadata('access', 'director');
 export const PasswordSetup = () => SetMetadata('passwordSetup',true);
 export const Authenticated = () => SetMetadata('access', 'session');
 export type Actor = {id: string; name: string; login: string; role: string; schoolId: string; securityVersion: number};
-export type AuthRequest = Request & { permissions?: GrantShape[];actor: Actor; sessionId: string; sessionLastSeenAt?: Date};
+export type AuthRequest = Request & { permissions?: GrantShape[]; technicalAdmin?: boolean;actor: Actor; sessionId: string; sessionLastSeenAt?: Date};
 @Injectable()
 export class SecurityGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: Database) {}
@@ -41,9 +42,9 @@ export class SecurityGuard implements CanActivate {
     let delegatedRoute = false;
     if(access === 'director' && !['DIRECTOR','PARENT','STUDENT'].includes(session.user.role)) {
       const path=req.path.replace(/^\/api/,''), module=requestModule(path), reference=req.method==='GET'&&/^\/academic\/(?:subjects|rooms|years|terms|classes)(?:\/page|\/catalog)?$/.test(path);
-      if(reference || module && employeeModules.includes(module as any) && !/^\/(?:staff\/(?:hub\/accounts|office\/accounts)|finance\/(?:policy|permissions)|parents\/.*\/(?:cabinet|password|access|reset))/.test(path)) {
+      if(reference || /^\/(?:dashboard|academic|groups|group-directory|level-groups|staff-logins)(?:\/|$)/.test(path) || module && employeeModules.includes(module as any) && !/^\/(?:staff\/(?:hub\/accounts|office\/accounts)|finance\/(?:policy|permissions)|parents\/.*\/(?:cabinet|password|access|reset))/.test(path)) {
         const a=await this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('app.security_actor',${session.user.id},true),set_config('app.security_school',${session.user.schoolId},true),set_config('app.security_session',${session.id},true)`;return securityAccess(tx,session.user)}),action=requestAction(path,req.method,req.body,securityExportPath(path,req.query));
-        delegatedRoute=a.grants.some(g=>(reference?['students','staff','grades','exams'].includes(g.module):g.module===module)&&g.delegated&&g.read&&g.delegatedActions?.includes(reference?'read':action));
+        delegatedRoute=a.admin ? technicalAdminRequest(path,req.method,req.body,req.query) : a.grants.some(g=>(reference?['students','staff','grades','exams'].includes(g.module):g.module===module)&&g.delegated&&g.read&&g.delegatedActions?.includes(reference?'read':action));
       }
     }
     if (!['director', 'session'].includes(access || '') || (access === 'director' && session.user.role !== 'DIRECTOR' && !delegatedRoute)) {

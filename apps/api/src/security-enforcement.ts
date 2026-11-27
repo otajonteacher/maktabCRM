@@ -1,3 +1,4 @@
+import { technicalAdminRequest } from "./technical-admin-policy";
 import { operationalAction, operationalModule, operationalRequestAllowed } from "./operational-page-permissions";
 import { financeScopeBlocks, scopedFinanceAction } from "./finance-page-permissions";
 import { employeeRequestDenied } from "./employee-permission-policy";
@@ -95,7 +96,7 @@ export function securityRiskPath(
   body?: Record<string, unknown>,
 ) {
   path = path.toLowerCase();
-  if(path === "/staff-logins/create" && method === "POST")return true;
+  if(/^\/staff-logins\/(?:create|users\/[a-f0-9-]{36}\/reset)$/.test(path) && method === "POST")return true;
   if (
     method === "POST" &&
     /^\/kpi\/studio\/cycles\/[a-f0-9-]{36}\/stage$/.test(path) &&
@@ -125,11 +126,16 @@ export async function enforceSecurity(
   r: AuthRequest,
   force = false,
 ) {
-  const path = r.path.replace(/^\/api/, ""),
+  const path = r.path.replace(/^\/api(?=\/|$)/i, "").replace(/\/+$/, "").toLowerCase(),
     bundle = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.security_actor',${r.actor.id},true),set_config('app.security_school',${r.actor.schoolId},true),set_config('app.security_session',${r.sessionId},true)`;
+      const a = await securityAccess(tx, r.actor);
+      const adminSession = !a.admin || (await tx.$queryRaw<{school:string|null}[]>`
+        SELECT technical_admin_session(${r.actor.id}::uuid,${r.sessionId}::uuid) AS school
+      `)[0]?.school === r.actor.schoolId;
       return {
-        a: await securityAccess(tx, r.actor),
+        a,
+        adminSession,
         policy: await securityPolicy(tx, r.actor.schoolId),
         employment: (
           await tx.staffProfile.findFirst({
@@ -149,7 +155,8 @@ export async function enforceSecurity(
     a = bundle.a,
     policy = bundle.policy,
     exporting = securityExportPath(path, r.query),
-    cardAction = credentialCardAction(r),
+    ownedStaffCard = a.admin && r.method === "GET" && /^\/staff-logins\/packages\/[a-f0-9-]{36}\/pdf$/i.test(path),
+    cardAction = ownedStaffCard || credentialCardAction(r),
     module = requestModule(path),
     ownExpense =
       !a.grants.find((g) => g.module === "finance")?.read &&
@@ -188,6 +195,15 @@ export async function enforceSecurity(
           path === "/discipline/preference")),
     financialContext = !ownExpense && securityFinancialRequest(r, r.actor.role);
   r.permissions = a.grants;
+  r.technicalAdmin = a.admin;
+  if (a.admin && (!bundle.adminSession || !bundle.enrolled || (exporting && !ownedStaffCard) || financialContext || module === "finance" ||
+    !technicalAdminRequest(path, r.method, r.body, r.query))) {
+    await db.$transaction(tx => audit(tx, {
+      actorId: r.actor.id, actorName: r.actor.name, actorRole: r.actor.role,
+      action: "ACCESS_DENIED", entityId: "technical-admin", after: { module },
+    }));
+    throw new SecurityError("Bu amal texnik administrator vakolatiga kirmaydi.", 403);
+  }
   const operationalPath = path.toLowerCase().replace(/\/+$/, "");
   const pageModule = operationalModule(operationalPath) ?? requestModule(operationalPath);
   const pageAction = exporting ? "export" : operationalAction(r);
@@ -251,7 +267,7 @@ export async function enforceSecurity(
       "SECURITY_EMERGENCY",
     );
   if (
-    ["ADMIN", "AUDITOR"].includes(a.key) && !a.grants.some(g=>g.module===module&&g.delegated&&g.read) &&
+    a.key === "AUDITOR" && !a.grants.some(g=>g.module===module&&g.delegated&&g.read) &&
     !/^\/(?:security-studio|auth|branding|community\/(?:inbox|branding|access)|bulletin\/access)/.test(
       path,
     )
@@ -285,7 +301,7 @@ export async function enforceSecurity(
     // access; a role matrix never grants access the domain service rejects.
     if (permission && !permission.read)
       throw new SecurityError("Bu modul uchun ruxsat yo‘q.", 403);
-    if (exporting && !permission?.export && !personalExport)
+    if (exporting && !permission?.export && !personalExport && !ownedStaffCard)
       throw new SecurityError("Eksport alohida ruxsat talab qiladi.", 403);
     if (
       r.method !== "GET" &&
@@ -295,6 +311,7 @@ export async function enforceSecurity(
       !(module==='exams'&&r.actor.role==='TEACHER'&&action==='approve'&&((/^\/(?:exams|exam-studio)\/questions(?:\/[a-f0-9-]+)?$/.test(path)||/^\/exam-studio\/bank\/[a-f0-9-]+\/status$/.test(path))&&r.body?.status==='APPROVED'||/^\/(?:exams|exam-studio)\/[a-f0-9-]+\/reopen$/.test(path))) &&
       !personalWrite &&
       module !== "accounts" &&
+      !(a.admin && ["/parents/lookup-phone", "/parents/pupils"].includes(path)) &&
       !/^\/(?:staff\/(?:me|office\/own)|auth)/.test(path)
     )
       throw new SecurityError("Bu amal uchun ruxsat yo‘q.", 403);
