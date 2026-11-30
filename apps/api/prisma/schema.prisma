@@ -287,6 +287,8 @@ model User {
   sessions Session[]
   challenges Challenge[]
   recoveryCodes RecoveryCode[]
+  studentTermGoals StudentTermGoal[]
+  studentCredentialPackages StudentCredentialPackage[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   staff StaffProfile?
   catalogImports CatalogImport[]
@@ -602,6 +604,7 @@ model Term {
   version Int @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   scheduleLessons ScheduleLesson[]
+  studentGoals StudentTermGoal[]
   @@unique([id, schoolId])
   @@unique([academicYearId, order])
   @@index([schoolId])
@@ -2135,6 +2138,7 @@ model StaffAccountSecurity {
  schoolId String
  temporaryIssuedAt DateTime? @db.Timestamptz(3)
  temporaryExpiresAt DateTime? @db.Timestamptz(3)
+ studentClaimedAt DateTime? @db.Timestamptz(6)
  passwordChangedAt DateTime? @db.Timestamptz(3)
  lastLoginAt DateTime? @db.Timestamptz(3)
  failedStreak Int @default(0)
@@ -2839,4 +2843,28 @@ model SecurityGrantBatch {
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@unique([schoolId,ownerId,requestKey])
  @@unique([id,schoolId])
+}
+
+model StudentTermGoal {
+  schoolId String
+  userId String @db.Uuid
+  termId String @db.Uuid
+  target Int
+  user User @relation(fields: [userId, schoolId], references: [id, schoolId], onDelete: NoAction, onUpdate: NoAction)
+  term Term @relation(fields: [termId, schoolId], references: [id, schoolId], onDelete: Cascade, onUpdate: NoAction)
+  @@id([userId, termId])
+}
+
+model StudentCredentialPackage {
+  id String @id @db.Uuid
+  schoolId String
+  ownerId String @db.Uuid
+  ownerVersion Int
+  sessionId String @db.Uuid
+  requestKey String @db.Uuid
+  encrypted String
+  expiresAt DateTime @db.Timestamptz(6)
+  owner User @relation(fields: [ownerId, schoolId], references: [id, schoolId], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([schoolId, ownerId, requestKey])
+  @@index([expiresAt], map: "StudentCredentialPackage_expiry")
 }

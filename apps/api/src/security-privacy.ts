@@ -246,6 +246,7 @@ export class SecurityPrivacy implements NestInterceptor {
           const moduleGrant=access.grants.find(g=>g.module===module);
           if(moduleGrant?.delegated&&["staff","parents"].includes(moduleGrant.module)&&fields[moduleGrant.module==="staff"?"staffPhone":"guardianPhone"]!=="VISIBLE")fields.__hideContactChannels="true";
           if(moduleGrant?.delegated && fields.grade!=="VISIBLE" && ["grades","exams","reports","students"].includes(moduleGrant.module))fields.__maskAcademic="true";
+          if(access.key==='STUDENT'&&path==='/student-portal/profile')fields.birthDate='VISIBLE';
           const projected = privateProjection(
             data,
             module === "parents"
@@ -263,7 +264,10 @@ export class SecurityPrivacy implements NestInterceptor {
             typeof data?.password === "string"
           )
             return { ...projected, password: data.password };
-          if(r.method==='GET'&&(access.director||access.admin)&&/^\/staff-logins\/packages\/[a-f0-9-]{36}$/.test(path)&&Array.isArray(data?.cards))
+          if(r.method==='GET'&&Array.isArray(data?.cards)&&(
+            ((access.director||access.admin)&&/^\/staff-logins\/packages\/[a-f0-9-]{36}$/.test(path)) ||
+            (access.director&&/^\/student-logins\/packages\/[a-f0-9-]{36}$/.test(path))
+          ))
             return {...projected,cards:data.cards.map((c:any,i:number)=>({...projected.cards[i],login:c.login,password:c.password}))};
           return projected;
         });

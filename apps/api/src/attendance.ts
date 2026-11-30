@@ -1225,10 +1225,13 @@ export class AttendanceService {
     b: D.AttendanceMonth,
     ownStudentId?: string,
   ) {
-    // Internal-only parent projection: never grant class-wide access through an HTTP flag.
+    // Internal projection. Match the signed-in student or confirmed guardian before selecting a single pupil.
     if (
       ownStudentId &&
-      (r.actor.role !== "PARENT" ||
+      (r.actor.role === "STUDENT" ?
+        !(await tx.student.count({where:{id:ownStudentId,schoolId:r.actor.schoolId,userId:r.actor.id,
+          status:{in:["ACTIVE","PROBATION"]},enrollments:{some:{schoolId:r.actor.schoolId,classId:b.classId}}}})) :
+        r.actor.role !== "PARENT" ||
         !(await tx.studentGuardian.count({
           where: {
             schoolId: r.actor.schoolId,

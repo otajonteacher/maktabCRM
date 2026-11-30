@@ -44,7 +44,7 @@ export class AuthService {
     await this.limit('ip:' + loginAddress(req, config.loginProxyMode), 30);
     await this.limit('account:' + login, 5);
     let user=await this.db.user.findUnique({where:{login}});
-    if(/^998\d{9}$/.test(login)){const ids=await this.db.$queryRaw<{id:string}[]>`SELECT DISTINCT u.id FROM "User" u LEFT JOIN "StaffProfile" p ON p."userId"=u.id LEFT JOIN "Guardian" g ON g."userId"=u.id WHERE u.login=${login} OR regexp_replace(COALESCE(p.phone,g.phone,''),'[^0-9]','','g')=${login} LIMIT 2`;user=ids.length===1?await this.db.user.findUnique({where:{id:ids[0].id}}):null;}
+    if(/^998\d{9}$/.test(login)&&user?.role!==Role.STUDENT){const ids=await this.db.$queryRaw<{id:string}[]>`SELECT DISTINCT u.id FROM "User" u LEFT JOIN "StaffProfile" p ON p."userId"=u.id LEFT JOIN "Guardian" g ON g."userId"=u.id WHERE u.login=${login} OR regexp_replace(COALESCE(p.phone,g.phone,''),'[^0-9]','','g')=${login} LIMIT 2`;user=ids.length===1?await this.db.user.findUnique({where:{id:ids[0].id}}):null;}
     const loginPolicy=user?await loginSecurityPolicy(this.db,user.id):null;
     const valid = await argon2.verify(user?.passwordHash || await this.dummy, body.password);
     const linked = valid && user && (user.role === Role.TEACHER
@@ -68,6 +68,7 @@ export class AuthService {
         if(!await staffCredentialAllowed(tx,current))throw expiredCredential();
         if(current.role===Role.STUDENT&&!await tx.student.count({where:{schoolId:current.schoolId,userId:current.id,status:{notIn:['WITHDRAWN','GRADUATED']}}}))throw new UnauthorizedException();
         if(current.role===Role.PARENT&&!(await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Guardian" g WHERE g."schoolId"=${current.schoolId} AND g."userId"=${current.id}::uuid AND g.active AND NOT g."cabinetBlocked" AND g."deletedAt" IS NULL AND parent_has_current_child(g.id,g."schoolId",${new Date()}::timestamp)) AS allowed`)[0]?.allowed)throw new UnauthorizedException();
+        if(current.role===Role.STUDENT&&current.mustChangePassword&&!(await tx.$queryRaw<{ok:boolean}[]>`SELECT public.student_claim_credential(${current.id}::uuid,${current.securityVersion},${current.passwordHash}) AS ok`)[0]?.ok)throw new UnauthorizedException();
         await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
         const issued=await tx.session.create({data:{userId:user.id,tokenHash:digest(raw),securityVersion:current.securityVersion,expiresAt:new Date(Date.now()+(loginPolicy?.hours??20)*60*60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
         await confirmInitialFinanceRead(tx,current,issued.id);
@@ -147,6 +148,7 @@ export class AuthService {
         if (updated.count !== 1) throw new UnauthorizedException();
       }
       if (enrolling) await tx.recoveryCode.createMany({data: codes.map(code => ({userId: user.id, hash: digest('recovery:' + code)}))});
+      if(current.role===Role.STUDENT&&current.mustChangePassword&&!(await tx.$queryRaw<{ok:boolean}[]>`SELECT public.student_claim_credential(${current.id}::uuid,${current.securityVersion},${current.passwordHash}) AS ok`)[0]?.ok)throw new UnauthorizedException();
       await tx.$executeRaw`SELECT staff_login_result(${user.id}::uuid,true)`;
       const issued=await tx.session.create({data: {userId: user.id, tokenHash: digest(raw), securityVersion: user.securityVersion, expiresAt: new Date(Date.now() + loginPolicy.hours * 60 * 60_000),device:sessionDevice(req),ipHash:securityContext.getStore()?.ipHash,ipMasked:securityContext.getStore()?.ipMasked}});
       await confirmInitialFinanceRead(tx, current, issued.id,

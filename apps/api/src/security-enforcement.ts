@@ -117,10 +117,10 @@ export function credentialCardAction(r: Pick<AuthRequest, 'path' | 'method' | 'a
   if (r.actor.role !== 'DIRECTOR') return false;
   const path = r.path.replace(/^\/api/, '');
   return (r.method === 'POST' && (
-    path === '/staff-logins/create' || path === '/staff-logins/cards/pdf' ||
+    path === '/student-logins/create' || path === '/staff-logins/create' || path === '/staff-logins/cards/pdf' ||
     (path === '/parent-access/issue' && (r.body?.mode ?? 'ISSUE') === 'ISSUE') ||
     path === '/parent-access/packages/export'
-  )) || (r.method === 'GET' && /^\/staff-logins\/packages\/[a-f0-9-]{36}\/pdf$/.test(path));
+  )) || (r.method === 'GET' && /^\/(?:staff|student)-logins\/packages\/[a-f0-9-]{36}\/pdf$/.test(path));
 }
 export async function enforceSecurity(
   db: Database,
@@ -288,7 +288,7 @@ export async function enforceSecurity(
     (module === 'finance') ||
     /^\/staff\/(?:hub|office)(?:\/|$)/.test(path) && !/^\/staff\/office\/own(?:\/|$)/.test(path)
   )) throw new SecurityError('Bu bo‘lim o‘quv ishlari bo‘yicha o‘rinbosar vakolatiga kirmaydi.',403);
-  if (financialContext && !a.grants.find((g) => g.module === "finance")?.read)
+  if (financialContext && (a.key === "STUDENT" || !a.grants.find((g) => g.module === "finance")?.read))
     throw new SecurityError("Moliya ma’lumotlari uchun ruxsat yo‘q.", 403);
   if (
     module &&

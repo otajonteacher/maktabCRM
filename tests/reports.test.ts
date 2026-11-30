@@ -2195,3 +2195,31 @@ describe('deputy journal teacher/subject identity',()=>{
     expect(result.items).toHaveLength(1);expect(result.items[0]).toMatchObject({teacherId:f.teacher.id,subjectId:f.subject.id,teacher:'Synthetic Teacher',subject:f.subject.name,total:2,missing:1,late:1,rate:50});expect(result.items[0].scope).toContain('8B');expect(result.summary).toMatchObject({total:2,missing:1,late:1,rate:50});
   });
 });
+
+describe("student cabinet: journal isolation", () => {
+  it("returns own scores and homework while excluding other marks and private notes", async () => {
+    const f = fixture, detail = await open(f);
+    const own = saveBody(detail, f.students[0].id, 91);
+    const peer = saveBody(detail, f.students[1].id, 27);
+    const saved = await f.a.send("/journal/lessons/" + detail.lesson.id + "/save", "POST", {
+      ...own,
+      homework: "Solve the synthetic equations",
+      marks: [
+        { ...own.marks[0], comment: "Visible own comment", visibleComment: true },
+        { ...peer.marks[0], comment: "Private peer comment", visibleComment: true },
+      ],
+      attendance: [
+        { studentId: f.students[0].id, attendance: "PRESENT", attendanceNote: "Own private attendance note" },
+        { studentId: f.students[1].id, attendance: "PRESENT", attendanceNote: "Other private attendance note" },
+      ],
+    });
+    expect(saved.status, JSON.stringify(saved.data)).toBe(201);
+    const grades = await f.student.send("/student-portal/grades?termId=" + f.term.id);
+    expect(grades.status, JSON.stringify(grades.data)).toBe(200);
+    expect(grades.data.marks.map((mark: any) => mark.score)).toEqual([91]);
+    expect(grades.data.marks[0].comment).toBe("Visible own comment");
+    expect(grades.data.homework.map((lesson: any) => lesson.homework)).toEqual(["Solve the synthetic equations"]);
+    expect(JSON.stringify(grades.data)).not.toMatch(/Private peer comment|Private teacher note|private attendance note/);
+    expect(JSON.stringify(grades.data)).not.toContain(f.students[1].id);
+  });
+});
