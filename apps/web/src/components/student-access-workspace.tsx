@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useUnsaved } from '@/lib/use-unsaved';
 import { StaffLoginCards } from './staff-login-cards';
+import styles from './student-access-workspace.module.css';
 
 const base = '/student-logins';
 const stateLabels = { NONE: 'Hisob ochilmagan', ACTIVE: 'Faol', BLOCKED: 'Bloklangan' };
@@ -168,48 +170,55 @@ export function StudentAccessWorkspace({ initialPupil }: { initialPupil?: string
   const allSelected = !!roster?.ids.length && roster.ids.every(id => ids.includes(id));
   const rows = loading ? [] : (data?.items ?? []);
 
-  return <div className="school-settings settings-design pupil-directory">
-    <div className="ss-page-heading"><div><p className="ss-help">O‘quvchilar</p><h1>Kirish hisoblari</h1></div></div>
+  return <div className={`school-settings settings-design pupil-directory ${styles.root}`}>
+    <div className={styles.heading}><div><p className="ss-help">O‘quvchilar</p><h1>Kirish hisoblari</h1></div></div>
     <StudentTabs current="access" canIssueLogin />
-    <section className="ss-card pd-list">
-      <form className="pd-filters" onSubmit={e => {
+    <section className={`ss-card ${styles.panel}`}>
+      <form className={styles.filters} onSubmit={e => {
         e.preventDefault(); setPupil(''); setSearch(query.trim()); setPage(1);
       }}>
-        <label>O‘quv yili<select value={year} disabled={busy || !years.length} onChange={e => { setYear(e.target.value); changeClass(''); }}>
+        <label>O‘quv yili<select className={styles.control} value={year} disabled={busy || !years.length} onChange={e => { setYear(e.target.value); changeClass(''); }}>
           {!years.length && <option value="">Faol o‘quv yili yo‘q</option>}
           {years.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
-        <label>Sinf<select value={classId} disabled={busy} onChange={e => changeClass(e.target.value)}>
+        <label>Sinf<select className={styles.control} value={classId} disabled={busy} onChange={e => changeClass(e.target.value)}>
           <option value="">Barcha sinflar</option>
           {classes.filter(c => c.academicYear.id === year).map(c => <option key={c.id} value={c.id}>{c.code}</option>)}
         </select></label>
-        <label>Hisob holati<select value={state} disabled={busy} onChange={e => { setState(e.target.value as AccountState | ''); setPage(1); }}>
+        <label>Hisob holati<select className={styles.control} value={state} disabled={busy} onChange={e => { setState(e.target.value as AccountState | ''); setPage(1); }}>
           <option value="">Barcha holatlar</option>
           {Object.entries(stateLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label>Ism, familiya yoki kod<input value={query} disabled={busy} onChange={e => setQuery(e.target.value)} maxLength={100}/></label>
-        <button className="ss-secondary" disabled={busy}>Qidirish</button>
+        <div className={styles.search}><label htmlFor="student-access-search">Qidirish</label><span className={styles.searchField}>
+          <input id="student-access-search" className={styles.control} value={query} disabled={busy} onChange={e => setQuery(e.target.value)}
+            placeholder="Ism, familiya yoki kod" maxLength={100}/>
+          <button className={styles.iconButton} aria-label="Qidirish" disabled={busy}><Search size={15} aria-hidden="true"/></button>
+        </span></div>
         {pupil && <button className="ss-secondary" type="button" onClick={() => { setPupil(''); setPage(1); }} disabled={busy}>Barcha o‘quvchilar</button>}
       </form>
 
-      <div className="pd-class-heading">
-        <h2>{classes.find(c => c.id === classId)?.code ?? 'O‘quvchilar'}</h2>
-        <span>{ids.length} ta tanlandi</span>
-        <button className="ss-secondary" type="button" disabled={!classId || busy} onClick={() => void run(async () => {
-          const selected = await readRoster();
-          setRoster(selected);
-          setIds(selected.ids);
-          clearPreview();
-        })}>{allSelected ? 'Butun sinf tanlangan' : 'Butun sinfni tanlash'}</button>
-        <button className="ss-secondary" type="button" disabled={!ids.length || busy} onClick={() => {
-          setIds([]); setRoster(null); clearPreview();
-        }}>Tanlovni tozalash</button>
-        <button className="ss-primary" type="button" disabled={!ids.length || busy} onClick={() => void run(preview)}>Login/parol yaratish</button>
+      <div className={styles.toolbar}>
+        <div className={styles.group}>
+          <h2>{classes.find(c => c.id === classId)?.code ?? 'O‘quvchilar'}</h2>
+          <span className={styles.count} aria-live="polite">{ids.length} ta tanlandi</span>
+        </div>
+        <div className={styles.actions}>
+          <button className="ss-secondary" type="button" disabled={!classId || busy} onClick={() => void run(async () => {
+            const selected = await readRoster();
+            setRoster(selected);
+            setIds(selected.ids);
+            clearPreview();
+          })}>{allSelected ? 'Butun sinf tanlangan' : 'Butun sinfni tanlash'}</button>
+          <button className="ss-secondary" type="button" disabled={!ids.length || busy} onClick={() => {
+            setIds([]); setRoster(null); clearPreview();
+          }}>Tanlovni tozalash</button>
+          <button className="ss-primary" type="button" disabled={!ids.length || busy} onClick={() => void run(preview)}>Login/parol yaratish</button>
+        </div>
       </div>
 
       {error && <p role="alert" className="alert error">{error}</p>}
       {directoryError && <p role="alert" className="alert error">{directoryError}</p>}
-      {summary && <div className="pd-class-heading">
+      {summary && <div className={styles.summary}>
         <p role="status">{summary.create} ta yangi hisob · {summary.existing} ta mavjud · {summary.blocked} ta bloklangan · {summary.other} ta boshqa sabab bilan o‘tkaziladi</p>
         {reviewed && batches.length > 0 && <button className="ss-primary" type="button" disabled={busy} onClick={() => void run(create)}>
           {busy ? 'Bajarilmoqda…' : 'Tasdiqlash'} · {batches.reduce((n, b) => n + b.count, 0)} ta qoldi
@@ -217,7 +226,7 @@ export function StudentAccessWorkspace({ initialPupil }: { initialPupil?: string
         {reviewed && !batches.length && summary.create > 0 && <span role="status">Yaratish yakunlandi.</span>}
       </div>}
 
-      {reset && <form className="pd-filters" onSubmit={e => {
+      {reset && <form className={styles.reset} onSubmit={e => {
         e.preventDefault();
         void run(async () => {
           const pack = await api<Package>(base + '/pupils/' + reset.row.id + '/reset', post({
@@ -230,25 +239,29 @@ export function StudentAccessWorkspace({ initialPupil }: { initialPupil?: string
         });
       }}>
         <p><strong>{reset.row.name}</strong> · {reset.row.employeeNo}<br/>Eski parol va sessiyalar bekor qilinadi.</p>
-        <label>Tiklash sababi<input value={reset.reason} required minLength={5} maxLength={300} disabled={busy}
+        <label>Tiklash sababi<input className={styles.control} value={reset.reason} required minLength={5} maxLength={300} disabled={busy}
           onChange={e => setReset({ ...reset, reason: e.target.value, key: crypto.randomUUID() })}/></label>
         <button className="ss-primary" disabled={busy || reset.reason.trim().length < 5}>Yangi bir martalik parol olish</button>
         <button className="ss-secondary" type="button" disabled={busy} onClick={() => setReset(null)}>Bekor qilish</button>
       </form>}
 
-      <div className="pd-table-wrap" aria-busy={loading}><table className="pd-table">
-        <thead><tr><th>Tanlash</th><th>F.I.Sh.</th><th>Sinf</th><th>O‘quvchi kodi</th><th>Hisob holati</th><th>Amal</th></tr></thead>
+      <div className={styles.tableWrap} aria-busy={loading}><table className={styles.table} aria-label="O‘quvchi kirish hisoblari">
+        <colgroup>
+          <col className={styles.selectionColumn}/><col/><col className={styles.classColumn}/>
+          <col className={styles.codeColumn}/><col className={styles.statusColumn}/><col className={styles.actionColumn}/>
+        </colgroup>
+        <thead><tr><th className={styles.selection}><span className="sr-only">Tanlash</span></th><th>F.I.Sh.</th><th className={styles.desktopColumn}>Sinf</th><th className={styles.desktopColumn}>O‘quvchi kodi</th><th>Hisob holati</th><th>Amal</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
-          <td data-label="Tanlash"><input type="checkbox" aria-label={row.name + 'ni tanlash'} checked={ids.includes(row.id)} disabled={busy}
+          <td className={styles.selection}><label className={styles.checkHit}><input className={styles.check} type="checkbox" aria-label={row.name + 'ni tanlash'} checked={ids.includes(row.id)} disabled={busy}
             onChange={() => {
               setIds(current => current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id]);
               clearPreview();
-            }}/></td>
-          <td data-label="F.I.Sh."><strong>{row.name}</strong></td>
-          <td data-label="Sinf">{row.classCode ?? '—'}</td>
-          <td data-label="O‘quvchi kodi"><code>{row.employeeNo}</code></td>
-          <td data-label="Hisob holati">{stateLabels[row.state]}</td>
-          <td data-label="Amal">{row.resetVersion !== null && <button className="ss-secondary" type="button" disabled={busy}
+            }}/></label></td>
+          <td><strong>{row.name}</strong><small className={styles.mobileMeta}>{row.classCode ? row.classCode + ' · ' : ''}{row.employeeNo}</small></td>
+          <td className={styles.desktopColumn}>{row.classCode ?? '—'}</td>
+          <td className={styles.desktopColumn}><code>{row.employeeNo}</code></td>
+          <td><span className={styles.status} data-state={row.state}>{stateLabels[row.state]}</span></td>
+          <td>{row.resetVersion !== null && <button className="ss-secondary" type="button" disabled={busy}
             onClick={() => setReset({ row, key: crypto.randomUUID(), reason: '' })}>Parolni tiklash</button>}</td>
         </tr>)}</tbody>
       </table>
@@ -256,21 +269,25 @@ export function StudentAccessWorkspace({ initialPupil }: { initialPupil?: string
         : !directoryError && !rows.length && <p className="empty">O‘quvchi topilmadi.</p>}
       </div>
 
-      <div className="pd-pagination">
-        <button className="ss-secondary" disabled={page < 2 || busy || loading} onClick={() => setPage(n => n - 1)}>Oldingi</button>
+      <div className={styles.pagination}>
+        <button className="ss-secondary" disabled={page < 2 || busy || loading} onClick={() => setPage(n => n - 1)}><ChevronLeft size={15} aria-hidden="true"/>Oldingi</button>
         <span>{data?.total ?? 0} ta o‘quvchi · {page}-sahifa</span>
-        <button className="ss-secondary" disabled={!data?.hasNext || busy || loading} onClick={() => setPage(n => n + 1)}>Keyingi</button>
+        <button className="ss-secondary" disabled={!data?.hasNext || busy || loading} onClick={() => setPage(n => n + 1)}>Keyingi<ChevronRight size={15} aria-hidden="true"/></button>
       </div>
     </section>
 
-    {packages.length > 0 && <section className="ss-card pd-list">
-      <div className="pd-class-heading">
-        <h2>Tayyor kartalar</h2>
-        <span role="status">{packages.reduce((n, pack) => n + pack.count, 0)} ta karta</span>
-        {packages.map((pack, index) => <button key={pack.id} type="button" className="ss-secondary"
-          aria-pressed={openPackage === pack.id} onClick={() => setOpenPackage(pack.id)}>
-          {index + 1}-paket · {pack.count} ta
-        </button>)}
+    {packages.length > 0 && <section className={`ss-card ${styles.panel}`}>
+      <div className={styles.toolbar}>
+        <div className={styles.group}>
+          <h2>Tayyor kartalar</h2>
+          <span className={styles.count} role="status">{packages.reduce((n, pack) => n + pack.count, 0)} ta karta</span>
+        </div>
+        <div className={styles.actions}>
+          {packages.map((pack, index) => <button key={pack.id} type="button" className="ss-secondary"
+            aria-pressed={openPackage === pack.id} onClick={() => setOpenPackage(pack.id)}>
+            {index + 1}-paket · {pack.count} ta
+          </button>)}
+        </div>
       </div>
       {openPackage && <StaffLoginCards key={openPackage} id={openPackage} onBack={() => setOpenPackage('')} audience="student" compact />}
     </section>}
