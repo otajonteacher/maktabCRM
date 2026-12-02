@@ -302,7 +302,9 @@ export function UserProfile({
             {u!.profileType==='STAFF'&&u!.profileId ? (d.technicalAdmin
               ? <button disabled={!d.canManageState||!u!.active} onClick={()=>setAction('reset')}>Parolni tiklash</button>
               : <a href={'/dashboard/staff?profile='+u!.profileId}>Xodim profilida parolni tiklash</a>)
-              : <button disabled={!u!.profileId||u!.role==='DIRECTOR'||d.technicalAdmin&&!d.canManageState} onClick={()=>setAction('invite')}>Kirishni tiklash</button>}
+              : u!.profileType==='STUDENT' && u!.profileId
+                ? !d.technicalAdmin && <a href={'/dashboard/students?tab=access&pupil='+u!.profileId}>O‘quvchi parolini tiklash</a>
+                : <button disabled={!u!.profileId||u!.role==='DIRECTOR'||d.technicalAdmin&&!d.canManageState} onClick={()=>setAction('invite')}>Kirishni tiklash</button>}
 
             <button
               disabled={!d.canManageState}

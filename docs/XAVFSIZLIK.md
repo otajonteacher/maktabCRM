@@ -169,3 +169,9 @@ Foydalanuvchi topshirig‘i bo‘yicha direktor xodimga shaxsiy huquq, shu jumla
 ### Xodimning sahifa bo‘yicha vakolati va direktor hisobi
 
 Rol va shaxsiy operatsion qo‘shimchalarda ichki sahifa hamda amal alohida tekshiriladi. Modul ruxsati, yozuv egasi, qamrov va maxfiy maydon qoidalari ham amal qiladi. Direktor roli nusxalanmaydi va boshqa hisobga tayinlanmaydi. Direktor hisobini bloklash, o‘chirish, boshqa rolga o‘tkazish hamda unga biriktirilgan kadr yozuvi orqali hisobni cheklash baza darajasida rad etiladi. Direktor o‘z ma’lumotlari uchun maydon maxfiyligi sozlamalarini boshqarishi mumkin.
+
+### O‘quvchining parolini direktor tiklashi — 2026-12-02
+
+Direktor **O‘quvchilar → Kirish hisoblari** tabida faol o‘quvchi hisobining parolini sabab bilan darhol tiklaydi. Shu amal uchun tizimga kirishdagi 2FA bilan ochilgan amaldagi direktor sessiyasi yetarli. Taklif havolasi yuborilmaydi. Maktab, o‘quvchi, hisob, xavfsizlik versiyasi va CSRF serverda tekshiriladi. Yangi parol Argon2id bilan xeshlanadi. Oldingi parol, sessiyalar va autentifikatsiya so‘rovlari bekor qilinadi. Bir martalik parol 72 soat ichida ishlatiladi va birinchi kirishda almashtiriladi. Parolning tarqatish nusxasi shifrlangan, egasi va sessiyasiga bog‘langan 10 daqiqalik paketda beriladi. Sabab auditga yoziladi. Tiklash va paket yaratish bitta tranzaksiyada bajariladi.
+
+Sinf bo‘yicha yaratishda server Toshkent sanasidagi amaldagi a’zolikni tekshiradi, tanlovni tasdiqlashda qayta solishtiradi va mavjud hisoblarni o‘tkazib yuboradi. 100 tadan katta tanlov bir tasdiq bilan ketma-ket paketlarga bo‘linadi. Qayta yuborilgan paket so‘rovi hisoblarni takror yaratmaydi.
