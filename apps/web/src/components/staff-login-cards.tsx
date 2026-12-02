@@ -5,7 +5,8 @@ import { api } from "@/lib/api";
 import { staffDownload } from "@/lib/staff-directory";
 import s from "./staff-hub.module.css";
 import cs from "./staff-login-cards.module.css";
-const base = "/staff-logins";
+const endpoints = {staff:"/staff-logins",student:"/student-logins"};
+type Audience=keyof typeof endpoints;
 const post = (b: unknown) => ({ method: "POST", body: JSON.stringify(b) });
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "Amal bajarilmadi.";
@@ -98,13 +99,16 @@ export function StaffLoginDialog({
   onCreated,
   onChanged,
   autoCreate = false,
+  audience = "staff",
 }: {
   initialIds?: string[];
   onClose: () => void;
   onCreated?: (id: string) => void;
   onChanged?: () => void;
   autoCreate?: boolean;
+  audience?: Audience;
 }) {
+  const base=endpoints[audience],student=audience==="student";
   const [ids, setIds] = useState(initialIds),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
@@ -131,7 +135,7 @@ export function StaffLoginDialog({
         if (!c.signal.aborted) setError(message(e));
       });
     return () => c.abort();
-  }, [search, page]);
+  }, [search, page, base]);
   const encoded = JSON.stringify([...ids].sort());
   useEffect(() => {
     const c = new AbortController();
@@ -146,7 +150,7 @@ export function StaffLoginDialog({
           if (!c.signal.aborted) setError(message(e));
         });
     return () => c.abort();
-  }, [encoded, revision]);
+  }, [encoded, revision, base]);
   function select(id: string) {
     setIds((v) =>
       v.includes(id)
@@ -190,7 +194,7 @@ export function StaffLoginDialog({
   if (packageId)
     return (
       <Dialog title="Login/parol kartalari tayyor" onClose={onClose}>
-        <StaffLoginCards id={packageId} onBack={onClose} compact />
+        <StaffLoginCards id={packageId} onBack={onClose} audience={audience} compact />
       </Dialog>
     );
   if(autoCreate)return <Dialog title="Login/parol yaratish" onClose={onClose} busy={busy}>
@@ -198,24 +202,23 @@ export function StaffLoginDialog({
   </Dialog>;
   return (
     <Dialog
-      title="Xodimlar uchun login/parol yaratish"
+      title={student?"O‘quvchilar uchun login/parol yaratish":"Xodimlar uchun login/parol yaratish"}
       onClose={onClose}
       busy={busy}
     >
       <form className={s.stack} onSubmit={submit}>
         <p className={s.help}>
-          Login va vaqtinchalik parol avtomatik yaratiladi. Rol xodimning
-          lavozimidan olinadi. Kartalarni PDF qilib yuklab, xodimlarga
-          tarqatishingiz mumkin.
+          {student?"Login o‘quvchi kodi bo‘ladi. Bir martalik parollarni PDF kartalarida tarqating.":
+          "Login va vaqtinchalik parol avtomatik yaratiladi. Rol xodimning lavozimidan olinadi. Kartalarni PDF qilib yuklab, xodimlarga tarqatishingiz mumkin."}
         </p>
         <fieldset disabled={busy} className={s.stack}>
           <label>
-            Xodimni qidirish
+            {student?"O‘quvchini qidirish":"Xodimni qidirish"}
             <input
               type="search"
               value={search}
               maxLength={100}
-              placeholder="Ism, familiya yoki xodim kodi"
+              placeholder="Ism, familiya yoki kod"
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
@@ -234,7 +237,7 @@ export function StaffLoginDialog({
           </div>
           <div className={cs.choices}>
             {!directory ? (
-              <p className={s.help}>Xodimlar yuklanmoqda…</p>
+              <p className={s.help}>{student?"O‘quvchilar yuklanmoqda…":"Xodimlar yuklanmoqda…"}</p>
             ) : (
               directory.items.map((p) => (
                 <label
@@ -274,7 +277,7 @@ export function StaffLoginDialog({
                     {p.action === "CREATE"
                       ? "Hisobi yo‘q"
                       : p.action === "CONVERT"
-                        ? "Taklif o‘rniga parol"
+                        ? student?"Yangi vaqtinchalik parol":"Taklif o‘rniga parol"
                         : p.state === "FUTURE"
                           ? "Ish boshlanmagan"
                           : p.state === "LEFT"
@@ -290,7 +293,7 @@ export function StaffLoginDialog({
           {directory && (
             <div className={s.between}>
               <small className={s.help}>
-                {directory.total} ta xodim · {page}-sahifa
+                {directory.total} {student?"ta o‘quvchi":"ta xodim"} · {page}-sahifa
               </small>
               <div className={s.row}>
                 <button
@@ -313,14 +316,12 @@ export function StaffLoginDialog({
           {preview && (
             <div className={cs.preview}>
               <strong>
-                {preview.create} ta yangi hisob · {preview.convert} ta eski
-                taklif login/parolga o‘tadi · {preview.skipped} ta o‘tkaziladi
+                {preview.create} ta yangi hisob · {preview.convert} ta {student?"vaqtinchalik parol yangilanadi":"eski taklif login/parolga o‘tadi"} · {preview.skipped} ta o‘tkaziladi
               </strong>
               {preview.convert > 0 && (
                 <p>
-                  Taklif havolalari bekor qilinadi. Shu mavjud hisoblar uchun
-                  yangi vaqtinchalik parol beriladi; ikkinchi hisob
-                  yaratilmaydi.
+                  {student?"Avvalgi vaqtinchalik parol va sessiyalar bekor qilinadi. Yangi parol shu hisobga beriladi.":
+                    "Taklif havolalari bekor qilinadi. Yangi vaqtinchalik parol shu hisobga beriladi."}
                 </p>
               )}
               <div className={cs.previewList}>
@@ -376,11 +377,14 @@ export function StaffLoginCards({
   id,
   onBack,
   compact = false,
+  audience = "staff",
 }: {
   id: string;
   onBack: () => void;
   compact?: boolean;
+  audience?: Audience;
 }) {
+  const base=endpoints[audience],student=audience==="student";
   const [data, setData] = useState<Cards | null>(null),
     [error, setError] = useState(""),
     [visible, setVisible] = useState(false),
@@ -399,7 +403,7 @@ export function StaffLoginCards({
         if (!c.signal.aborted) setError(message(e));
       });
     return () => c.abort();
-  }, [id]);
+  }, [id, base]);
   const expired = !!data && Date.parse(data.expiresAt) <= now;
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -417,7 +421,7 @@ export function StaffLoginCards({
     try {
       await staffDownload(
         base + "/packages/" + id + "/pdf",
-        "xodim-login-kartalari.pdf",
+        student?"oquvchi-login-kartalari.pdf":"xodim-login-kartalari.pdf",
       );
     } catch (e) {
       setError(message(e));
@@ -454,8 +458,8 @@ export function StaffLoginCards({
               : Math.ceil(
                   Math.max(0, Date.parse(data.expiresAt) - now) / 60000,
                 ) + " daqiqa ichida o‘chiriladi"}
-            . Xodim parolini almashtirsa yoki hisob bloklansa, eski karta qayta
-            berilmaydi.
+            . {student?"O‘quvchi birinchi marta kirgach, karta qayta berilmaydi.":
+              "Xodim parolini almashtirsa yoki hisob bloklansa, eski karta qayta berilmaydi."}
           </p>
           <div className={s.row}>
             <button
@@ -519,8 +523,8 @@ export function StaffLoginCards({
           </div>
           {!data.cards.length && (
             <p className={s.help}>
-              Amaldagi kartalar qolmagan. Zarur bo‘lsa xodim profilidan
-              vaqtinchalik parolni tiklang.
+              {student?"Amaldagi kartalar qolmagan. Kerak bo‘lsa yangi paket yarating.":
+                "Amaldagi kartalar qolmagan. Zarur bo‘lsa xodim profilidan vaqtinchalik parolni tiklang."}
             </p>
           )}
           {notice && (

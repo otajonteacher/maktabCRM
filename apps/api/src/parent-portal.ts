@@ -276,6 +276,9 @@ export class ParentPortalService {
   }
   async gradesIn(tx: Tx, r: AuthRequest, q: ParentQuery) {
     const { child } = await this.allow(tx, r, q, "grades");
+    return this.gradesFor(tx, r, child, q);
+  }
+  async gradesFor(tx: Tx, r: AuthRequest, child: {id:string; class:{academicYearId:string}|null}, q: ParentQuery) {
     if (!child.class)
       return { rows: [], marks: [], homework: [], average: null };
     const a = {
@@ -401,6 +404,9 @@ export class ParentPortalService {
   }
   async attendanceDataIn(tx: Tx, r: AuthRequest, q: ParentQuery) {
     const { child } = await this.allow(tx, r, q, "attendance");
+    return this.attendanceDataFor(tx, r, child, q);
+  }
+  async attendanceDataFor(tx: Tx, r: AuthRequest, child: {id:string}, q: ParentQuery) {
     const month = q.month ?? schoolToday().slice(0, 7);
     const from = dateOnly(month + "-01"),
       to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 1));
@@ -488,6 +494,9 @@ export class ParentPortalService {
   }
   async scheduleIn(tx: Tx, r: AuthRequest, q: ParentQuery) {
     const { child } = await this.allow(tx, r, q, "grades");
+    return this.scheduleFor(tx, r, child, q);
+  }
+  async scheduleFor(tx: Tx, r: AuthRequest, child: {id:string}, q: ParentQuery) {
     const result = await this.timetable.mineIn(tx, r, {
       studentId: child.id,
       date: q.date ?? schoolToday(),
@@ -683,10 +692,16 @@ export class ParentPortalService {
   }
   async examsDataIn(tx: Tx, r: AuthRequest, q: ParentQuery) {
     const { child } = await this.allow(tx, r, q, "exams");
+    return this.examsDataFor(tx, r, child, q);
+  }
+  async examsDataFor(tx: Tx, r: AuthRequest, child: {id:string}, q: ParentQuery & {view?:"upcoming"|"results"}) {
     const a = await this.exams.core.access(tx, r);
     a.studentIds = [child.id];
     const rows = await tx.exam.findMany({
       where: {
+        ...(q.view==="upcoming"?{endsAt:{gte:new Date()}}:q.view==="results"?{OR:[
+          {status:"PUBLISHED"},{endsAt:{lt:new Date()},attempts:{some:{schoolId:r.actor.schoolId,studentId:child.id,state:"GRADED"}}},
+        ]}:{}),
         AND: [
           this.exams.core.where(r, a),
           {
@@ -731,6 +746,7 @@ export class ParentPortalService {
               .map((x) => ({ percent: x.percent, state: x.state }))
           : [];
       }
+      if(q.view==="results"&&!results.length)continue;
       items.push({
         id: e.id,
         name: e.name,
@@ -738,6 +754,7 @@ export class ParentPortalService {
         endsAt: e.endsAt,
         status: e.status,
         kind: e.kind,
+        ...(q.view?{mode:e.mode}:{}),
         room: rooms.find((room) => room.id === e.roomId)?.name ?? null,
         results,
       });
@@ -750,6 +767,10 @@ export class ParentPortalService {
   securityData(r: AuthRequest, q: ParentQuery) {
     return this.journal.read(r, async (tx) => {
       const { child } = await this.context(tx, r, q);
+      return this.studentViews(tx,r,child!.id,q.page);
+    });
+  }
+  async studentViews(tx:Tx,r:AuthRequest,studentId:string,page:number){
       const actors = await tx.user.findMany({
         where: {
           schoolId: r.actor.schoolId,
@@ -764,13 +785,13 @@ export class ParentPortalService {
           actorId: { in: actors.map((a) => a.id) },
           action: { in: ["SECURITY_PRIVATE_VIEW", "STUDENT_DATA_VIEWED"] },
           OR: [
-            { entityId: child!.id },
-            { after: { path: ["studentIds"], array_contains: [child!.id] } },
+            { entityId: studentId },
+            { after: { path: ["studentIds"], array_contains: [studentId] } },
           ],
         },
         select: { actorRole: true, createdAt: true, action: true },
         orderBy: { createdAt: "desc" },
-        skip: (q.page - 1) * 25,
+        skip: (page - 1) * 25,
         take: 26,
       });
       const counts = await tx.auditEvent.groupBy({
@@ -780,8 +801,8 @@ export class ParentPortalService {
           action: { in: ["SECURITY_PRIVATE_VIEW", "STUDENT_DATA_VIEWED"] },
           createdAt: { gte: new Date(Date.now() - 30 * 86400000) },
           OR: [
-            { entityId: child!.id },
-            { after: { path: ["studentIds"], array_contains: [child!.id] } },
+            { entityId: studentId },
+            { after: { path: ["studentIds"], array_contains: [studentId] } },
           ],
         },
         _count: true,
@@ -792,10 +813,9 @@ export class ParentPortalService {
           count: c._count,
         })),
         views: views.slice(0, 25),
-        page: q.page,
+        page: page,
         hasNext: views.length > 25,
       };
-    });
   }
   sessions(r: AuthRequest, q: ParentQuery) {
     return this.journal.read(r, async (tx) => {

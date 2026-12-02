@@ -34,7 +34,7 @@ export function expiredCredential() {
     {
       code: "TEMP_PASSWORD_EXPIRED",
       message:
-        "Xodim hisobi yoki vaqtinchalik kirish muddati yaroqsiz. Maktab ma’muriyatiga murojaat qiling.",
+        "Hisob yoki vaqtinchalik kirish muddati yaroqsiz. Maktab ma’muriyatiga murojaat qiling.",
     },
     403,
   );
