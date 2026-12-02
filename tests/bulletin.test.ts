@@ -619,9 +619,9 @@ describe("bulletin studio: scoped one-way workflow", () => {
         session = await fixtures.session.findUnique({
           where: { tokenHash: digest(fixture.a.cookies.get("maktab_session")) },
         });
-      const allowed = (actorId = user.id, schoolId = "school") =>
+      const allowed = (actorId = user.id, schoolId = "school", sessionId = session.id) =>
         db.$transaction(async (tx: any) => {
-          await tx.$queryRaw`SELECT set_config('TimeZone',${zone},true),set_config('app.bulletin_actor',${actorId},true),set_config('app.bulletin_school',${schoolId},true),set_config('app.bulletin_session',${session.id},true)`;
+          await tx.$queryRaw`SELECT set_config('TimeZone',${zone},true),set_config('app.bulletin_actor',${actorId},true),set_config('app.bulletin_school',${schoolId},true),set_config('app.bulletin_session',${sessionId},true)`;
           const [row] =
             await tx.$queryRaw`SELECT public.bulletin_context_valid('school') AS allowed`;
           return row.allowed;
@@ -655,11 +655,20 @@ describe("bulletin studio: scoped one-way workflow", () => {
         where: { id: session.id },
         data: { securityVersion: user.securityVersion + 1 },
       });
+      expect(await allowed()).toBe(true);
+
+      // Director accounts are protected against deactivation. Test the inactive
+      // session owner with a teacher and that teacher's own valid session.
+      const teacher = fixture.users.TEACHER;
+      const teacherSession = await fixtures.session.findUniqueOrThrow({
+        where: { tokenHash: digest(fixture.teacherAgent.cookies.get("maktab_session")) },
+      });
+      expect(await allowed(teacher.id, "school", teacherSession.id)).toBe(true);
       await fixtures.user.update({
-        where: { id: user.id },
+        where: { id: teacher.id },
         data: { active: false },
       });
-      expect(await allowed()).toBe(false);
+      expect(await allowed(teacher.id, "school", teacherSession.id)).toBe(false);
     },
   );
   it("rolls back a failed catalog initialization, exposes only a safe phase code and recovers on retry", async () => {

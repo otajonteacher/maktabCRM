@@ -252,6 +252,7 @@ describe('director authentication, privacy and audit',()=>{
 });
 
 const yearBody={name:'2026–2027 sinov',startDate:'2026-09-01',endDate:'2027-05-31'};
+type AcademicYearDates = Pick<typeof yearBody, 'startDate' | 'endDate'>;
 const termBody={name:'1-chorak',order:1,startDate:'2026-09-01',endDate:'2026-10-31'};
 const subjectBody={name:'Matematika',code:'MATH'};
 const roomBody={name:'Sinov xonasi',code:'R101',capacity:30,type:'GENERAL'};
@@ -259,7 +260,7 @@ const classFields={code:'7-A',grade:7,label:'A',shift:'MORNING',capacity:25,main
 function yearUpdate(row:any,status=row.status) {return {name:row.name,startDate:row.startDate.slice(0,10),endDate:row.endDate.slice(0,10),version:row.version,status};}
 function termUpdate(row:any,status=row.status) {return {...yearUpdate(row,status),order:row.order};}
 function classUpdate(row:any) {const {id,academicYearId,...body}=row;return body;}
-async function setupYear(a:Agent) {const result=await a.send('/academic/years','POST',yearBody);expect(result.status).toBe(201);return result.data;}
+async function setupYear(a:Agent, dates?:AcademicYearDates) {const result=await a.send('/academic/years','POST',{...yearBody,...dates});expect(result.status).toBe(201);return result.data;}
 describe('academic configuration authorization, integrity and audit',()=>{
   it('denies anonymous and teacher access to every academic read and write route',async()=>{
     const id=randomUUID();const a=new Agent();await a.prepare();
@@ -611,7 +612,7 @@ const studentCreate={...studentBody,guardian:guardianContact};
 const contactRow=['Sinov','Vasiy','','OTA','+998900000000','','',''];
 // Simulate profiles created before contacts became required; no real student data.
 async function legacyStudent(number='00001'){return fixtures.student.create({data:{schoolId:'school',...studentBody,studentNo:number,birthDate:new Date(studentBody.birthDate)}});}
-async function studentClass(a:Agent,capacity=25,code='7-A'){const year=await setupYear(a);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);const result=await a.send('/academic/classes','POST',{...classFields,code,label:code.split('-')[1]||'A',capacity,academicYearId:year.id});expect(result.status).toBe(201);return {year,schoolClass:result.data};}
+async function studentClass(a:Agent,capacity=25,code='7-A',dates?:AcademicYearDates){const year=await setupYear(a,dates);expect((await a.send('/academic/years/'+year.id,'PATCH',yearUpdate(year,'ACTIVE'))).status).toBe(200);const result=await a.send('/academic/classes','POST',{...classFields,code,label:code.split('-')[1]||'A',capacity,academicYearId:year.id});expect(result.status).toBe(201);return {year,schoolClass:result.data};}
 async function createStudent(a:Agent,fields:Record<string,unknown>={}){const result=await a.send('/students','POST',{...studentCreate,...fields});expect(result.status).toBe(201);return result.data;}
 async function admitStudent(a:Agent,student:any,schoolClass:any,date='2026-09-01'){return a.send('/students/'+student.id+'/enroll','POST',{version:student.version,classId:schoolClass.id,startDate:date,reason:'Qabul tasdiqlandi sinov'});}
 // Group/roster tests exercise group APIs, not dozens of repeated admissions.
@@ -3591,7 +3592,7 @@ describe('class group workspace: atomic division, capacity history and privacy',
 });
 
 describe('class group workspace: calendar and school-wide division',()=>{
- async function base(){const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,24,'CG-A'),subject=(await a.send('/academic/subjects','POST',{code:'CG_CALENDAR',name:'Synthetic Calendar'})).data;expect((await a.send('/class-groups/subjects/'+subject.id,'PATCH',{version:subject.version,splitGroups:true})).status).toBe(200);return {a,year,schoolClass,subject}}
+ async function base(dates?:AcademicYearDates){const {a}=await enrolled(),{year,schoolClass}=await studentClass(a,24,'CG-A',dates),subject=(await a.send('/academic/subjects','POST',{code:'CG_CALENDAR',name:'Synthetic Calendar'})).data;expect((await a.send('/class-groups/subjects/'+subject.id,'PATCH',{version:subject.version,splitGroups:true})).status).toBe(200);return {a,year,schoolClass,subject}}
  const now=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent'}).format(new Date());
  it('preserves past capacity periods and original membership rows when adding groups',async()=>{
   const f=await base(),pupils=await seedEnrolledStudents(f.schoolClass,Array.from({length:22},(_,i)=>'Synthetic_'+i));
@@ -3601,8 +3602,26 @@ describe('class group workspace: calendar and school-wide division',()=>{
   const shrink=await f.a.send('/academic/classes/'+f.schoolClass.id,'PATCH',{...classFields,code:f.schoolClass.code,label:f.schoolClass.label,capacity:23,version:f.schoolClass.version,active:true});expect(shrink.status).toBeGreaterThanOrEqual(400);expect((await db.schoolClass.findUnique({where:{id:f.schoolClass.id}})).capacity).toBe(24);
  });
  it('uses configured future term dates and assigns every current pupil without requiring teachers',async()=>{
-  const f=await base();await seedEnrolledStudents(f.schoolClass,['Synthetic One','Synthetic Two','Synthetic Three']);const term=(await f.a.send('/academic/years/'+f.year.id+'/terms','POST',{name:'Future synthetic term',order:2,startDate:'2026-12-01',endDate:'2026-12-31'})).data;
-  const p=await f.a.send('/class-groups/bulk/preview','POST',{yearId:f.year.id,classIds:[f.schoolClass.id],subjectIds:[f.subject.id],count:2,method:'ALPHABETICAL',termId:term.id});expect(p.status,JSON.stringify(p.data)).toBe(201);const r=await f.a.send('/class-groups/confirm','POST',{token:p.data.token});expect(r.status,JSON.stringify(r.data)).toBe(201);const members=await db.groupMember.findMany();expect(members).toHaveLength(3);expect(members.every((m:any)=>m.startDate.toISOString().slice(0,10)==='2026-12-01'&&m.endDate.toISOString().slice(0,10)==='2027-01-01')).toBe(true);expect(await db.groupTeacherAssignment.count()).toBe(0);
+  const today=now(), startDate=scheduleAdd(today,7), endDate=scheduleAdd(today,37);
+  const yearDates={startDate:scheduleAdd(today,-7),endDate:scheduleAdd(today,60)};
+  const f=await base(yearDates);
+  const pupils=await seedEnrolledStudents(f.schoolClass,['Synthetic One','Synthetic Two','Synthetic Three'],{
+   startDate:new Date(yearDates.startDate),endDate:new Date(scheduleAdd(yearDates.endDate,1)),
+  });
+  const term=await f.a.send('/academic/years/'+f.year.id+'/terms','POST',{name:'Future synthetic term',order:2,startDate,endDate});
+  expect(term.status,JSON.stringify(term.data)).toBe(201);
+  const preview=await f.a.send('/class-groups/bulk/preview','POST',{yearId:f.year.id,classIds:[f.schoolClass.id],subjectIds:[f.subject.id],count:2,method:'ALPHABETICAL',termId:term.data.id});
+  expect(preview.status,JSON.stringify(preview.data)).toBe(201);
+  const saved=await f.a.send('/class-groups/confirm','POST',{token:preview.data.token});
+  expect(saved.status,JSON.stringify(saved.data)).toBe(201);
+  const members=await db.groupMember.findMany();
+  expect(members).toHaveLength(pupils.length);
+  for(const pupil of pupils){
+   expect(members.find((member:any)=>member.studentId===pupil.id)).toMatchObject({
+    startDate:new Date(startDate),endDate:new Date(scheduleAdd(endDate,1)),
+   });
+  }
+  expect(await db.groupTeacherAssignment.count()).toBe(0);
  });
  it('creates all selected subject/class pairs and every roster without per-pupil API calls',async()=>{
   const f=await base(),classes=[f.schoolClass];for(let i=0;i<21;i++){const c=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:f.year.id,code:'CG'+(i+1),grade:Math.floor(i/2)+1,label:'V'+i,shift:'FULL_DAY',capacity:24}});classes.push(c)}

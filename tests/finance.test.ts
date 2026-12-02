@@ -187,7 +187,9 @@ describe('finance: real API, immutable money and authorization', () => {
         await ok(f.a, '/discounts', discount);
         expect((await f.a.send('/finance/discounts', 'POST', { ...discount, key: randomUUID() })).status).toBe(409);
         expect((await f.b.send('/finance/contracts', 'POST', command({ studentId: f.students[0].id, academicYearId: f.year.id, payerId: f.guardian.id, billMonths: [f.month], serviceIds: [service.id] }))).status).toBe(400);
-        expect((await f.b.send('/finance/invoices/generate', 'POST', command({ contractIds: [contract.id], month: f.month.slice(0, 4) + '-12' }))).status).toBe(400);
+        // The contract covers only the current month, including in December.
+        const unselectedMonth = stamp(new Date(Date.UTC(f.today.getUTCFullYear(), f.today.getUTCMonth() + 1, 1))).slice(0, 7);
+        expect((await f.b.send('/finance/invoices/generate', 'POST', command({ contractIds: [contract.id], month: unselectedMonth }))).status).toBe(400);
         const drafts = await ok(f.b, '/invoices/generate', command({ contractIds: [contract.id], month: f.month }));
         await ok(f.a, '/policy', command({ dueDay: 9, version: 0 }));
         expect((await f.b.send('/finance/invoices/issue', 'POST', command({ invoices: drafts.items.map((i: any) => ({ id: i.id, version: i.version })) }))).status).toBe(409);
