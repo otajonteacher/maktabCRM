@@ -3489,6 +3489,9 @@ describe('managed pupil safeguards and private photos',()=>{
   const {a}=await enrolled(),{schoolClass}=await studentClass(a),sid='synthetic-pupil-school';await migration.query('ALTER TABLE "School" DROP CONSTRAINT "School_singleton"');
   try{await fixtures.school.create({data:{id:sid}});const year=await fixtures.academicYear.create({data:{schoolId:sid,name:'Private foreign year',status:'ACTIVE',startDate:new Date('2026-09-01'),endDate:new Date('2027-05-31')}}),c=await fixtures.schoolClass.create({data:{schoolId:sid,academicYearId:year.id,code:'PRIVATE_FOREIGN',grade:1,label:'A',capacity:24,shift:'FULL_DAY'}}),p=await fixtures.student.create({data:{schoolId:sid,firstName:'PrivateForeignPupil',lastName:'Synthetic'}});await fixtures.guardian.create({data:{schoolId:sid,firstName:'PrivateForeignGuardian',lastName:'Synthetic',phone:pupilContact.phone}});
    expect((await a.send('/students/directory?classId='+c.id)).status).toBe(400);const roster=await a.send('/students/directory?q=PrivateForeign');expect(roster.data.items).toEqual([]);expect((await a.send('/students/directory/contacts?phone='+encodeURIComponent(pupilContact.phone))).data.items).toEqual([]);expect((await a.send('/students/directory','POST',pupilBody(c.id))).status).toBe(400);expect((await a.send('/students/directory/'+p.id,'PATCH',{...pupilBody(schoolClass.id),version:0})).status).toBe(404);expect((await a.send('/students/directory/'+p.id+'/return','POST',{version:0,classId:schoolClass.id,date:'2026-10-24'})).status).toBe(404);expect((await a.send('/students/directory/'+p.id+'/photo')).status).toBe(404);expect((await a.send('/students/directory/export','POST',{scope:'CLASSES',classIds:[c.id],format:'XLSX',includeGuardians:true,includeWithdrawn:true})).status).toBe(400);
+   expect((await a.send('/student-logins/classes/'+c.id+'/roster')).status).toBe(404);
+   expect((await a.send('/student-logins?pupil='+p.id)).data.items).toEqual([]);
+   expect((await a.send('/student-logins/pupils/'+p.id+'/reset','POST',{version:0,reason:'Synthetic foreign account',requestKey:randomUUID()})).status).toBe(404);
   }finally{for(const table of ['Student','Guardian','SchoolClass','AcademicYear','StudentNumberCounter','GuardianNumberCounter','School'])await migration.query('DELETE FROM "'+table+'" WHERE "'+(table==='School'?'id':'schoolId')+'"=$1',[sid]);await migration.query(`ALTER TABLE "School" ADD CONSTRAINT "School_singleton" CHECK (id='school')`)}
  });
  it('stores only a normalized private PNG and checks photo roles, stale versions, file content and CSRF',async()=>{
@@ -4910,6 +4913,99 @@ describe("parent credential cards: bulk setup, private delivery and recovery", (
 });
 
 describe('student cabinet and one-use login cards',()=>{
+ it('previews the entire current class across pages and revalidates enrollment before continuing batches',async()=>{
+  const {a}=await enrolled(),today=scheduleToday();
+  const dates={startDate:scheduleAdd(today,-7),endDate:scheduleAdd(today,50)};
+  const {year,schoolClass}=await studentClass(a,110,'7-A',dates);
+  const enrollmentDates={startDate:new Date(dates.startDate),endDate:new Date(dates.endDate)};
+  const pupils=await seedEnrolledStudents(schoolClass,Array.from({length:101},(_,i)=>'Synthetic_'+i),enrollmentDates);
+  const otherClass=await fixtures.schoolClass.create({data:{schoolId:'school',academicYearId:year.id,code:'7-B',grade:7,label:'B',capacity:25}});
+  const [outside]=await seedEnrolledStudents(otherClass,['Synthetic outside'],enrollmentDates);
+  const catalog=await a.send('/student-logins/classes');
+  expect(catalog.status).toBe(200);
+  expect(catalog.data).toEqual(expect.arrayContaining([expect.objectContaining({id:schoolClass.id,code:'7-A'})]));
+  const path='/student-logins/classes/'+schoolClass.id+'/roster', roster=await a.send(path);
+  expect(roster.status).toBe(200);
+  expect(roster.data.ids.toSorted()).toEqual(pupils.map((p:any)=>p.id).toSorted());
+  const page=await a.send('/student-logins?classId='+schoolClass.id+'&state=NONE&page=2');
+  expect(page.data).toMatchObject({total:101,hasNext:true,items:expect.arrayContaining([expect.objectContaining({classCode:'7-A',state:'NONE'})])});
+  const options={classId:schoolClass.id,roster:roster.data.roster,createOnly:true};
+  const first={ids:roster.data.ids.slice(0,100),...options},second={ids:roster.data.ids.slice(100),...options};
+  expect((await a.send('/student-logins/preview','POST',first)).data.create).toBe(100);
+  const preview=await a.send('/student-logins/preview','POST',second);
+  expect(preview.data.create).toBe(1);
+  expect((await a.send('/student-logins/preview','POST',{ids:[outside.id],...options})).status).toBe(409);
+  const issueBody={...second,snapshot:preview.data.snapshot,requestKey:randomUUID()};
+  const issue=await a.send('/student-logins/create','POST',issueBody);
+  expect(issue.status,JSON.stringify(issue.data)).toBe(201);
+  expect((await a.send('/student-logins/create','POST',issueBody)).data).toMatchObject({id:issue.data.id,replayed:true});
+  expect((await a.send('/student-logins/preview','POST',second)).data).toMatchObject({create:0,convert:0,skipped:1});
+  const recheck=await a.send('/student-logins/preview','POST',first);
+  const moving=pupils.find((p:any)=>p.id===first.ids[0]);
+  const moved=await a.send('/students/'+moving.id+'/enroll','POST',{classId:otherClass.id,startDate:today,version:moving.version,reason:'Synthetic class transfer'});
+  expect(moved.status,JSON.stringify(moved.data)).toBe(201);
+  expect((await a.send('/student-logins/create','POST',{...first,snapshot:recheck.data.snapshot,requestKey:randomUUID()})).status).toBe(409);
+  const current=(await a.send(path)).data;
+  expect(current.ids).toHaveLength(100);
+  const remaining={ids:current.ids,classId:schoolClass.id,roster:current.roster,createOnly:true};
+  const toCreate=await a.send('/student-logins/preview','POST',remaining);
+  expect(toCreate.data).toMatchObject({create:99,skipped:1,convert:0});
+  const rest=await a.send('/student-logins/create','POST',{...remaining,snapshot:toCreate.data.snapshot,requestKey:randomUUID()});
+  expect(rest.status,JSON.stringify(rest.data)).toBe(201);
+  expect(rest.data.count).toBe(99);
+  expect(await fixtures.user.count({where:{role:'STUDENT'}})).toBe(100);
+  const unauthenticated=new Agent();
+  expect((await unauthenticated.send(path)).status).toBe(401);
+ },60000);
+ it('resets an existing pupil password directly with reason, invalidates old sessions and protects the replacement card',async()=>{
+  const {a}=await enrolled(),{schoolClass}=await studentClass(a);
+  const [pupil]=await seedEnrolledStudents(schoolClass,['Synthetic reset']);
+  const ids=[pupil.id],preview=await a.send('/student-logins/preview','POST',{ids});
+  const issued=await a.send('/student-logins/create','POST',{ids,snapshot:preview.data.snapshot,requestKey:randomUUID()});
+  expect(issued.status,JSON.stringify(issued.data)).toBe(201);
+  const initial=(await a.send('/student-logins/packages/'+issued.data.id)).data.cards[0];
+  const pupilAgent=new Agent();await pupilAgent.prepare();
+  await pupilAgent.send('/auth/login','POST',{login:initial.login,password:initial.password});
+  const oldPassword='Synthetic-personal-password';
+  expect((await pupilAgent.send('/auth/password','POST',{currentPassword:initial.password,password:oldPassword})).status).toBe(201);
+  expect((await pupilAgent.send('/auth/login','POST',{login:initial.login,password:oldPassword})).data.next).toBe('dashboard');
+  const directory=await a.send('/student-logins?pupil='+pupil.id),version=directory.data.items[0].resetVersion;
+  const path='/student-logins/pupils/'+pupil.id+'/reset', reason='Synthetic password lost';
+  const body={version,reason,requestKey:randomUUID()};
+  expect((await pupilAgent.send(path,'POST',body)).status).toBe(403);
+  expect((await a.send(path,'POST',{...body,reason:'  '})).status).toBe(400);
+  expect((await a.send(path,'POST',{...body,password:'Synthetic client password'})).status).toBe(400);
+  expect((await a.send('/student-logins/pupils/'+randomUUID()+'/reset','POST',body)).status).toBe(404);
+  const withoutCsrf=await domainFixtureFetch(fixtures,base+'/api'+path,{method:'POST',
+   headers:{cookie:[...a.cookies].map(([k,v])=>k+'='+v).join('; '),origin:process.env.APP_ORIGIN!,'content-type':'application/json'},
+   body:JSON.stringify(body)});
+  expect(withoutCsrf.status).toBe(403);
+  await migration.query(`ALTER TABLE "AuditEvent" ADD CONSTRAINT deny_test_student_reset CHECK (action<>'USER_SECURITY_CHANGED') NOT VALID`);
+  try {
+   expect((await a.send(path,'POST',body)).status).toBe(500);
+   expect((await pupilAgent.send('/student-portal/home')).status).toBe(200);
+  } finally { await migration.query('ALTER TABLE "AuditEvent" DROP CONSTRAINT deny_test_student_reset'); }
+  const reset=await a.send(path,'POST',body);
+  expect(reset.status,JSON.stringify(reset.data)).toBe(201);
+  expect(reset.data).toMatchObject({count:1});
+  expect((await a.send(path,'POST',body)).data).toMatchObject({id:reset.data.id,replayed:true});
+  expect((await a.send(path,'POST',{...body,requestKey:randomUUID()})).status).toBe(409);
+  const uri='/student-logins/packages/'+reset.data.id,card=(await a.send(uri)).data.cards[0];
+  expect(card).toMatchObject({id:initial.id,login:initial.login,version:version+1});
+  expect(card.password).not.toBe(oldPassword);
+  const events=await fixtures.auditEvent.findMany({where:{action:'USER_SECURITY_CHANGED',entityId:initial.id,reason}});
+  expect(events).toHaveLength(1);
+  expect(JSON.stringify({after:events[0].after,reason:events[0].reason})).not.toContain(card.password);
+  const raw=token();await fixtures.session.create({data:{userId:directorId,securityVersion:0,tokenHash:digest(raw),expiresAt:new Date(Date.now()+3600000)}});
+  const otherSession=new Agent();otherSession.cookies.set('maktab_session',raw);
+  expect((await otherSession.send(uri)).status).toBe(404);
+  expect((await pupilAgent.send('/student-portal/home')).status).toBe(401);
+  const fresh=new Agent();await fresh.prepare();
+  expect((await fresh.send('/auth/login','POST',{login:initial.login,password:oldPassword})).status).toBe(401);
+  expect((await fresh.send('/auth/login','POST',{login:card.login,password:card.password})).data.next).toBe('password-change');
+  expect((await a.send(uri)).data.cards).toEqual([]);
+ });
+
  it('issues a batch to the current director session and confines the pupil cabinet to the signed-in pupil',async()=>{
   const {a}=await enrolled(),{year,schoolClass}=await studentClass(a);
   const term=await fixtures.term.create({data:{schoolId:'school',academicYearId:year.id,order:1,name:'Synthetic autumn term',startDate:new Date('2026-09-01'),endDate:new Date('2026-12-31'),status:'OPEN'}});

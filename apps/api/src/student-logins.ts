@@ -14,6 +14,8 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { Transform } from "class-transformer";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from "class-validator";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import * as argon2 from "argon2";
@@ -31,6 +33,7 @@ import { UsersService } from "./users";
 import { canonical, digest, encrypt, decrypt } from "./crypto";
 import { config } from "./config";
 import { staffPrintPdf } from "./staff-print";
+import { dateOnly, schoolToday } from "./student-rules";
 import { securityWatermark } from "./security-context";
 
 type Tx = Prisma.TransactionClient;
@@ -59,6 +62,7 @@ const select = {
     select: {
       id: true,
       active: true,
+      role: true,
       mustChangePassword: true,
       securityVersion: true,
       login: true,
@@ -71,6 +75,29 @@ const name = (p: Pupil) =>
   [p.lastName, p.firstName, p.middleName].filter(Boolean).join(" ");
 const uuidList = (ids: string[]) =>
   Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`));
+
+const accountStates = ["NONE", "ACTIVE", "BLOCKED"] as const;
+class StudentLoginQuery extends StaffLoginQuery {
+  @IsOptional() @IsUUID() classId?: string;
+  @IsOptional() @IsIn(accountStates) state?: (typeof accountStates)[number];
+  @IsOptional() @IsUUID() pupil?: string;
+}
+class StudentLoginSelection extends StaffLoginSelection {
+  @IsOptional() @IsBoolean() createOnly?: boolean;
+  @IsOptional() @IsUUID() classId?: string;
+  @IsOptional() @Matches(/^[a-f0-9]{64}$/) roster?: string;
+}
+class StudentLoginCreate extends StaffLoginCreate {
+  @IsOptional() @IsBoolean() createOnly?: boolean;
+  @IsOptional() @IsUUID() classId?: string;
+  @IsOptional() @Matches(/^[a-f0-9]{64}$/) roster?: string;
+}
+class StudentPasswordReset {
+  @IsUUID() requestKey!: string;
+  @IsInt() @Min(0) version!: number;
+  @Transform(({ value }) => typeof value === "string" ? value.trim() : value)
+  @IsString() @MinLength(5) @MaxLength(300) reason!: string;
+}
 
 @Injectable()
 export class StudentLogins implements OnModuleInit, OnModuleDestroy {
@@ -160,18 +187,52 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
                 ? "ACTIVE"
                 : "NONE",
           login: p.user?.login ?? login,
+          resetVersion: p.user?.active && p.user.role === "STUDENT" ? p.user.securityVersion : null,
         },
       };
     });
   }
-  directory(r: AuthRequest, q: StaffLoginQuery) {
+  classes(r: AuthRequest) {
+    this.asDirector(r);
+    const today = dateOnly(schoolToday());
+    return this.core.run(r, tx => tx.schoolClass.findMany({
+      where: { schoolId: r.actor.schoolId, active: true, academicYear: {
+        status: "ACTIVE", startDate: { lte: today }, endDate: { gte: today },
+      } },
+      select: { id: true, code: true, academicYear: { select: { id: true, name: true } } },
+      orderBy: [{ grade: "asc" }, { label: "asc" }, { code: "asc" }],
+    }), "director");
+  }
+  private async classRoster(tx: Tx, r: AuthRequest, classId: string) {
+    const schoolId = r.actor.schoolId, today = dateOnly(schoolToday());
+    const scoped = await tx.schoolClass.findFirst({ where: { id: classId, schoolId, active: true,
+      academicYear: { status: "ACTIVE", startDate: { lte: today }, endDate: { gte: today } },
+    }, select: { id: true } });
+    if (!scoped) throw new NotFoundException();
+    const rows = await tx.classEnrollment.findMany({
+      where: { schoolId, classId, startDate: { lte: today }, endDate: { gt: today },
+        student: { status: { in: ["ACTIVE", "PROBATION"] } } },
+      select: { id: true, studentId: true }, orderBy: { id: "asc" },
+    });
+    return { ids: [...new Set(rows.map(row => row.studentId))], roster: digest(canonical(rows)) };
+  }
+  roster(r: AuthRequest, classId: string) {
+    this.asDirector(r);
+    return this.core.run(r, tx => this.classRoster(tx, r, classId), "director");
+  }
+  directory(r: AuthRequest, q: StudentLoginQuery) {
     this.asDirector(r);
     return this.core.run(
       r,
       async (tx) => {
+        const today = dateOnly(schoolToday());
+        const roster = q.classId ? await this.classRoster(tx, r, q.classId) : null;
         const where: Prisma.StudentWhereInput = {
           schoolId: r.actor.schoolId,
           status: { in: ["ACTIVE", "PROBATION"] },
+          ...(roster ? { id: { in: roster.ids } } : q.pupil ? { id: q.pupil } : {}),
+          ...(q.state === "NONE" ? { userId: null } :
+            q.state ? { user: { is: { active: q.state === "ACTIVE" } } } : {}),
           ...(q.search
             ? {
                 OR: ["firstName", "lastName", "studentNo"].map((k) => ({
@@ -183,15 +244,20 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
         const [rows, total] = await Promise.all([
           tx.student.findMany({
             where,
-            select,
+            select: { ...select, enrollments: {
+              where: { schoolId: r.actor.schoolId, startDate: { lte: today }, endDate: { gt: today } },
+              orderBy: [{ startDate: "desc" }, { id: "asc" }], take: 1,
+              select: { schoolClass: { select: { code: true } } },
+            } },
             orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
             skip: (q.page - 1) * 25,
             take: 25,
           }),
           tx.student.count({ where }),
         ]);
+        const classes = new Map(rows.map(p => [p.id, p.enrollments[0]?.schoolClass.code ?? null]));
         return {
-          items: (await this.states(tx, r, rows)).map((x) => x.item),
+          items: (await this.states(tx, r, rows)).map(({ item }) => ({ ...item, classCode: classes.get(item.id) })),
           page: q.page,
           total,
           hasNext: q.page * 25 < total,
@@ -200,7 +266,15 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
       "director",
     );
   }
-  private async selected(tx: Tx, r: AuthRequest, ids: string[]) {
+  private async selected(tx: Tx, r: AuthRequest, selection: StudentLoginSelection) {
+    const { ids, classId, roster } = selection;
+    if (Boolean(classId) !== Boolean(roster)) throw new SecurityError("Sinf tanlovini yangilang.", 400);
+    if (classId) {
+      const current = await this.classRoster(tx, r, classId);
+      const members = new Set(current.ids);
+      if (current.roster !== roster || ids.some(id => !members.has(id)))
+        throw new SecurityError("Sinf ro‘yxati o‘zgargan. Tanlovni yangilang.", 409);
+    }
     const rows = await tx.student.findMany({
       where: { schoolId: r.actor.schoolId, id: { in: ids } },
       select,
@@ -208,6 +282,11 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
     });
     if (rows.length !== ids.length) throw new NotFoundException();
     const items = await this.states(tx, r, rows);
+    if (classId || selection.createOnly) {
+      for (const { item } of items) {
+        if (item.action === "CONVERT") item.action = "SKIP";
+      }
+    }
     return {
       items,
       snapshot: digest(
@@ -225,12 +304,12 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
       ),
     };
   }
-  preview(r: AuthRequest, b: StaffLoginSelection) {
+  preview(r: AuthRequest, b: StudentLoginSelection) {
     this.asDirector(r);
     return this.core.run(
       r,
       async (tx) => {
-        const state = await this.selected(tx, r, b.ids),
+        const state = await this.selected(tx, r, b),
           items = state.items.map((x) => x.item);
         return {
           snapshot: state.snapshot,
@@ -252,7 +331,8 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
     const [row] = await tx.$queryRaw<
       Package[]
     >`SELECT id,encrypted,"expiresAt" FROM "StudentCredentialPackage"
-      WHERE "schoolId"=${r.actor.schoolId} AND "ownerId"=${r.actor.id}::uuid AND "requestKey"=${key}::uuid`;
+      WHERE "schoolId"=${r.actor.schoolId} AND "ownerId"=${r.actor.id}::uuid AND "requestKey"=${key}::uuid
+      AND "sessionId"=${r.sessionId}::uuid AND "ownerVersion"=${r.actor.securityVersion}`;
     if (!row) return null;
     const value = JSON.parse(decrypt(row.encrypted)) as Stored;
     if (value.fingerprint !== fingerprint || row.expiresAt <= new Date())
@@ -264,18 +344,18 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
       replayed: true,
     };
   }
-  create(r: AuthRequest, b: StaffLoginCreate) {
+  create(r: AuthRequest, b: StudentLoginCreate) {
     this.asDirector(r);
     return this.users.hashWork(r, async () => {
       const fingerprint = digest(
-        canonical({ ids: [...b.ids].sort(), snapshot: b.snapshot }),
+        canonical({ ids: [...b.ids].sort(), snapshot: b.snapshot, classId: b.classId, roster: b.roster, createOnly: b.createOnly }),
       );
       const prepare = await this.core.run(
         r,
         async (tx) => {
           const repeat = await this.existing(tx, r, b.requestKey, fingerprint);
           if (repeat) return { repeat, ids: [] };
-          const s = await this.selected(tx, r, b.ids);
+          const s = await this.selected(tx, r, b);
           if (s.snapshot !== b.snapshot)
             throw new SecurityError(
               "O‘quvchilar holati o‘zgargan. Qayta tekshiring.",
@@ -300,15 +380,7 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
       for (let start = 0; start < prepare.ids.length; start += 3) {
         await Promise.all(
           prepare.ids.slice(start, start + 3).map(async (id) => {
-            const password = temporaryPassword();
-            secrets.set(id, {
-              password,
-              hash: await argon2.hash(password, {
-                type: argon2.argon2id,
-                memoryCost: 65536,
-                timeCost: 3,
-              }),
-            });
+            secrets.set(id, await this.newSecret());
           }),
         );
       }
@@ -317,7 +389,7 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
         async (tx) => {
           const repeat = await this.existing(tx, r, b.requestKey, fingerprint);
           if (repeat) return repeat;
-          const s = await this.selected(tx, r, b.ids);
+          const s = await this.selected(tx, r, b);
           if (s.snapshot !== b.snapshot)
             throw new SecurityError(
               "O‘quvchilar holati o‘zgargan. Qayta tekshiring.",
@@ -358,26 +430,62 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
               version: account.version,
             });
           }
-          const id = randomUUID(),
-            expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-          const encrypted = encrypt(
-            JSON.stringify({
-              cards,
-              fingerprint,
-              skipped: b.ids.length - cards.length,
-            } satisfies Stored),
-          );
-          await tx.$executeRaw`SELECT public.student_purge_packages()`;
-          await tx.$executeRaw`INSERT INTO "StudentCredentialPackage"(id,"schoolId","ownerId","ownerVersion","sessionId","requestKey",encrypted,"expiresAt")
-          VALUES(${id}::uuid,${r.actor.schoolId},${r.actor.id}::uuid,${r.actor.securityVersion},${r.sessionId}::uuid,${b.requestKey}::uuid,${encrypted},${expiresAt})`;
-          await this.core.record(tx, r, "STUDENT_CARDS_CREATED", id, {
-            count: cards.length,
-            skipped: b.ids.length - cards.length,
-          });
-          return { id, count: cards.length, expiresAt };
+          return this.storePackage(tx, r, b.requestKey, { cards, fingerprint, skipped: b.ids.length - cards.length });
         },
         "director",
       );
+    });
+  }
+  private async newSecret() {
+    const password = temporaryPassword();
+    return { password, hash: await argon2.hash(password, {
+      type: argon2.argon2id, memoryCost: 65536, timeCost: 3,
+    }) };
+  }
+  private async storePackage(tx: Tx, r: AuthRequest, key: string, value: Stored) {
+    const id = randomUUID(), expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const encrypted = encrypt(JSON.stringify(value));
+    await tx.$executeRaw`SELECT public.student_purge_packages()`;
+    await tx.$executeRaw`INSERT INTO "StudentCredentialPackage"(id,"schoolId","ownerId","ownerVersion","sessionId","requestKey",encrypted,"expiresAt")
+      VALUES(${id}::uuid,${r.actor.schoolId},${r.actor.id}::uuid,${r.actor.securityVersion},${r.sessionId}::uuid,${key}::uuid,${encrypted},${expiresAt})`;
+    await this.core.record(tx, r, "STUDENT_CARDS_CREATED", id, {
+      count: value.cards.length, skipped: value.skipped,
+    });
+    return { id, count: value.cards.length, expiresAt };
+  }
+  reset(r: AuthRequest, id: string, b: StudentPasswordReset) {
+    this.asDirector(r);
+    return this.users.hashWork(r, async () => {
+      const fingerprint = digest(canonical({ reset: id, version: b.version, reason: b.reason }));
+      const prepare = async (tx: Tx) => {
+        const repeat = await this.existing(tx, r, b.requestKey, fingerprint);
+        if (repeat) return { repeat, pupil: null };
+        const pupil = await tx.student.findFirst({
+          where: { id, schoolId: r.actor.schoolId, status: { in: ["ACTIVE", "PROBATION"] } }, select,
+        });
+        if (!pupil?.user || pupil.user.role !== "STUDENT") throw new NotFoundException();
+        if (!pupil.user.active || pupil.user.securityVersion !== b.version)
+          throw new SecurityError("Hisob holati o‘zgargan. Ro‘yxatni yangilang.", 409);
+        return { repeat: null, pupil };
+      };
+      const prepared = await this.core.run(r, prepare, "director");
+      if (prepared.repeat) return prepared.repeat;
+      const secret = await this.newSecret();
+      return this.core.run(r, async tx => {
+        const { repeat, pupil } = await prepare(tx);
+        if (repeat) return repeat;
+        const [account] = await tx.$queryRaw<{ userId: string; version: number; login: string }[]>`
+          SELECT * FROM public.student_reset_credential(${r.actor.id}::uuid,${r.sessionId}::uuid,
+            ${id}::uuid,${pupil!.userId!}::uuid,${b.version},${secret.hash})`;
+        if (!account) throw new SecurityError("Hisob holati o‘zgargan. Ro‘yxatni yangilang.", 409);
+        await this.core.journal.record(tx, r, "USER_SECURITY_CHANGED", account.userId,
+          { profileId: id, role: "STUDENT", method: "STUDENT_PASSWORD_RESET", version: account.version },
+          undefined, b.reason);
+        return this.storePackage(tx, r, b.requestKey, { fingerprint, skipped: 0, cards: [{
+          id: account.userId, profileId: id, name: name(pupil!), employeeNo: pupil!.studentNo,
+          position: "O‘quvchi", login: account.login, password: secret.password, version: account.version,
+        }] });
+      }, "director");
     });
   }
   private async packageIn(tx: Tx, r: AuthRequest, id: string) {
@@ -466,16 +574,26 @@ export class StudentLogins implements OnModuleInit, OnModuleDestroy {
 @Director()
 export class StudentLoginsController {
   constructor(private readonly service: StudentLogins) {}
-  @Get() list(@Req() r: AuthRequest, @Query() q: StaffLoginQuery) {
+  @Get() list(@Req() r: AuthRequest, @Query() q: StudentLoginQuery) {
     return this.service.directory(r, q);
+  }
+  @Get("classes") classes(@Req() r: AuthRequest) {
+    return this.service.classes(r);
+  }
+  @Get("classes/:id/roster") roster(@Req() r: AuthRequest, @Param("id", new ParseUUIDPipe()) id: string) {
+    return this.service.roster(r, id);
+  }
+  @Post("pupils/:id/reset") reset(@Req() r: AuthRequest, @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() b: StudentPasswordReset) {
+    return this.service.reset(r, id, b);
   }
   @Post("preview") preview(
     @Req() r: AuthRequest,
-    @Body() b: StaffLoginSelection,
+    @Body() b: StudentLoginSelection,
   ) {
     return this.service.preview(r, b);
   }
-  @Post("create") create(@Req() r: AuthRequest, @Body() b: StaffLoginCreate) {
+  @Post("create") create(@Req() r: AuthRequest, @Body() b: StudentLoginCreate) {
     return this.service.create(r, b);
   }
   @Get("packages/:id") package(

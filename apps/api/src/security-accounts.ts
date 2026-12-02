@@ -600,6 +600,8 @@ export class SecurityAccounts {
         select: { id: true, userId: true },
       });
     if (!source) throw new NotFoundException();
+    if (b.type === "STUDENT" && source.userId)
+      throw new SecurityError("O‘quvchining parolini Kirish hisoblari tabida tiklang.", 410);
     if (
       b.type === "GUARDIAN" &&
       !(await tx.studentGuardian.count({
