@@ -430,7 +430,7 @@ export function StaffLoginCards({
     }
   }
   return (
-    <div className={s.root + " " + s.stack}>
+    <div className={`${s.root} ${s.stack}${student && compact ? " " + cs.studentOutput : ""}`}>
       {!compact && (
         <header className={s.heading}>
           <div>
