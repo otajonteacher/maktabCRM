@@ -1,6 +1,9 @@
-.shell nav summary { cursor: pointer; list-style: none; }
-.shell nav summary::-webkit-details-marker { display: none; }
+.shell .menu { scrollbar-width: none; }
+.menu::-webkit-scrollbar { display: none; }
+.menu summary { cursor: pointer; list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
 .subnav { margin-inline-start: 14px; padding-inline-start: 5px; border-inline-start: 1px solid var(--sidebar-line); }
+.menu .subnav a { min-height: 30px; padding-block: 5px; }
 .shell .logo { width: 39px; height: 39px; border-radius: 11px; object-fit: contain; background: white; flex: none; }
 .content { min-width: 0; color: #16233e; font-size: 12px; }
 .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }

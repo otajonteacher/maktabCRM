@@ -69,24 +69,24 @@ export function AccountantWorkspace({ name, page, view, grant }: { name: string;
           : <span className="brand-icon"><GraduationCap size={23}/></span>}
         <div><strong>{school.shortName || school.name}</strong><small>Buxgalter kabineti</small></div>
       </div>
-      <nav aria-label="Buxgalter menyusi">
+      <nav className={s.menu} aria-label="Buxgalter menyusi">
         <span className="nav-label">Asosiy boshqaruv</span>
         {primary('/dashboard', 'Bosh sahifa', <House size={16}/>, page === 'home')}
         <span className="nav-label">Moliya va hisobotlar</span>
-        <details open={page === 'finance' && !settings || undefined}>
+        <details open>
           <summary className="nav-item"><Wallet size={16}/>Moliya<ChevronDown className={s.chevron} size={13}/></summary>
           <div className={s.subnav}>{sections.filter(([key, sectionTab]) => financeAllowed(grant, financeAreaFor(key, sectionTab))).map(([key, sectionTab, label]) =>
             <Link className={`nav-item${page === 'finance' && !settings && selected?.[2] === label ? " active" : ""}`} key={label} href={finance + (key === 'overview' ? '' : '/' + key) + (sectionTab ? '?tab=' + sectionTab : '')}
               aria-current={page === 'finance' && !settings && selected?.[2] === label ? 'page' : undefined} onClick={() => setOpen(false)}>{label}</Link>)}</div>
         </details>
-        <details open={page === 'reports' || undefined}>
+        <details open>
           <summary className="nav-item"><BarChart3 size={16}/>Hisobotlar<ChevronDown className={s.chevron} size={13}/></summary>
           <div className={s.subnav}>{primary('/dashboard/reports', 'Moliya hisoboti', null, page === 'reports')}</div>
         </details>
         <span className="nav-label">O‘quv jarayoni</span>
         {primary('/dashboard/students', 'O‘quvchilar', <GraduationCap size={16}/>, page === 'students')}
         <span className="nav-label">Tizim va aloqa</span>
-        <details open={page === 'messages' || undefined}>
+        <details open>
           <summary className="nav-item"><Bell size={16}/>Axborotnoma<ChevronDown className={s.chevron} size={13}/></summary>
           <div className={s.subnav}>{primary('/dashboard/messages', 'Xabarlar', null, page === 'messages')}</div>
         </details>
