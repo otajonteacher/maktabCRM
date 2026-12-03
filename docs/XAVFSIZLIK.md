@@ -183,3 +183,11 @@ Buxgalter moliyaviy sahifalarni tizimga kirishda TOTP orqali ochilgan sessiyada 
 Xato to‘lov yozuvi sabab bilan teskari operatsiya orqali bekor qilinadi. Asl yozuv, qarz taqsimoti va audit tarixi saqlanadi. Pulni qaytarish alohida tasdiqlanadigan amal. Kassir faqat biriktirilgan kassasi va o‘zi qabul qilgan to‘lov bo‘yicha murojaat yuboradi. Kassa farqi tasdiqlanishi kassa qoldig‘iga avtomatik yozuv kiritmaydi.
 
 Buxgalter chiqimni hujjat bilan yuboradi. 5 000 000 so‘mdan yuqori chiqim direktor tasdig‘idan keyin amalda to‘langan sifatida qayd qilinadi. Excel’dan hujjatsiz yuklangan chiqim qoralama holatida saqlanadi. To‘lov rejasi amaldagi muddati o‘tgan qarzga bog‘lanadi. U pul o‘tkazmasi yoki yangi hisob yaratmaydi. Buxgalter eslatmasi faqat moliyaviy ruxsati tasdiqlangan qabul qiluvchiga yuboriladi. Kabinet va SMS xabarida qarz summasi keltirilmaydi.
+
+### Kassir kabineti
+
+Kassir faqat faol biriktirilgan naqd kassada ishlaydi. O‘quvchi ro‘yxatida qidiruvga zarur maydonlar va qarz holati chiqadi. Qarz summasi va ochiq hisoblar bitta tanlangan o‘quvchi uchun olinadi. Maktab va kassa qamrovi serverda tekshiriladi; bank va karta to‘lovi kassir vakolatiga kirmaydi.
+
+Naqd o‘quvchi to‘lovi amaldagi smena, pul daftari, order va audit bilan bitta tranzaksiyada qayd etiladi. Smena yopilganda server sanalgan kupyura, hisoblangan qoldiq va farqni saqlaydi. Farq buxgalter navbatiga tushadi. Buxgalter tasdiqlagan topshirish kirim-chiqimi ikkala kassaga teng yoziladi. Mayda xarajat biriktirilgan kichik kassada, 500 000 so‘mgacha va himoyalangan chek bilan qayd etiladi.
+
+Naqd ish haqi topshirig‘i direktor tasdiqlagan vedomostdan, qaytarish esa buxgalter so‘ragan va direktor tasdiqlagan naqd to‘lovdan olinadi. Xarid avansini buxgalter tayinlaydi, 20 mln so‘mdan yuqori avansni direktor tasdiqlaydi. Pulni olgan xodim yoki moliyaviy vakolati bor ota-ona o‘z kabinetida tasdiqlaydi. Kassir faqat unga tayinlangan yozuvni yakunlaydi. Avans hisoboti chek bilan yopiladi, foydalanilmagan qoldiq kirimga yoziladi. Ish haqi vedomostining qolgan qismi hisoblanganda kassir orqali berilgan summa hisobdan ayriladi. SMS va Telegram kanallarini ulash alohida integratsiya hisoblanadi.

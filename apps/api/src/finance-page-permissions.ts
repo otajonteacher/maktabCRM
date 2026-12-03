@@ -100,6 +100,11 @@ export function financeRequirements(r: AuthRequest): Requirement[] | undefined {
   }
   if (parts[2] === "desk") {
     const resource = parts[3], id = parts[4], operation = parts[5];
+    if (resource === "cashier") {
+      if (id === "payouts" || id === "payout-options") return readAccess;
+      if (id === "incoming" || parts[6] === "resolve") return requireArea("approvals");
+      return requireArea("payments", read ? "read" : "create");
+    }
     const walletFilter: Requirement[] = r.query?.walletId ? [["wallets", "read"]] : [];
     if (read && ["list", "export"].includes(resource)) {
       const area = listArea(id);

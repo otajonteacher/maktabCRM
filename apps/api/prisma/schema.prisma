@@ -2380,6 +2380,8 @@ model KpiPayrollAdvice {
 
 // Cash accounts and controlled operating expenses. School-scoped FKs live in SQL.
 model FinanceWallet {
+ cashLimit Decimal? @db.Decimal(14,2)
+ pettyCash Boolean @default(false)
  code String @default(dbgenerated("('H-'::text || nextval('finance_wallet_codes'::regclass))"))
  @@unique([schoolId,code])
  id String @id @default(uuid()) @db.Uuid
@@ -2462,6 +2464,7 @@ model FinanceSalary {
  @@unique([schoolId,staffId,month])
 }
 model FinancePayroll {
+ cashDistributed Decimal @default(0) @db.Decimal(14,2)
  id String @id @default(uuid()) @db.Uuid
  schoolId String
  month DateTime @db.Date
@@ -2897,4 +2900,75 @@ model StudentCredentialPackage {
   owner User @relation(fields: [ownerId, schoolId], references: [id, schoolId], onDelete: NoAction, onUpdate: NoAction)
   @@unique([schoolId, ownerId, requestKey])
   @@index([expiresAt], map: "StudentCredentialPackage_expiry")
+}
+
+model CashierShift {
+  id          String    @id @default(uuid()) @db.Uuid
+  schoolId    String
+  walletId    String    @db.Uuid
+  cashierId   String    @db.Uuid
+  businessDay DateTime  @db.Date
+  openedAt    DateTime  @default(now()) @db.Timestamptz(3)
+  opening     Decimal   @db.Decimal(14, 2)
+  closedAt    DateTime? @db.Timestamptz(3)
+  income      Decimal?  @db.Decimal(14, 2)
+  outflow     Decimal?  @db.Decimal(14, 2)
+  expected    Decimal?  @db.Decimal(14, 2)
+  counted     Decimal?  @db.Decimal(14, 2)
+  denominations Json?
+  reason      String?
+  @@unique([id, schoolId])
+  @@index([schoolId, walletId, openedAt])
+}
+
+model CashierOrder {
+  id           String    @id @default(uuid()) @db.Uuid
+  number       BigInt    @default(autoincrement())
+  schoolId     String
+  walletId     String    @db.Uuid
+  cashierId    String    @db.Uuid
+  shiftId      String    @db.Uuid
+  kind         String
+  status       String
+  amount       Decimal   @db.Decimal(14, 2)
+  tendered     Decimal?  @db.Decimal(14, 2)
+  reason       String
+  party        String
+  sourceId     String?   @db.Uuid
+  attachmentId String?   @db.Uuid
+  denominations Json?
+  decisionById String?   @db.Uuid
+  decision     String?
+  finishedAt   DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, walletId, createdAt])
+  @@unique([schoolId, kind, sourceId])
+}
+
+model CashierPayout {
+  id             String    @id @default(uuid()) @db.Uuid
+  number         BigInt    @unique @default(autoincrement())
+  schoolId       String
+  kind           String
+  status         String
+  walletId       String    @db.Uuid
+  cashierId      String    @db.Uuid
+  recipientId    String    @db.Uuid
+  recipientName  String
+  managerId      String    @db.Uuid
+  payrollId      String?   @db.Uuid
+  approvalId     String?   @unique @db.Uuid
+  amount         Decimal   @db.Decimal(14, 2)
+  reason         String
+  directorId     String?   @db.Uuid
+  confirmedAt    DateTime? @db.Timestamptz(3)
+  paidAt         DateTime? @db.Timestamptz(3)
+  dueAt          DateTime? @db.Date
+  settledAt      DateTime? @db.Timestamptz(3)
+  attachmentId   String?   @db.Uuid
+  spent          Decimal?  @db.Decimal(14, 2)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  @@index([schoolId, cashierId, walletId, status])
+  @@index([schoolId, recipientId, status])
+  @@unique([payrollId, recipientId])
 }

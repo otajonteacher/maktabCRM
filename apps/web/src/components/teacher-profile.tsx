@@ -171,9 +171,10 @@ export function TeacherProfilePage({
               Boshqa qurilmalardan chiqish
             </button>
           ) : (
-            <Link className={p.button} href="/account/password">
-              Parolni o‘zgartirish
-            </Link>
+            <>
+              <Link className={p.button} href="/account/password">Parolni o‘zgartirish</Link>
+              <Link className={p.button} href="/account/cash-confirm">Naqd pul tasdiqlari</Link>
+            </>
           )
         }
       />

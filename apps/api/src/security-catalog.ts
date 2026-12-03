@@ -391,6 +391,10 @@ export function requestAction(
   exporting = false,
 ): SecurityAction {
   if (exporting) return "export";
+  if (method === 'POST' && /^\/finance\/desk\/cashier\/(?:shifts\/(?:open|close)|orders|attachments)$/.test(path))
+    return "create";
+  if (method === 'POST' && /^\/finance\/desk\/cashier\/payouts\/(?:assign|[a-f0-9-]+\/(?:pay|settle))$/.test(path))
+    return "create";
   if(method==='DELETE')return "archive";
   if(method!=="GET"&&/^\/(?:exams|exam-studio)\//.test(path)&&body?.status==="ARCHIVED")return "archive";
   if(method==='POST'&&(/^\/bulletin\/posts\/[a-f0-9-]+\/(?:submit|retry|remind)$/.test(path)||/^\/community\/communications\/[a-f0-9-]+\/publish$/.test(path)))return "create";

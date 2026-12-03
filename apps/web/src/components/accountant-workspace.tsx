@@ -10,7 +10,8 @@ import { civil, deskTitle, type DeskMeta } from '@/lib/finance-desk';
 import type { FinanceView } from '@/lib/finance';
 import type { EmployeeCapability } from '@/lib/employee-capabilities';
 import { financeAllowed, financeAreaFor } from '@/lib/finance-permissions';
-import { AccountantExportHistory, AccountantIncoming } from "./finance-case-dialogs";
+import { AccountantExportHistory, AccountantIncoming, CashierTransferInbox } from "./finance-case-dialogs";
+import { CashPayoutManagement } from "./cashier-payouts";
 import { FinanceStudio } from './finance-studio';
 import { Cash, Metrics } from './finance-studio-ui';
 import s from './accountant-workspace.module.css';
@@ -113,7 +114,7 @@ export function AccountantWorkspace({ name, page, view, grant }: { name: string;
               <Link href={finance + '/approvals'} aria-current={params.get('desk') !== 'incoming' ? 'page' : undefined}>Men yuborgan</Link>
               <Link href={finance + '/approvals?desk=incoming'} aria-current={params.get('desk') === 'incoming' ? 'page' : undefined}>Menga kelgan</Link>
             </nav>
-            {params.get('desk') === 'incoming' ? <AccountantIncoming/> : <><FinanceStudio view="approvals" grant={grant} accountant/><AccountantExportHistory/></>}
+            {params.get('desk') === 'incoming' ? <><AccountantIncoming/><CashierTransferInbox/></> : <><FinanceStudio view="approvals" grant={grant} accountant/><CashPayoutManagement/><AccountantExportHistory/></>}
           </> : <FinanceStudio key={pathname + ':' + tab} view={page === 'reports' ? 'overview' : view} grant={grant} accountant
               workspaceTitle={page === 'reports' ? 'Moliya hisoboti' : selected?.[2]}/>}
       </main>

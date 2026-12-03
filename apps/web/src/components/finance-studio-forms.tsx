@@ -50,6 +50,8 @@ export function FinanceDeskForm({
           ? "BANK"
           : "CASH",
       opening: "0",
+      cashLimit: "",
+      pettyCash: "NO",
       date: meta.today,
       reason: row?.reason || "",
       walletId: row?.walletId || meta.wallets[0]?.id || "",
@@ -276,6 +278,8 @@ export function FinanceDeskForm({
           kind: v.kind,
           opening: moneyInput(v.opening),
           date: v.date,
+          ...(v.kind==="CASH" && v.cashLimit ? {cashLimit:moneyInput(v.cashLimit)} : {}),
+          ...(v.kind==="CASH" && v.pettyCash==="YES" ? {pettyCash:true} : {}),
         });
       }
       if (action.kind === "budget") {
@@ -451,6 +455,11 @@ export function FinanceDeskForm({
               </label>
               {input("opening", "Boshlang‘ich qoldiq", "number")}
               {input("date", "Hisob ochilgan sana", "date")}
+              {v.kind==="CASH" && <>
+                <label>Naqd kassa limiti (ixtiyoriy)
+                  <input type="number" min="0.01" step="0.01" value={v.cashLimit} onChange={e=>update("cashLimit",e.target.value)}/></label>
+                <label><input type="checkbox" checked={v.pettyCash==="YES"} onChange={e=>update("pettyCash",e.target.checked?"YES":"NO")}/> Kichik kassa</label>
+              </>}
             </div>
             <Notice>
               Boshlang‘ich qoldiq yangi tushum sifatida sanalmaydi. Valyuta:
