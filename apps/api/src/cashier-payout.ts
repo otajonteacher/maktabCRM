@@ -4,7 +4,7 @@ import { AuthRequest } from './security';
 import { FinanceDesk } from './finance-desk';
 import { CashierDesk } from './cashier-desk';
 import { financeAreaAllowed, type FinanceArea } from './finance-page-permissions';
-import { money, textMoney } from './finance-rules';
+import { money, textMoney, rejectCardNumber } from './finance-rules';
 import { dateOnly, schoolToday } from './student-rules';
 import { SettingsError } from './settings-rules';
 import { receiptPdf } from './finance-pdf';
@@ -52,7 +52,7 @@ export class CashierPayouts {
       if (r.actor.role!=='ACCOUNTANT'||!financeAreaAllowed(r,area[b.kind],'create')) throw new ForbiddenException();
       const schoolId=r.actor.schoolId, today=dateOnly(schoolToday());
       if (b.cashierId===b.recipientId||b.cashierId===r.actor.id) throw new SettingsError('Kassir va oluvchi alohida hisoblar bo‘lishi kerak.');
-      if (/(?:^|\D)(?:[0-9][ -]?){12,18}[0-9](?=$|\D)/.test(b.reason)) throw new SettingsError('Karta raqamini kiritmang.');
+      rejectCardNumber(b.reason);
       const [wallet,recipient,cashier,grant]=await Promise.all([
         tx.financeWallet.findFirst({where:{schoolId,id:b.walletId,kind:'CASH',active:true,openingDate:{lte:today}}}),
         tx.user.findFirst({where:{schoolId,id:b.recipientId,active:true},select:{id:true,name:true,role:true}}),
@@ -116,6 +116,7 @@ export class CashierPayouts {
 
   decide(r:AuthRequest,id:string,b:D.PayoutDecision) {
     if(!['DIRECTOR','ACCOUNTANT'].includes(r.actor.role)) throw new ForbiddenException();
+    rejectCardNumber(b.reason);
     return this.desk.command(r,'CASHIER_PAYOUT_DECISION:'+id,b,async(tx)=>{
       const row=await tx.cashierPayout.findFirst({where:{id,schoolId:r.actor.schoolId}});
       if(!row) throw new NotFoundException();
@@ -154,6 +155,7 @@ export class CashierPayouts {
   }
 
   pay(r:AuthRequest,id:string,b:FinanceCommand) {
+    rejectCardNumber(b.reason);
     return this.desk.command(r,'CASHIER_PAYOUT_PAY',Object.assign({},b,{id}),async(tx,a)=>{
       const row=await this.assigned(tx,r,a.mode,a.walletIds,id);
       if(row.status!=='CONFIRMED'||!row.confirmedAt) throw new SettingsError('Oluvchining tasdig‘i kerak.',409);
@@ -179,6 +181,7 @@ export class CashierPayouts {
   }
 
   settle(r:AuthRequest,id:string,b:D.AdvanceSettlement) {
+    rejectCardNumber(b.reason);
     return this.desk.command(r,'CASHIER_PAYOUT_SETTLE',Object.assign({},b,{id}),async(tx,a)=>{
       const row=await this.assigned(tx,r,a.mode,a.walletIds,id);
       if(row.kind!=='ADVANCE'||row.status!=='PAID') throw new SettingsError('Faol avans hisobotini tanlang.',409);

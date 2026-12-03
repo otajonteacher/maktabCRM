@@ -20,7 +20,7 @@ import { Authenticated, AuthRequest } from './security';
 import { audit } from './audit';
 import {revokeUserSessions} from './user-revocation';
 import { schoolToday, dateOnly } from './student-rules';
-import { FinanceError, money, sum, zero, textMoney, monthDate, monthOf, dateStamp, afterMonth, dueDate, discounted, fingerprint } from './finance-rules';
+import { FinanceError, money, sum, zero, textMoney, monthDate, monthOf, dateStamp, afterMonth, dueDate, discounted, fingerprint, rejectCardNumber } from './finance-rules';
 import * as D from './finance-dto';
 import { workbookParts, worksheet, XLSX_MIME } from './xlsx-workbook';
 import { zipParts } from './teacher-xlsx';
@@ -460,9 +460,7 @@ export class FinanceService {
     }
     private protectPaymentText(b: Pick<D.FinancePaymentBody, 'payerName' | 'reference' | 'note' | 'reason'>) {
         // Card data never enters the ledger, drafts, request audit, or receipt.
-        const possibleCardNumber = /(?:^|[^0-9])(?:[0-9][ -]?){12,18}[0-9](?=$|[^0-9])/;
-        if ([b.payerName, b.reference, b.note, b.reason].some(value => possibleCardNumber.test(value)))
-            throw new FinanceError('FINANCE_CARD_NUMBER', 400);
+        rejectCardNumber(b.payerName,b.reference,b.note,b.reason);
     }
     async confirmedPayment(tx: Tx, r: AuthRequest, b: D.FinancePaymentBody) {
         this.protectPaymentText(b);

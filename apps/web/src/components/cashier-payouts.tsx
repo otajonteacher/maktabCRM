@@ -129,6 +129,7 @@ export function CashPayoutManagement({director=false}:{director?:boolean}) {
   const [revision,refresh]=useState(0);
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState<Payout>();
+  const retry=useRef({fingerprint:'',key:''});
   const [alerts,setAlerts]=useState<{
     handover:{id:string;number:string;amount:string;status:string}[];
     differences:{id:string;difference:string;status:string}[];
@@ -150,9 +151,13 @@ export function CashPayoutManagement({director=false}:{director?:boolean}) {
     setBusy(true);setError('');
     try {
       const result=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;
-      if(selected) await api(endpoint+'/payouts/'+selected.id+'/resolve',deskPost({key:crypto.randomUUID(),reason,result}));
-      else await api(endpoint+'/payouts/assign',deskPost({key:crypto.randomUUID(),kind,walletId:wallet,cashierId:cashier,
-        recipientId:recipient,reason,...(kind==='ADVANCE'?{amount}:{sourceId:source})}));
+      const path=selected?endpoint+'/payouts/'+selected.id+'/resolve':endpoint+'/payouts/assign';
+      const body=selected?{reason,result}:{kind,walletId:wallet,cashierId:cashier,
+        recipientId:recipient,reason,...(kind==='ADVANCE'?{amount}:{sourceId:source})};
+      const fingerprint=path+JSON.stringify(body);
+      if(retry.current.fingerprint!==fingerprint) retry.current={fingerprint,key:crypto.randomUUID()};
+      await api(path,deskPost({...body,key:retry.current.key}));
+      retry.current={fingerprint:'',key:''};
       setSelected(undefined);setReason('');refresh(n=>n+1);
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }

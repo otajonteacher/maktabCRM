@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { AuthRequest } from './security';
 import { FinanceDesk } from './finance-desk';
 import { financeAreaAllowed } from './finance-page-permissions';
-import { money, textMoney, zero } from './finance-rules';
+import { money, textMoney, zero, rejectCardNumber } from './finance-rules';
 import { dateOnly, schoolToday } from './student-rules';
 import { SettingsError } from './settings-rules';
 import { receiptPdf } from './finance-pdf';
@@ -13,10 +13,6 @@ import * as D from './cashier-dto';
 type Tx = Prisma.TransactionClient;
 const civil = (date: Date) => date.toISOString().slice(0, 10);
 const counted = (counts: D.CashCount[]) => money(String(counts.reduce((sum, row) => sum + row.note * row.count, 0)));
-const safeText = (...fields: Array<string | undefined>) => {
-  if (fields.some(field => field && /(?:^|\D)(?:[0-9][ -]?){12,18}[0-9](?=$|\D)/.test(field)))
-    throw new SettingsError('Karta raqamini kiritmang.');
-};
 const orderView = (order: CashierOrder) => ({
   id: order.id, number: order.number.toString(), kind: order.kind, status: order.status,
   amount: textMoney(order.amount), reason: order.reason, party: order.party,
@@ -52,7 +48,7 @@ export class CashierDesk {
 
   configure(r:AuthRequest,b:D.CashWalletPolicy) {
     if(r.actor.role!=='DIRECTOR') throw new ForbiddenException();
-    safeText(b.reason);
+    rejectCardNumber(b.reason);
     return this.desk.command(r,'CASH_WALLET_CONFIGURED',b,async(tx)=>{
       const old=await tx.financeWallet.findFirst({where:{id:b.walletId,schoolId:r.actor.schoolId,active:true,kind:'CASH'}});
       if(!old)throw new NotFoundException();
@@ -135,7 +131,7 @@ export class CashierDesk {
   }
 
   open(r: AuthRequest, b: D.CashShift) {
-    safeText(b.reason);
+    rejectCardNumber(b.reason);
     return this.desk.command(r, 'CASHIER_SHIFT_OPEN', b, async (tx, a) => {
       const wallet = (await this.wallets(tx, r, a.mode, a.walletIds)).find(w => w.id === b.walletId);
       if (!wallet) throw new NotFoundException();
@@ -152,7 +148,7 @@ export class CashierDesk {
   }
 
   close(r: AuthRequest, b: D.CashShift) {
-    safeText(b.reason);
+    rejectCardNumber(b.reason);
     return this.desk.command(r, 'CASHIER_SHIFT_CLOSE', b, async (tx, a) => {
       const wallets = await this.wallets(tx, r, a.mode, a.walletIds);
       const wallet=wallets.find(w=>w.id===b.walletId);
@@ -177,7 +173,7 @@ export class CashierDesk {
   }
 
   order(r: AuthRequest, b: D.CashOrder) {
-    safeText(b.reason,b.party);
+    rejectCardNumber(b.reason,b.party);
     return this.desk.command(r,'CASHIER_ORDER_CREATE',b,async(tx,a)=>{
       const wallets = await this.wallets(tx, r, a.mode, a.walletIds);
       const wallet=wallets.find(w=>w.id===b.walletId);
@@ -249,7 +245,7 @@ export class CashierDesk {
   resolve(r: AuthRequest,id:string,b:D.CashDecision) {
     if (r.actor.role!=='ACCOUNTANT' || !financeAreaAllowed(r,'approvals') || !financeAreaAllowed(r,'wallets','update'))
       throw new ForbiddenException();
-    safeText(b.reason);
+    rejectCardNumber(b.reason);
     return this.desk.command(r,'CASHIER_ORDER_RESOLVE:'+id,b,async(tx,a)=>{
       const schoolId=r.actor.schoolId, row=await tx.cashierOrder.findFirst({where:{id,schoolId,status:'PENDING'}});
       if (!row) throw new NotFoundException();

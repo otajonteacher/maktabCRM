@@ -20,6 +20,11 @@ const messages: Record<string, string> = {
 export class FinanceError extends HttpException {
     constructor(code: string, status = 409) { super({ code, message: messages[code] || messages.FINANCE_INPUT }, status); }
 }
+export function rejectCardNumber(...values: Array<string | undefined>) {
+    const possibleCardNumber = /(?:^|[^0-9])(?:[0-9][ -]?){12,18}[0-9](?=$|[^0-9])/;
+    if (values.some(value => value && possibleCardNumber.test(value)))
+        throw new FinanceError('FINANCE_CARD_NUMBER', 400);
+}
 export function money(input: unknown, allowZero = false): Prisma.Decimal {
     if (typeof input !== 'string' || !moneyPattern.test(input))
         throw new FinanceError('FINANCE_AMOUNT', 400);
