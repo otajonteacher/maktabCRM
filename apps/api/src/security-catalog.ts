@@ -411,7 +411,7 @@ export function requestAction(
   )
     return "read";
   if (/\/(?:reopen|decide|approve|decision)$/.test(path)) return ["SUBMIT","PAY","WITHDRAW"].includes(String(body?.action)) ? "update" : "approve";
-  if(method==='POST' && /^\/(?:finance\/(?:desk\/)?(?:expenses|payroll|wallets|budgets|services|contracts|requests)|exam-studio\/(?:exams|questions)|exams|students|staff)(?:\/directory)?$/.test(path)) return body?.id ? "update" : "create";
+  if(method==='POST' && /^\/(?:finance\/(?:desk\/)?(?:expenses|payroll|wallets|budgets|services|contracts|requests|cashier-reviews)|exam-studio\/(?:exams|questions)|exams|students|staff)(?:\/directory)?$/.test(path)) return body?.id ? "update" : "create";
   if (/\/confirm$/.test(path)) return "create";
   if (/approve|decision/.test(path))
     return ["SUBMIT", "PAY", "WITHDRAW"].includes(String(body?.action))

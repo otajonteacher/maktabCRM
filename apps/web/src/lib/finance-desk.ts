@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, ApiError } from "./api";
 export type DeskMeta = {
   grants?: {
     id: string;
@@ -21,6 +21,7 @@ export type DeskMeta = {
   };
   today: string;
   currency: string;
+  paymentMethods?: string[];
   years: { id: string; name: string; status: string }[];
   wallets: {
     id: string;
@@ -96,14 +97,15 @@ export const deskPost = (body: unknown) => ({
   method: "POST",
   body: JSON.stringify(body),
 });
-export async function deskDownload(path: string, name: string) {
+export async function deskDownload(path: string, name: string, reason?: string) {
   const response = await fetch("/api" + path, {
     credentials: "same-origin",
     cache: "no-store",
+    ...(reason ? { headers: { "x-security-reason": encodeURIComponent(reason) } } : {}),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw Error(data.message || "Fayl yuklanmadi.");
+    throw new ApiError(data.message || "Fayl yuklanmadi.", data.code, response.status);
   }
   const url = URL.createObjectURL(await response.blob()),
     a = document.createElement("a");

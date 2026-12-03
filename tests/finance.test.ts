@@ -250,8 +250,47 @@ describe('finance: real API, immutable money and authorization', () => {
         }
         expect((await f.PARENT.send('/finance/export', 'POST', { reason: 'Synthetic forbidden export', page: 1 })).status).toBe(403);
         const exp = await f.b.send('/finance/export', 'POST', { reason: 'Synthetic bounded finance export', page: 1 });
-        expect(exp.status).toBe(201);
-        expect(exp.data.subarray(0, 2).toString()).toBe('PK');
+        expect(exp.status, JSON.stringify(exp.data)).toBe(403);
+        expect(exp.data.code).toBe('SECURITY_APPROVAL_REQUIRED');
+        const decision = await f.a.send('/director-approvals/' + exp.data.requestId + '/decide', 'POST',
+          {key:randomUUID(), kind:'SECURITY', version:0, action:'APPROVE', reason:'Synthetic director finance approval'});
+        expect(decision.status, JSON.stringify(decision.data)).toBe(201);
+        expect((await fixtures.securityChange.findUnique({where:{id:exp.data.requestId}})).state).toBe('APPROVED');
+        const file = await f.b.send('/finance/export', 'POST', { reason: 'Synthetic bounded finance export', page: 1 });
+        expect(file.status).toBe(201);
+        expect(file.data.subarray(0, 2).toString()).toBe('PK');
+    });
+    it('keeps accountant report downloads queued until the director approves and consumes the exact request', async()=>{
+        const f=fixture;
+        const path='/finance/desk/export/contracts?'+new URLSearchParams({month:f.month,format:'XLSX'});
+        const pending=await f.b.send(path);
+        expect(pending.data.code).toBe('SECURITY_APPROVAL_REQUIRED');
+        const before=await ok(f.b,'/desk/accountant-exports');
+        expect(before[0]).toMatchObject({id:pending.data.requestId,state:'PENDING'});
+        expect(before[0].download).toBeUndefined();
+        const approve=await f.a.send('/director-approvals/'+pending.data.requestId+'/decide','POST',
+          command({kind:'SECURITY',version:0,action:'APPROVE'}));
+        expect(approve.status,JSON.stringify(approve.data)).toBe(201);
+        const after=await ok(f.b,'/desk/accountant-exports');
+        expect(after[0]).toMatchObject({id:pending.data.requestId,state:'APPROVED',download:path});
+        const file=await f.b.send(after[0].download);
+        expect(file.status,JSON.stringify(file.data)).toBe(200);
+        expect(file.data.subarray(0,2).toString()).toBe('PK');
+        expect((await ok(f.b,'/desk/accountant-exports'))[0]).toMatchObject({id:pending.data.requestId,state:'COMPLETED'});
+        expect((await f.b.send(path)).data.code).toBe('SECURITY_APPROVAL_REQUIRED');
+    });
+    it('binds a documented accountant discount to its own attachment and exposes it only in authorized review',async()=>{
+        const {f,contract,service}=await billing();
+        const data={contractId:contract.id,serviceId:service.id,kind:'PERCENT',value:'10',fromMonth:f.month,toMonth:f.month,documented:true};
+        expect((await f.b.send('/finance/requests','POST',command({kind:'DISCOUNT',data}))).status).toBe(400);
+        expect((await f.b.send('/finance/requests','POST',command({kind:'DISCOUNT',data:{...data,attachmentId:randomUUID()}}))).status).toBe(404);
+        const doc=await fixtures.financeAttachment.create({data:{schoolId:'school',authorId:f.users.ACCOUNTANT.id,encrypted:'synthetic unused',name:'proof.pdf',mime:'application/pdf',bytes:32}});
+        const request=await ok(f.b,'/requests',command({kind:'DISCOUNT',data:{...data,attachmentId:doc.id}}));
+        const url='/director-approvals/FINANCE/'+request.approval.id;
+        const details=await f.a.send(url);
+        expect(details.status,JSON.stringify(details.data)).toBe(200);
+        expect(details.data.attachmentId).toBe(doc.id);
+        expect((await f.PARENT.send(url)).status).toBe(403);
     });
     it('rolls money back if the required audit cannot be written and denies direct ledger mutation', async () => {
         const f = fixture, service = app.get(FinanceService), spy = vi.spyOn(service, 'record').mockRejectedValueOnce(new Error('Synthetic audit failure'));
@@ -404,7 +443,87 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
  const date=()=>stamp(fixture.today);
  async function wallet(opening='1000000',who=fixture.a){return desk(who,'/wallets',command({name:'Synthetic cash account',kind:'CASH',opening,date:date()}))}
  async function employee(role='TEACHER',type='TEACHER'){const f=fixture;return fixtures.staffProfile.create({data:{schoolId:'school',userId:f.users[role].id,employeeNo:'F_'+role,firstName:'Synthetic',lastName:'Employee',position:type,kind:type==='TEACHER'?'TEACHER':'STAFF',staffType:type,startDate:new Date(f.today.getFullYear(),0,1)}})}
- async function expense(w:any,status='PENDING',who=fixture.b){return desk(who,'/expenses',command({category:'Synthetic supplies',recipient:'Synthetic supplier',amount:'100000',walletId:w.id,date:date(),status}))}
+ async function receipt(who=fixture.b) {
+  const userId=who===fixture.a ? fixture.users.DIRECTOR.id : fixture.users.ACCOUNTANT.id;
+  const file=await fixtures.financeAttachment.create({data:{schoolId:'school',authorId:userId,encrypted:'synthetic unused fixture',name:'receipt.pdf',mime:'application/pdf',bytes:32}});
+  return file.id;
+ }
+ async function expense(w:any,status='PENDING',who=fixture.b){return desk(who,'/expenses',command({category:'Synthetic supplies',recipient:'Synthetic supplier',amount:'100000',walletId:w.id,date:date(),status,...(who===fixture.b&&status==='PENDING'?{attachmentId:await receipt(who)}:{})}))}
+
+ it('allows the accountant to reverse an erroneous payment directly and preserves the original ledger', async()=>{
+  const {f,invoice}=await issued(false,'1000'),w=await wallet('0');
+  const original=await desk(f.b,'/payments',{...payment(f.students[0].id,'1000',invoice.id,'1000'),walletId:w.id});
+  const summaryPath='/students?month='+f.month+'&studentView=SUMMARY&studentId='+f.students[0].id;
+  const summary=await desk(f.b,summaryPath);
+  expect(summary.items).toMatchObject([{id:f.students[0].id,contractStatus:'ACTIVE',tariff:'1000.00',lastPayment:{amount:'1000.00'}}]);
+  expect(summary.items[0]).not.toHaveProperty('invoices');
+  expect((await f.TEACHER.send('/finance/desk'+summaryPath)).status).toBe(403);
+  const body=command({sourceId:original.id});
+  expect((await f.TEACHER.send('/finance/payments/reversal','POST',body)).status).toBe(403);
+  expect((await f.b.send('/finance/payments/reversal','POST',{...body,reason:''})).status).toBe(400);
+  const reversed=await ok(f.b,'/payments/reversal',body);
+  expect(await ok(f.b,'/payments/reversal',body)).toEqual(reversed);
+  expect(await db.financeApproval.count()).toBe(0);
+  expect(await db.financeOperation.count({where:{sourceId:original.id,kind:'REVERSE'}})).toBe(1);
+  expect((await desk(f.b,'/students/'+f.students[0].id+'?month='+f.month)).balance.debt).toBe('1000.00');
+  expect((await desk(f.b,summaryPath)).items[0]).toMatchObject({debt:'1000.00',lastPayment:null});
+  expect((await desk(f.b,'/list/payments?month='+f.month+'&paymentView=REVERSED')).items).toMatchObject([{id:original.id,status:'REVERSED'}]);
+  expect((await desk(f.b,'/overview?month='+f.month)).accountant.todayIncome).toBe('0.00');
+ });
+ it('requires expense documents and lets the accountant record only documented low-value payments directly',async()=>{
+  const f=fixture,w=await wallet('9000000');
+  const values={category:'Supplies',recipient:'Synthetic',amount:'5000000',walletId:w.id,date:date(),status:'PENDING'};
+  expect((await f.b.send('/finance/desk/expenses','POST',command(values))).status).toBe(400);
+  const attachmentId=await receipt(),low=await desk(f.b,'/expenses',command({...values,attachmentId})),
+    high=await desk(f.b,'/expenses',command({...values,attachmentId,amount:'5000000.01'}));
+  const pay=command({version:0,action:'PAY',date:date(),reference:'Synthetic documented payout',walletId:w.id});
+  expect((await f.b.send('/finance/desk/expenses/'+high.id+'/decision','POST',pay)).status).toBe(409);
+  expect((await desk(f.b,'/expenses/'+low.id+'/decision',pay)).status).toBe('PAID');
+  expect(await db.financeCashEntry.count()).toBe(1);
+ });
+ it('routes cashier requests to the accountant and checks wallet ownership',async()=>{
+  const f=fixture,w=await wallet('0'),other=await wallet();
+  await employee('ASSISTANT','CASHIER');
+  await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  const difference=command({kind:'CASH_DIFFERENCE',walletId:w.id,difference:'-10'});
+  expect((await f.ASSISTANT.send('/finance/desk/cashier-reviews','POST',{...difference,walletId:other.id})).status).toBe(404);
+  const request=await desk(f.ASSISTANT,'/cashier-reviews',difference);
+  expect((await f.TEACHER.send('/finance/desk/cashier-reviews')).status).toBe(403);
+  expect((await desk(f.b,'/cashier-reviews'))[0]).toMatchObject({id:request.id,difference:'-10.00',status:'PENDING'});
+  const decision=command({action:'APPROVE'});
+  expect((await f.ASSISTANT.send('/finance/desk/cashier-reviews/'+request.id+'/resolve','POST',decision)).status).toBe(403);
+  expect((await desk(f.b,'/cashier-reviews/'+request.id+'/resolve',decision)).status).toBe('APPROVED');
+  expect(await db.financeCashEntry.count()).toBe(0);
+  const original=await desk(f.ASSISTANT,'/payments',{...payment(f.students[0].id,'100'),walletId:w.id});
+  const cancel=await desk(f.ASSISTANT,'/cashier-reviews',command({kind:'PAYMENT_REVERSAL',walletId:w.id,sourceId:original.id}));
+  expect((await desk(f.b,'/cashier-reviews/'+cancel.id+'/resolve',command({action:'APPROVE'}))).status).toBe('APPROVED');
+  expect(await db.financeOperation.count({where:{kind:'REVERSE',sourceId:original.id}})).toBe(1);
+  expect((await desk(f.b,'/list/payments?month='+f.month+'&paymentView=REVERSED')).items[0].id).toBe(original.id);
+ });
+
+ it('stores a payment plan using current outstanding debt and exact idempotency', async()=>{
+  const f=fixture,p=f.students[0],old=new Date(f.today);
+  old.setUTCDate(old.getUTCDate()-45);
+  await ok(f.a,'/requests',command({kind:'OPENING',approveNow:true,data:{studentId:p.id,debt:'600',advance:'0',date:stamp(old)}}));
+  const day=stamp(f.today);
+  const plan=command({studentId:p.id,installments:[{due:day,amount:'600.00'}]});
+  expect((await f.PARENT.send('/finance/desk/payment-plans','POST',plan)).status).toBe(403);
+  expect((await f.b.send('/finance/desk/payment-plans','POST',{...plan,key:randomUUID(),installments:[{due:day,amount:'601'}]})).status).toBe(409);
+  const created=await desk(f.b,'/payment-plans',plan);
+  expect(await desk(f.b,'/payment-plans',plan)).toEqual(created);
+  expect((await desk(f.b,'/payment-plans/'+p.id)).plan).toMatchObject({total:'600.00',installments:[{due:day,amount:'600.00'}]});
+  expect(await fixtures.auditEvent.count({where:{entityId:created.id,action:'FINANCE_DESK_PAYMENT_PLAN_SAVED'}})).toBe(1);
+ });
+ it('opens accountant finance reads with the existing session and rejects card numbers in new payments',async()=>{
+  const f=fixture,p=f.students[0];
+  const response=await fetch(base+'/api/finance/desk/overview?month='+f.month,{headers:{cookie:[...f.b.cookies].map(([k,v]:any)=>k+'='+v).join('; ')}});
+  expect(response.status).toBe(200);
+  const result=await response.json();
+  expect(result.accountant.todayPayments).toBe(0);
+  const denied=await f.b.send('/finance/payments','POST',{...payment(p.id,'100'),note:'Synthetic card 4111 1111 1111 1111'});
+  expect(denied.data.code).toBe('FINANCE_CARD_NUMBER');
+  expect(await db.financeOperation.count()).toBe(0);
+ });
  it('keeps posted cash separate from pending expenses and records exactly one real outflow',async()=>{
   const f=fixture,w=await wallet(),x=await expense(w);let o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('1000000.00');expect(o.expense).toBe('0.00');
   expect((await f.a.send('/dashboard/widgets?section=finance')).data.approvals).toBe(1);
@@ -464,7 +583,7 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
   await ok(f.a,'/periods',command({month:f.month,action:'CLOSE',version:0}));expect((await f.b.send('/finance/desk/salaries','POST',command({staffId:randomUUID(),month:f.month,base:'100',version:0}))).status).toBe(409);
  });
  it('exports the filtered full result and never turns cell text into executable formulas',async()=>{
-  const f=fixture,w=await wallet();await desk(f.b,'/expenses',command({category:'Supplies',recipient:'=Synthetic text',amount:'100',walletId:w.id,date:date(),status:'PENDING'}));await expense(w,'DRAFT');const result=await f.a.send('/finance/desk/export/expenses?'+new URLSearchParams({month:f.month,status:'PENDING',format:'XLSX'}));expect(result.status).toBe(200);const {readXlsx,sheetCells}=await import('./fixtures/read-xlsx');const parts=await readXlsx(result.data);const rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(2);expect(rows[1].map(x=>x.value).join(' ')).toContain('=Synthetic text');expect(parts['xl/worksheets/sheet1.xml']).not.toContain('<f>');
+  const f=fixture,w=await wallet();await desk(f.b,'/expenses',command({category:'Supplies',recipient:'=Synthetic text',amount:'100',walletId:w.id,date:date(),status:'PENDING',attachmentId:await receipt()}));await expense(w,'DRAFT');const result=await f.a.send('/finance/desk/export/expenses?'+new URLSearchParams({month:f.month,status:'PENDING',format:'XLSX'}));expect(result.status).toBe(200);const {readXlsx,sheetCells}=await import('./fixtures/read-xlsx');const parts=await readXlsx(result.data);const rows=sheetCells(parts['xl/worksheets/sheet1.xml']);expect(rows).toHaveLength(2);expect(rows[1].map(x=>x.value).join(' ')).toContain('=Synthetic text');expect(parts['xl/worksheets/sheet1.xml']).not.toContain('<f>');
  });
  it('requires fresh payroll snapshots and complete staff rates before submission',async()=>{
   const f=fixture,p=await employee();await desk(f.b,'/salaries',command({staffId:p.id,month:f.month,base:'100',version:0}));const run=await desk(f.b,'/payroll/calculate',command({month:f.month,version:0}));
@@ -684,7 +803,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
     const first = await db.financeExpense.findMany();
     expect(
       first.every(
-        (x: any) => x.status === "PENDING" && x.createdAt instanceof Date,
+        (x: any) => x.status === "DRAFT" && x.createdAt instanceof Date,
       ),
     ).toBe(true);
     const again = await preview(f.b, "EXPENSES", rows);
@@ -953,6 +1072,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
           walletId: w.id,
           date: stamp(f.today),
           status: "PENDING",
+          attachmentId: (await fixtures.financeAttachment.create({data:{schoolId:"school",authorId:f.users.ACCOUNTANT.id,encrypted:"synthetic fixture",name:"receipt.pdf",mime:"application/pdf",bytes:32}})).id,
         }),
       ),
       entity = await db.financeExpense.findUnique({ where: { id: x.id } }),

@@ -11,7 +11,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { FinanceDesk } from "./finance-desk";
 import { AuthRequest } from "./security";
-import { DeskQuery, DeskReminder } from "./finance-desk-dto";
+import { DeskPaymentPlan, DeskQuery, DeskReminder } from "./finance-desk-dto";
 import { digest } from "./crypto";
 import { randomUUID } from "node:crypto";
 import { canonical } from "./finance-rules";
@@ -117,6 +117,7 @@ export class FinanceDeskRead {
           take: 2,
         },
       },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
       take: 5001,
     });
     check(rows);
@@ -125,15 +126,75 @@ export class FinanceDeskRead {
   students(r: AuthRequest, q: DeskQuery) {
     return this.desk.run(r, async (tx, a) => {
       if (a.mode === "REQUESTOR") throw new ForbiddenException();
+      if (q.studentView === "SUMMARY" &&
+          (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "accounts"))) {
+        throw new ForbiddenException();
+      }
       const all = await this.pupilScope(tx, r, q),
         items = [];
-      for (const p of all.slice((q.page - 1) * 25, q.page * 25)) {
+      const page = all.slice((q.page - 1) * 25, q.page * 25);
+      const summary = q.studentView === "SUMMARY";
+      const schoolId = r.actor.schoolId;
+      const pageIds = page.map(p => p.id);
+      const summaries = summary && pageIds.length ? await tx.$queryRaw<Array<{
+        id: string; contract: string | null; contractStatus: string | null;
+        debt: Prisma.Decimal; advance: Prisma.Decimal; paidAt: Date | null;
+        paidAmount: Prisma.Decimal | null; lines: Prisma.JsonValue;
+      }>>`
+        SELECT p.id, c.number contract, c.status "contractStatus",
+          COALESCE(balance.debt, 0) debt, COALESCE(balance.advance, 0) advance,
+          payment."paidAt", payment.amount "paidAmount", invoice.lines
+        FROM unnest(ARRAY[${Prisma.join(pageIds)}]::uuid[]) p(id)
+        LEFT JOIN LATERAL (
+          SELECT id, number, status FROM "FinanceContract"
+          WHERE "schoolId" = ${schoolId} AND "studentId" = p.id
+          ORDER BY (status = 'ACTIVE') DESC, "createdAt" DESC, id LIMIT 1
+        ) c ON true
+        LEFT JOIN LATERAL (
+          SELECT SUM("debtDelta") debt, SUM("advanceDelta") advance FROM "FinanceOperation"
+          WHERE "schoolId" = ${schoolId} AND "studentId" = p.id
+        ) balance ON true
+        LEFT JOIN LATERAL (
+          SELECT op."paidAt", op.amount FROM "FinanceOperation" op
+          WHERE ${financeAreaAllowed(r, "payments")} AND op."schoolId" = ${schoolId}
+            AND op."studentId" = p.id AND op.kind = 'PAYMENT'
+            AND NOT EXISTS (
+              SELECT 1 FROM "FinanceOperation" reversal
+              WHERE reversal."schoolId" = ${schoolId} AND reversal."studentId" = p.id
+                AND reversal."sourceId" = op.id AND reversal.kind = 'REVERSE'
+            )
+          ORDER BY op."paidAt" DESC, op."createdAt" DESC, op.id LIMIT 1
+        ) payment ON true
+        LEFT JOIN LATERAL (
+          SELECT lines FROM "FinanceInvoice"
+          WHERE ${financeAreaAllowed(r, "tariffs")} AND "schoolId" = ${schoolId}
+            AND "studentId" = p.id AND "contractId" = c.id AND kind = 'MONTHLY'
+            AND status = 'ISSUED' AND period <= ${monthDate(q.month)}::date
+          ORDER BY period DESC, id LIMIT 1
+        ) invoice ON true
+      ` : [];
+      const byPupil = new Map(summaries.map(row => [row.id, row]));
+      for (const p of page) {
         const pupil = {
           id: p.id,
           name: named(p),
           studentNo: p.studentNo,
           classCode: p.enrollments[0]?.schoolClass.code || "—",
         };
+        if (summary) {
+          const row = byPupil.get(p.id)!;
+          const lines = (Array.isArray(row.lines) ? row.lines : []).flatMap(line =>
+            line && typeof line === "object" && !Array.isArray(line) &&
+            typeof line.base === "string" && typeof line.discount === "string" ? [line] : []);
+          items.push({
+            ...pupil, contract: row.contract, contractStatus: row.contractStatus,
+            debt: textMoney(row.debt), advance: textMoney(row.advance),
+            tariff: lines.length ? textMoney(sum(lines.map(line => line.base as string))) : null,
+            discount: lines.length ? textMoney(sum(lines.map(line => line.discount as string))) : null,
+            lastPayment: row.paidAt && row.paidAmount ? { date: iso(row.paidAt), amount: textMoney(row.paidAmount) } : null,
+          });
+          continue;
+        }
         if (!financeAreaAllowed(r, "accounts")) {
           items.push({ ...pupil, invoices: [], invoicesHasNext: false });
           continue;
@@ -327,6 +388,88 @@ export class FinanceDeskRead {
     );
     return { messages, fingerprint, studentIds: ids, month };
   }
+  savePaymentPlan(r: AuthRequest, b: DeskPaymentPlan) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "reports", "create"))
+      throw new ForbiddenException();
+    return this.desk.command(r, "PAYMENT_PLAN", b, async (tx, access) => {
+      this.desk.manager(access);
+      await this.desk.finance.pupil(tx, r, b.studentId);
+      const today = schoolToday(), schoolId = r.actor.schoolId, id = randomUUID();
+      const installments = b.installments.map(item => ({ due: item.due, amount: textMoney(money(item.amount)) }))
+        .sort((a, b) => a.due.localeCompare(b.due));
+      if (installments.some((item, index) => item.due < today || !money(item.amount).gt(0) ||
+        index > 0 && installments[index - 1].due === item.due))
+        throw new SettingsError("To‘lov sanalari takrorlanmasin va har bir summa noldan katta bo‘lsin.");
+      const [balance] = await tx.$queryRaw<{ amount: Prisma.Decimal }[]>`
+        SELECT COALESCE(sum(b.balance) FILTER(WHERE b.balance>0),0)::numeric AS amount
+        FROM (${overdueBalances(schoolId, today)}) b WHERE b."studentId"=${b.studentId}::uuid
+      `;
+      const total = sum(installments.map(item => item.amount));
+      if (total.gt(balance.amount))
+        throw new SettingsError("Reja qoldig‘i amaldagi muddati o‘tgan qarzdan oshmasin.", 409);
+      await tx.$executeRaw`
+        INSERT INTO "FinancePaymentPlan"(id,"schoolId","studentId","actorId",installments,total,reason)
+        VALUES(${id}::uuid,${schoolId},${b.studentId}::uuid,${r.actor.id}::uuid,${JSON.stringify(installments)}::jsonb,${total},${b.reason})
+      `;
+      await this.desk.record(tx, r, "PAYMENT_PLAN_SAVED", id, { studentId: b.studentId, total, installments }, undefined, b.reason);
+      return { id };
+    });
+  }
+  paymentPlan(r: AuthRequest, id: string) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "reports", "read"))
+      throw new ForbiddenException();
+    return this.desk.run(r, async (tx, access) => {
+      this.desk.manager(access);
+      await this.desk.finance.pupil(tx, r, id);
+      const [plan] = await tx.$queryRaw<{ installments: unknown; total: Prisma.Decimal; createdAt: Date }[]>`
+        SELECT installments,total,"createdAt" FROM "FinancePaymentPlan"
+        WHERE "schoolId"=${r.actor.schoolId} AND "studentId"=${id}::uuid
+        ORDER BY "createdAt" DESC,id DESC LIMIT 1
+      `;
+      return { plan: plan ? { ...plan, total: textMoney(plan.total) } : null };
+    });
+  }
+  accountantExports(r: AuthRequest) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "approvals"))
+      throw new ForbiddenException();
+    return this.desk.run(r, async tx => {
+      await tx.$queryRaw`SELECT set_config('app.security_actor',${r.actor.id},true),
+        set_config('app.security_school',${r.actor.schoolId},true),set_config('app.security_session',${r.sessionId},true)`;
+      const rows = await tx.securityChange.findMany({
+        where: { schoolId: r.actor.schoolId, ownerId: r.actor.id, ownerVersion: r.actor.securityVersion,
+          kind: "LEGACY_EXPORT", payload: { path: ["accountantFinanceReport"], equals: true } },
+        select: { id: true, state: true, reason: true, reviewedAt: true, expiresAt: true, createdAt: true, payload: true },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 50,
+      });
+      return rows.map(({payload, ...row}) => {
+        const details = payload as { download?: string; rows?: number; format?: string };
+        return { ...row, rows: details.rows ?? null, format: details.format,
+          download: row.state === "APPROVED" && row.expiresAt > new Date() ? details.download : undefined };
+      });
+    });
+  }
+  reminderHistory(r: AuthRequest, q: DeskQuery) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "reports", "read"))
+      throw new ForbiddenException();
+    return this.desk.run(r, async (tx) => {
+      const where = { schoolId: r.actor.schoolId, ownerId: r.actor.id, category: "FINANCE",
+        kind: "MESSAGE", createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) } };
+      const [posts, total] = await Promise.all([
+        tx.bulletinPost.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          skip: (q.page - 1) * 25, take: 25,
+          select: { id: true, currentId: true, state: true, createdAt: true } }),
+        tx.bulletinPost.count({ where }),
+      ]);
+      const content = await tx.communication.findMany({
+        where: { schoolId: r.actor.schoolId, id: { in: posts.map(post => post.currentId) } },
+        select: { id: true, title: true, channel: true },
+      });
+      const byId = new Map(content.map(row => [row.id, row]));
+      return { items: posts.map(({ currentId, ...post }) => ({
+        ...post, title: byId.get(currentId)?.title ?? null, channel: byId.get(currentId)?.channel ?? null,
+      })), total, hasNext: total > q.page * 25 };
+    });
+  }
   prepareReminder(r: AuthRequest, q: DeskQuery) {
     return this.desk.run(r, async (tx, a) => {
       this.desk.manager(a);
@@ -338,12 +481,17 @@ export class FinanceDeskRead {
               .map((x) => x.studentId as string),
           ),
         ];
-      return this.reminderRows(tx, r, ids, q.month);
+      const preview = await this.reminderRows(tx, r, ids, q.month);
+      const smsAvailable = r.actor.role === "ACCOUNTANT" && this.bulletin.sms.ready() &&
+        !!(await this.bulletin.settings(tx, r.actor.schoolId)).version;
+      return { ...preview, smsAvailable };
     });
   }
   sendReminder(r: AuthRequest, b: DeskReminder) {
     return this.desk.command(r, "DEBT_SEND", b, async (tx, a) => {
       this.desk.manager(a);
+      if (b.sms && (r.actor.role !== "ACCOUNTANT" || !this.bulletin.sms.ready()))
+        throw new SettingsError("SMS kanali hozir ishlamaydi.");
       if (!b.studentIds.length)
         throw new SettingsError("Qabul qiluvchini tanlang.");
       const preview = await this.reminderRows(tx, r, b.studentIds, b.month);
@@ -395,9 +543,12 @@ export class FinanceDeskRead {
             kind: "MESSAGE",
             category: "FINANCE",
             title: "To‘lov bo‘yicha eslatma",
-            body: group.bodies.join("\n"),
+            body: r.actor.role === "ACCOUNTANT"
+              ? "Hurmatli ota-ona, to‘lov bo‘yicha eslatma. Tafsilotlarni shaxsiy kabinetda ko‘ring."
+              : group.bodies.join("\n"),
             selector,
             publishAt: new Date().toISOString(),
+            sms: b.sms,
           });
         const prepared = await this.posts.prepare(
           tx,
@@ -763,6 +914,41 @@ export class FinanceDeskRead {
         },
         select: { closedAt: true, version: true },
       });
+      let accountant = null;
+      if (r.actor.role === "ACCOUNTANT" && a.mode === "MANAGER") {
+        const sid = r.actor.schoolId, today = schoolToday();
+        const canReadApprovals = financeAreaAllowed(r, "approvals");
+        if (canReadApprovals) await tx.$queryRaw`SELECT set_config('app.security_actor',${r.actor.id},true),
+          set_config('app.security_school',${sid},true),set_config('app.security_session',${r.sessionId},true)`;
+        const [legacyPending, expensesPending, payrollPending, ageing, exportPending] = await Promise.all([
+          financeAreaAllowed(r, "approvals") ? tx.financeApproval.count({
+            where: { schoolId: sid, createdById: r.actor.id, status: "PENDING",
+              kind: { in: visibleFinanceApprovalKinds(r) } },
+          }) : null,
+          financeAreaAllowed(r, "expenses") ? tx.financeExpense.count({
+            where: { schoolId: sid, authorId: r.actor.id, status: "PENDING", amount: { gt: "5000000" } },
+          }) : null,
+          a.payroll ? tx.financePayroll.count({ where: { schoolId: sid, status: "PENDING", authorId: r.actor.id } }) : null,
+          financeAreaAllowed(r, "reports") ? tx.$queryRaw<{ band: number; amount: Prisma.Decimal }[]>`
+            SELECT CASE WHEN ${today}::date-i."dueDate"<=30 THEN 1 WHEN ${today}::date-i."dueDate"<=60 THEN 2 ELSE 3 END band,
+              sum(b.balance)::numeric amount
+            FROM (${overdueBalances(sid, today)}) b
+            JOIN "FinanceInvoice" i ON i.id=b.id AND i."schoolId"=${sid}
+            WHERE b.balance>0 GROUP BY 1 ORDER BY 1
+          ` : [],
+          canReadApprovals ? tx.securityChange.count({ where: { schoolId: sid, ownerId: r.actor.id,
+            ownerVersion: r.actor.securityVersion, kind: "LEGACY_EXPORT", state: "PENDING", expiresAt: { gt: new Date() },
+            payload: { path: ["accountantFinanceReport"], equals: true } } }) : 0,
+        ]);
+        const payments = rows.filter(row => row.kind === "PAYMENT" && row.date === today && row.status !== "REVERSED");
+        accountant = {
+          today,
+          todayIncome: textMoney(sum(payments.map(row => row.delta))),
+          todayPayments: payments.length,
+          pending: legacyPending === null ? null : legacyPending + (expensesPending ?? 0) + (payrollPending ?? 0) + exportPending,
+          ageing: ageing.map(row => ({ band: row.band, amount: textMoney(row.amount) })),
+        };
+      }
       return {
         month: q.month,
         period,
@@ -779,6 +965,7 @@ export class FinanceDeskRead {
         overdueStudents: overdue[0] ? Number(overdue[0].students) : null,
         unassigned: textMoney(legacy?._sum.cashDelta ?? 0),
         chart,
+        ...(accountant ? { accountant } : {}),
         recent: rows.filter((row) => financeAreaAllowed(r, financeLedgerArea(row.kind))).slice(0, 8),
       };
     });
@@ -804,8 +991,12 @@ export class FinanceDeskRead {
         a.mode === "CASHIER" ? a.walletIds : undefined,
       );
       items = items.filter((row) => (row.kind !== "PAYROLL" || a.payroll) && financeAreaAllowed(r, financeLedgerArea(row.kind)));
-      if (section === "payments")
-        items = items.filter((x) => x.kind === "PAYMENT");
+      if (section === "payments") {
+        const today = schoolToday();
+        items = items.filter(x => x.kind === "PAYMENT" &&
+          (q.paymentView === "TODAY" ? x.date === today && x.status !== "REVERSED" :
+            q.paymentView === "REVERSED" ? x.status === "REVERSED" : true));
+      }
       if (section === "refunds")
         items = items.filter((x) => ["REFUND", "REVERSE"].includes(x.kind));
       if (section === "outflow")
@@ -888,6 +1079,7 @@ export class FinanceDeskRead {
         tx.financeApproval.findMany({
           where: {
             schoolId: sid,
+            ...(r.actor.role === "ACCOUNTANT" ? { createdById: r.actor.id } : {}),
             ...(hasScopedFinance(r) ? { kind: { in: visibleFinanceApprovalKinds(r) } } : {}),
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
@@ -897,6 +1089,7 @@ export class FinanceDeskRead {
         financeAreaAllowed(r, "expenses") ? tx.financeExpense.findMany({
           where: {
             schoolId: sid,
+            ...(r.actor.role === "ACCOUNTANT" ? { authorId: r.actor.id } : {}),
             status: { not: "DRAFT" },
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
@@ -905,6 +1098,7 @@ export class FinanceDeskRead {
         a.payroll ? tx.financePayroll.findMany({
           where: {
             schoolId: sid,
+            ...(r.actor.role === "ACCOUNTANT" ? { authorId: r.actor.id } : {}),
             status: { not: "DRAFT" },
             createdAt: { gte: monthDate(q.month), lt: afterMonth(q.month) },
           },
@@ -1046,7 +1240,7 @@ export class FinanceDeskRead {
         },
         select: {
           studentId: true,
-          guardian: { select: { firstName: true, lastName: true } },
+          guardian: { select: { firstName: true, lastName: true, phone: r.actor.role === "ACCOUNTANT" } },
         },
         take: 10001,
       });
@@ -1067,7 +1261,10 @@ export class FinanceDeskRead {
         const p = pupils.find((p) => p.id === x.studentId)!;
         let entry = grouped.get(p.id);
         if (!entry) {
+          const phone = links.find(l => l.studentId === p.id && l.guardian.phone)?.guardian.phone;
+          const digits = phone?.replace(/\D/g, "") ?? "";
           entry = {
+            phoneMasked: digits.length >= 7 ? "+" + digits.slice(0, 3) + " •• ••• •• " + digits.slice(-2) : null,
             id: p.id,
             studentId: p.id,
             name: named(p),

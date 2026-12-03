@@ -87,7 +87,7 @@ export class FinanceService {
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
         const delegated = await employeeGrant(tx,r,'finance');
-        if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {read:true,write:delegated.create||delegated.update||delegated.approve,approve:delegated.approve,export:delegated.export,parent:false};
+        if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {read:true,write:delegated.create||delegated.update||delegated.approve,approve:r.actor.role !== 'ACCOUNTANT' && delegated.approve,export:delegated.export,parent:false};
         if (r.actor.role === 'DIRECTOR')
             return { read: true, write: true, approve: true, export: true, parent: false };
         if (r.actor.role === 'ACCOUNTANT')
@@ -455,7 +455,14 @@ export class FinanceService {
             return { items: rows };
         });
     }
+    private protectPaymentText(b: Pick<D.FinancePaymentBody, 'payerName' | 'reference' | 'note' | 'reason'>) {
+        // Card data never enters the ledger, drafts, request audit, or receipt.
+        const possibleCardNumber = /(?:^|[^0-9])(?:[0-9][ -]?){12,18}[0-9](?=$|[^0-9])/;
+        if ([b.payerName, b.reference, b.note, b.reason].some(value => possibleCardNumber.test(value)))
+            throw new FinanceError('FINANCE_CARD_NUMBER', 400);
+    }
     async confirmedPayment(tx: Tx, r: AuthRequest, b: D.FinancePaymentBody) {
+        this.protectPaymentText(b);
         await this.pupil(tx, r, b.studentId);
         const amount = money(b.amount), date = dateOnly(b.date);
         if (date > todayDate())
@@ -467,6 +474,7 @@ export class FinanceService {
         return { id: root.id, receiptNumber: root.receiptNumber, status: 'CONFIRMED', amount: textMoney(root.amount) };
     }
     async payment(r: AuthRequest, b: D.FinancePaymentBody) {
+        this.protectPaymentText(b);
         return this.command(r, 'PAYMENT', b, 'write', async (tx) => {
             if (b.confirmed)
                 return this.confirmedPayment(tx, r, b);
@@ -540,6 +548,11 @@ export class FinanceService {
             await this.unallocate(tx, r, op, f.allocated, { fundingId: f.root.id });
         return { id: op.id, sourceId: f.root.id };
     }
+    reverseAccountantPayment(r: AuthRequest, b: D.FinanceSourceBody) {
+        if (r.actor.role !== 'ACCOUNTANT' || !financeAreaAllowed(r, 'refunds', 'create'))
+            throw new ForbiddenException();
+        return this.command(r, 'ACCOUNTANT_REVERSE', b, 'write', (tx) => this.reverse(tx, r, b));
+    }
     async opening(tx: Tx, r: AuthRequest, b: D.FinanceOpeningBody, approvalId?: string) {
         await this.pupil(tx, r, b.studentId);
         if (await tx.financeOperation.count({ where: { schoolId: r.actor.schoolId, studentId: b.studentId } }) || await tx.financeInvoice.count({ where: { schoolId: r.actor.schoolId, studentId: b.studentId } }))
@@ -584,6 +597,12 @@ export class FinanceService {
             studentId = c.studentId;
         }
         if (b.kind === 'DISCOUNT') {
+            if (data.documented && !data.attachmentId)
+                throw new FinanceError('FINANCE_DOCUMENT_REQUIRED', 400);
+            if (data.attachmentId && !await tx.financeAttachment.count({ where: {
+                id: data.attachmentId, authorId: r.actor.id, schoolId: r.actor.schoolId,
+                createdAt: { gte: new Date(Date.now()-86400000) },
+            } })) throw new NotFoundException();
             const c = await tx.financeContract.findFirst({ where: { id: data.contractId, schoolId: r.actor.schoolId } });
             if (!c)
                 throw new NotFoundException();
@@ -627,7 +646,7 @@ export class FinanceService {
             if (await tx.financeApproval.count({ where: { schoolId: r.actor.schoolId, createdById: r.actor.id, status: 'PENDING' } }) >= 100)
                 throw new FinanceError('FINANCE_LIMIT', 400);
             const data = this.validatedApproval(b), context = await this.approvalContext(tx, r, b, data);
-            const row = await tx.financeApproval.create({ data: { schoolId: r.actor.schoolId, kind: b.kind, ...context, payload: json(data), reason: b.reason, createdById: r.actor.id } });
+            const row = await tx.financeApproval.create({ data: { schoolId: r.actor.schoolId, kind: b.kind, ...context, attachmentId: b.kind === 'DISCOUNT' ? data.attachmentId : undefined, payload: json(data), reason: b.reason, createdById: r.actor.id } });
             await this.record(tx, r, 'FINANCE_APPROVAL_REQUESTED', row.id, row, undefined, b.reason);
             if (b.approveNow)
                 return this.decideWithin(tx, r, row.id, { key: b.key, version: row.version, reason: b.reason, action: 'APPROVE' }, a);
@@ -640,6 +659,9 @@ export class FinanceService {
         const old = await tx.financeApproval.findFirst({ where: { id, schoolId: r.actor.schoolId } });
         if (!old || !financeApprovalAllowed(r, old.kind, 'approve'))
             throw new NotFoundException();
+        if (r.actor.role !== 'DIRECTOR' && ['TARIFF', 'DISCOUNT'].includes(old.kind) &&
+            await tx.user.count({ where: { id: old.createdById, schoolId: r.actor.schoolId, role: 'ACCOUNTANT' } }))
+            throw new ForbiddenException();
         if (old.version !== b.version || old.status !== 'PENDING')
             throw new FinanceError('FINANCE_STALE');
         let next = await tx.financeApproval.update({ where: { id, version: b.version }, data: { status: b.action === 'APPROVE' ? 'APPROVED' : 'REJECTED', decidedById: r.actor.id, decidedAt: new Date(), decisionReason: b.reason, version: { increment: 1 } } });
@@ -1124,6 +1146,10 @@ export class FinanceController {
     r: AuthRequest,
     @Body()
     b: D.FinanceAllocateBody) { return this.service.allocate(r, b); }
+    @Post('payments/reversal')
+    reverseAccountantPayment(@Req() r: AuthRequest, @Body() b: D.FinanceSourceBody) {
+        return this.service.reverseAccountantPayment(r, b);
+    }
     @Post('requests')
     request(
     @Req()
@@ -1167,5 +1193,5 @@ export class FinanceController {
     @Body()
     q: D.FinanceExportBody,
     @Res()
-    res: Response) { res.set({ 'Content-Type': XLSX_MIME, 'Content-Disposition': 'attachment; filename="moliya.xlsx"', 'Cache-Control': 'no-store' }); res.send(await this.service.export(r, q)); }
+    res: Response) { const bytes = await this.service.export(r, q); res.set({ 'Content-Type': XLSX_MIME, 'Content-Disposition': 'attachment; filename="moliya.xlsx"', 'Cache-Control': 'no-store' }); res.send(bytes); }
 }

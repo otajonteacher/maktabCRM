@@ -28,6 +28,7 @@ type Item = {
   note?: string;
   reason?: string;
   facts?: { label: string; value: string }[];
+  attachmentId?: string;
 };
 type List = {
   items: Item[];
@@ -247,6 +248,7 @@ function DecisionDialog({
             </div>
           ))}
         </dl>
+        {x.attachmentId && <a href={"/api/finance/desk/attachments/" + x.attachmentId} download>Biriktirilgan hujjatni yuklash</a>}
         {x.reason && <p className={s.notice}>{x.reason}</p>}
         {x.note && <p className={s.notice}>{x.note}</p>}
         {item.kind === "KPI" && (

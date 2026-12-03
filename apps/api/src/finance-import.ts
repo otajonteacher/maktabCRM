@@ -719,6 +719,8 @@ export class FinanceImports {
       view.subject = cells[1];
       view.amount = amount;
       view.basis = { walletId: w.id };
+      if (cells[5] && !["Qoralama", "Yuborish"].includes(cells[5])) fail("Holat Qoralama yoki Yuborish bo‘lsin.");
+      const documentRequired = r.actor.role === "ACCOUNTANT" && cells[5] === "Yuborish";
       applied = await this.desk.expense(
         r,
         await checked(DD.DeskExpense, {
@@ -728,15 +730,10 @@ export class FinanceImports {
           amount,
           walletId: w.id,
           date: d,
-          status:
-            !cells[5] || cells[5] === "Qoralama"
-              ? "DRAFT"
-              : cells[5] === "Yuborish"
-                ? "PENDING"
-                : fail("Holat Qoralama yoki Yuborish bo‘lsin."),
+          status: !documentRequired && cells[5] === "Yuborish" ? "PENDING" : "DRAFT",
         }),
       );
-      view.message = "Xarajat so‘rovi; pul chiqimi hali yo‘q";
+      view.message = documentRequired ? "Qoralama. Yuborishdan oldin hujjat biriktiring." : "Xarajat so‘rovi; pul chiqimi hali yo‘q";
     } else if (kind === "OUTFLOW") {
       const x = await this.entity(
         tx.financeExpense.findFirst({

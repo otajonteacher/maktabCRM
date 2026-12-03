@@ -43,6 +43,8 @@ export type FinanceAction = {
     version: number;
   };
   active?: boolean;
+  directReversal?: boolean;
+  documentedDiscount?: boolean;
 };
 const titles: Record<string, string> = {
   payment: "To‘lov qabul qilish",
@@ -110,6 +112,21 @@ export function FinanceEditor({
   onClose: () => void;
   inline?: boolean;
 }) {
+  const [discountFile, setDiscountFile] = useState<{ id: string; name: string } | null>(null);
+  const [discountUpload, setDiscountUpload] = useState(false);
+  const [discountFileError, setDiscountFileError] = useState("");
+  async function uploadDiscount(file: File | undefined) {
+    setDiscountFile(null);
+    setDiscountFileError("");
+    if (!file) return;
+    setDiscountUpload(true);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      setDiscountFile(await api<{ id: string; name: string }>("/finance/desk/attachments", { method: "POST", body: form }));
+    } catch (e) { setDiscountFileError(e instanceof Error ? e.message : "Hujjat yuklanmadi."); }
+    finally { setDiscountUpload(false); }
+  }
   const [parentPaymentsVisible, setParentPaymentsVisible] = useState(
     catalog.policy.parentPaymentsVisible ?? true,
   );
@@ -430,6 +447,8 @@ export function FinanceEditor({
         }
       }
       if (["discount", "discount-edit"].includes(action.kind)) {
+        if (action.documentedDiscount && (!discountFile || discountUpload))
+          throw Error("Tasdiqlovchi hujjatni biriktiring.");
         const contract =
           action.contract ||
           detail?.contracts.find(
@@ -449,6 +468,7 @@ export function FinanceEditor({
             fromMonth: values.fromMonth,
             toMonth: values.toMonth,
             active,
+            ...(action.documentedDiscount && discountFile ? { documented: true, attachmentId: discountFile.id } : {}),
             ...(action.discount ? { version: action.discount.version } : {}),
           },
           action.discount?.id,
@@ -490,8 +510,12 @@ export function FinanceEditor({
         });
       if (action.kind === "cancel")
         request("CANCEL_INVOICE", { invoiceId: action.invoice!.id });
-      if (action.kind === "reverse")
-        request("REVERSE", { sourceId: action.funding!.id });
+      if (action.kind === "reverse") {
+        if (action.directReversal) {
+          path = "/finance/payments/reversal";
+          body = { ...body, sourceId: action.funding!.id };
+        } else request("REVERSE", { sourceId: action.funding!.id });
+      }
       if (action.kind === "refund")
         request("REFUND", {
           sourceId: action.funding!.id,
@@ -889,6 +913,13 @@ export function FinanceEditor({
                 {input("toMonth", "Oxirgi oy (shu oy ham kiradi)", {
                   type: "month",
                 })}
+                {action.documentedDiscount && <label>Tasdiqlovchi hujjat
+                  <input type="file" accept="application/pdf,image/png,image/jpeg" disabled={discountUpload}
+                    onChange={e => void uploadDiscount(e.target.files?.[0])}/>
+                  {discountUpload && <small>Hujjat tekshirilmoqda…</small>}
+                  {discountFile && <small>{discountFile.name} biriktirildi.</small>}
+                  {discountFileError && <small role="alert">{discountFileError}</small>}
+                </label>}
               </div>
             )}
             {action.kind === "draft" && (

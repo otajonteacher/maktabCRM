@@ -58,7 +58,7 @@ export class FinanceDesk {
   ) {}
   async access(tx: Tx, r: AuthRequest): Promise<DeskAccess> {
     const delegated = await employeeGrant(tx,r,'finance');
-    if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {mode:'MANAGER',approve:delegated.approve,payroll:hasScopedFinance(r) ? financeAreaAllowed(r, "payroll") : delegated.fields.salary==='VISIBLE',export:delegated.export,create:delegated.create,update:delegated.update,write:delegated.create||delegated.update,walletIds:[]};
+    if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {mode:'MANAGER',approve:r.actor.role !== 'ACCOUNTANT' && delegated.approve,payroll:hasScopedFinance(r) ? financeAreaAllowed(r, "payroll") : delegated.fields.salary==='VISIBLE',export:delegated.export,create:delegated.create,update:delegated.update,write:delegated.create||delegated.update,walletIds:[]};
     if (["DIRECTOR", "ACCOUNTANT"].includes(r.actor.role))
       return {
         mode: "MANAGER",
@@ -140,7 +140,7 @@ export class FinanceDesk {
           this.manager(a);
         if (["WALLET", "GRANT", "BUDGET"].includes(kind) && !a.approve)
           throw new ForbiddenException();
-        if (a.mode === "CASHIER" && kind !== "PAYMENT")
+        if (a.mode === "CASHIER" && !["PAYMENT", "CASHIER_REVIEW_CREATE"].includes(kind))
           throw new ForbiddenException();
         if (kind === "PAYMENT") {
           if (a.mode === "REQUESTOR") throw new ForbiddenException();
@@ -354,6 +354,10 @@ export class FinanceDesk {
         : [];
       return {
         school,
+        paymentMethods: [
+          ...(wallets.some(w => w.kind === "CASH") ? ["CASH"] : []),
+          ...(wallets.some(w => w.kind === "BANK") ? ["BANK", "TERMINAL"] : []),
+        ],
         grants,
         cashiers: cashiers.map((c) => ({ id: c.userId, name: named(c) })),
         access: a,
@@ -488,6 +492,86 @@ export class FinanceDesk {
       return { id: row.id };
     });
   }
+  cashierRequest(r: AuthRequest, b: D.DeskCashierRequest) {
+    return this.command(r, "CASHIER_REVIEW_CREATE", b, async (tx, a) => {
+      if (a.mode !== "CASHIER") throw new ForbiddenException();
+      const wallet = await this.wallet(tx, r, a, b.walletId);
+      if (b.kind === "PAYMENT_REVERSAL") {
+        if (!b.sourceId || b.difference !== undefined) fail("To‘lovni tanlang.");
+        const { root, reversed, returned } = await this.finance.fundingState(tx, r, b.sourceId!);
+        if (root.walletId !== wallet.id || root.actorId !== r.actor.id) throw new NotFoundException();
+        if (root.kind !== "PAYMENT" || reversed || !returned.isZero()) fail("To‘lovni bekor qilib bo‘lmaydi.", 409);
+      } else if (wallet.kind !== "CASH" || b.sourceId || b.difference === undefined || new Prisma.Decimal(b.difference).isZero()) {
+        fail("Naqd kassa va nolga teng bo‘lmagan farqni kiriting.");
+      }
+      const sid = r.actor.schoolId, id = randomUUID();
+      const [queue] = await tx.$queryRaw<{ total: number; duplicate: boolean }[]>`
+        SELECT count(*)::int total,COALESCE(bool_or(kind='CASH_DIFFERENCE' AND "walletId"=${wallet.id}::uuid),false) duplicate
+        FROM "FinanceCashierReview" WHERE "schoolId"=${sid} AND "authorId"=${r.actor.id}::uuid AND status='PENDING'
+      `;
+      if (queue.total >= 25) fail("Javobsiz so‘rovlar chegarasiga yetildi.", 429);
+      if (b.kind === "CASH_DIFFERENCE" && queue.duplicate) fail("Kassa farqi bo‘yicha so‘rov allaqachon yuborilgan.", 409);
+      if (b.sourceId) {
+        const [pending] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "FinanceCashierReview" WHERE "schoolId"=${sid} AND "sourceId"=${b.sourceId}::uuid AND status='PENDING'
+        `;
+        if (pending) fail("To‘lov bo‘yicha so‘rov allaqachon yuborilgan.", 409);
+      }
+      await tx.$executeRaw`
+        INSERT INTO "FinanceCashierReview"(id,"schoolId","authorId","walletId","sourceId",kind,difference,reason)
+        VALUES(${id}::uuid,${sid},${r.actor.id}::uuid,${wallet.id}::uuid,${b.sourceId ?? null}::uuid,
+          ${b.kind},${b.difference ?? null}::numeric,${b.reason})
+      `;
+      await this.record(tx, r, "CASHIER_REQUESTED", id, { kind: b.kind, walletId: b.walletId, sourceId: b.sourceId, difference: b.difference }, undefined, b.reason);
+      return { id, status: "PENDING" };
+    });
+  }
+  cashierReviews(r: AuthRequest) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "approvals"))
+      throw new ForbiddenException();
+    return this.run(r, async (tx, a) => {
+      this.manager(a);
+      return tx.$queryRaw`
+        SELECT x.id,x.kind,x.status,x.reason,x."decisionReason",x."createdAt", u.name AS author,
+          w.name AS wallet,o."receiptNumber",x.difference::text
+        FROM "FinanceCashierReview" x
+        JOIN "User" u ON u.id=x."authorId" AND u."schoolId"=x."schoolId"
+        JOIN "FinanceWallet" w ON w.id=x."walletId" AND w."schoolId"=x."schoolId"
+        LEFT JOIN "FinanceOperation" o ON o.id=x."sourceId" AND o."schoolId"=x."schoolId"
+        WHERE x."schoolId"=${r.actor.schoolId}
+          AND (x.kind<>'PAYMENT_REVERSAL' OR ${financeAreaAllowed(r, "refunds")})
+        ORDER BY (x.status='PENDING') DESC,x."createdAt" DESC,x.id DESC LIMIT 100
+      `;
+    });
+  }
+  cashierDecision(r: AuthRequest, id: string, b: D.DeskCashierDecision) {
+    if (r.actor.role !== "ACCOUNTANT" || !financeAreaAllowed(r, "approvals"))
+      throw new ForbiddenException();
+    return this.command(r, "CASHIER_REVIEW_DECIDE", b, async (tx, a) => {
+      this.manager(a);
+      const [row] = await tx.$queryRaw<{ status: string; kind: string; authorId: string; sourceId: string | null }[]>`
+        SELECT status,kind,"authorId","sourceId" FROM "FinanceCashierReview"
+        WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId}
+      `;
+      if (!row) throw new NotFoundException();
+      if (row.authorId === r.actor.id) throw new ForbiddenException();
+      if (row.status !== "PENDING") fail("So‘rov allaqachon ko‘rib chiqilgan.", 409);
+      if (row.kind === "PAYMENT_REVERSAL") {
+        if (!financeAreaAllowed(r, "refunds", b.action === "APPROVE" ? "create" : "read"))
+          throw new ForbiddenException();
+        if (b.action === "APPROVE")
+          await this.finance.reverse(tx, r, { key: b.key, reason: b.reason, sourceId: row.sourceId! });
+      }
+      const status = b.action === "APPROVE" ? "APPROVED" : "RETURNED";
+      await tx.$executeRaw`
+        UPDATE "FinanceCashierReview"
+        SET status=${status}, "decidedById"=${r.actor.id}::uuid, "decisionReason"=${b.reason}, "decidedAt"=clock_timestamp()
+        WHERE id=${id}::uuid AND "schoolId"=${r.actor.schoolId} AND status='PENDING'
+      `;
+      await this.record(tx, r, "CASHIER_REQUEST_DECIDED", id, { status }, { status: row.status }, b.reason);
+      return { id, status };
+    });
+  }
   expense(r: AuthRequest, b: D.DeskExpense) {
     return this.command(r, "EXPENSE", b, async (tx, a) => {
       if (a.mode === "CASHIER") throw new ForbiddenException();
@@ -510,6 +594,8 @@ export class FinanceDesk {
           "Faqat o‘zingizning qoralama/qaytarilgan so‘rovingizni tahrirlashingiz mumkin.",
           409,
         );
+      if (r.actor.role === "ACCOUNTANT" && b.status === "PENDING" && !b.attachmentId)
+        fail("Chiqimga chek yoki hisob-faktura biriktiring.");
       if (
         b.attachmentId &&
         b.attachmentId !== old?.attachmentId &&
@@ -571,16 +657,23 @@ export class FinanceDesk {
           throw new ForbiddenException();
         if (!["DRAFT", "RETURNED"].includes(old.status))
           fail("So‘rov qoralama emas.", 409);
+        if (r.actor.role === "ACCOUNTANT" && !old.attachmentId)
+          fail("Chiqimga chek yoki hisob-faktura biriktiring.");
         data.status = "PENDING";
       } else if (["APPROVE", "RETURN"].includes(b.action)) {
-        if (!a.approve) throw new ForbiddenException();
+        if (!a.approve || (old.amount.gt("5000000") && r.actor.role !== "DIRECTOR"))
+          throw new ForbiddenException();
         if (old.status !== "PENDING") fail("So‘rov tasdiq kutmayapti.", 409);
         data.status = b.action === "APPROVE" ? "APPROVED" : "RETURNED";
         data.decidedById = r.actor.id;
         data.decisionReason = b.reason;
       } else if (b.action === "PAY") {
         this.manager(a);
-        if (old.status !== "APPROVED" || !b.date || b.reference.length < 3)
+        const accountantPayment = r.actor.role === "ACCOUNTANT" && old.status === "PENDING" &&
+          old.amount.lte("5000000") && !!old.attachmentId;
+        if (r.actor.role === "ACCOUNTANT" && !old.attachmentId)
+          fail("Chiqimga chek yoki hisob-faktura biriktiring.");
+        if ((!accountantPayment && old.status !== "APPROVED") || !b.date || b.reference.length < 3)
           fail(
             "Tasdiqlangan so‘rov, haqiqiy sana va to‘lov hujjati kerak.",
             409,
@@ -1020,7 +1113,7 @@ export class FinanceDesk {
         );
         data.status = "PENDING";
       } else if (["APPROVE", "RETURN"].includes(b.action)) {
-        if (!a.approve) throw new ForbiddenException();
+        if (!a.approve || r.actor.role !== "DIRECTOR") throw new ForbiddenException();
         if (old.status !== "PENDING") fail("Hisob tasdiq kutmayapti.", 409);
         await this.validAdvice(
           tx,
@@ -1171,24 +1264,17 @@ export class FinanceDesk {
             take: 100,
           });
           if (stale.length) {
-            const linked = await tx.financeExpense.findMany({
-              where: {
-                schoolId: r.actor.schoolId,
-                attachmentId: { in: stale.map((s) => s.id) },
-              },
-              select: { attachmentId: true },
-              take: 1000,
-            });
-            await tx.financeAttachment.deleteMany({
-              where: {
-                schoolId: r.actor.schoolId,
-                id: {
-                  in: stale
-                    .filter((s) => !linked.some((x) => x.attachmentId === s.id))
-                    .map((s) => s.id),
-                },
-              },
-            });
+            const ids = stale.map(row => row.id);
+            const [expenses, approvals] = await Promise.all([
+              tx.financeExpense.findMany({ where: { schoolId: r.actor.schoolId, attachmentId: { in: ids } },
+                distinct: ["attachmentId"], select: { attachmentId: true } }),
+              tx.financeApproval.findMany({ where: { schoolId: r.actor.schoolId, attachmentId: { in: ids } },
+                distinct: ["attachmentId"], select: { attachmentId: true } }),
+            ]);
+            const linked = new Set([...expenses, ...approvals].map(row => row.attachmentId));
+            await tx.financeAttachment.deleteMany({ where: { schoolId: r.actor.schoolId,
+              id: { in: ids.filter(id => !linked.has(id)) },
+            } });
           }
           const row = await tx.financeAttachment.create({
             data: {

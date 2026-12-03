@@ -345,7 +345,7 @@ export async function enforceSecurity(
   )
     return;
   const financeRead =
-      !a.director && !exporting &&
+      !a.director && r.actor.role !== "ACCOUNTANT" && !exporting &&
       financialContext &&
       (r.method === "GET" ||
         /(?:preview|data|query|catalog|search|workspace|bootstrap|filters|summary|statistics)(?:\/|$)/.test(
