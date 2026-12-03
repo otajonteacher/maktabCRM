@@ -214,9 +214,10 @@ function CashBook({data}:{data:Data}) {
 }
 function ShiftTable({rows}:{rows:Shift[]}) {
   return <section className={s.panel}><h2>Smena tarixi</h2><div className={s.table}>
-    <table><thead><tr><th>Ochildi</th><th>Yopildi</th><th>Boshlang‘ich</th><th>Kirim</th><th>Chiqim</th><th>Sanalgan</th><th>Kutilgan</th></tr></thead>
+    <table><thead><tr><th>Ochildi</th><th>Yopildi</th><th>Boshlang‘ich</th><th>Kirim</th><th>Chiqim</th><th>Sanalgan</th><th>Kutilgan</th><th>Farq</th></tr></thead>
       <tbody>{rows.map(row=><tr key={row.id}><td>{stamp(row.openedAt)}</td><td>{row.closedAt?stamp(row.closedAt):'Ochiq'}</td>
-        {[row.opening,row.income,row.outflow,row.counted,row.expected].map((value,i)=><td key={i}>{value?<Amount value={value}/>:'—'}</td>)}</tr>)}</tbody></table>
+        {[row.opening,row.income,row.outflow,row.counted,row.expected].map((value,i)=><td key={i}>{value?<Amount value={value}/>:'—'}</td>)}
+        <td>{row.counted!==null&&row.expected!==null?<Amount value={(Number(row.counted)-Number(row.expected)).toFixed(2)}/>:'—'}</td></tr>)}</tbody></table>
   </div>{!rows.length&&<p>Smena tarixi bo‘sh.</p>}</section>;
 }
 function Report({data}:{data:Data}) {
@@ -395,6 +396,12 @@ function PupilCash({walletId,today,directory,openShift,onSaved}:{walletId:string
     finally{setBusy(false);}
   }
   const change=Math.round((Number(tender)-Number(amount))*100)/100;
+  let outstandingChange=Math.max(0,change);
+  const suggestedNotes=denominations.flatMap(note=>{
+    const count=Math.floor(outstandingChange/note);
+    outstandingChange-=count*note;
+    return count>0?[fmt(note)+' × '+count]:[];
+  });
   return <>
     {error&&<p className="alert error" role="alert">{error}</p>}
     {notice&&<p className="alert" role="status">{notice}</p>}
@@ -415,13 +422,20 @@ function PupilCash({walletId,today,directory,openShift,onSaved}:{walletId:string
           <button className={base.button} disabled={!list?.hasNext} onClick={()=>setPage(n=>n+1)}>Keyingi</button></div>}
       </section>
       {selected&&<section className={s.panel}><h2>Naqd to‘lov · {selected.name}</h2>
-        <p>Qarz <Amount value={selected.debt}/></p>
+        <p>{[selected.classCode,selected.contract].filter(Boolean).join(' · ')}</p>
+        <div className={s.tools}><strong>Qarz <Amount value={selected.debt}/></strong>
+          {Number(selected.debt)>0&&<button className={base.button} onClick={()=>setAmount(selected.debt!)}>To‘liq qarz</button>}
+          {!!selected.invoices?.length&&<button className={base.button} onClick={()=>setAmount(selected.invoices![0].amount)}>Eng eski hisob</button>}</div>
+        {!!selected.invoices?.length&&<details><summary>Ochiq hisoblar</summary><ul className={s.flow}>
+          {selected.invoices.map(item=><li key={item.id}><span>{item.number} · {item.due}</span><Amount value={item.amount}/></li>)}
+        </ul></details>}
         {!openShift&&<p>To‘lovni qabul qilish uchun smena oching.</p>}
         <form className={s.form} onSubmit={pay}>
           <label>To‘lovchi<input required maxLength={200} value={payer} onChange={e=>setPayer(e.target.value)}/></label>
           <div className={s.split}><label>Summa<input required type="number" min="0.01" step="0.01" max="9999999999" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
             <label>Berilgan naqd<input required type="number" min={amount||'0.01'} step="0.01" max="9999999999" value={tender} onChange={e=>setTender(e.target.value)}/></label></div>
           <p>Qaytim <strong>{tender&&change>=0?fmt(change)+' so‘m':'—'}</strong></p>
+          {tender&&suggestedNotes.length>0&&<small>Tavsiya etilgan kupyuralar · {suggestedNotes.join(', ')}</small>}
           <label>To‘lov asosi<input required minLength={5} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button className={base.button+' '+base.primary} disabled={!openShift||busy||!selected.invoices||!amount||!tender||change<0}>Naqd to‘lovni qabul qilish</button>
         </form>

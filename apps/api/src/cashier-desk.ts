@@ -88,7 +88,7 @@ export class CashierDesk {
   workspace(r: AuthRequest, q: D.CashQuery) {
     return this.desk.run(r, async (tx, a) => {
       const wallets = await this.wallets(tx, r, a.mode, a.walletIds);
-      const walletId = q.walletId ?? wallets[0]?.id;
+      const walletId = q.walletId ?? (q.view==='PETTY' ? wallets.find(w=>w.pettyCash)?.id : undefined) ?? wallets[0]?.id;
       if (!walletId) return { wallets, today: schoolToday(), shift: null, shifts: [], orders: [] };
       if (!wallets.some(wallet => wallet.id === walletId)) throw new NotFoundException();
       const schoolId = r.actor.schoolId, today = dateOnly(schoolToday()), from = this.range(today, q.period);
