@@ -14,6 +14,8 @@ import {
   IsISO8601,
   IsArray,
   ArrayMaxSize,
+  ArrayMinSize,
+  ValidateNested,
   ArrayUnique,
 } from "class-validator";
 import { FinanceCommand, FinancePaymentBody } from "./finance-dto";
@@ -21,6 +23,8 @@ const Trim = () =>
   Transform(({ value }) => (typeof value === "string" ? value.trim() : value));
 export class DeskQuery {
   @Matches(/^20\d\d-(0[1-9]|1[0-2])$/) month!: string;
+  @IsOptional() @IsIn(["SUMMARY"]) studentView?: string;
+  @IsOptional() @IsIn(["TODAY", "REVERSED"]) paymentView?: string;
   @IsOptional() @IsUUID() walletId?: string;
   @IsOptional() @IsUUID() yearId?: string;
   @IsOptional() @IsUUID() classId?: string;
@@ -123,6 +127,7 @@ export class DeskTransfer extends FinanceCommand {
   @Matches(/^20\d\d-\d\d-\d\d$/) @IsISO8601({ strict: true }) date!: string;
 }
 export class DeskReminder extends FinanceCommand {
+  @IsBoolean() sms = false;
   @Matches(/^20\d\d-(0[1-9]|1[0-2])$/) month!: string;
   @IsArray()
   @ArrayUnique()
@@ -137,4 +142,26 @@ export class DeskSalaryRate extends FinanceCommand {
   @Matches(/^20\d\d-(0[1-9]|1[0-2])$/) month!: string;
   @Matches(/^\d{1,10}(\.\d{1,2})?$/) base!: string;
   @IsInt() @Min(0) revision = 0;
+}
+
+class DeskInstallment {
+  @Matches(/^20\d\d-\d\d-\d\d$/) @IsISO8601({ strict: true }) due!: string;
+  @Matches(/^\d{1,10}(\.\d{1,2})?$/) amount!: string;
+}
+
+export class DeskPaymentPlan extends FinanceCommand {
+  @IsUUID() studentId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(24) @ValidateNested({ each: true })
+  @Type(() => DeskInstallment) installments!: DeskInstallment[];
+}
+
+export class DeskCashierRequest extends FinanceCommand {
+  @IsIn(["PAYMENT_REVERSAL", "CASH_DIFFERENCE"]) kind!: string;
+  @IsUUID() walletId!: string;
+  @IsOptional() @IsUUID() sourceId?: string;
+  @IsOptional() @Matches(/^-?\d{1,10}(\.\d{1,2})?$/) difference?: string;
+}
+
+export class DeskCashierDecision extends FinanceCommand {
+  @IsIn(["APPROVE", "RETURN"]) action!: string;
 }

@@ -609,8 +609,11 @@ export class SecurityRights {
         )
           throw new ForbiddenException();
         let issuedInvite: unknown;
+        const accountantReport = row.kind === "LEGACY_EXPORT" && owner.role === "ACCOUNTANT" &&
+          (row.payload as Record<string, unknown>).accountantFinanceReport === true;
+        if (accountantReport && !a.director) throw new ForbiddenException();
         const risky =
-          ["EXPORT", "LEGACY_EXPORT"].includes(row.kind) ||
+          (!accountantReport && ["EXPORT", "LEGACY_EXPORT"].includes(row.kind)) ||
           row.kind === "ROLE_ASSIGN" ||
           (row.kind === "GRANTS" &&
             ((row.payload as any).grants ?? []).some(

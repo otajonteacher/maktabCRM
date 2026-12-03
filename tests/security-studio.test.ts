@@ -400,7 +400,7 @@ describe("security studio authorization and workflow", () => {
     expect(protectedAction.data.detail.mfa).toBe(true);
     const accountantSession = await agent(f.users.accountant);
     const accountant = await accountantSession.send("/finance/desk/access", "GET", undefined, {}, false);
-    expect(accountant.data.code).toBe("SECURITY_STEP_UP_REQUIRED");
+    expect(accountant.status, JSON.stringify(accountant.data)).toBe(200);
     expect((await f.teacher.send("/dashboard/summary")).status).toBe(403);
     expect((await new Agent().send("/dashboard/summary")).status).toBe(401);
   });
@@ -1483,6 +1483,9 @@ describe("director approval center", () => {
     }
   });
   it("approves and returns real expenses without spending money or leaking payroll rows", async () => {
+    const attachment = await fixtures.financeAttachment.create({
+      data: { schoolId: "school", authorId: f.users.accountant.id, encrypted: "synthetic fixture", name: "receipt.pdf", mime: "application/pdf", bytes: 32 },
+    });
     const wallet = await fixtures.financeWallet.create({
         data: {
           schoolId: "school",
@@ -1495,6 +1498,7 @@ describe("director approval center", () => {
         data: {
           schoolId: "school",
           number: "SYN_CENTER_1",
+          attachmentId: attachment.id,
           category: "Synthetic repairs",
           recipient: "Synthetic supplier",
           amount: "12000000",
@@ -1562,9 +1566,10 @@ describe("director approval center", () => {
       data: {
         schoolId: "school",
         number: "SYN_CENTER_2",
+        attachmentId: attachment.id,
         category: "Synthetic repairs",
         recipient: "Synthetic supplier",
-        amount: "1000",
+        amount: "6000000",
         walletId: wallet.id,
         date: new Date("2026-01-01"),
         reason,

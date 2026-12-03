@@ -1891,17 +1891,31 @@ describe("parent portal: fresh child scope and private projections", () => {
     await fin("/invoices/issue", {
       invoices: [{ id: invoice.id, version: invoice.version }],
     });
-    const payment = await fin("/payments", {
+    const privateReference = "SYN_PRIVATE_BANK_REFERENCE";
+    const privateNote = "SYN_PRIVATE_FINANCE_NOTE";
+    const paymentInput = {
       studentId: f.students[0].id,
       payerName: "Synthetic payer",
       amount: "500000.00",
       date: f.d,
       method: "BANK",
-      reference: "8600000000000000",
-      note: "SYN_PRIVATE_FINANCE_NOTE",
+      reference: privateReference,
+      note: privateNote,
       confirmed: true,
       allocations: [{ invoiceId: invoice.id, amount: "500000.00" }],
-    });
+    };
+    const refused = await f.a.send("/finance/payments", "POST", C({
+      ...paymentInput,
+      reference: "8600000000000000",
+    }));
+    expect(refused.status, JSON.stringify(refused.data)).toBe(400);
+    expect(refused.data.code).toBe("FINANCE_CARD_NUMBER");
+    expect(await fixtures.financeOperation.count({
+      where: { studentId: f.students[0].id, kind: "PAYMENT" },
+    })).toBe(0);
+    const payment = await fin("/payments", paymentInput);
+    expect(await fixtures.financeOperation.findUnique({ where: { id: payment.id } }))
+      .toMatchObject({ reference: privateReference, note: privateNote });
     const raw = await fetch(base + "/api" + url("finance"), {
       headers: {
         cookie: [...f.parent.cookies].map(([k, v]) => k + "=" + v).join("; "),
@@ -1916,11 +1930,21 @@ describe("parent portal: fresh child scope and private projections", () => {
     expect(r.data.balance.debt).toBe("1300000.01");
     expect(r.data.funding[0].amount).toBe("500000.00");
     expect(r.data.funding[0].periods).toEqual([f.d.slice(0,7)]);expect(r.data.funding[0].paidAt).toBeTruthy();
-    const history=await f.parent.send('/parent-portal/finance/export','POST',{studentId:f.students[0].id,kind:'finance',reason:'Synthetic own payment history'});expect(history.status,JSON.stringify(Buffer.isBuffer(history.data)?{bytes:history.data.length}:history.data)).toBe(201);expect(parentPdfText(history.data)).not.toContain('8600000000000000');
-    expect(JSON.stringify(r.data)).not.toContain("8600000000000000");
-    expect(JSON.stringify(r.data)).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
+    const history = await f.parent.send("/parent-portal/finance/export", "POST", {
+      studentId: f.students[0].id,
+      kind: "finance",
+      reason: "Synthetic own payment history",
+    });
+    expect(history.status, JSON.stringify(Buffer.isBuffer(history.data) ? { bytes: history.data.length } : history.data)).toBe(201);
+    expect(parentPdfText(history.data)).not.toContain(privateReference);
+    expect(parentPdfText(history.data)).not.toContain(privateNote);
+    expect(JSON.stringify(r.data)).not.toContain(privateReference);
+    expect(JSON.stringify(r.data)).not.toContain(privateNote);
     expect(JSON.stringify(r.data.contracts)).not.toContain("payerId");
-    const legacy=await f.parent.send('/finance/receipts/'+payment.id);expect(legacy.status).toBe(200);expect(parentPdfText(legacy.data)).not.toContain('8600000000000000');
+    const legacy = await f.parent.send("/finance/receipts/" + payment.id);
+    expect(legacy.status).toBe(200);
+    expect(parentPdfText(legacy.data)).not.toContain(privateReference);
+    expect(parentPdfText(legacy.data)).not.toContain(privateNote);
     const ownLink=await fixtures.studentGuardian.findFirstOrThrow({where:{guardianId:f.guardian.id,studentId:f.students[0].id,validTo:null}});
     await fixtures.studentGuardian.update({where:{id:ownLink.id},data:{validTo:new Date()}});const {id:oldLinkId,...ownCopy}=ownLink;
     await fixtures.studentGuardian.create({data:{...ownCopy,financialAccess:false,validFrom:new Date(),validTo:null}});f.parent=await agent(f.users.PARENT.id);
@@ -1938,8 +1962,8 @@ describe("parent portal: fresh child scope and private projections", () => {
       expect(d.status, JSON.stringify(d.data)).toBe(201);
       expect(d.data.subarray(0, 5).toString()).toBe("%PDF-");
       const text = parentPdfText(d.data);
-      expect(text).not.toContain("8600000000000000");
-      expect(text).not.toContain("SYN_PRIVATE_FINANCE_NOTE");
+      expect(text).not.toContain(privateReference);
+      expect(text).not.toContain(privateNote);
       expect(text).not.toContain(f.users.DIRECTOR.name);
       expect(text).toContain(f.students[0].studentNo);
     }

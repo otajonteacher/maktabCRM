@@ -233,7 +233,7 @@ export class DirectorApprovals {
           "SECURITY",
           x,
           ["EXPORT", "LEGACY_EXPORT"].includes(x.kind)
-            ? "Katta eksportni tasdiqlash"
+            ? "Eksportni tasdiqlash"
             : x.kind === "ROLE_ASSIGN"
               ? "Rol biriktirish"
               : x.kind === "INVITE"
@@ -408,8 +408,13 @@ export class DirectorApprovals {
           x.createdById,
           x.createdAt,
         );
+      const accountantIds = await tx.user.findMany({
+        where: { schoolId: sid, role: "ACCOUNTANT" }, select: { id: true },
+      });
       const expenses = await tx.financeExpense.findMany({
-        where: { schoolId: sid, status: "PENDING" },
+        where: { schoolId: sid, status: "PENDING", OR: [
+          { amount: { gt: "5000000" } }, { authorId: { notIn: accountantIds.map(user => user.id) } },
+        ] },
         take: 1001,
         orderBy: { createdAt: "desc" },
         select: {
@@ -621,7 +626,7 @@ export class DirectorApprovals {
         (x) => x.id === id && x.kind === kind,
       );
       if (!item) throw new NotFoundException();
-      let reason = "",
+      let reason = "", attachmentId: string | null = null,
         facts: { label: string; value: string }[] = [];
       const money = (x: unknown) =>
         new Prisma.Decimal(String(x)).toFixed(2) + " so‘m";
@@ -693,6 +698,7 @@ export class DirectorApprovals {
           where: { schoolId: r.actor.schoolId, id },
         });
         reason = row.reason;
+        attachmentId = row.attachmentId;
         const p = row.payload as any;
         for (const key of [
           "amount",
@@ -841,7 +847,7 @@ export class DirectorApprovals {
       await this.core.record(tx, r, "DIRECTOR_APPROVAL_DETAIL_VIEWED", id, {
         kind,
       });
-      return { ...item, reason, facts };
+      return { ...item, reason, facts, ...(attachmentId ? { attachmentId } : {}) };
     });
   }
   async decide(r: AuthRequest, id: string, b: DirectorDecision) {

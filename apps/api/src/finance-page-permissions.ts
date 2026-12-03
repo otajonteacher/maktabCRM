@@ -113,6 +113,9 @@ export function financeRequirements(r: AuthRequest): Requirement[] | undefined {
         financeAreaAllowed(r, "accounts") ? requireArea("accounts") : requireArea("payments", "create");
     if (resource === "statements" && read) return [["accounts", "export"], ["payments", "read"], ["refunds", "read"], ["tariffs", "read"]];
     if (resource === "receipts" && read) return requireArea("payments", "export");
+    if (resource === "accountant-exports") return requireArea("approvals");
+    if (resource === "payment-plans") return requireArea("reports", read ? "read" : "create");
+    if (resource === "reminder-history") return requireArea("reports");
     if (resource === "reminders") return requireArea("reports", "create");
     if (resource === "payments") return read && id
       ? requireArea("payments") : requireArea("payments", read ? "read" : "create");
@@ -150,7 +153,7 @@ export function financeRequirements(r: AuthRequest): Requirement[] | undefined {
     return resource === "services"
       ? [["tariffs", id ? "update" : "create"], ["tariffs", "approve"]]
       : requireArea("tariffs", id ? "update" : "create");
-  if (resource === "payments") return requireArea("payments", "create");
+  if (resource === "payments") return id === "reversal" ? requireArea("refunds", "create") : requireArea("payments", "create");
   if (resource === "payment-drafts") return requireArea("payments", "update");
   if (resource === "allocations") return [["payments", "update"], ["accounts", "read"]];
   if (resource === "periods") return requireArea("wallets", "approve");

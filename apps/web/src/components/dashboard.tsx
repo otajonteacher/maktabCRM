@@ -49,6 +49,7 @@ import {JournalManager} from './journal-manager';
 import {GradingSettings} from './grading-settings';
 import {JournalWorkspace} from './journal-workspace';
 import {FinanceManager,financeViews} from './finance-manager';
+import {AccountantWorkspace} from './accountant-workspace';
 import {FinanceWorkspace} from './finance-workspace';
 import type {FinanceView} from '@/lib/finance';
 type School = SchoolBrand;
@@ -90,6 +91,11 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
       financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView} studentStatus={studentStatus}/>
   ) : null;
   const technicalAdmin=user?.securityRole==='ADMIN';
+  if(user?.role==='ACCOUNTANT' && !technicalAdmin) {
+    if (['home','finance','reports','students','messages','profile'].includes(page))
+      return <AccountantWorkspace name={user.name} page={page} view={financeView} grant={permissions?.grants.find(grant => grant.module==='finance')}/>;
+    return <UnavailableWorkspace name={user.name} role={user.role}/>;
+  }
   if(!technicalAdmin){
   if(user?.role==='ASSISTANT'&&user.securityRole==='DEPUTY'&&user.staffType==='OIBDO')
     return <DeputyWorkspace name={user.name} page={page} employeeGrants={permissions?.grants ?? []}

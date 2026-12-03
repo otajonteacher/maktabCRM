@@ -1576,6 +1576,7 @@ model FinanceInvoice {
   @@index([schoolId, studentId, dueDate])
 }
 model FinanceApproval {
+  attachmentId String? @db.Uuid
   id String @id @default(uuid()) @db.Uuid
   schoolId String
   kind String
@@ -2490,6 +2491,35 @@ model FinanceAttachment {
  bytes Int
  createdAt DateTime @default(now()) @db.Timestamptz(3)
  @@unique([id,schoolId])
+}
+
+model FinancePaymentPlan {
+ id String @id @db.Uuid
+ schoolId String
+ studentId String @db.Uuid
+ actorId String @db.Uuid
+ installments Json
+ total Decimal @db.Decimal(14, 2)
+ reason String
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz
+ @@index([schoolId, studentId, createdAt(sort: Desc)], map: "FinancePaymentPlan_student_date")
+}
+
+model FinanceCashierReview {
+ id String @id @db.Uuid
+ schoolId String
+ authorId String @db.Uuid
+ walletId String @db.Uuid
+ sourceId String? @db.Uuid
+ kind String
+ difference Decimal? @db.Decimal(14, 2)
+ reason String
+ status String @default("PENDING")
+ decidedById String? @db.Uuid
+ decisionReason String?
+ decidedAt DateTime? @db.Timestamptz
+ createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz
+ @@index([schoolId, createdAt(sort: Desc)], map: "FinanceCashierReview_school_created")
 }
 
 model FinanceDeskRequest {

@@ -1184,3 +1184,19 @@
     min-width: 570px;
   }
 }
+
+.studio[data-accountant] .table :is(td,th) {
+  padding-block: 7px;
+}
+
+.studio[data-accountant] .table td > button {
+  min-height: 28px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+.studio[data-accountant] .table td .actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}

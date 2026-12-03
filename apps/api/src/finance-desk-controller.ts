@@ -28,6 +28,27 @@ export class FinanceDeskController {
   @Get("access") access(@Req() r: AuthRequest) {
     return this.s.meta(r);
   }
+  @Get("accountant-exports") accountantExports(@Req() r: AuthRequest) {
+    return this.read.accountantExports(r);
+  }
+  @Get("cashier-reviews") cashierReviews(@Req() r: AuthRequest) {
+    return this.s.cashierReviews(r);
+  }
+  @Post("cashier-reviews") cashierRequest(@Req() r: AuthRequest, @Body() b: D.DeskCashierRequest) {
+    return this.s.cashierRequest(r, b);
+  }
+  @Post("cashier-reviews/:id/resolve") cashierDecision(@Req() r: AuthRequest, @Param("id", ParseUUIDPipe) id: string, @Body() b: D.DeskCashierDecision) {
+    return this.s.cashierDecision(r, id, b);
+  }
+  @Get("payment-plans/:id") paymentPlan(@Req() r: AuthRequest, @Param("id", ParseUUIDPipe) id: string) {
+    return this.read.paymentPlan(r, id);
+  }
+  @Post("payment-plans") savePaymentPlan(@Req() r: AuthRequest, @Body() b: D.DeskPaymentPlan) {
+    return this.read.savePaymentPlan(r, b);
+  }
+  @Get("reminder-history") reminderHistory(@Req() r: AuthRequest, @Query() q: D.DeskQuery) {
+    return this.read.reminderHistory(r, q);
+  }
   @Get("reminders") reminders(@Req() r: AuthRequest, @Query() q: D.DeskQuery) {
     return this.read.prepareReminder(r, q);
   }

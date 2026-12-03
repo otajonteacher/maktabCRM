@@ -124,6 +124,8 @@ export class FinanceContractStateBody extends FinanceCommand {
     version!: number;
 }
 export class FinanceDiscountBody extends FinanceCommand {
+    @IsOptional() @IsUUID() attachmentId?: string;
+    @IsOptional() @IsBoolean() documented?: boolean;
     @IsUUID()
     contractId!: string;
     @IsUUID()

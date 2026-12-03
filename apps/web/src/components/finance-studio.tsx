@@ -12,7 +12,6 @@ import {
   UserRound,
   FileText,
   ShieldCheck,
-  LockKeyhole,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { FinanceCommands } from "@/lib/finance-commands";
@@ -33,6 +32,7 @@ import {
   deskPost,
 } from "@/lib/finance-desk";
 import { FinanceEditor, FinanceAction } from "./finance-editor";
+import { AccountantExportDialog, CashierCaseDialog, PaymentPlanDialog, type CashierCase } from "./finance-case-dialogs";
 import { FinanceDeskForm, DeskAction } from "./finance-studio-forms";
 import {
   Cash,
@@ -111,15 +111,20 @@ const approvalAreas: Record<string, FinanceSection> = {
   CONTRACT: "accounts", ADJUSTMENT: "accounts", CANCEL_INVOICE: "accounts", OPENING: "accounts",
 };
 const asContract = (r: DeskRow) => ({ ...r, studentName: r.name }) as any;
-export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView; grant?: EmployeeCapability }) {
+export function FinanceStudio({ view = "overview", grant, accountant = false, workspaceTitle }: { view?: FinanceView; grant?: EmployeeCapability; accountant?: boolean; workspaceTitle?: string }) {
   const router = useRouter();
-  const requestedTab = useSearchParams().get("tab");
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const shortcut = searchParams.get("open");
+  const studentShortcut = searchParams.get("student");
+  const openedShortcut = useRef(false);
   const permits = (area: FinanceSection, action?: FinanceActionKey) => financeAllowed(grant, area, action);
   const allowedTabs = view === "payments"
-    ? [["payments", "Kirim"], ["outflow", "Chiqim"], ["refunds", "Qaytarishlar"]]
+    ? accountant ? [["today", "Bugun"], ["payments", "Barcha to‘lovlar"], ["receipts", "Kvitansiyalar"], ["reversed", "Bekor qilingan"]]
+      : [["payments", "Kirim"], ["outflow", "Chiqim"], ["refunds", "Qaytarishlar"]]
     : view === "expenses" ? [["expenses", "Xarajatlar"], ["payroll", "Ish haqi"]] : null;
   const tabs = allowedTabs?.filter(([value]) => permits(financeAreaFor(view, value)));
-  const initialTab = tabs && grant?.financePermissions != null
+  const initialTab = tabs && (grant?.financePermissions != null || accountant)
     ? tabs.find(([value]) => value === requestedTab)?.[0] ?? tabs[0]?.[0] ?? ""
     : requestedTab ?? defaults[view] ?? "";
   const viewAllowed = permits(financeAreaFor(view, initialTab)) && (!tabs || tabs.length > 0);
@@ -172,8 +177,13 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     [detailPage, setDetailPage] = useState(1),
     [childLoading, setChildLoading] = useState(false),
     [reminder, setReminder] = useState(false),
+    [reminderSms, setReminderSms] = useState(false),
     [reminderData, setReminderData] = useState<DeskRow | null>(null),
     [reminderLoading, setReminderLoading] = useState(false);
+  const [exportDesk, setExportDesk] = useState<{ path: string; file: string } | null>(null);
+  const [waitingExports, setWaitingExports] = useState<Record<string, { reason: string; format: string } | undefined>>({});
+  const [planStudent, setPlanStudent] = useState<DeskRow | null>(null);
+  const [cashierCase, setCashierCase] = useState<CashierCase | null>(null);
   const refresh = () => setRevision((n) => n + 1);
   const commands = useMemo(
     () =>
@@ -200,7 +210,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     view === "accounts"
       ? tab
       : view === "payments"
-        ? tab
+        ? accountant ? "payments" : tab
         : view === "expenses"
           ? tab
           : view === "approvals"
@@ -213,7 +223,9 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                   : "tariffs"
                 : "";
   const params = new URLSearchParams({
-    month,
+    month: accountant && view === "payments" && tab === "today" ? new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Tashkent", year:"numeric", month:"2-digit"}).format(new Date()) : month,
+    ...(accountant && view === "payments" && tab === "today" ? { paymentView: "TODAY" } : {}),
+    ...(accountant && view === "payments" && tab === "reversed" ? { paymentView: "REVERSED" } : {}),
     page: String(page),
     sort,
     ...(q ? { q } : {}),
@@ -409,6 +421,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     if (!reminder) return;
     const c = new AbortController();
     setReminderData(null);
+    setReminderSms(false);
     setReminderLoading(true);
     api<DeskRow>("/finance/desk/reminders?" + queryKey, { signal: c.signal })
       .then((d) => {
@@ -422,6 +435,23 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
       });
     return () => c.abort();
   }, [reminder]);
+  useEffect(() => {
+    if (!accountant || openedShortcut.current || !meta) return;
+    if (view === "accounts" && studentShortcut && permits("accounts") &&
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(studentShortcut)) {
+      openedShortcut.current = true;
+      setChildLoading(true);
+      setChild({ kind: "student", id: studentShortcut, row: { id: studentShortcut } });
+    }
+    if (shortcut === "payment" && view === "payments" && canWrite) {
+      openedShortcut.current = true;
+      setAction({ kind: "payment" });
+    }
+    if (shortcut === "reminder" && view === "reports" && isManager && list?.items.length && permits("reports", "create")) {
+      openedShortcut.current = true;
+      setReminder(true);
+    }
+  }, [accountant, shortcut, studentShortcut, view, meta, canWrite, isManager, list]);
   const permitsLegacy = (v: FinanceAction) => {
     if (!scoped) return true;
     if (v.kind === "decision") {
@@ -434,7 +464,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
     if (!permitsLegacy(v)) return;
     if (!commands.blocked) {
       commands.reset();
-      setLegacy(v);
+      setLegacy(accountant && ["discount", "discount-edit"].includes(v.kind) ? { ...v, documentedDiscount: true } : v);
       setError("");
     }
   };
@@ -734,7 +764,12 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
       )}
     </div>
   );
-  const exportButton = isManager && meta?.access.export!==false && permits(area, "export") && (
+  const exportPath = "/finance/desk/export/" + (view === "overview" ? "overview" : section) + "?" + params;
+  const exportButton = isManager && meta?.access.export!==false && permits(area, "export") && (accountant ? (
+    <button type="button" onClick={() => setExportDesk({ path: exportPath, file: "moliya-" + (section || view) })}>
+      <Download size={13}/> {waitingExports[exportPath] ? "Eksportni olish" : "Eksport"}
+    </button>
+  ) : (
     <details className={s.exportMenu}>
       <summary>
         <Download size={13} />
@@ -745,11 +780,12 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
         <button onClick={() => exportFile("PDF")}>PDF</button>
       </div>
     </details>
-  );
+  ));
   if (!viewAllowed) return <section className={s.card} role="alert">Bu moliya bo‘limiga kirish ruxsati yo‘q.</section>;
   return (
     <section
       className={s.studio}
+      data-accountant={accountant || undefined}
       data-finance-pending={commands.blocked || undefined}
     >
       <p className={s.breadcrumb}>
@@ -764,7 +800,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
               Ro‘yxatga qaytish
             </button>
           )}
-          <h1>{title}</h1>
+          <h1>{child ? title : workspaceTitle ?? title}</h1>
           <p>
             {child
               ? "Shartlar, summalar va o‘zgarishlar tarixi"
@@ -859,6 +895,10 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
               To‘lov qabul qilish
             </button>
           )}
+          {meta?.access.mode === "CASHIER" && !child && view === "overview" && meta.wallets.filter(w => w.kind === "CASH").map(w =>
+            <button key={w.id} onClick={() => setCashierCase({ walletId: w.id, label: w.name })}>Kassa farqi · {w.name}</button>)}
+          {meta?.access.mode === "CASHIER" && child?.kind === "payment" && detail?.walletId && !detail.reversed &&
+            <button onClick={() => setCashierCase({ walletId: detail.walletId, sourceId: detail.id, label: detail.number })}>Bekor qilish so‘rovi</button>}
           {child?.kind === "payment" && permits("payments", "export") && (
             <button
               onClick={() =>
@@ -970,6 +1010,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
           commands={commands}
           close={() => setAction(null)}
           inline
+          accountant={accountant}
         />
       ) : child ? (
         childLoading ? (
@@ -1433,6 +1474,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                             onClick={() =>
                               openLegacy({
                                 kind: "reverse",
+                                directReversal: accountant,
                                 studentId: detail.studentId,
                                 funding: {
                                   id: detail.id,
@@ -1647,7 +1689,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                           </button>
                         </>
                       )}
-                      {detail.status === "APPROVED" && isManager && permits("expenses", "update") && (
+                      {(detail.status === "APPROVED" || accountant && detail.status === "PENDING" && detail.attachmentId && minorMoney(detail.amount) <= BigInt(500000000)) && isManager && permits("expenses", "update") && (
                         <button
                           className={s.primary}
                           onClick={() =>
@@ -1675,8 +1717,21 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
             ? !overview
             : !(view === "tariffs" && tab === "tariffs") && !list)) ? (
         <Loading />
+      ) : view === "overview" && overview && accountant && ["wallets", "monthly"].includes(tab) ? (
+        <section className={s.card}>
+          <Tabs items={[["", "Umumiy"], ["wallets", "Kassalar"], ["monthly", "Oylik jamlama"]]} value={tab} onChange={setTab}/>
+          {tab === "wallets" ? <>
+            {table(["Kassa", "Turi", "Valyuta", "Qoldiq"], meta?.wallets ?? [], x => <>
+              <td>{x.name}</td><td>{deskTitle(x.kind)}</td><td>{x.currency}</td><td data-money><Cash value={x.balance}/></td>
+            </>)}
+            {!meta?.wallets.length && empty("Kassalar mavjud emas")}
+          </> : table(["Oy", "Tushum", "Xarajat"], overview.chart, x => <>
+            <td>{x.month}</td><td data-money><Cash value={x.income}/></td><td data-money><Cash value={x.expense}/></td>
+          </>)}
+        </section>
       ) : view === "overview" && overview ? (
         <>
+          {accountant && <Tabs items={[["", "Umumiy"], ["wallets", "Kassalar"], ["monthly", "Oylik jamlama"]]} value={tab} onChange={setTab}/>}
           <Metrics
             items={[
               {
@@ -1932,7 +1987,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
               <Tabs
                 items={[
                   ["contracts", "Shartnomalar"],
-                  ["invoices", "Hisoblar"],
+                  ["invoices", "Oylik hisoblar"],
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -3090,6 +3145,7 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                           <td>{x.classCode}</td>
                           <td>
                             {x.payer || "—"}
+                            {accountant && x.phoneMasked && <small>{x.phoneMasked}</small>}
                             <small>{x.number}</small>
                           </td>
                           <td data-money>
@@ -3103,16 +3159,11 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                             />
                           </td>
                           <td>
-                            <button
-                              onClick={() =>
-                                openAction({
-                                  kind: "payment",
-                                  row: { studentId: x.studentId },
-                                })
-                              }
-                            >
-                              To‘lov
-                            </button>
+                            <div className={s.actions}>
+                              <button onClick={() => openAction({ kind: "payment", row: { studentId: x.studentId } })}>To‘lov</button>
+                              {accountant && permits("reports", "create") &&
+                                <button onClick={() => setPlanStudent(x)}>To‘lov rejasi</button>}
+                            </div>
                           </td>
                         </>
                       ),
@@ -3184,6 +3235,13 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
           }}
         />
       )}
+      {exportDesk && <AccountantExportDialog path={exportDesk.path} file={exportDesk.file}
+        initial={waitingExports[exportDesk.path]} close={() => setExportDesk(null)}
+        waiting={value => setWaitingExports(previous => ({ ...previous, [exportDesk.path]: value }))}/>}
+      {planStudent && <PaymentPlanDialog id={planStudent.studentId} name={planStudent.name}
+        close={() => setPlanStudent(null)} saved={() => { setPlanStudent(null); setNotice("To‘lov rejasi saqlandi."); refresh(); }}/>}
+      {cashierCase && <CashierCaseDialog request={cashierCase}
+        close={() => setCashierCase(null)} saved={() => { setCashierCase(null); setNotice("So‘rov buxgalterga yuborildi."); refresh(); }}/>}
       {reminder && (
         <DeskDialog
           title="Qarzdorlik eslatmasini tayyorlash"
@@ -3201,6 +3259,13 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                 Moliyaviy ruxsati va faol kabineti bor to‘lovchilarga
                 yuboriladi. Bu bosqich hali xabar yubormaydi.
               </Notice>
+              {accountant && <>
+                <Notice>Kabinet va SMS matnida qarz summasi ko‘rsatilmaydi.</Notice>
+                <label className={s.actions}><input type="checkbox" checked={reminderSms}
+                  disabled={!reminderData.smsAvailable || commands.blocked}
+                  onChange={e => setReminderSms(e.target.checked)}/> SMS orqali ham yuborish
+                  {!reminderData.smsAvailable && <small>SMS kanali sozlanmagan.</small>}</label>
+              </>}
               <div className={s.preview}>
                 {reminderData.messages.map((x: DeskRow) => (
                   <div key={x.studentId}>
@@ -3235,7 +3300,13 @@ export function FinanceStudio({ view = "overview", grant }: { view?: FinanceView
                 >
                   Bekor qilish
                 </button>
-                <Link className={s.primary} href="/dashboard/messages">Axborotnomani ochish</Link>
+                {accountant ? <button className={s.primary} disabled={commands.blocked ||
+                    !reminderData.messages.some((item: DeskRow) => item.recipients.length)}
+                  onClick={() => void commands.run("/finance/desk/reminders/send", {
+                    month: reminderData.month, studentIds: reminderData.studentIds, fingerprint: reminderData.fingerprint,
+                    sms: reminderSms,
+                    reason: "Qarzdorlik bo‘yicha eslatma yuborildi",
+                  })}>{reminderSms ? "Kabinet va SMS orqali yuborish" : "Kabinetga yuborish"}</button> : <Link className={s.primary} href="/dashboard/messages">Axborotnomani ochish</Link>}
               </div>
             </>
           ) : (

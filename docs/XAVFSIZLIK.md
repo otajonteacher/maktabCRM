@@ -175,3 +175,11 @@ Rol va shaxsiy operatsion qo‘shimchalarda ichki sahifa hamda amal alohida teks
 Direktor **O‘quvchilar → Kirish hisoblari** tabida faol o‘quvchi hisobining parolini sabab bilan darhol tiklaydi. Shu amal uchun tizimga kirishdagi 2FA bilan ochilgan amaldagi direktor sessiyasi yetarli. Taklif havolasi yuborilmaydi. Maktab, o‘quvchi, hisob, xavfsizlik versiyasi va CSRF serverda tekshiriladi. Yangi parol Argon2id bilan xeshlanadi. Oldingi parol, sessiyalar va autentifikatsiya so‘rovlari bekor qilinadi. Bir martalik parol 72 soat ichida ishlatiladi va birinchi kirishda almashtiriladi. Parolning tarqatish nusxasi shifrlangan, egasi va sessiyasiga bog‘langan 10 daqiqalik paketda beriladi. Sabab auditga yoziladi. Tiklash va paket yaratish bitta tranzaksiyada bajariladi.
 
 Sinf bo‘yicha yaratishda server Toshkent sanasidagi amaldagi a’zolikni tekshiradi, tanlovni tasdiqlashda qayta solishtiradi va mavjud hisoblarni o‘tkazib yuboradi. 100 tadan katta tanlov bir tasdiq bilan ketma-ket paketlarga bo‘linadi. Qayta yuborilgan paket so‘rovi hisoblarni takror yaratmaydi.
+
+### Buxgalter kabineti — 2026-12-02
+
+Buxgalter moliyaviy sahifalarni tizimga kirishda TOTP orqali ochilgan sessiyada ko‘radi. Sessiya faoliyati, maktab qamrovi, moliyaviy grantlar, CSRF va favqulodda rejim serverda tekshiriladi. Eksport uchun amaldagi amalga bog‘langan qayta tasdiq hamda mustaqil direktor qarori talab etiladi. Ruxsat bitta so‘rov va foydalanuvchi versiyasiga bog‘lanadi va bir marta ishlatiladi.
+
+Xato to‘lov yozuvi sabab bilan teskari operatsiya orqali bekor qilinadi. Asl yozuv, qarz taqsimoti va audit tarixi saqlanadi. Pulni qaytarish alohida tasdiqlanadigan amal. Kassir faqat biriktirilgan kassasi va o‘zi qabul qilgan to‘lov bo‘yicha murojaat yuboradi. Kassa farqi tasdiqlanishi kassa qoldig‘iga avtomatik yozuv kiritmaydi.
+
+Buxgalter chiqimni hujjat bilan yuboradi. 5 000 000 so‘mdan yuqori chiqim direktor tasdig‘idan keyin amalda to‘langan sifatida qayd qilinadi. Excel’dan hujjatsiz yuklangan chiqim qoralama holatida saqlanadi. To‘lov rejasi amaldagi muddati o‘tgan qarzga bog‘lanadi. U pul o‘tkazmasi yoki yangi hisob yaratmaydi. Buxgalter eslatmasi faqat moliyaviy ruxsati tasdiqlangan qabul qiluvchiga yuboriladi. Kabinet va SMS xabarida qarz summasi keltirilmaydi.

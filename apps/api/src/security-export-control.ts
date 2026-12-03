@@ -6,6 +6,7 @@ export class SecurityApprovalNeeded extends Error {
     readonly requestHash: string,
     readonly rows: number | null,
     readonly label: string,
+    readonly accountantFinanceReport = false,
   ) {
     super("SECURITY_APPROVAL_REQUIRED");
   }
@@ -51,7 +52,9 @@ export async function checkSecurityExport(
   const parentCards = c.actorRole === "DIRECTOR" && c.method === "POST" &&
     c.path === "/parent-access/packages/export" && entry.action === "PARENT_CARDS_EXPORTED" &&
     rows !== null && rows <= 10000;
-  if (rows === null || (rows > 500 && !parentCards)) {
+  const accountantFinanceReport = c.actorRole === "ACCOUNTANT" &&
+    /^\/finance\/(?:desk\/(?:export|statements)(?:\/|$)|export(?:\/|$))/.test(c.path ?? "");
+  if (accountantFinanceReport || rows === null || (rows > 500 && !parentCards)) {
     const approval = await tx.securityChange.findFirst({
       where: {
         schoolId: c.schoolId,
@@ -66,13 +69,13 @@ export async function checkSecurityExport(
     });
     const p = approval?.payload as any;
     if (!approval || p.requestHash !== c.requestHash || p.rows !== rows)
-      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action);
+      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action, accountantFinanceReport);
     const claimed = await tx.securityChange.updateMany({
       where: { id: approval.id, state: "APPROVED", version: approval.version },
       data: { state: "COMPLETED", version: { increment: 1 } },
     });
     if (!claimed.count)
-      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action);
+      throw new SecurityApprovalNeeded(c.requestHash!, rows, entry.action, accountantFinanceReport);
     const { audit } = await import("./audit");
     await audit(tx, {
       actorId: c.actorId,

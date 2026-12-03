@@ -32,6 +32,7 @@ export function FinanceDeskForm({
   commands,
   close,
   inline = false,
+  accountant = false,
 }: {
   action: DeskAction;
   meta: DeskMeta;
@@ -39,6 +40,7 @@ export function FinanceDeskForm({
   commands: FinanceCommands;
   close: () => void;
   inline?: boolean;
+  accountant?: boolean;
 }) {
   const row = action.row;
   const [v, setV] = useState<Record<string, string>>({
@@ -301,6 +303,10 @@ export function FinanceDeskForm({
         path = "expenses";
         const button = (e.nativeEvent as SubmitEvent)
           .submitter as HTMLButtonElement | null;
+        if (accountant && button?.value === "PENDING" && !attachment) {
+          setError("Chiqimni yuborish uchun hujjat biriktiring.");
+          return;
+        }
         Object.assign(b, {
           category: v.category,
           recipient: v.recipient,
@@ -573,7 +579,7 @@ export function FinanceDeskForm({
               {input("date", "Sana", "date")}
             </div>
             <label>
-              Ilova (hujjat)
+              {accountant ? "Hujjat (yuborish uchun majburiy)" : "Ilova (hujjat)"}
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp"
