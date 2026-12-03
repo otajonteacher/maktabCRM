@@ -170,7 +170,7 @@ export function CashierWorkspace({name,page}:{name:string;page:string}) {
           {['salary','advances','refunds'].includes(screen)&&<CashierPayoutList key={screen+walletId}
             kind={screen==='salary'?'SALARY':screen==='advances'?'ADVANCE':'REFUND'} walletId={walletId}
             openShift={!!data.shift} onSaved={()=>refresh(v=>v+1)}/>}
-          {(pageIndex>1||more)&&
+          {!['salary','advances','refunds','students'].includes(screen)&&(pageIndex>1||more)&&
             <div className={s.tools}><button className={base.button} disabled={pageIndex===1} onClick={()=>setPageIndex(n=>n-1)}>Oldingi</button>
               <span>{pageIndex}-sahifa</span><button className={base.button} disabled={!more} onClick={()=>setPageIndex(n=>n+1)}>Keyingi</button></div>}
           {modal&&<CashModal modal={modal} data={data} walletId={walletId} close={()=>setModal(undefined)} saved={()=>{setModal(undefined);refresh(n=>n+1);}}/>}

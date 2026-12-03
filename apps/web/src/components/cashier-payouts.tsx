@@ -28,18 +28,17 @@ export function CashierPayoutList({kind,walletId,openShift,onSaved}:{kind:Kind;w
   const [error,setError]=useState('');
   useEffect(()=>{
     const c=new AbortController();setError('');
-    api<{items:Payout[];hasNext:boolean}>(endpoint+'/payouts?'+new URLSearchParams({kind,walletId,page:String(page)}),{signal:c.signal})
+    api<{items:Payout[];hasNext:boolean}>(endpoint+'/payouts?'+new URLSearchParams({kind,walletId,page:String(page),tab:tab.toUpperCase()}),{signal:c.signal})
       .then(d=>{if(!c.signal.aborted){setData(d.items);setNext(d.hasNext);}})
       .catch(e=>{if(!c.signal.aborted)setError(errorText(e));});
     return ()=>c.abort();
-  },[kind,walletId,page,revision]);
+  },[kind,walletId,page,tab,revision]);
   const tabs=kind==='ADVANCE'?[['open','Xarid so‘rovlari'],['paid','Hisobot kutilmoqda'],['closed','Yopilgan']]:
     [['open',kind==='SALARY'?'Berilishi kerak':'Qaytarilishi kerak'],['paid',kind==='SALARY'?'Berilgan':'Qaytarilgan'],['closed','Bekor qilingan']];
-  const rows=data?.filter(row=>tab==='open'?['READY','CONFIRMED'].includes(row.status):
-    tab==='paid'?row.status==='PAID':['SETTLED','RETURNED'].includes(row.status));
+  const rows=data;
   return <section className={s.panel}>
     <div className={s.tools}>{tabs.map(([value,label])=><button key={value} className={base.button} aria-pressed={tab===value}
-      onClick={()=>setTab(value)}>{label}</button>)}<button className={base.button} onClick={()=>refresh(n=>n+1)}>Yangilash</button>
+      onClick={()=>{setTab(value);setPage(1);}}>{label}</button>)}<button className={base.button} onClick={()=>refresh(n=>n+1)}>Yangilash</button>
       {kind==='SALARY'&&<button className={base.button} onClick={()=>window.print()}>Vedomostni chop etish</button>}</div>
     {error&&<p className="alert error" role="alert">{error}</p>}
     <div className={s.table}><table><thead><tr><th>Oluvchi</th><th>Izoh</th><th>Summa</th><th>Holat</th><th>Amal</th></tr></thead>

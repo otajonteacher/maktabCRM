@@ -41,6 +41,7 @@ export class CashWalletPolicy extends FinanceCommand {
 export class PayoutQuery {
   @IsOptional() @IsUUID() walletId?: string;
   @IsOptional() @IsIn(['SALARY','ADVANCE','REFUND']) kind?: string;
+  @IsOptional() @IsIn(['OPEN','PAID','CLOSED']) tab?: string;
   @Type(() => Number) @IsInt() @Min(1) @Max(10000) page = 1;
 }
 export class PayoutAssign extends FinanceCommand {

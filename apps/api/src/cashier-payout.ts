@@ -108,7 +108,9 @@ export class CashierPayouts {
         a.mode==='CASHIER' ? {cashierId:r.actor.id,walletId:{in:a.walletIds},status:{not:'DIRECTOR'}} : {};
       if(!Object.keys(scope).length) throw new ForbiddenException();
       if(a.mode==='CASHIER'&&!financeAreaAllowed(r,'payments')) throw new ForbiddenException();
-      const rows=await tx.cashierPayout.findMany({where:{schoolId,AND:[scope,{kind:q.kind,walletId:q.walletId}]},
+      const status = q.tab==='OPEN' ? {in:['READY','CONFIRMED']} :
+        q.tab==='PAID' ? 'PAID' : q.tab==='CLOSED' ? {in:['SETTLED','RETURNED']} : undefined;
+      const rows=await tx.cashierPayout.findMany({where:{schoolId,AND:[scope,{kind:q.kind,walletId:q.walletId,status}]},
         orderBy:[{createdAt:'desc'},{id:'asc'}],skip:(q.page-1)*25,take:26});
       return {items:rows.slice(0,25).map(view),hasNext:rows.length>25};
     });
