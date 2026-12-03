@@ -32,7 +32,7 @@ import {
   deskPost,
 } from "@/lib/finance-desk";
 import { FinanceEditor, FinanceAction } from "./finance-editor";
-import { AccountantExportDialog, CashierCaseDialog, PaymentPlanDialog, type CashierCase } from "./finance-case-dialogs";
+import { AccountantExportDialog, CashierCaseDialog, CashierWalletPolicy, PaymentPlanDialog, type CashierCase } from "./finance-case-dialogs";
 import { FinanceDeskForm, DeskAction } from "./finance-studio-forms";
 import {
   Cash,
@@ -1954,6 +1954,7 @@ export function FinanceStudio({ view = "overview", grant, accountant = false, wo
                     Kassirga hisob biriktirish
                   </button>
                 )}
+                {meta.wallets.some(wallet=>wallet.version!==undefined) && <CashierWalletPolicy wallets={meta.wallets} saved={refresh}/>}
                 {permits("wallets", "update") && meta.access.write !== false && <button
                   disabled={meta.wallets.length < 2}
                   onClick={() => openAction({ kind: "transfer" })}

@@ -29,6 +29,9 @@ export type DeskMeta = {
     kind: string;
     currency: string;
     balance?: string;
+    version?: number;
+    cashLimit?: string | null;
+    pettyCash?: boolean;
   }[];
 };
 export type DeskRow = Record<string, any>;

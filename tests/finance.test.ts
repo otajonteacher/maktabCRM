@@ -485,6 +485,7 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
   const f=fixture,w=await wallet('0'),other=await wallet();
   await employee('ASSISTANT','CASHIER');
   await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:w.id}));
   const difference=command({kind:'CASH_DIFFERENCE',walletId:w.id,difference:'-10'});
   expect((await f.ASSISTANT.send('/finance/desk/cashier-reviews','POST',{...difference,walletId:other.id})).status).toBe(404);
   const request=await desk(f.ASSISTANT,'/cashier-reviews',difference);
@@ -545,6 +546,7 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
  it('enforces assigned cashier wallets even when broad legacy permission exists',async()=>{
   const f=fixture;await employee('ASSISTANT','CASHIER');const one=await wallet('0'),two=await wallet('0');await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:one.id}));
   await fixtures.financePermission.create({data:{schoolId:'school',userId:f.users.ASSISTANT.id,canRead:true,canWrite:true,canExport:true}});
+  await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:one.id}));
   const paid=await desk(f.ASSISTANT,'/payments',{...payment(f.students[0].id,'500'),walletId:one.id});expect(paid.status).toBe('CONFIRMED');
   expect((await f.ASSISTANT.send('/finance/desk/payments','POST',{...payment(f.students[0].id,'500'),walletId:two.id})).status).toBe(404);
   const privatePayment=await desk(f.a,'/payments',{...payment(f.students[1].id,'700'),walletId:two.id});expect((await f.ASSISTANT.send('/finance/desk/payments/'+privatePayment.id)).status).toBe(404);expect((await f.ASSISTANT.send('/finance/desk/receipts/'+privatePayment.id)).status).toBe(404);
@@ -552,6 +554,104 @@ describe('finance desk: cash accounts, expense approval and private payroll',()=
   for(const path of ['/finance/catalog','/finance/payments','/finance/desk/list/payroll?month='+f.month])expect((await f.ASSISTANT.send(path)).status).toBe(403);
   expect((await f.ASSISTANT.send('/finance/payments','POST',payment(f.students[0].id,'100'))).status).toBe(403);
   expect((await desk(f.ASSISTANT,'/access')).wallets.map((x:any)=>x.id)).toEqual([one.id]);const grant=await db.financeWalletGrant.findFirst({where:{walletId:one.id,userId:f.users.ASSISTANT.id}});await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:one.id,version:grant.version,active:false}));expect((await f.ASSISTANT.send('/finance/desk/receipts/'+paid.id)).status).toBe(404);expect((await desk(f.ASSISTANT,'/access')).wallets).toEqual([]);
+ });
+ it('posts immutable cashier orders only in the assigned shift, with separate handover acceptance',async()=>{
+  const f=fixture,w=await wallet('0'),other=await wallet('0');
+  await employee('ASSISTANT','CASHIER');
+  await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  const post=command({walletId:w.id,kind:'OTHER',amount:'10000',party:'Synthetic contributor'});
+  expect((await f.ASSISTANT.send('/finance/desk/cashier/orders','POST',post)).status).toBe(409);
+  expect((await f.ASSISTANT.send('/finance/desk/cashier/shifts/open','POST',command({walletId:other.id}))).status).toBe(404);
+  const opened=await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:w.id}));
+  const income=await desk(f.ASSISTANT,'/cashier/orders',post);
+  expect(await desk(f.ASSISTANT,'/cashier/orders',post)).toEqual(income);
+  const transfer=await desk(f.ASSISTANT,'/cashier/orders',command({walletId:w.id,kind:'HANDOVER',amount:'5000',denominations:[{note:5000,count:1}]}));
+  expect(transfer.status).toBe('PENDING');
+  expect(await db.financeCashEntry.count()).toBe(1);
+  const decision=command({result:'ACCEPT',counterpartWalletId:other.id});
+  expect((await f.ASSISTANT.send('/finance/desk/cashier/orders/'+transfer.id+'/resolve','POST',decision)).status).toBe(403);
+  await desk(f.b,'/cashier/orders/'+transfer.id+'/resolve',decision);
+  expect(await db.financeCashEntry.count()).toBe(3);
+  const state=await desk(f.ASSISTANT,'/cashier?view=BOOK');
+  expect(state).toMatchObject({walletId:w.id,balance:'5000.00',income:'10000.00',outflow:'5000.00',
+    movements:[{kind:'TRANSFER'},{kind:'CASHIER_OTHER'}]});
+  const report=await f.ASSISTANT.send('/finance/desk/cashier/statement?walletId='+w.id);
+  expect(report.status).toBe(200);
+  expect(report.data.subarray(0,5).toString()).toBe('%PDF-');
+  expect((await f.PARENT.send('/finance/desk/cashier/orders/'+income.id+'/document')).status).toBe(403);
+  expect((await f.ASSISTANT.send('/finance/desk/cashier/statement?walletId='+other.id)).status).toBe(404);
+  expect(await desk(f.ASSISTANT,'/cashier/shifts/close',command({walletId:w.id,denominations:[{note:5000,count:1}]})))
+   .toEqual({id:opened.id,difference:'0.00'});
+  expect((await f.ASSISTANT.send('/finance/desk/cashier/orders','POST',{...post,key:randomUUID()})).status).toBe(409);
+ });
+ it('posts cashier advances only after the recipient acknowledges and balances the documented return',async()=>{
+  const f=fixture,w=await wallet('100000');
+  await employee('ASSISTANT','CASHIER');
+  await employee();
+  await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:w.id}));
+  const data=command({kind:'ADVANCE',walletId:w.id,cashierId:f.users.ASSISTANT.id,recipientId:f.users.TEACHER.id,amount:'10000'});
+  const advance=await desk(f.b,'/cashier/payouts/assign',data);
+  expect(advance.status).toBe('READY');
+  expect(await desk(f.b,'/cashier/payouts/assign',data)).toEqual(advance);
+  const pay='/finance/desk/cashier/payouts/'+advance.id+'/pay';
+  expect((await f.ASSISTANT.send(pay,'POST',command())).status).toBe(409);
+  expect((await f.PARENT.send('/cash-receipts/'+advance.id+'/acknowledge','POST',{})).status).toBe(404);
+  expect((await f.TEACHER.send('/cash-receipts/'+advance.id+'/acknowledge','POST',{})).data.status).toBe('CONFIRMED');
+  const recorded=command();
+  expect((await f.ASSISTANT.send(pay,'POST',recorded)).data.status).toBe('PAID');
+  expect((await f.ASSISTANT.send(pay,'POST',recorded)).data.status).toBe('PAID');
+  const bill=await fixtures.financeAttachment.create({data:{schoolId:'school',authorId:f.users.ASSISTANT.id,
+    encrypted:'synthetic unused',name:'proof.pdf',mime:'application/pdf',bytes:32}});
+  const closed=await desk(f.ASSISTANT,'/cashier/payouts/'+advance.id+'/settle',command({spent:'8000',attachmentId:bill.id}));
+  expect(closed).toMatchObject({status:'SETTLED',spent:'8000.00'});
+  expect((await desk(f.ASSISTANT,'/cashier')).balance).toBe('92000.00');
+  expect(await db.financeCashEntry.count({where:{sourceId:advance.id}})).toBe(2);
+ });
+ it('requires a confirmed cash refund recipient and posts approved refund only once', async()=>{
+  const f=fixture,w=await wallet('0'), student=f.students[0], recipient=f.users.PARENT.id;
+  await employee('ASSISTANT','CASHIER');
+  await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:w.id}));
+  const original=await desk(f.ASSISTANT,'/payments',{...payment(student.id,'1000'),walletId:w.id});
+  const requested=await ok(f.b,'/requests',command({kind:'REFUND',data:{sourceId:original.id,amount:'500'}}));
+  const approval=requested.approval;
+  await ok(f.a,'/approvals/'+approval.id+'/decision',command({version:0,action:'APPROVE'}));
+  const assigned=await desk(f.b,'/cashier/payouts/assign',command({kind:'REFUND',sourceId:approval.id,recipientId:recipient,
+    cashierId:f.users.ASSISTANT.id,walletId:w.id}));
+  const blocked=await f.b.send('/finance/approvals/'+approval.id+'/execute','POST',command({version:1,method:'CASH',reference:'Synthetic approved refund'}));
+  expect(blocked.data.code).toBe('FINANCE_APPROVAL');
+  expect((await f.PARENT.send('/cash-receipts/'+assigned.id+'/acknowledge','POST',{})).data.status).toBe('CONFIRMED');
+  const body=command();
+  const paid=await desk(f.ASSISTANT,'/cashier/payouts/'+assigned.id+'/pay',body);
+  expect(paid.status).toBe('PAID');
+  expect(await desk(f.ASSISTANT,'/cashier/payouts/'+assigned.id+'/pay',body)).toEqual(paid);
+  expect(await db.financeOperation.count({where:{kind:'REFUND',sourceId:original.id}})).toBe(1);
+  expect((await desk(f.ASSISTANT,'/cashier')).balance).toBe('500.00');
+ });
+ it('subtracts completed cashier salary payments from the accountant’s remaining payroll',async()=>{
+  const f=fixture,w=await wallet('100000');
+  const teacher=await employee();
+  const cashier=await employee('ASSISTANT','CASHIER');
+  for(const [staffId,base] of [[teacher.id,'10000'],[cashier.id,'20000']])
+    await desk(f.b,'/salaries',command({staffId,month:f.month,base,version:0}));
+  const payroll=await desk(f.b,'/payroll/calculate',command({month:f.month,adviceIds:[],version:0}));
+  const decision='/payroll/'+payroll.id+'/decision';
+  await desk(f.b,decision,command({version:0,action:'SUBMIT'}));
+  await desk(f.a,decision,command({version:1,action:'APPROVE'}));
+  await desk(f.a,'/grants',command({userId:f.users.ASSISTANT.id,walletId:w.id}));
+  await desk(f.ASSISTANT,'/cashier/shifts/open',command({walletId:w.id}));
+  const assignment=await desk(f.b,'/cashier/payouts/assign',command({kind:'SALARY',sourceId:payroll.id,walletId:w.id,
+    cashierId:f.users.ASSISTANT.id,recipientId:f.users.TEACHER.id}));
+  expect(assignment.amount).toBe('10000.00');
+  const finish=command({version:2,action:'PAY',walletId:w.id,date:date(),reference:'Synthetic payroll remainder'});
+  expect((await f.b.send('/finance/desk'+decision,'POST',finish)).status).toBe(409);
+  await f.TEACHER.send('/cash-receipts/'+assignment.id+'/acknowledge','POST',{});
+  await desk(f.ASSISTANT,'/cashier/payouts/'+assignment.id+'/pay',command());
+  await desk(f.b,decision,finish);
+  expect(await db.financePayroll.findUnique({where:{id:payroll.id}})).toMatchObject({status:'PAID'});
+  const entries=await db.financeCashEntry.findMany({orderBy:{kind:'asc'}});
+  expect(entries.map(row=>[row.kind,row.amount.toFixed(2)])).toEqual([['CASHIER_SALARY','-10000.00'],['PAYROLL','-20000.00']]);
  });
  it('counts internal transfers without inflating income or expenditure and rejects unavailable funds',async()=>{
   const f=fixture,one=await wallet(),two=await wallet('0');const transfer=command({fromId:one.id,toId:two.id,amount:'250000',date:date()});await desk(f.b,'/transfers',transfer);await desk(f.b,'/transfers',transfer);const o=await desk(f.a,'/overview?month='+f.month);expect(o.balance).toBe('1000000.00');expect(o.income).toBe('0.00');expect(o.expense).toBe('0.00');expect(o.transfers).toBe('0.00');
@@ -1210,6 +1310,7 @@ describe("finance Excel imports: real APIs and durable salary rates", () => {
       "/grants",
       command({ userId: f.users.ASSISTANT.id, walletId: w.id }),
     );
+    await desk(f.ASSISTANT,"/cashier/shifts/open",command({walletId:w.id}));
     const cash = await preview(f.ASSISTANT, "PAYMENTS", [
       [
         f.students[0].studentNo,

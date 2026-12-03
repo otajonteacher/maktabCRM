@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { ParentMeta, ParentFinance } from "@/lib/parent-portal";
 import {
   v,
@@ -200,6 +201,7 @@ export function ParentFinancePage({ meta }: { meta: ParentMeta }) {
           tab === "account" ? (
             <>
               <Button onClick={() => setTab("contract")}>Shartnoma</Button>
+              <Link className={v.button} href="/account/cash-confirm">Naqd qaytarishni tasdiqlash</Link>
               <button
                 type="button"
                 className={`${v.button} ${v.payButton}`}

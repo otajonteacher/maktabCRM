@@ -1,3 +1,4 @@
+import type { FinanceApproval } from '@prisma/client';
 import { financeApprovalAllowed, financeAreaAllowed, hasScopedFinance, visibleFinanceApprovalKinds } from "./finance-page-permissions";
 import {employeeGrant} from "./delegated-access";
 import {sessionIdleMs} from './security-policy';
@@ -86,6 +87,9 @@ export class FinanceService {
         }
     }
     async access(tx: Tx, r: AuthRequest): Promise<Access> {
+        if (['ASSISTANT','TEACHER'].includes(r.actor.role) && await tx.staffProfile.count({
+            where:{schoolId:r.actor.schoolId,userId:r.actor.id,staffType:'CASHIER'},
+        })) throw new ForbiddenException();
         const delegated = await employeeGrant(tx,r,'finance');
         if(delegated && ['ALL','FINANCE'].includes(delegated.scope))return {read:true,write:delegated.create||delegated.update||delegated.approve,approve:r.actor.role !== 'ACCOUNTANT' && delegated.approve,export:delegated.export,parent:false};
         if (r.actor.role === 'DIRECTOR')
@@ -95,7 +99,6 @@ export class FinanceService {
         if (r.actor.role === 'PARENT')
             return { read: true, write: false, approve: false, export: false, parent: true };
         if (r.actor.role === 'ASSISTANT') {
-            if(await tx.staffProfile.count({where:{schoolId:r.actor.schoolId,userId:r.actor.id,staffType:'CASHIER',active:true}})) throw new ForbiddenException();
             const p = await tx.financePermission.findFirst({ where: { schoolId: r.actor.schoolId, userId: r.actor.id } });
             if (p?.canRead)
                 return { read: true, write: p.canWrite, approve: false, export: p.canExport, parent: false };
@@ -703,19 +706,24 @@ export class FinanceService {
             const approval = await tx.financeApproval.findFirst({ where: { id, schoolId: r.actor.schoolId } });
             if (!approval || !financeApprovalAllowed(r, approval.kind, 'update'))
                 throw new NotFoundException();
-            if (approval.version !== b.version || approval.status !== 'APPROVED' || approval.kind !== 'REFUND')
+            if (approval.version !== b.version || approval.status !== 'APPROVED' || approval.kind !== 'REFUND' ||
+                await tx.cashierPayout.count({where:{approvalId:id,status:{not:'RETURNED'}}}))
                 throw new FinanceError('FINANCE_APPROVAL');
-            const data = approval.payload as Record<string, string>, f = await this.fundingState(tx, r, data.sourceId), amount = money(data.amount);
-            if (f.reversed || amount.gt(f.original.minus(f.returned)))
-                throw new FinanceError('FINANCE_BALANCE', 400);
-            const unallocated = Prisma.Decimal.max(zero(), amount.minus(f.available));
-            const op = await this.post(tx, r, { studentId: f.root.studentId, kind: 'REFUND', sourceId: f.root.id, approvalId: id, amount, method: b.method, reference: b.reference, payerName: f.root.payerName, cashDelta: amount.neg(), debtDelta: unallocated, advanceDelta: unallocated.minus(amount) }, approval.reason);
-            if (unallocated.gt(0))
-                await this.unallocate(tx, r, op, unallocated, { fundingId: f.root.id });
-            const next = await tx.financeApproval.update({ where: { id, version: b.version }, data: { status: 'EXECUTED', executedAt: new Date(), version: { increment: 1 } } });
-            await this.record(tx, r, 'FINANCE_APPROVAL_EXECUTED', id, { approval: next, reference: b.reference, method: b.method, operationId: op.id }, approval, b.reason);
-            return { id: op.id, approval: approvalView(next), reopenedDebt: textMoney(unallocated) };
+            return this.executeRefundWithin(tx,r,approval,b);
         });
+    }
+    async executeRefundWithin(tx:Tx,r:AuthRequest,approval:FinanceApproval,b:Pick<D.FinanceExecuteBody,'version'|'method'|'reference'|'reason'>,walletId?:string) {
+        const id=approval.id;
+        const data = approval.payload as Record<string, string>, f = await this.fundingState(tx, r, data.sourceId), amount = money(data.amount);
+        if (f.reversed || amount.gt(f.original.minus(f.returned)))
+            throw new FinanceError('FINANCE_BALANCE', 400);
+        const unallocated = Prisma.Decimal.max(zero(), amount.minus(f.available));
+        const op = await this.post(tx, r, { studentId: f.root.studentId, kind: 'REFUND', sourceId: f.root.id, approvalId: id, amount, walletId, method: b.method, reference: b.reference, payerName: f.root.payerName, cashDelta: amount.neg(), debtDelta: unallocated, advanceDelta: unallocated.minus(amount) }, approval.reason);
+        if (unallocated.gt(0))
+            await this.unallocate(tx, r, op, unallocated, { fundingId: f.root.id });
+        const next = await tx.financeApproval.update({ where: { id, version: b.version }, data: { status: 'EXECUTED', executedAt: new Date(), version: { increment: 1 } } });
+        await this.record(tx, r, 'FINANCE_APPROVAL_EXECUTED', id, { approval: next, reference: b.reference, method: b.method, operationId: op.id }, approval, b.reason);
+        return { id: op.id, approval: approvalView(next), reopenedDebt: textMoney(unallocated) };
     }
     async period(r: AuthRequest, b: D.FinancePeriodBody) {
         return this.command(r, 'PERIOD', b, 'approve', async (tx) => {

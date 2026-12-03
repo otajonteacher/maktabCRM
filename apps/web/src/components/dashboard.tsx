@@ -50,6 +50,8 @@ import {GradingSettings} from './grading-settings';
 import {JournalWorkspace} from './journal-workspace';
 import {FinanceManager,financeViews} from './finance-manager';
 import {AccountantWorkspace} from './accountant-workspace';
+import {CashierWorkspace} from './cashier-workspace';
+import {CashPayoutManagement} from './cashier-payouts';
 import {FinanceWorkspace} from './finance-workspace';
 import type {FinanceView} from '@/lib/finance';
 type School = SchoolBrand;
@@ -91,6 +93,11 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
       financeView={financeView} examView={examView} reportSection={reportSection} communityView={communityView} studentStatus={studentStatus}/>
   ) : null;
   const technicalAdmin=user?.securityRole==='ADMIN';
+  if(user?.securityRole==='CASHIER' && user.staffType==='CASHIER') {
+    if (['home','finance','students','profile','announcements','kpi'].includes(page))
+      return <CashierWorkspace name={user.name} page={page}/>;
+    return <UnavailableWorkspace name={user.name} role={user.role}/>;
+  }
   if(user?.role==='ACCOUNTANT' && !technicalAdmin) {
     if (['home','finance','reports','students','messages','profile'].includes(page))
       return <AccountantWorkspace name={user.name} page={page} view={financeView} grant={permissions?.grants.find(grant => grant.module==='finance')}/>;
@@ -147,7 +154,7 @@ export function Dashboard({page = 'home', groupMode = 'INTERNAL_GROUP', financeV
   {technicalAdmin&&(!['home','users','staff-access','audit','students','parents','exams','journal','attendance','schedule','reports','messages','announcements','inbox','groups','group-list','kpi','points','staff','classes'].includes(page)||
     page==='reports'&&reportSection==='finance'||page==='users'&&userView==='permissions'||page==='schedule'&&['times','assignments'].includes(scheduleView??'')||page==='messages'&&communityView==='settings'||page==='kpi'&&communityView==='results')
     ? <p className="alert error" role="alert">Bu sahifa texnik administrator vakolatiga kirmaydi.</p>
-    : page==='approvals'?<DirectorApprovalCenter/>:['messages','announcements','points','kpi','inbox'].includes(page)?<CommunityManager page={page as CommunityPage} view={communityView} role={user.role}/>:page==='staff-access'?<SecurityStudio section="staff"/>:page==='reports'?<ReportsManager key={reportSection} section={reportSection}/>:page==='finance'?<FinanceManager view={financeView}/>:page==='exams'?<ExamManager view={examView} draftOnly={technicalAdmin}/>:page==='journal'?<JournalManager readOnly={technicalAdmin}/>:page==='attendance'?<Attendance readOnly={technicalAdmin}/>:page==='grading'?<GradingSettings/>:page==='users'?<SecurityStudio key={userView} section={userView==='permissions'?'rights':userView==='sessions'?'sessions':userView==='staff'?'staff':userView==='audit'?'audit':'users'}/>:page==='schedule'?scheduleView==='substitutions'?<Substitutions readOnly={technicalAdmin}/>:<TimetableManager view={scheduleView} draftOnly={technicalAdmin}/>:page==='group-list'?<GroupDirectory role={user.role}/>:page==='plans'?<GroupManager plansOnly/>:page==='groups'?<GroupManager mode={groupMode} technicalAdmin={technicalAdmin}/>:page==='parents'?<ParentDirectory technicalAdmin={technicalAdmin}/>:page==='students'?<StudentManager key={studentStatus} initialStatus={studentStatus} canIssueLogin={user.role==='DIRECTOR'} accessView={studentAccess} accessPupil={accessPupil}/>:page==='staff' ? <StaffManager delegated={technicalAdmin}/> : page==='academic' ? <SettingsCatalog key={academicKind} kind={academicKind==='classes'?'years':academicKind}/> : page==='classes' ? <ClassManager/> : page==='settings' ? <SchoolSettings school={school} onSaved={s=>{setSchool(s);setDraft(s)}}/>
+    : page==='approvals'?<><DirectorApprovalCenter/><CashPayoutManagement director/></>:['messages','announcements','points','kpi','inbox'].includes(page)?<CommunityManager page={page as CommunityPage} view={communityView} role={user.role}/>:page==='staff-access'?<SecurityStudio section="staff"/>:page==='reports'?<ReportsManager key={reportSection} section={reportSection}/>:page==='finance'?<FinanceManager view={financeView}/>:page==='exams'?<ExamManager view={examView} draftOnly={technicalAdmin}/>:page==='journal'?<JournalManager readOnly={technicalAdmin}/>:page==='attendance'?<Attendance readOnly={technicalAdmin}/>:page==='grading'?<GradingSettings/>:page==='users'?<SecurityStudio key={userView} section={userView==='permissions'?'rights':userView==='sessions'?'sessions':userView==='staff'?'staff':userView==='audit'?'audit':'users'}/>:page==='schedule'?scheduleView==='substitutions'?<Substitutions readOnly={technicalAdmin}/>:<TimetableManager view={scheduleView} draftOnly={technicalAdmin}/>:page==='group-list'?<GroupDirectory role={user.role}/>:page==='plans'?<GroupManager plansOnly/>:page==='groups'?<GroupManager mode={groupMode} technicalAdmin={technicalAdmin}/>:page==='parents'?<ParentDirectory technicalAdmin={technicalAdmin}/>:page==='students'?<StudentManager key={studentStatus} initialStatus={studentStatus} canIssueLogin={user.role==='DIRECTOR'} accessView={studentAccess} accessPupil={accessPupil}/>:page==='staff' ? <StaffManager delegated={technicalAdmin}/> : page==='academic' ? <SettingsCatalog key={academicKind} kind={academicKind==='classes'?'years':academicKind}/> : page==='classes' ? <ClassManager/> : page==='settings' ? <SchoolSettings school={school} onSaved={s=>{setSchool(s);setDraft(s)}}/>
   : page==='audit' ? <SecurityStudio section="audit"/>
   : <DirectorOverview students={students} staff={staff} technicalAdmin={technicalAdmin}/>}
   <footer className="muted">{school.name} · Maktab boshqaruvi</footer></main></div></div>;

@@ -195,7 +195,7 @@ export class FinanceDeskRead {
           });
           continue;
         }
-        if (!financeAreaAllowed(r, "accounts")) {
+        if (a.mode === "CASHIER" || !financeAreaAllowed(r, "accounts")) {
           items.push({ ...pupil, invoices: [], invoicesHasNext: false });
           continue;
         }
@@ -760,11 +760,12 @@ export class FinanceDeskRead {
     }
     for (const e of entries) {
       const expense = expenses.find((x) => x.id === e.sourceId);
+      const kind=e.kind==="CASHIER_SALARY"?"PAYROLL":e.kind==="CASHIER_PETTY"?"EXPENSE":e.kind;
       items.push({
         id: e.id,
         sourceId: e.sourceId,
-        name: expense?.recipient || "Xodimlar ish haqi",
-        kind: e.kind,
+        name: expense?.recipient || (kind==="PAYROLL"?"Xodimlar ish haqi":statusNames[e.kind] || e.kind),
+        kind,
         amount: textMoney(e.amount.abs()),
         delta: textMoney(e.amount),
         date: iso(e.date),
@@ -777,7 +778,7 @@ export class FinanceDeskRead {
         walletId: e.walletId,
         wallet: wallets.find((w) => w.id === e.walletId)?.name || "",
         status: "PAID",
-        category: expense?.category,
+        category: expense?.category ?? (e.kind==="CASHIER_PETTY"?"Mayda xarajat":undefined),
       });
     }
     return items.sort(
@@ -840,7 +841,7 @@ export class FinanceDeskRead {
       const ledger = await this.ledger(tx, r, q, allowed),
         rows = ledger.filter((row) => row.kind !== "PAYROLL" || a.payroll),
         income = sum(
-          rows.filter((x) => x.kind === "PAYMENT").map((x) => x.delta),
+          rows.filter((x) => ["PAYMENT","CASHIER_OTHER"].includes(x.kind)).map((x) => x.delta),
         ),
         expense = sum(
           rows
@@ -870,7 +871,7 @@ export class FinanceDeskRead {
         chart.push({
           month: m,
           income: textMoney(
-            sum(values.filter((x) => x.kind === "PAYMENT").map((x) => x.delta)),
+            sum(values.filter((x) => ["PAYMENT","CASHIER_OTHER"].includes(x.kind)).map((x) => x.delta)),
           ),
           expense:
             a.mode === "CASHIER"
@@ -1789,7 +1790,7 @@ export class FinanceDeskRead {
           id,
           schoolId: r.actor.schoolId,
           kind: "PAYMENT",
-          ...(a.mode === "CASHIER" ? { walletId: { in: a.walletIds } } : {}),
+          ...(a.mode === "CASHIER" ? { walletId: { in: a.walletIds }, actorId:r.actor.id, method:"CASH" } : {}),
         },
       });
       if (!root) throw new NotFoundException();
@@ -1870,7 +1871,7 @@ export class FinanceDeskRead {
             id,
             schoolId: r.actor.schoolId,
             kind: "PAYMENT",
-            ...(a.mode === "CASHIER" ? { walletId: { in: a.walletIds } } : {}),
+            ...(a.mode === "CASHIER" ? { walletId: { in: a.walletIds }, actorId:r.actor.id, method:"CASH" } : {}),
           },
           select: { id: true },
         });

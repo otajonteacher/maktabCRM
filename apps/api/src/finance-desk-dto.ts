@@ -64,6 +64,8 @@ export class DeskWallet extends FinanceCommand {
   @Trim() @IsString() @MinLength(2) @MaxLength(100) name!: string;
   @IsIn(["CASH", "BANK"]) kind!: string;
   @Matches(/^\d{1,10}(\.\d{1,2})?$/) opening = "0";
+  @IsOptional() @Matches(/^\d{1,10}(\.\d{1,2})?$/) cashLimit?: string;
+  @IsOptional() @IsBoolean() pettyCash?: boolean;
   @Matches(/^20\d\d-\d\d-\d\d$/) @IsISO8601({ strict: true }) date!: string;
 }
 export class DeskGrant extends FinanceCommand {
@@ -118,6 +120,7 @@ export class DeskCalculate extends FinanceCommand {
   adviceIds: string[] = [];
 }
 export class DeskPayment extends FinancePaymentBody {
+  @IsOptional() @Matches(/^\d{1,10}(\.\d{1,2})?$/) tendered?: string;
   @IsUUID() walletId = "";
 }
 export class DeskTransfer extends FinanceCommand {
